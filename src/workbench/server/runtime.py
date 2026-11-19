@@ -12,8 +12,10 @@ from urllib.parse import urlencode
 
 import uvicorn
 
+from workbench import version
 from workbench.config import Config
 from workbench.secret import TokenSource
+from workbench.server.ws import Hub
 
 
 class Workbench:
@@ -23,6 +25,7 @@ class Workbench:
         self.started = datetime.now(UTC).isoformat()
         self.demo = demo
         self.demo_iq = demo_iq
+        self.hub = Hub(self.tokens, version.describe(), demo=demo)
 
 
 class ServerError(ValueError):
