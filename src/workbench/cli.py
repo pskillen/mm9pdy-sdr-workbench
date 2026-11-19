@@ -1,0 +1,126 @@
+import argparse
+import ipaddress
+import json
+import sys
+import webbrowser
+from pathlib import Path
+
+import segno
+
+from workbench.config import Config, ConfigError, load_config
+from workbench.secret import SecretError, TokenSource, rotate_token
+from workbench.server.runtime import ServerError, live_address, pairing_url
+
+
+def _bind_address(value: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    wildcard_error = "Refusing to listen on every interface: name one LAN address, e.g. --lan 192.168.1.20"
+    if value in ("*", ""):
+        raise ServerError(wildcard_error)
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        raise ServerError(f"Use a numeric LAN or loopback address: {value}") from None
+
+    if address.is_unspecified:
+        raise ServerError(wildcard_error)
+    if isinstance(address, ipaddress.IPv6Address) and (address.scope_id or address.ipv4_mapped):
+        raise ServerError(f"Use an unscoped IPv6 address or a native IPv4 address: {value}")
+    if not address.is_loopback and (not address.is_private or address.is_multicast or address.is_reserved):
+        raise ServerError(f"Refusing to listen on {value}: use a private LAN or loopback address")
+    return address
+
+
+def _token(args: argparse.Namespace, cfg: Config) -> int:
+    if args.rotate:
+        if not args.yes:
+            print("Every paired browser will be signed out. Rotate? [y/N] ", file=sys.stderr, end="", flush=True)
+            if sys.stdin.readline().strip().lower() not in ("y", "yes"):
+                return 0
+        token = rotate_token(cfg.data_dir)
+    else:
+        token = TokenSource(cfg.data_dir).current()
+    print(token)
+    return 0
+
+
+def _paired_address(cfg: Config) -> tuple[str, int]:
+    address = live_address(cfg.data_dir)
+    if address is None:
+        address = cfg.bind, cfg.port
+        print("server not running: this is the address it will use", file=sys.stderr)
+    host, port = address
+    return str(_bind_address(host)), port
+
+
+def _pair(args: argparse.Namespace, cfg: Config) -> int:
+    host, port = _paired_address(cfg)
+    token = TokenSource(cfg.data_dir).current()
+    url = pairing_url(host, port, token)
+    if args.json:
+        print(json.dumps({"url": url, "host": host, "port": port, "token": token}))
+    else:
+        print(url)
+        if not args.no_qr:
+            segno.make_qr(url).terminal(compact=True)
+    if ipaddress.ip_address(host).is_loopback:
+        print("LAN is off: start with `--lan <address>` to pair a phone", file=sys.stderr)
+    return 0
+
+
+def _serve(args: argparse.Namespace, cfg: Config) -> int:
+    from workbench.server.runtime import serve
+
+    address = _bind_address(args.lan if args.lan is not None else cfg.bind)
+    port = args.port if args.port is not None else cfg.port
+    if not 0 <= port <= 65535:
+        raise ServerError("--port must be an integer from 0 to 65535")
+    serve(cfg, address, port, demo=args.demo, demo_iq=args.demo_iq)
+    return 0
+
+
+def _open(args: argparse.Namespace, cfg: Config) -> int:
+    host, port = _paired_address(cfg)
+    if not ipaddress.ip_address(host).is_loopback:
+        raise ServerError("The workbench is configured for a LAN address. Use the link from sdr-workbench pair.")
+    url = pairing_url(host, port, TokenSource(cfg.data_dir).current())
+    if not webbrowser.open(url):
+        raise ServerError("Could not open a browser. Use the link from sdr-workbench pair.")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="sdr-workbench")
+    parser.add_argument("--config", type=Path, help="path to config.json")
+    parser.add_argument("--data", type=Path, help="workbench data directory")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    token = commands.add_parser("token", help="print the pairing token")
+    token.add_argument("--rotate", action="store_true", help="replace the token and sign out paired browsers")
+    token.add_argument("--yes", action="store_true", help="confirm rotation")
+    token.set_defaults(handler=_token)
+
+    pair = commands.add_parser("pair", help="print a pairing URL and QR code")
+    output = pair.add_mutually_exclusive_group()
+    output.add_argument("--no-qr", action="store_true", help="print the URL without a QR code")
+    output.add_argument("--json", action="store_true", help="print pairing details as JSON")
+    pair.set_defaults(handler=_pair)
+
+    server = commands.add_parser("serve", help="start the workbench")
+    server.add_argument("--lan", metavar="ADDRESS", help="listen on one named local interface address")
+    server.add_argument("--port", type=int, metavar="N", help="listen on port N, or 0 for a free port")
+    server.add_argument("--demo", action="store_true", help="request demo mode")
+    server.add_argument("--demo-iq", type=Path, metavar="FILE", help="request a demo IQ file")
+    server.set_defaults(handler=_serve)
+
+    browser = commands.add_parser("open", help="open the loopback pairing URL in a browser")
+    browser.set_defaults(handler=_open)
+    return parser
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return args.handler(args, load_config(args.config, data=args.data))
+    except (ConfigError, SecretError, ServerError, OSError) as exc:
+        print(exc, file=sys.stderr)
+        return 2
