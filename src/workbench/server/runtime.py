@@ -15,6 +15,7 @@ import uvicorn
 from workbench import version
 from workbench.config import Config
 from workbench.secret import TokenSource
+from workbench.server.recording import RecordingController
 from workbench.server.ws import Hub
 
 
@@ -26,6 +27,7 @@ class Workbench:
         self.demo = demo
         self.demo_iq = demo_iq
         self.hub = Hub(self.tokens, version.describe(), demo=demo)
+        self.recording = RecordingController(cfg, self.hub, demo=demo, demo_iq=demo_iq)
 
 
 class ServerError(ValueError):
