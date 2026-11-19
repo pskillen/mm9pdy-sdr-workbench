@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "id": "default",
+  "name": "Default project",
+  "frequencies": [{"id": "main", "label": "Default", "hz": 433400000, "bandwidth_hz": 12500}],
+  "markers": [
+    {"id": "voice", "label": "Voice (marker)", "key": "1"},
+    {"id": "send-450-16", "label": "Armed send 450/16", "key": "2"},
+    {"id": "send-1200-16", "label": "Armed send 1200/16", "key": "3"},
+    {"id": "other", "label": "Other", "key": "4"}
+  ]
+}

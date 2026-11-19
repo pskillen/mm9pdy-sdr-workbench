@@ -1,0 +1,136 @@
+import time
+from importlib.util import find_spec
+
+import pytest
+from fastapi.testclient import TestClient
+
+from workbench.config import Config
+from workbench.server.app import create_app
+
+
+def make_client(tmp_path, *, demo_iq=None, **settings):
+    app = create_app(Config(data_dir=tmp_path, **settings), demo=True, demo_iq=demo_iq)
+    return TestClient(
+        app, base_url="http://127.0.0.1:49152", backend_options={"use_uvloop": find_spec("uvloop") is not None}
+    )
+
+
+@pytest.fixture
+def client(tmp_path):
+    with make_client(tmp_path) as client:
+        yield client
+
+
+def authorize(client):
+    client.headers["Authorization"] = f"Bearer {client.app.state.wb.tokens.current()}"
+
+
+def wait_for_run(client, ready):
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        run = client.get("/api/runs/current").json()
+        if ready(run):
+            return run
+        time.sleep(0.025)
+    pytest.fail(f"Timed out waiting for recording state. Last response was {run}")
+
+
+def test_authentication_required_for_all_run_routes(client):
+    for path in ("/api/runs/current", "/api/dongle/defaults"):
+        assert client.get(path).status_code == 401
+    for path in ("/api/runs", "/api/runs/current/stop", "/api/runs/current/markers"):
+        assert client.post(path, json={}).status_code == 401
+
+
+def test_start_mark_stop_and_read_demo(client, tmp_path):
+    authorize(client)
+    assert client.get("/api/runs/current").json() is None
+    defaults = client.get("/api/dongle/defaults").json()
+    assert defaults["sample_rate"] == 240000
+    assert defaults["frequency_hz"] == 433400000
+    with client.websocket_connect(
+        "ws://127.0.0.1:49152/api/ws", headers={"Authorization": client.headers["Authorization"]}
+    ) as ws:
+        state = ws.receive_json()["state"]
+        assert state["recording"]["value"]["state"] == "idle"
+        assert state["error"]["value"] is None
+    response = client.post("/api/runs", json={"frequency": "433.4M", "gain": 0, "label": "Bench"})
+    assert response.status_code == 200
+    ref = response.json()
+    assert ref["project"] == "default"
+    folder = tmp_path / "runs" / ref["project"] / ref["id"]
+    assert (folder / "results").is_dir()
+    assert (folder / "run.json").is_file()
+    assert client.post("/api/runs", json={}).json() == {"error": "One run at a time: stop the current run first"}
+    assert client.post("/api/runs", json={}).status_code == 409
+
+    run = wait_for_run(client, lambda run: run and run["rec"] and run["rec"]["samples"] > 0)
+    assert run["state"] == "recording"
+    assert run["dongle"]["gain"] == "auto"
+    assert "21–27 %" in run["recorder"]["warnings"][0]
+    assert run["tune_hz"] == 433350000
+    assert run["label"] == "Bench"
+
+    mark = client.post("/api/runs/current/markers", json={"key": "1", "nonce": "mark-1"}).json()
+    assert mark["label"] == "Voice (marker)"
+    assert mark["t"] >= 0
+    assert client.post("/api/runs/current/markers", json={"text": "Other", "nonce": "mark-1"}).json() == mark
+
+    assert client.post("/api/runs/current/stop").status_code == 204
+    run = client.get("/api/runs/current").json()
+    assert run["state"] == run["rec"]["state"] == "stopped"
+    assert run["marks"] == [mark]
+    assert client.post("/api/runs/current/markers", json={"nonce": "mark-1"}).json() == mark
+    assert client.post("/api/runs/current/markers", json={"nonce": "mark-2"}).status_code == 409
+    assert run["bytes"] == run["samples"] * 2 == (folder / "iq.u8").stat().st_size
+    assert (folder / "iq.u8").stat().st_mode & 0o777 == 0o444
+    assert client.post("/api/runs/current/stop").status_code == 409
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"frequency": True},
+        {"frequency": "wrong"},
+        {"gain": -1},
+        {"digital_agc": 1},
+        {"ppm": 201},
+        {"sample_rate": 300001},
+        {"sample_rate": 900000},
+        {"max_s": 3601},
+    ],
+)
+def test_start_rejects_invalid_settings(client, body):
+    authorize(client)
+    assert client.post("/api/runs", json=body).status_code == 422
+
+
+def test_start_rejects_full_cap(tmp_path):
+    with make_client(tmp_path, disk_cap_bytes=1000) as client:
+        authorize(client)
+        response = client.post("/api/runs", json={})
+        assert response.status_code == 409
+        assert "disk cap" in response.json()["error"]
+        assert not (tmp_path / "runs").exists()
+
+
+def test_recording_stops_at_cap(tmp_path):
+    with make_client(tmp_path, disk_cap_bytes=2_065_536) as client:
+        authorize(client)
+        assert client.post("/api/runs", json={}).status_code == 200
+        run = wait_for_run(client, lambda run: run and run["state"] == "stopped")
+        assert run["samples"] == 32768
+        assert run["bytes"] == 65536
+
+
+def test_empty_start_failure_is_discarded(tmp_path):
+    with make_client(tmp_path, demo_iq=tmp_path / "missing.u8") as client:
+        authorize(client)
+        response = client.post("/api/runs", json={})
+        assert response.status_code == 200
+        deadline = time.monotonic() + 8
+        folder = tmp_path / "runs" / "default" / response.json()["id"]
+        while folder.exists() and time.monotonic() < deadline:
+            time.sleep(0.025)
+        assert not folder.exists()
+        assert client.get("/api/runs/current").json() is None
