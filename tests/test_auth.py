@@ -1,3 +1,5 @@
+import re
+from html import escape, unescape
 from importlib.util import find_spec
 from urllib.parse import parse_qs, urlsplit
 
@@ -51,23 +53,32 @@ def test_health_requires_token(client, token):
     assert set(authorized.json()) == {"version", "git_sha"}
 
 
-def test_pairing_cookie_and_redirect(client, token):
+def test_pairing_cookie_and_confirmation_page(client, token):
     response = _pair(client, token)
-    assert response.status_code == 303
-    destination = urlsplit(response.headers["Location"])
+    assert response.status_code == 200
+    assert response.headers["Content-Type"].startswith("text/html")
+    assert response.headers["Cache-Control"] == "no-store"
+    assert "Location" not in response.headers
+    refresh = re.search(r'<meta http-equiv="refresh" content="0;url=([^"]+)">', response.text)
+    assert refresh is not None
+    url = unescape(refresh[1])
+    destination = urlsplit(url)
     assert destination.path == "/api/health"
     assert parse_qs(destination.query) == {"keep": ["first", "second"]}
+    assert refresh[1] == escape(url)
+    assert f'<a href="{escape(url)}">Paired. Continue</a>' in response.text
+    assert token not in response.text
     cookie = response.headers["Set-Cookie"]
     assert cookie.startswith("wb=")
     for attribute in ("HttpOnly", "Path=/", "SameSite=strict"):
         assert attribute in cookie
-    assert client.get(response.headers["Location"]).status_code == 200
+    assert client.get(url).status_code == 200
 
 
 def test_pairing_preserves_escaped_path_and_removes_token(client, token):
     response = client.get(f"/a%2Fb%3Fc%23d?t={token}")
-    assert response.status_code == 303
-    assert response.headers["Location"] == "http://127.0.0.1:8766/a%2Fb%3Fc%23d"
+    assert response.status_code == 200
+    assert 'content="0;url=http://127.0.0.1:8766/a%2Fb%3Fc%23d"' in response.text
 
 
 def test_wrong_or_duplicate_pairing_token_is_rejected_even_with_valid_bearer(client, token):
@@ -95,7 +106,7 @@ def test_named_ipv6_host(tmp_path):
 
 @pytest.mark.parametrize("origin", [None, "http://foreign.example:8766", "http://127.0.0.1:1", "null"])
 def test_cookie_write_requires_matching_origin(client, token, origin):
-    assert _pair(client, token).status_code == 303
+    assert _pair(client, token).status_code == 200
     headers = {"Origin": origin} if origin is not None else {}
     assert client.post("/api/token/rotate", headers=headers).status_code == 403
 

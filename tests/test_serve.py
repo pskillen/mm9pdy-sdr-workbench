@@ -4,12 +4,13 @@ import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import httpx
 import pytest
 
 from workbench.cli import main
-from workbench.server.runtime import acquire_lock
+from workbench.server.runtime import acquire_lock, live_address
 
 
 def _args(tmp_path, *args):
@@ -44,11 +45,55 @@ def test_second_server_on_same_data_dir_refused(tmp_path, capsys):
 def test_open_uses_live_loopback_port(tmp_path, monkeypatch):
     state = {"host": "127.0.0.1", "port": 9123, "pid": os.getpid()}
     (tmp_path / "server.json").write_text(json.dumps(state), encoding="utf-8")
+
+    def read_cmdline(path):
+        assert path == Path(f"/proc/{state['pid']}/cmdline")
+        return b"/venv/bin/python\0/venv/bin/sdr-workbench\0serve\0"
+
+    monkeypatch.setattr(Path, "read_bytes", read_cmdline)
     opened = []
     monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url) or True)
     assert main(_args(tmp_path, "open")) == 0
     assert len(opened) == 1
     assert re.fullmatch(r"http://127\.0\.0\.1:9123/\?t=[a-f0-9]{32}", opened[0])
+
+
+@pytest.mark.parametrize(
+    "cmdline", [b"/venv/bin/python\0/venv/bin/sdr-workbench\0serve\0", b"python\0-m\0workbench\0serve\0"]
+)
+def test_live_address_recognizes_workbench_invocations(tmp_path, monkeypatch, capsys, cmdline):
+    pid = os.getpid()
+    (tmp_path / "server.json").write_text(json.dumps({"host": "127.0.0.1", "port": 9123, "pid": pid}))
+
+    def read_cmdline(path):
+        assert path == Path(f"/proc/{pid}/cmdline")
+        return cmdline
+
+    monkeypatch.setattr(Path, "read_bytes", read_cmdline)
+    assert live_address(tmp_path) == ("127.0.0.1", 9123)
+    assert main(_args(tmp_path, "pair", "--no-qr")) == 0
+    paired = capsys.readouterr().out.strip()
+    assert re.fullmatch(r"http://127\.0\.0\.1:9123/\?t=[a-f0-9]{32}", paired)
+    opened = []
+    monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url) or True)
+    assert main(_args(tmp_path, "open")) == 0
+    assert opened == [paired]
+
+
+@pytest.mark.parametrize("has_record", [False, True])
+def test_open_refuses_without_a_live_workbench(tmp_path, monkeypatch, capsys, has_record):
+    if has_record:
+        state = {"host": "127.0.0.1", "port": 9123, "pid": os.getpid()}
+        (tmp_path / "server.json").write_text(json.dumps(state))
+        monkeypatch.setattr(Path, "read_bytes", lambda _: b"python\0other-service.py\0--data\0/tmp/workbench\0")
+
+    def unexpected_browser(url):
+        pytest.fail("open should refuse to launch the browser")
+
+    monkeypatch.setattr("webbrowser.open", unexpected_browser)
+    assert main(_args(tmp_path, "open")) == 1
+    assert capsys.readouterr().err == "No workbench is running on this data dir: start it with `sdr-workbench serve`\n"
+    assert not (tmp_path / "secret").exists()
 
 
 @pytest.mark.e2e

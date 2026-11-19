@@ -79,10 +79,15 @@ def _serve(args: argparse.Namespace, cfg: Config) -> int:
 
 
 def _open(args: argparse.Namespace, cfg: Config) -> int:
-    host, port = _paired_address(cfg)
-    if not ipaddress.ip_address(host).is_loopback:
+    address = live_address(cfg.data_dir)
+    if address is None:
+        print("No workbench is running on this data dir: start it with `sdr-workbench serve`", file=sys.stderr)
+        return 1
+    host, port = address
+    bind = _bind_address(host)
+    if not bind.is_loopback:
         raise ServerError("The workbench is configured for a LAN address. Use the link from sdr-workbench pair.")
-    url = pairing_url(host, port, TokenSource(cfg.data_dir).current())
+    url = pairing_url(str(bind), port, TokenSource(cfg.data_dir).current())
     if not webbrowser.open(url):
         raise ServerError("Could not open a browser. Use the link from sdr-workbench pair.")
     return 0

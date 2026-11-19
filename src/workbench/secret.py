@@ -16,7 +16,7 @@ class SecretError(ValueError):
 
 @contextmanager
 def _creation_lock(data_dir: Path):
-    # Readers wait for the O_EXCL creator to finish writing the first token.
+    # Serialize first creation and rotation.
     data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd = os.open(data_dir, os.O_RDONLY | os.O_DIRECTORY)
     try:
@@ -24,6 +24,20 @@ def _creation_lock(data_dir: Path):
         yield
     finally:
         os.close(fd)
+
+
+@contextmanager
+def _prepared_token(data_dir: Path, token: str):
+    with NamedTemporaryFile(mode="w", encoding="ascii", dir=data_dir, prefix=".secret-", delete=False) as temp:
+        temp_path = Path(temp.name)
+        try:
+            os.fchmod(temp.fileno(), 0o600)
+            temp.write(token + "\n")
+            temp.flush()
+            os.fsync(temp.fileno())
+            yield temp_path
+        finally:
+            temp_path.unlink(missing_ok=True)
 
 
 def _validate(path: Path, info: os.stat_result) -> None:
@@ -57,25 +71,24 @@ class TokenSource:
                 return cached[1]
 
         with _creation_lock(self.data_dir):
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
             try:
-                fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            except FileExistsError:
-                pass
-            else:
-                try:
-                    with os.fdopen(fd, "w", encoding="ascii") as secret:
-                        os.fchmod(secret.fileno(), 0o600)
-                        secret.write(secrets.token_hex(16) + "\n")
-                except BaseException:
-                    self.path.unlink()
-                    raise
+                fd = os.open(self.path, flags)
+            except FileNotFoundError:
+                with _prepared_token(self.data_dir, secrets.token_hex(16)) as temp_path:
+                    try:
+                        os.link(temp_path, self.path)
+                    except FileExistsError:
+                        pass
+                fd = os.open(self.path, flags)
 
             # Recheck the open descriptor before reading even if the path changed after lstat.
-            fd = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
             with os.fdopen(fd, "rb") as secret:
                 info = os.fstat(secret.fileno())
                 _validate(self.path, info)
                 token = secret.read(34)
+                if not token:
+                    raise SecretError(f"secret is empty: delete {self.path} and run `sdr-workbench token`")
                 if re.fullmatch(rb"[0-9a-f]{32}\n", token) is None:
                     raise SecretError(
                         f"secret has invalid contents: move {self.path} aside and run sdr-workbench token"
@@ -93,16 +106,8 @@ def rotate_token(data_dir: Path) -> str:
             _validate(path, path.lstat())
         except FileNotFoundError:
             pass
-        with NamedTemporaryFile(mode="w", encoding="ascii", dir=data_dir, prefix=".secret-", delete=False) as temp:
-            temp_path = Path(temp.name)
-            try:
-                os.fchmod(temp.fileno(), 0o600)
-                temp.write(token + "\n")
-                temp.flush()
-                os.fsync(temp.fileno())
-                os.replace(temp_path, path)
-            finally:
-                temp_path.unlink(missing_ok=True)
+        with _prepared_token(data_dir, token) as temp_path:
+            os.replace(temp_path, path)
     return token
 
 
