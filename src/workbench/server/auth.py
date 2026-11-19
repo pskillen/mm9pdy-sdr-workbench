@@ -1,9 +1,10 @@
 import hmac
 import re
+from html import escape
 from urllib.parse import quote, quote_from_bytes, urlencode
 
 from starlette.requests import HTTPConnection
-from starlette.responses import JSONResponse, RedirectResponse, Response
+from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from workbench.secret import SecretError, TokenSource, cookie_for
@@ -87,7 +88,13 @@ class AuthMiddleware:
             path = quote_from_bytes(raw_path, safe="/%") if raw_path else quote(request.scope["path"], safe="/")
             query = urlencode([(key, value) for key, value in request.query_params.multi_items() if key != "t"])
             location = f"{request.scope['scheme']}://{host}{path}" + (f"?{query}" if query else "")
-            response = RedirectResponse(location, status_code=303)
+            destination = escape(location)
+            response = HTMLResponse(
+                '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Paired</title>'
+                f'<meta http-equiv="refresh" content="0;url={destination}"></head>'
+                f'<body><a href="{destination}">Paired. Continue</a></body></html>',
+                headers={"Cache-Control": "no-store"},
+            )
             response.set_cookie("wb", cookie, httponly=True, samesite="strict", path="/")
             return response
 

@@ -2,6 +2,7 @@ import io
 import json
 import os
 import re
+from pathlib import Path
 
 from workbench.cli import main
 
@@ -31,11 +32,18 @@ def test_token_and_rotation(tmp_path, capsys, monkeypatch):
     assert after.out != before.out
 
 
-def test_pair_json_uses_live_address(tmp_path, capsys):
+def test_pair_json_uses_live_address(tmp_path, capsys, monkeypatch):
+    pid = os.getpid()
     (tmp_path / "server.json").write_text(
-        json.dumps({"host": "192.168.1.20", "port": 9023, "pid": os.getpid()}),
+        json.dumps({"host": "192.168.1.20", "port": 9023, "pid": pid}),
         encoding="utf-8",
     )
+
+    def read_cmdline(path):
+        assert path == Path(f"/proc/{pid}/cmdline")
+        return b"python\0-m\0workbench\0serve\0"
+
+    monkeypatch.setattr(Path, "read_bytes", read_cmdline)
     assert main(_args(tmp_path, "pair", "--json")) == 0
     captured = capsys.readouterr()
     payload = json.loads(captured.out)
@@ -47,6 +55,25 @@ def test_pair_json_uses_live_address(tmp_path, capsys):
         "url": f"http://192.168.1.20:9023/?t={token}",
     }
     assert captured.err == ""
+
+
+def test_pair_uses_config_when_live_pid_belongs_to_another_service(tmp_path, capsys, monkeypatch):
+    pid = os.getpid()
+    (tmp_path / "config.json").write_text('{"port": 9123}', encoding="utf-8")
+    (tmp_path / "server.json").write_text(
+        json.dumps({"host": "192.168.1.20", "port": 9023, "pid": pid}),
+        encoding="utf-8",
+    )
+
+    def read_cmdline(path):
+        assert path == Path(f"/proc/{pid}/cmdline")
+        return b"python\0other-service.py\0"
+
+    monkeypatch.setattr(Path, "read_bytes", read_cmdline)
+    assert main(_args(tmp_path, "pair", "--no-qr")) == 0
+    captured = capsys.readouterr()
+    assert re.fullmatch(r"http://127\.0\.0\.1:9123/\?t=[0-9a-f]{32}\n", captured.out)
+    assert "server not running: this is the address it will use" in captured.err
 
 
 def test_pair_no_qr_uses_config_when_pid_has_exited(tmp_path, capsys, monkeypatch):

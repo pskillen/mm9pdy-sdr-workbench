@@ -73,6 +73,11 @@ def live_address(data_dir: Path) -> tuple[str, int] | None:
         if type(pid) is not int or pid <= 0:
             return None
         os.kill(pid, 0)
+        argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+        console_script = any(arg.rsplit(b"/", 1)[-1] == b"sdr-workbench" for arg in argv[:2])
+        module = argv[1:3] == [b"-m", b"workbench"]
+        if not (console_script or module):
+            return None
     except (OSError, ValueError, TypeError, KeyError, OverflowError):
         return None
     return host, port

@@ -9,9 +9,10 @@ computer to pair a phone on the LAN. Keep the listener off the internet.
 
 - The CLI and server share a 32-character token stored in the data directory. `sdr-workbench token` prints it for
   headless use, including over SSH.
-- A pairing link carries the token in `?t=`. A valid link sets the `wb` cookie and redirects to the same path
-  with the token removed from the query. The cookie holds an HMAC derived from the token and is issued with
-  `HttpOnly`, `SameSite=Strict` and `Path=/`.
+- A pairing link carries the token in `?t=`. A valid link returns a pairing confirmation page with `Cache-Control: no-store`
+  and sets the `wb` cookie. The page refreshes to the same path without `t` and provides a **Paired. Continue** link
+  to that address. The cookie holds an HMAC derived from the token and is issued with `HttpOnly`, `SameSite=Strict`
+  and `Path=/`.
 - Scripts can send `Authorization: Bearer <token>`. Every device needs authentication, including localhost.
 - Rotation replaces the secret. Existing cookies and Bearer tokens stop working on the next request. Pair again
   with the new link.
@@ -37,8 +38,8 @@ pairing URL and `GET /api/pair.svg` renders its QR code. `POST /api/token/rotate
 - `sdr-workbench pair` prints the URL and terminal QR code. Use `--no-qr` for just the URL on stdout or
   `--json` for the URL, host, port and token. The CLI uses the running server's address if available and
   writes address and LAN status notes to stderr.
-- `sdr-workbench open` opens the loopback pairing URL in the default browser. For a LAN bind, use the link
-  from `sdr-workbench pair`.
+- `sdr-workbench open` opens the running server's loopback pairing URL in the default browser. Start the server
+  first with `sdr-workbench serve`. For a LAN bind, use the link from `sdr-workbench pair`.
 - `sdr-workbench token --rotate` prompts for confirmation. Use `--yes` in a script.
 
 Pass global `--config` and `--data` before the subcommand. The default config is
@@ -84,3 +85,7 @@ test ! -e "$D/server.json"
 ## Known gaps
 
 LAN connections use plain HTTP. Someone able to monitor the Wi-Fi traffic can read the token. HTTPS is planned.
+
+Browsers send the `wb` cookie to every port on the same host, so another local web service could read it.
+
+The test bind can accept an address the host does not own when `ip_nonlocal_bind` is enabled.
