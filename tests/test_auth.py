@@ -1,0 +1,176 @@
+from importlib.util import find_spec
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from fastapi import WebSocket
+from fastapi.testclient import TestClient
+from starlette.testclient import WebSocketDenialResponse
+
+from workbench.config import Config
+from workbench.secret import rotate_token
+from workbench.server.app import create_app
+from workbench.server.auth import SECURITY_HEADERS
+
+# Match Uvicorn's loop on Linux. uvloop uses eventfd for the TestClient portal's
+# thread wakeups, which also works in the socket-restricted build environment.
+_BACKEND_OPTIONS = {"use_uvloop": find_spec("uvloop") is not None}
+
+
+@pytest.fixture
+def client(tmp_path):
+    app = create_app(Config(data_dir=tmp_path))
+
+    @app.websocket("/ws-test")
+    async def socket_route(socket: WebSocket):
+        await socket.accept()
+        await socket.send_text("paired")
+        await socket.close()
+
+    return TestClient(app, base_url="http://127.0.0.1:8766", follow_redirects=False, backend_options=_BACKEND_OPTIONS)
+
+
+@pytest.fixture
+def token(client):
+    return client.app.state.wb.tokens.current()
+
+
+def _bearer(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _pair(client, token):
+    return client.get(f"/api/health?keep=first&t={token}&keep=second")
+
+
+def test_health_requires_token(client, token):
+    response = client.get("/api/health")
+    assert response.status_code == 401
+    assert response.json() == {"error": "Not paired: open the pairing link from `sdr-workbench pair`"}
+    authorized = client.get("/api/health", headers=_bearer(token))
+    assert authorized.status_code == 200
+    assert set(authorized.json()) == {"version", "git_sha"}
+
+
+def test_pairing_cookie_and_redirect(client, token):
+    response = _pair(client, token)
+    assert response.status_code == 303
+    destination = urlsplit(response.headers["Location"])
+    assert destination.path == "/api/health"
+    assert parse_qs(destination.query) == {"keep": ["first", "second"]}
+    cookie = response.headers["Set-Cookie"]
+    assert cookie.startswith("wb=")
+    for attribute in ("HttpOnly", "Path=/", "SameSite=strict"):
+        assert attribute in cookie
+    assert client.get(response.headers["Location"]).status_code == 200
+
+
+def test_pairing_preserves_escaped_path_and_removes_token(client, token):
+    response = client.get(f"/a%2Fb%3Fc%23d?t={token}")
+    assert response.status_code == 303
+    assert response.headers["Location"] == "http://127.0.0.1:8766/a%2Fb%3Fc%23d"
+
+
+def test_wrong_or_duplicate_pairing_token_is_rejected_even_with_valid_bearer(client, token):
+    for query in ("t=wrong", f"t={token}&t={token}"):
+        assert client.get(f"/api/health?{query}", headers=_bearer(token)).status_code == 401
+
+
+@pytest.mark.parametrize("host", ["other.example:8766", "127.0.0.1.example", "localhost:evil"])
+def test_bad_host_is_rejected_before_authentication(client, token, host):
+    assert client.get("/api/health", headers={"Host": host, **_bearer(token)}).status_code == 400
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "LocalHost:8766"])
+def test_loopback_hosts_with_optional_port(client, token, host):
+    assert client.get("/api/health", headers={"Host": host, **_bearer(token)}).status_code == 200
+
+
+def test_named_ipv6_host(tmp_path):
+    app = create_app(Config(bind="fd00::2", port=9000, data_dir=tmp_path))
+    client = TestClient(app, base_url="http://[fd00::2]:9000", backend_options=_BACKEND_OPTIONS)
+    response = client.get("/api/pair", headers=_bearer(app.state.wb.tokens.current()))
+    assert response.status_code == 200
+    assert response.json()["url"].startswith("http://[fd00::2]:9000/")
+
+
+@pytest.mark.parametrize("origin", [None, "http://foreign.example:8766", "http://127.0.0.1:1", "null"])
+def test_cookie_write_requires_matching_origin(client, token, origin):
+    assert _pair(client, token).status_code == 303
+    headers = {"Origin": origin} if origin is not None else {}
+    assert client.post("/api/token/rotate", headers=headers).status_code == 403
+
+
+def test_cookie_rotation_invalidates_old_cookie_and_bearer(client, token):
+    _pair(client, token)
+    assert client.post("/api/token/rotate", headers={"Origin": "http://127.0.0.1:8766"}).status_code == 204
+    assert client.get("/api/health").status_code == 401
+    assert client.get("/api/health", headers=_bearer(token)).status_code == 401
+    new_token = client.app.state.wb.tokens.current()
+    assert client.get("/api/health", headers=_bearer(new_token)).status_code == 200
+
+
+def test_external_rotation_is_seen_next_request(client, token, tmp_path):
+    _pair(client, token)
+    rotate_token(tmp_path)
+    assert client.get("/api/health").status_code == 401
+
+
+def test_bearer_post_needs_no_origin(client, token):
+    assert client.post("/api/token/rotate", headers=_bearer(token)).status_code == 204
+
+
+def test_preflight_denied_even_with_bearer(client, token):
+    response = client.options(
+        "/api/token/rotate",
+        headers={**_bearer(token), "Origin": "http://foreign.example", "Access-Control-Request-Method": "POST"},
+    )
+    assert response.status_code == 403
+    assert "Access-Control-Allow-Origin" not in response.headers
+
+
+def test_security_headers_on_success_and_error_responses(client, token):
+    responses = [
+        client.get("/api/health"),
+        client.get("/api/health", headers={"Host": "example.org"}),
+        _pair(client, token),
+        client.get("/api/health", headers=_bearer(token)),
+        client.get("/missing", headers=_bearer(token)),
+    ]
+    for response in responses:
+        for header, value in SECURITY_HEADERS.items():
+            assert response.headers[header] == value
+
+
+def test_pair_url_and_svg(client, token):
+    assert client.get("/api/pair").status_code == 401
+    assert client.get("/api/pair.svg").status_code == 401
+    pair = client.get("/api/pair", headers=_bearer(token))
+    assert pair.json() == {"url": f"http://127.0.0.1:8766/?t={token}"}
+    svg = client.get("/api/pair.svg", headers=_bearer(token))
+    assert svg.status_code == 200
+    assert svg.headers["Content-Type"] == "image/svg+xml"
+    assert "<svg " in svg.text
+
+
+def test_websocket_checks_token_host_and_cookie_origin(client, token):
+    url = "ws://127.0.0.1:8766/ws-test"
+    for target, headers, status in (
+        (url, {}, 401),
+        (url + f"?t={token}", {}, 401),
+        ("ws://foreign.example/ws-test", _bearer(token), 400),
+    ):
+        with pytest.raises(WebSocketDenialResponse) as denial, client.websocket_connect(target, headers=headers):
+            pytest.fail("upgrade should have been denied")
+        assert denial.value.status_code == status
+        assert denial.value.headers["X-Frame-Options"] == "DENY"
+
+    with client.websocket_connect(url, headers=_bearer(token)) as socket:
+        assert socket.receive_text() == "paired"
+
+    _pair(client, token)
+    with pytest.raises(WebSocketDenialResponse) as denial, client.websocket_connect(url):
+        pytest.fail("upgrade should have been denied")
+    assert denial.value.status_code == 403
+
+    with client.websocket_connect(url, headers={"Origin": "http://127.0.0.1:8766"}) as socket:
+        assert socket.receive_text() == "paired"

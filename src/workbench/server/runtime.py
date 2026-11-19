@@ -1,0 +1,132 @@
+import fcntl
+import json
+import os
+import socket
+from contextlib import contextmanager
+from dataclasses import replace
+from datetime import UTC, datetime
+from ipaddress import IPv4Address, IPv6Address
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from urllib.parse import urlencode
+
+import uvicorn
+
+from workbench.config import Config
+from workbench.secret import TokenSource
+
+
+class Workbench:
+    def __init__(self, cfg: Config, *, demo: bool = False, demo_iq: Path | None = None):
+        self.cfg = cfg
+        self.tokens = TokenSource(cfg.data_dir)
+        self.started = datetime.now(UTC).isoformat()
+        self.demo = demo
+        self.demo_iq = demo_iq
+
+
+class ServerError(ValueError):
+    pass
+
+
+@contextmanager
+def acquire_lock(data_dir: Path):
+    data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(data_dir / "workbench.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "r+", encoding="ascii") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            pid = lock.read(32).strip()
+            detail = f" (pid {pid})" if pid.isdecimal() else ""
+            raise ServerError(f"Another workbench is already running on this data dir{detail}") from None
+        lock.write(f"{os.getpid()}\n")
+        lock.truncate()
+        lock.flush()
+        yield
+
+
+def write_server_json(data_dir: Path, host: str, port: int, *, started: str | None = None) -> None:
+    state = {
+        "host": host,
+        "port": port,
+        "pid": os.getpid(),
+        "started": started if started is not None else datetime.now(UTC).isoformat(),
+    }
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=data_dir, prefix=".server-", delete=False) as temp:
+        path = Path(temp.name)
+        try:
+            json.dump(state, temp)
+            temp.write("\n")
+            temp.flush()
+            os.replace(path, data_dir / "server.json")
+        finally:
+            path.unlink(missing_ok=True)
+
+
+def live_address(data_dir: Path) -> tuple[str, int] | None:
+    try:
+        state = json.loads((data_dir / "server.json").read_text(encoding="utf-8"))
+        host, port, pid = state["host"], state["port"], state["pid"]
+        if not isinstance(host, str) or type(port) is not int or not 0 < port <= 65535:
+            return None
+        if type(pid) is not int or pid <= 0:
+            return None
+        os.kill(pid, 0)
+    except (OSError, ValueError, TypeError, KeyError, OverflowError):
+        return None
+    return host, port
+
+
+def authority_host(host: str) -> str:
+    return f"[{host}]" if ":" in host else host
+
+
+def pairing_url(host: str, port: int, token: str) -> str:
+    return f"http://{authority_host(host)}:{port}/?{urlencode({'t': token})}"
+
+
+class _Server(uvicorn.Server):
+    def __init__(self, config: uvicorn.Config, wb: Workbench):
+        super().__init__(config)
+        self.wb = wb
+
+    async def startup(self, sockets=None) -> None:
+        await super().startup(sockets=sockets)
+        if not self.started:
+            return
+        cfg = self.wb.cfg
+        write_server_json(cfg.data_dir, cfg.bind, cfg.port, started=self.wb.started)
+        print(pairing_url(cfg.bind, cfg.port, self.wb.tokens.current()), flush=True)
+
+    async def shutdown(self, sockets=None) -> None:
+        try:
+            await super().shutdown(sockets=sockets)
+        finally:
+            # Uvicorn can re-raise SIGTERM after shutdown, before run() returns.
+            (self.wb.cfg.data_dir / "server.json").unlink(missing_ok=True)
+
+
+def serve(cfg: Config, address: IPv4Address | IPv6Address, port: int, *, demo: bool, demo_iq: Path | None) -> None:
+    from workbench.server.app import create_app
+
+    family = socket.AF_INET if address.version == 4 else socket.AF_INET6
+    with acquire_lock(cfg.data_dir), socket.socket(family, socket.SOCK_STREAM) as listener:
+        host = str(address)
+        try:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if family == socket.AF_INET6:
+                listener.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+            listener.bind((host, port))
+        except OSError as exc:
+            raise ServerError(f"Could not listen on {authority_host(host)}:{port}: {exc.strerror or exc}") from None
+
+        cfg = replace(cfg, bind=host, port=listener.getsockname()[1])
+        app = create_app(cfg, demo=demo, demo_iq=demo_iq)
+        wb = app.state.wb
+        wb.tokens.current()
+        config = uvicorn.Config(app, host=cfg.bind, port=cfg.port, workers=1, proxy_headers=False, access_log=False)
+        try:
+            _Server(config, wb).run(sockets=[listener])
+        finally:
+            (cfg.data_dir / "server.json").unlink(missing_ok=True)
