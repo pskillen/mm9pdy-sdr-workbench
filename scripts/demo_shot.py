@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
@@ -12,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from urllib.parse import parse_qsl, urlencode, urlsplit
+from urllib.request import Request, urlopen
 
 from playwright.sync_api import Page, Response, expect, sync_playwright
 
@@ -23,13 +25,25 @@ class DemoServer:
     base_url: str
     cli: tuple[str, ...]
 
+    def token(self) -> str:
+        return subprocess.check_output([*self.cli, "token"], text=True, timeout=5).strip()
+
     def pairing_url(self) -> str:
-        token = subprocess.check_output([*self.cli, "token"], text=True, timeout=5).strip()
-        return f"{self.base_url}/?{urlencode({'t': token})}"
+        return f"{self.base_url}/?{urlencode({'t': self.token()})}"
+
+    def start_run(self) -> None:
+        request = Request(
+            f"{self.base_url}/api/runs",
+            data=b'{"label":"Demo free run"}',
+            headers={"Authorization": f"Bearer {self.token()}", "Content-Type": "application/json"},
+        )
+        with urlopen(request, timeout=5) as response:
+            if response.status != 200:
+                raise RuntimeError(f"Could not start demo recording (HTTP {response.status})")
 
 
 @contextmanager
-def start_server() -> Iterator[DemoServer]:
+def start_server(*, demo_fail: str | None = None) -> Iterator[DemoServer]:
     with TemporaryDirectory(prefix="sdr-workbench-demo-") as directory:
         data = Path(directory)
         cli = (
@@ -40,9 +54,13 @@ def start_server() -> Iterator[DemoServer]:
             str(data),
         )
         command = [*cli, "serve", "--demo", "--lan", "127.0.0.1", "--port", "0"]
+        env = os.environ.copy()
+        env.pop("WORKBENCH_DEMO_FAIL", None)
+        if demo_fail:
+            env["WORKBENCH_DEMO_FAIL"] = demo_fail
         with (
             NamedTemporaryFile(mode="w+", encoding="utf-8", dir=data) as stderr,
-            subprocess.Popen(command, cwd=_ROOT, stdout=subprocess.DEVNULL, stderr=stderr) as process,
+            subprocess.Popen(command, cwd=_ROOT, env=env, stdout=subprocess.DEVNULL, stderr=stderr) as process,
         ):
             try:
                 state_path = data / "server.json"
@@ -88,13 +106,24 @@ def open_shell(page: Page, server: DemoServer) -> None:
     expect(page).to_have_url(f"{server.base_url}/")
 
 
-def shell(page: Page) -> None:
-    expect(page.get_by_text("Idle", exact=True)).to_be_visible()
+def idle(page: Page) -> None:
+    expect(page.get_by_text("IDLE", exact=True)).to_be_visible()
     expect(page.get_by_text("Demo", exact=True)).to_be_visible()
     expect(page.get_by_role("region", name="Run", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Start", exact=True)).to_be_enabled()
 
 
-SCENES = {"shell": shell}
+def recording(page: Page) -> None:
+    expect(page.get_by_text("REC", exact=True)).to_be_visible()
+    expect(page.get_by_text("Demo free run", exact=True)).to_be_visible()
+
+
+def dongle_busy(page: Page) -> None:
+    expect(page.get_by_text("NOT RECORDING", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Try again")).to_be_enabled()
+
+
+SCENES = {"shell": idle, "idle": idle, "recording": recording, "dongle-busy": dongle_busy}
 _LAYOUTS = (
     ("desktop-light.png", 1440, 900, "light"),
     ("desktop-dark.png", 1440, 900, "dark"),
@@ -109,7 +138,12 @@ def main() -> None:
     args = parser.parse_args()
 
     args.out.mkdir(parents=True, exist_ok=True)
-    with start_server() as server, sync_playwright() as playwright:
+    busy = args.scene == "dongle-busy"
+    with start_server(demo_fail="busy" if busy else None) as server, sync_playwright() as playwright:
+        if args.scene == "recording" or busy:
+            server.start_run()
+        if args.scene == "recording":
+            time.sleep(3)
         browser = playwright.chromium.launch(channel="chrome")
         try:
             for name, width, height, scheme in _LAYOUTS:

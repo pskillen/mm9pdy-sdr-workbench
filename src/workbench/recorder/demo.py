@@ -1,3 +1,4 @@
+import os
 import time
 from contextlib import nullcontext
 
@@ -34,6 +35,8 @@ def _synthetic(rng, start: int, count: int, rate: int, offset: int) -> bytes:
 
 
 def capture(args, write, stopped):
+    if os.environ.get("WORKBENCH_DEMO_FAIL") == "busy":
+        raise RuntimeError("Dongle busy: another program has it open")
     rng = np.random.default_rng(461)
     with args.demo_iq.open("rb") if args.demo_iq else nullcontext() as file:
         if file is not None:
