@@ -164,7 +164,7 @@ export function FreeRun() {
         <fieldset disabled=${active || pending}>
           <label>Frequency <input type="text" spellcheck="false" required value=${form.frequency}
             onInput=${(event) => edit("frequency", event.currentTarget.value)} /></label>
-          <label>Gain <select value=${form.gain_mode}
+          <label>Gain <select aria-label="Gain" value=${form.gain_mode}
             onChange=${(event) => edit("gain_mode", event.currentTarget.value)}>
             <option value="auto">Auto</option><option value="manual">Manual</option>
           </select></label>
@@ -178,7 +178,7 @@ export function FreeRun() {
           </p>`}
           <label>PPM correction <input type="number" min="-200" max="200" required value=${form.ppm}
             onInput=${(event) => edit("ppm", event.currentTarget.value)} /></label>
-          <label>Sample rate <select value=${form.sample_rate}
+          <label>Sample rate <select aria-label="Sample rate" value=${form.sample_rate}
             onChange=${(event) => edit("sample_rate", Number(event.currentTarget.value))}>
             ${[...new Set([240000, 1024000, defaults.sample_rate])].map((rate) =>
               html`<option key=${rate} value=${rate}>${sampleRate(rate)}</option>`)}
