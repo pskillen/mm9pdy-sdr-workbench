@@ -10,7 +10,7 @@ scripts while keying a radio was impractical. The aim is a bench tool that stand
 narrowband analogue or simple-digital transmitter test: does it transmit, is it on frequency, is the deviation right,
 does the audio come through, does the data burst decode, and is the second key-up the same as the first.
 
-> **Status:** early. The CLI and authenticated browser shell are available. The recorder is planned.
+> **Status:** early. The CLI, authenticated browser and free-run recorder are available.
 
 ## Principles
 
@@ -38,6 +38,13 @@ For phone pairing, start the server with `sdr-workbench serve --lan <address>`, 
 Choose **Pair phone** in the browser header, or run `sdr-workbench pair` in a second terminal.
 See the [browser guide](docs/guide/browser.md) for pairing and device controls.
 
+## What works now
+
+- Start and stop a free run from a desktop or phone. The band shows the capture clock, file size, remaining room,
+  clipping and sample gaps. Each run saves I/Q and capture metadata together.
+- Try the recorder without hardware with `sdr-workbench serve --demo`. The demo source writes synthetic I/Q
+  at the selected sample rate.
+
 ## Planned features
 
 - Channel set-up with presets (frequency, bandwidth, gain, PPM, markers).
@@ -52,6 +59,8 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
 
 - An RTL-SDR dongle (developed against an RTL-SDR Blog V4) and librtlsdr (the `rtl-sdr` package); `rtl_sdr` is used as a
   fallback.
+- On an RTL-SDR Blog V4 with librtlsdr, try manual gain at 28 dB with digital AGC enabled, then watch the clip
+  indicator as you adjust gain for your setup. The `rtl_sdr` fallback has no digital AGC control.
 - A suitable attenuator / dummy load between the radio under test and the dongle. Do not key a handheld into the
   dongle's input directly.
 

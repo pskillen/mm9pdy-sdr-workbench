@@ -1,0 +1,47 @@
+# Run folder
+
+Each run lives under `<data>/runs/<project>/<id>/`. A free-run ID is `YYYYMMDD-HHMMSS-free` in UTC with a
+four-digit hexadecimal suffix when the same second would create a duplicate. The directory and `results/` are
+created before starting the recorder. A start that saves no samples is discarded.
+
+| Entry | Purpose |
+| --- | --- |
+| `run.json` | Schema 1 metadata. Created by the server and updated atomically. |
+| `iq.u8` | Unsigned 8-bit I and Q bytes interleaved in that order, two bytes per sample. Saved files become read-only (0444). |
+| `rec.json` | The recorder child's latest counter snapshot. It may be absent before the first buffer or stale after a crash. |
+| `rtl.log` | Recorder stderr. |
+| `results/` | Directory reserved for analysis. |
+
+## run.json
+
+| Field | Meaning |
+| --- | --- |
+| `schema`, `id`, `project`, `kind` | Schema number (1), directory ID, project ID (`default`) and run kind (`free`). |
+| `state` | `recording`, `stopped`, `interrupted` or `error`. |
+| `started`, `stopped` | ISO 8601 UTC timestamps. `stopped` is null while the run is active. |
+| `label`, `notes` | Optional run label and notes, defaulting to empty strings. |
+| `frequency_hz`, `tune_hz` | Requested channel frequency and actual tuned centre, in hertz. |
+| `dongle` | Requested settings with `gain` in dB or `"auto"`, `digital_agc` as a boolean, `ppm`, `sample_rate` in samples/s and `offset_hz`. |
+| `recorder` | `source` and `warnings` array. Updated after the child exits to reflect any fallback. |
+| `workbench` | `version` and `git_sha` (null when unavailable). |
+| `marks` | Array of `{t, key, label, nonce}` objects. `t` is seconds from the first buffer. `key` may be null. The nonce deduplicates retries. |
+| `error` | Plain-words terminal error or null. |
+| `bytes`, `seconds`, `samples` | Final I/Q file size, duration calculated from file size and sample rate, and count of I/Q pairs. |
+| `expected_samples`, `gaps`, `clip_frac` | Expected sample count and gaps from the last snapshot, and the total clipped byte count divided by the final size. |
+
+A gap entry is `{at_s, missing_samples}`, giving its capture-clock time in seconds and missing I/Q pairs.
+The run's final byte count comes from the file even when the last snapshot predates a crash.
+
+## rec.json
+
+| Field | Meaning |
+| --- | --- |
+| `state`, `source` | Child state (`recording`, `stopped` or `error`) and actual source (`librtlsdr`, `rtl_sdr` or `demo`). |
+| `samples`, `expected_samples` | I/Q pairs received and expected by the monotonic capture clock. |
+| `first_buffer_unix`, `elapsed_s` | Unix seconds at the first buffer (null without samples) and monotonic seconds since that buffer. |
+| `clip_frac_1s`, `clip_samples` | Fraction of bytes clipped in the latest counter window and cumulative count of clipped bytes. |
+| `gaps` | Array of `{at_s, missing_samples}` entries. |
+| `digital_agc`, `error` | Whether the librtlsdr recorder requested digital AGC, and the child's plain-words error or null. |
+
+The authenticated `GET /api/runs/current` combines the active or latest saved run's metadata with a nested
+`rec` snapshot. The snapshot is null until it exists, and the entire response is null when there is no run.
