@@ -1,10 +1,13 @@
 import asyncio
 import json
 from collections import deque
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
+from threading import Lock
 from uuid import uuid4
 
 from anyio import create_task_group
@@ -29,6 +32,8 @@ class _Client:
     since: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     last_seen: str = field(init=False)
     pending: deque[Frame] = field(default_factory=deque)
+    pending_hello: dict | None = None
+    deferred_hello: dict | None = None
     ready: asyncio.Event = field(default_factory=asyncio.Event)
     revoked: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -43,10 +48,15 @@ class _Client:
             await self.ready.wait()
             while self.pending and not self.revoked.is_set():
                 frame = self.pending.popleft()
+                if self.deferred_hello is not None:
+                    self.pending.append(self.deferred_hello)
+                    self.deferred_hello = None
                 if isinstance(frame, bytes):
                     await ws.send_bytes(frame)
                 else:
                     await ws.send_json(frame)
+                    if frame is self.pending_hello:
+                        self.pending_hello = None
             self.ready.clear()
 
 
@@ -59,15 +69,22 @@ class Hub:
         self._seq: dict[str, int] = {}
         self._loop: asyncio.AbstractEventLoop | None = None
         self._flush: asyncio.TimerHandle | None = None
+        self._publish_lock = Lock()
+        self._pending: dict[object, Callable[[], None]] = {}
+        self._pending_binary: deque[object] = deque()
 
     @asynccontextmanager
     async def running(self):
-        self._loop = asyncio.get_running_loop()
+        with self._publish_lock:
+            self._loop = asyncio.get_running_loop()
         maintenance = asyncio.create_task(self._maintain())
         try:
             yield
         finally:
-            self._loop = None
+            with self._publish_lock:
+                self._loop = None
+                self._pending.clear()
+                self._pending_binary.clear()
             if self._flush is not None:
                 self._flush.cancel()
                 self._flush = None
@@ -76,21 +93,40 @@ class Hub:
 
     def publish(self, kind: str, payload: dict) -> None:
         """Queue a JSON event from any thread."""
-        self._schedule(self._broadcast_json, kind, deepcopy(payload))
+        self._schedule(partial(self._broadcast_json, kind, deepcopy(payload)))
 
     def publish_state(self, part: str, value: dict) -> None:
         """Replace a named state part from any thread."""
-        self._schedule(self._set_state, part, deepcopy(value))
+        self._schedule(partial(self._set_state, part, deepcopy(value)), part=part)
 
     def publish_binary(self, data: bytes) -> None:
         """Queue an encoded waterfall frame from any thread."""
-        self._schedule(self._broadcast_binary, bytes(data))
+        self._schedule(partial(self._broadcast_binary, bytes(data)), binary=True)
 
-    def _schedule(self, callback, *args) -> None:
-        loop = self._loop
-        if loop is None:
-            raise RuntimeError("The WebSocket hub is not running")
-        loop.call_soon_threadsafe(callback, *args)
+    def _schedule(self, callback: Callable[[], None], *, part: str | None = None, binary: bool = False) -> None:
+        with self._publish_lock:
+            loop = self._loop
+            if loop is None:
+                raise RuntimeError("The WebSocket hub is not running")
+            needs_drain = not self._pending
+            key = object() if part is None else part
+            if part is not None:
+                # Keep the latest state update in its publication order.
+                self._pending.pop(part, None)
+            if binary:
+                if len(self._pending_binary) == _QUEUE_LIMIT:
+                    del self._pending[self._pending_binary.popleft()]
+                self._pending_binary.append(key)
+            self._pending[key] = callback
+            if needs_drain:
+                loop.call_soon_threadsafe(self._drain_publications)
+
+    def _drain_publications(self) -> None:
+        with self._publish_lock:
+            pending, self._pending = self._pending, {}
+            self._pending_binary.clear()
+        for callback in pending.values():
+            callback()
 
     def _advance(self, kind: str) -> int:
         seq = self._seq.get(kind, 0) + 1
@@ -108,31 +144,47 @@ class Hub:
 
     @staticmethod
     def _drop_oldest_binary(queue: deque[Frame]) -> bool:
-        for frame in queue:
+        for index, frame in enumerate(queue):
             if isinstance(frame, bytes):
-                queue.remove(frame)
+                del queue[index]
                 return True
         return False
 
     def _offer(self, client: _Client, frame: Frame) -> None:
         if client.revoked.is_set():
             return
+        binary = isinstance(frame, bytes)
+        hello = frame if isinstance(frame, dict) and frame["type"] == "hello" else None
+        if hello is not None and client.pending_hello is not None:
+            return
+
         queue = client.pending
-        if len(queue) < _QUEUE_LIMIT:
-            queue.append(frame)
-        else:
-            if not self._drop_oldest_binary(queue):
+        overflow = len(queue) == _QUEUE_LIMIT
+        keep_frame = True
+        if overflow:
+            if self._drop_oldest_binary(queue):
+                if hello is None and client.pending_hello is None:
+                    self._drop_oldest_binary(queue)
+            elif binary:
+                keep_frame = False
+            else:
+                # A JSON-only backlog can fall back to a fresh state snapshot.
                 queue.clear()
-            # Append the snapshot after surviving frames. Keep the new event
-            # too if it adds information beyond the snapshot and room permits.
-            if isinstance(frame, bytes):
-                if len(queue) < _QUEUE_LIMIT - 1 or self._drop_oldest_binary(queue):
-                    queue.append(frame)
-            elif frame["type"] not in ("state", "hello"):
-                if len(queue) == _QUEUE_LIMIT - 1 and not self._drop_oldest_binary(queue):
-                    queue.popleft()
-                queue.append(frame)
-            queue.append(self._hello(client))
+                client.pending_hello = None
+                client.deferred_hello = None
+                keep_frame = frame["type"] != "state"
+
+        if keep_frame:
+            queue.append(frame)
+        if hello is not None:
+            client.pending_hello = hello
+        elif overflow and client.pending_hello is None:
+            client.pending_hello = self._hello(client)
+            if len(queue) < _QUEUE_LIMIT:
+                queue.append(client.pending_hello)
+            else:
+                # Send the snapshot when the sender frees the next slot.
+                client.deferred_hello = client.pending_hello
         client.ready.set()
 
     def _broadcast_json(self, kind: str, payload: dict) -> None:
