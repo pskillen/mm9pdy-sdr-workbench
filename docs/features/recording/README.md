@@ -25,10 +25,10 @@ config. The default tuning offset puts the dongle 50 kHz below the channel. **Au
 automatic tuner gain. Auto clipped 21–27% of I/Q bytes in the profiling captures. The state band shows **CLIP**
 when the last counter window exceeds 1%. A gap is flagged when the cumulative sample shortfall since the first
 buffer, after accounting for previous gaps, exceeds one 32 KiB USB buffer (16,384 I/Q pairs). The band shows
-the total time missing and the time of the latest gap.
+the total time missing, the number of gaps and the time of the latest gap on the capture clock.
 
 The disk cap defaults to 10 GiB across all projects. The recorder stops at the earliest of Stop, the requested
-maximum length, the disk cap and the space available on the filesystem when the run starts, with 2 MB reserved
+maximum length, the disk cap and the space available on the project's runs filesystem when the run starts, with 2 MB reserved
 for overhead. Use the estimate next to **Sample rate** to see how many minutes fit at that rate.
 
 ## Recording errors
@@ -42,6 +42,7 @@ settings available to the browser. **Try again** starts another run with the cur
 | Dongle missing | Check the USB connection and reconnect the dongle. |
 | Recording disk cap reached, not enough free space, or disk full | Make space on the recording disk or adjust `disk_cap_bytes` if the cap is the limit. |
 | The recorder stopped unexpectedly | Check the USB connection and the run's `rtl.log`, then try again. Captured samples are kept. |
+| Could not save the recording status | Check the recording disk and try again. The workbench saves the previous run's status before starting another run. |
 
 Failures before the first sample leave the library without a new run folder.
 

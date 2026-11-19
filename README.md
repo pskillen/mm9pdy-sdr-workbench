@@ -41,7 +41,7 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
 ## What works now
 
 - Start and stop a free run from a desktop or phone. The band shows the capture clock, file size, remaining room,
-  clipping and sample gaps. Each run saves I/Q and capture metadata together.
+  clipping and a summary of sample gaps. Each run saves I/Q and capture metadata together.
 - Try the recorder without hardware with `sdr-workbench serve --demo`. The demo source writes synthetic I/Q
   at the selected sample rate.
 

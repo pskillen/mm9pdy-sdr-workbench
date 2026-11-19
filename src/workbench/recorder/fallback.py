@@ -1,6 +1,7 @@
 import os
 import select
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -37,8 +38,6 @@ def build_argv(tune_hz: int, sample_rate: int, gain_db: float | str, ppm: int, s
 
 def classify_rtl(stderr: str, *, user_stop: bool, nbytes: int, returncode: int | None, elapsed: float, max_s: float):
     """Translate the receiver's diagnostics while leaving the raw output in the log."""
-    if user_stop:
-        return None
     low = (stderr or "").lower()
     if any(text in low for text in ("usb_claim", "device busy", "resource busy", "access denied")):
         return "Dongle busy: another program has it open"
@@ -46,6 +45,10 @@ def classify_rtl(stderr: str, *, user_stop: bool, nbytes: int, returncode: int |
         return "Dongle missing"
     if "no space" in low or "disk full" in low:
         return "Disk full"
+    if any(text in low for text in ("library error", "read failed", "short write")):
+        return "rtl_sdr exited early"
+    if user_stop and returncode in (0, None, -signal.SIGTERM):
+        return None
     if returncode not in (0, None) and (nbytes < max(1000, int(elapsed * 1000)) or elapsed + 1 < max_s):
         return "rtl_sdr exited early"
     if returncode in (0, None) and elapsed + 1 < max_s and nbytes < 1000:
@@ -64,8 +67,8 @@ def capture(args, write, stopped) -> None:
         except FileNotFoundError:
             raise RuntimeError("rtl_sdr is missing. Install the RTL-SDR tools.") from None
 
-        try:
-            with child.stdout:
+        with child.stdout:
+            try:
                 pending = b""
                 while not stopped():
                     if not select.select([child.stdout], [], [], 0.1)[0]:
@@ -79,35 +82,34 @@ def capture(args, write, stopped) -> None:
                     if unlimited and nbytes == args.max_samples * 2:
                         break
                     pending = data[end:]
-            reached_limit = unlimited and nbytes == args.max_samples * 2
-            if not stopped() and not reached_limit:
-                child.wait()
-        finally:
-            if child.poll() is None:
-                child.terminate()
-                try:
-                    child.wait(timeout=1)
-                except subprocess.TimeoutExpired:
-                    child.kill()
+                reached_limit = unlimited and nbytes == args.max_samples * 2
+                if not stopped() and not reached_limit:
                     child.wait()
-            log.seek(0)
-            diagnostics = log.read(65536).decode("utf-8", errors="replace")
-            log.seek(0)
-            shutil.copyfileobj(log, sys.stderr.buffer)
-            sys.stderr.buffer.flush()
+            finally:
+                if child.poll() is None:
+                    child.terminate()
+                    try:
+                        child.wait(timeout=1)
+                    except subprocess.TimeoutExpired:
+                        child.kill()
+                        child.wait()
+                log.seek(0)
+                diagnostics = log.read(65536).decode("utf-8", errors="replace")
+                log.seek(0)
+                shutil.copyfileobj(log, sys.stderr.buffer)
+                sys.stderr.buffer.flush()
 
-    if reached_limit:
-        return
     rc = child.returncode
+    cancelled = (stopped() or reached_limit) and rc in (0, -signal.SIGTERM)
     error = classify_rtl(
         diagnostics,
-        user_stop=stopped(),
+        user_stop=cancelled,
         nbytes=nbytes,
         returncode=rc,
         elapsed=time.monotonic() - started,
         max_s=args.max_samples / args.rate,
     )
-    if not stopped() and not error and (rc != 0 or nbytes < args.max_samples * 2):
+    if not cancelled and not error and (rc != 0 or nbytes < args.max_samples * 2):
         error = "rtl_sdr exited early" if nbytes else "rtl_sdr wrote nothing"
     if error:
         raise RuntimeError(error)

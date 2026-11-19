@@ -1,3 +1,8 @@
+import os
+import signal
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -56,3 +61,65 @@ def test_run_lifecycle(tmp_path):
     assert iq.stat().st_mode & 0o777 == 0o444
     store.recover()
     assert store.read(first) == record
+
+
+def _demo_recorder(output):
+    return [
+        sys.executable,
+        "-I",
+        "-m",
+        "workbench.recorder",
+        "--source",
+        "demo",
+        "--freq",
+        "433350000",
+        "--rate",
+        "240000",
+        "--gain",
+        "auto",
+        "--ppm",
+        "0",
+        "--dagc",
+        "off",
+        "--max-samples",
+        "14400000",
+        str(output),
+    ]
+
+
+@pytest.mark.parametrize("matches", [True, False])
+def test_recover_only_kills_a_recorder_for_that_run(tmp_path, matches):
+    store = RunStore(tmp_path, 10000000)
+    ref = store.create("default", "free", {"dongle": {"sample_rate": 240000}})
+    iq = ref.dir / "iq.u8"
+    output = iq if matches else tmp_path / "iq.u8"
+    with subprocess.Popen(_demo_recorder(output), start_new_session=True) as child:
+        try:
+            deadline = time.monotonic() + 5
+            while not output.with_name("rec.json").exists():
+                assert child.poll() is None and time.monotonic() < deadline
+                time.sleep(0.025)
+            store.update(ref, recorder={"pid": child.pid, "pgid": child.pid})
+            if matches:
+                # Suspend the simulated receiver so recovery has to escalate past TERM.
+                os.kill(child.pid, signal.SIGSTOP)
+            store.recover()
+            assert store.read(ref)["state"] == "interrupted"
+            if matches:
+                assert child.wait(timeout=2) == -signal.SIGKILL
+                assert iq.stat().st_mode & 0o777 == 0o444
+                assert store.read(ref)["bytes"] == iq.stat().st_size > 0
+            else:
+                assert child.poll() is None
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=2)
+
+
+def test_recorder_does_not_open_iq_if_start_pipe_closes(tmp_path):
+    output = tmp_path / "iq.u8"
+    argv = [*_demo_recorder(output), "--wait-for-start"]
+    subprocess.run(argv, input=b"", check=True, timeout=5)
+    assert not output.exists()
+    assert not output.with_name("rec.json").exists()
