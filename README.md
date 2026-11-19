@@ -10,15 +10,31 @@ scripts while keying a radio was impractical. The aim is a bench tool that stand
 narrowband analogue or simple-digital transmitter test: does it transmit, is it on frequency, is the deviation right,
 does the audio come through, does the data burst decode, and is the second key-up the same as the first.
 
-> **Status:** early. Design in progress; no code yet.
+> **Status:** early. The CLI and authenticated server are available. The browser interface and recorder are planned.
 
 ## Principles
 
-- **Receive only.** Nothing in the workbench transmits or can be made to.
-- **Your machine, your LAN.** Served from your own computer, reachable from your phone on the local network. Never
-  exposed to the internet; no accounts, no cloud.
+- **Receive only.** The workbench only listens: it records from an RTL-SDR dongle, which cannot transmit, and has no
+  way to key a radio itself. A project can give it a list of commands to run during a test, for example to send
+  traffic through a hotspot; those commands may make other equipment transmit, and the project that lists them is
+  responsible for what they do.
+- **Your machine, your LAN.** The workbench runs on your computer and can serve your phone on the local network.
+  Every device needs a pairing token, including the computer running the server. Access stays on your local
+  network, with no accounts or cloud service.
 - **One capture at a time.** The dongle is a single shared device.
 - **Results stay put.** Live updates never disturb a clip you are playing or a section you have open.
+
+## Quick start
+
+```bash
+uv venv --python 3.14 .venv && uv pip install --python .venv/bin/python -e .
+source .venv/bin/activate
+sdr-workbench serve
+```
+
+For phone pairing, start the server with `sdr-workbench serve --lan <address>`, using your computer's LAN IP address.
+In a second terminal with the venv active, run `sdr-workbench pair` to get the link and QR code. See the
+[LAN access guide](docs/features/lan-access/README.md) for setup and verification.
 
 ## Planned features
 
@@ -33,7 +49,8 @@ does the audio come through, does the data burst decode, and is the second key-u
 
 ## Hardware
 
-- An RTL-SDR dongle (developed against an RTL-SDR Blog V4) and `rtl_sdr` on the path.
+- An RTL-SDR dongle (developed against an RTL-SDR Blog V4) and librtlsdr (the `rtl-sdr` package); `rtl_sdr` is used as a
+  fallback.
 - A suitable attenuator / dummy load between the radio under test and the dongle. Do not key a handheld into the
   dongle's input directly.
 
