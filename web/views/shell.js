@@ -1,0 +1,172 @@
+import htm from "htm";
+import { h } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { browserId, conn, presence, serverState } from "../state.js";
+
+const html = htm.bind(h);
+
+function Navigation({ tabs, active, phone }) {
+  return html`<nav class=${phone ? "phone-tabs" : "desktop-tabs"} aria-label="Views">
+    ${tabs.map(([key, name]) => html`<a key=${key} href=${"#/" + key}
+      aria-current=${key === active ? "page" : undefined}>${name}</a>`)}
+  </nav>`;
+}
+
+function Presence({ phone }) {
+  const status = conn.value;
+  const peers = presence.value.filter(({ id }) => id !== browserId.value);
+  const [now, setNow] = useState(Date.now);
+  const showPeers = !phone && status === "open" && peers.length > 0;
+
+  useEffect(() => {
+    if (!showPeers) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [showPeers]);
+
+  const labels = {
+    connecting: "Connecting…",
+    open: "Connected: this browser",
+    closed: "Connection lost",
+    "signed-out": "Signed out: pair again",
+  };
+
+  return html`<div class="presence">
+    <span class="connection" role="status"><span class=${"dot " + status}></span>${
+      phone && status === "open"
+        ? html`<span>Connected<span class="connection-detail">: this browser</span></span>`
+        : labels[status]
+    }</span>
+    ${showPeers && html`<ul aria-label="Other connected browsers">
+      ${peers.map(({ id, label, last_seen }) => {
+        const seconds = Math.max(0, Math.floor((now - Date.parse(last_seen)) / 1000));
+        return html`<li key=${id}>${label}, ${seconds} s ago</li>`;
+      })}
+    </ul>`}
+  </div>`;
+}
+
+function PairDialog({ dialog }) {
+  const [data, setData] = useState(null);
+
+  async function loadPairing() {
+    setData(null);
+    dialog.current.showModal();
+    try {
+      const response = await fetch("/api/pair", { cache: "no-store" });
+      if (!response.ok) throw new Error();
+      const { url } = await response.json();
+      const local = ["127.0.0.1", "[::1]", "localhost"].includes(new URL(url).hostname);
+      setData({ url, local });
+    } catch {
+      setData({ error: "Could not load the pairing link. Close this window and try again." });
+    }
+  }
+
+  return html`
+    <button type="button" onClick=${loadPairing}>Pair phone</button>
+    <dialog ref=${dialog} aria-labelledby="pair-title" onClose=${() => setData(null)}>
+      <h2 id="pair-title">Pair phone</h2>
+      ${data?.url ? html`
+        <p>${data.local
+          ? "Start the workbench with --lan and your computer’s local IP address to pair a phone."
+          : "On the same Wi-Fi, scan this code with your phone’s camera."}</p>
+        <img class="pair-code" src="/api/pair.svg" alt="Pairing QR code" />
+        <a class="pair-url" href=${data.url} rel="noreferrer">${data.url}</a>
+      ` : html`<p role="status">${data?.error ?? "Loading pairing link…"}</p>`}
+      <form method="dialog"><button>Close</button></form>
+    </dialog>
+  `;
+}
+
+function Header({ navigation, phone }) {
+  const status = conn.value;
+  const server = serverState.value.server?.value;
+  const projectName = "Default project";
+  const signedOut = status === "signed-out";
+  const [error, setError] = useState("");
+  const [rotating, setRotating] = useState(false);
+  const menu = useRef(null);
+  const pair = useRef(null);
+  const forget = useRef(null);
+
+  useEffect(() => {
+    if (status === "signed-out") {
+      pair.current?.close();
+      forget.current?.close();
+      setError("");
+    }
+  }, [status]);
+
+  async function rotate() {
+    setRotating(true);
+    setError("");
+    try {
+      const response = await fetch("/api/token/rotate", { method: "POST" });
+      if (!response.ok) throw new Error();
+      forget.current.close();
+      conn.value = "signed-out";
+    } catch {
+      setError("Could not forget paired devices. Try again.");
+    } finally {
+      setRotating(false);
+    }
+  }
+
+  function confirmRotation() {
+    menu.current.open = false;
+    setError("");
+    forget.current.showModal();
+  }
+
+  return html`<header class="app-header">
+    <div class="brand">SDR WORKBENCH${!phone && html`<small>MM9PDY${server?.version ? " · v" + server.version : ""}</small>`}</div>
+    ${!phone && html`<div class="project-name">${projectName}</div>`}
+    ${navigation}
+    <${Presence} phone=${phone} />
+    ${server?.demo && html`<span class="demo">Demo</span>`}
+    ${(phone || !signedOut) && html`<div class="header-actions">
+      ${!phone && html`<${PairDialog} dialog=${pair} />`}
+      <details ref=${menu} class="device-menu">
+        <summary aria-label="Device options">⋯</summary>
+        <div class="options">
+          ${phone && html`<p class="menu-project">${projectName}</p>`}
+          ${!signedOut && html`<button type="button" onClick=${confirmRotation}>Forget all devices</button>`}
+        </div>
+      </details>
+    </div>`}
+    <dialog ref=${forget} aria-labelledby="forget-title">
+      <h2 id="forget-title">Forget all devices</h2>
+      <p>Every paired browser, including this one, will need a new pairing link.</p>
+      ${error && html`<p role="alert">${error}</p>`}
+      <div class="dialog-actions">
+        <form method="dialog"><button disabled=${rotating}>Cancel</button></form>
+        <button class="danger" type="button" onClick=${rotate} disabled=${rotating}>Forget all devices</button>
+      </div>
+    </dialog>
+  </header>`;
+}
+
+export function Panel({ title }) {
+  return html`<section class="panel" aria-label=${title}><h2>${title}</h2></section>`;
+}
+
+export function Bench({ route, phone }) {
+  return html`<div class="bench-grid">
+    ${(!phone || route === "bench") && html`<${Panel} title="Run" />`}
+    ${(!phone || route === "live") && html`<${Panel} title="Live" />`}
+    ${(!phone || route === "results") && html`<${Panel} title="Results" /><${Panel} title="Inspector" />`}
+  </div>`;
+}
+
+export function Shell({ tabs, active, phone, children }) {
+  const navigation = html`<${Navigation} tabs=${tabs} active=${active} phone=${phone} />`;
+  return html`
+    <${Header} navigation=${!phone && navigation} phone=${phone} />
+    <main>
+      <div class="band band-idle"><strong>Idle</strong></div>
+      ${children}
+    </main>
+    ${phone && navigation}
+  `;
+}
