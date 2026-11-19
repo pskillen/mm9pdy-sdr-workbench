@@ -1,0 +1,28 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "sdr-workbench"
+version = "0.1.0.dev0"
+requires-python = ">=3.12"
+dependencies = ["fastapi", "uvicorn[standard]", "numpy", "scipy", "segno"]
+
+[project.optional-dependencies]
+dev = ["pytest", "httpx", "ruff"]
+
+[project.scripts]
+sdr-workbench = "workbench.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/workbench"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.pytest.ini_options]
+markers = [
+    "e2e: end-to-end checks that need a live server or browser",
+    "hardware: checks that need an RTL-SDR dongle",
+]
