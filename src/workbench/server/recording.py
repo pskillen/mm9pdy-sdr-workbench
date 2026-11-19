@@ -1,11 +1,11 @@
 import json
 import os
-import shutil
 import signal
 import subprocess
 import sys
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock, Thread
 from typing import Annotated, Literal
@@ -23,6 +23,7 @@ _FALLBACK = "librtlsdr could not be loaded. Using rtl_sdr."
 _NO_DIGITAL_AGC = "rtl_sdr does not support digital AGC."
 _BUSY = "One run at a time: stop the current run first"
 _NO_RUN = "Nothing is recording"
+_SAVE_FAILED = "Could not save the recording status. Check the recording disk and try again."
 _PROJECT_PATH = Path(__file__).resolve().parents[1] / "builtin/projects/default/project.json"
 
 
@@ -66,7 +67,7 @@ class RecordingError(ValueError):
 @dataclass
 class _Active:
     ref: RunRef
-    process: subprocess.Popen
+    process: subprocess.Popen | None
     source: str
     gain: float | str
     rate: int
@@ -74,6 +75,16 @@ class _Active:
     max_samples: int
     stop_at: float | None = None
     watcher: Thread | None = None
+
+
+@dataclass
+class _PendingFinish:
+    active: _Active
+    returncode: int
+    stopped: str
+    error: str | None
+    rec: dict
+    changes: dict | None = None
 
 
 class RecordingController:
@@ -87,6 +98,7 @@ class RecordingController:
         self._lock = RLock()
         self._active: _Active | None = None
         self._last: RunRef | None = None
+        self._pending_finish: _PendingFinish | None = None
 
     def startup(self) -> None:
         self.store.root.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -100,6 +112,8 @@ class RecordingController:
     def shutdown(self) -> None:
         with self._lock:
             if not self._active:
+                if self._pending_finish is not None:
+                    self._save_finish()
                 return
             watcher = self._request_stop(self._active)
         watcher.join()
@@ -115,11 +129,19 @@ class RecordingController:
             "offset_hz": dongle.offset_hz,
         }
 
-    def _disk(self) -> dict:
+    def _disk(self, *, for_start=False) -> dict:
+        project_dir = self.store.project_dir(self.project["id"])
+        used = sum(usage_by_project(self.store.root).values())
+        cap = self.cfg.disk_cap_bytes
+        if for_start:
+            ensure_room(OVERHEAD_BYTES + 2, cap=cap, used=used)
+            project_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = next(path for path in (project_dir, self.store.root, self.store.root.parent) if path.is_dir())
+        space = os.statvfs(path)
         return {
-            "used": sum(usage_by_project(self.store.root).values()),
-            "cap": self.cfg.disk_cap_bytes,
-            "free": shutil.disk_usage(self.store.root.parent).free,
+            "used": used,
+            "cap": cap,
+            "free": space.f_bavail * space.f_frsize,
         }
 
     def _publish(self, state: str, *, active=None, rec=None, error=None, discarded=False) -> None:
@@ -153,6 +175,7 @@ class RecordingController:
                 "clip_frac_1s": rec.get("clip_frac_1s", 0),
                 "gapless": {
                     "ok": not gaps,
+                    "count": len(gaps),
                     "missing_s": sum(gap["missing_samples"] for gap in gaps) / rate,
                     "at_s": gaps[-1]["at_s"] if gaps else None,
                 },
@@ -181,6 +204,8 @@ class RecordingController:
         with self._lock:
             if self._active is not None:
                 raise RecordingError(_BUSY)
+            if self._pending_finish is not None and not self._save_finish():
+                raise RecordingError(_SAVE_FAILED)
             defaults = self.defaults()
             settings = RunRequest.model_validate(
                 {
@@ -204,12 +229,14 @@ class RecordingController:
                 gain = "auto"
                 warnings.append(_GAIN_ZERO)
 
-            disk = self._disk()
             try:
+                disk = self._disk(for_start=True)
                 ensure_room(OVERHEAD_BYTES + 2, cap=disk["cap"], used=disk["used"], free_bytes=disk["free"])
             except DiskCapError as exc:
                 self._publish("error", error=str(exc))
                 raise
+            except OSError:
+                raise RecordingError("Could not check free space on the recording disk") from None
             room = min(disk["cap"] - disk["used"], disk["free"]) - OVERHEAD_BYTES
             max_samples = min(settings.max_s * rate, room // 2)
             recorder_warnings = [*warnings, _NO_DIGITAL_AGC] if self.source == "rtl_sdr" else warnings
@@ -250,24 +277,39 @@ class RecordingController:
                 "on" if settings.digital_agc else "off",
                 "--max-samples",
                 str(max_samples),
+                "--wait-for-start",
             ]
             if self.source == "demo":
                 argv.extend(["--offset", str(offset)])
                 if self.demo_iq is not None:
                     argv.extend(["--demo-iq", str(self.demo_iq)])
             argv.append(str(self.store.path(ref, "iq.u8")))
+            process = None
             try:
                 with self.store.path(ref, "rtl.log").open("xb") as log:
                     process = subprocess.Popen(
                         argv,
                         start_new_session=True,
-                        stdin=subprocess.DEVNULL,
+                        stdin=subprocess.PIPE,
                         stderr=log,
                     )
+                with process.stdin:
+                    self.store.update(
+                        ref,
+                        recorder={
+                            "source": self.source,
+                            "warnings": recorder_warnings,
+                            "pid": process.pid,
+                            "pgid": process.pid,
+                        },
+                    )
+                    process.stdin.write(b"\x01")
             except OSError:
-                self.store.discard(ref)
+                if process is not None:
+                    process.kill()
+                    process.wait()
                 error = "Could not start the recorder"
-                self._publish("error", error=error)
+                self.on_exit(_Active(ref, process, self.source, gain, rate, warnings, max_samples), 1, error=error)
                 raise RecordingError(error) from None
 
             active = _Active(ref, process, self.source, gain, rate, warnings, max_samples)
@@ -294,15 +336,21 @@ class RecordingController:
     def stop(self) -> None:
         with self._lock:
             if self._active is None:
-                raise RecordingError(_NO_RUN)
+                if self._pending_finish is None:
+                    raise RecordingError(_NO_RUN)
+                if self._save_finish():
+                    return
+                raise RecordingError(_SAVE_FAILED)
             watcher = self._request_stop(self._active)
         watcher.join()
 
     def _watch(self, active: _Active) -> None:
+        error = None
         try:
             while True:
                 try:
                     rc = active.process.wait(timeout=1)
+                    break
                 except subprocess.TimeoutExpired:
                     with self._lock:
                         rec = self._read_rec(active.ref)
@@ -313,63 +361,86 @@ class RecordingController:
                         else:
                             state = "recording" if rec and rec["first_buffer_unix"] is not None else "starting"
                         self._publish(state, active=active, rec=rec)
-                else:
-                    with self._lock:
-                        if rc != 0:
-                            self._signal(active, signal.SIGKILL)
-                        try:
-                            self.on_exit(active, rc)
-                        finally:
-                            self._active = None
-                    return
         except (OSError, ValueError):
-            with self._lock:
-                if self._active is active:
+            self._signal(active, signal.SIGKILL)
+            rc = active.process.wait()
+            error = "Could not read the recording status"
+
+        with self._lock:
+            try:
+                if rc != 0:
                     self._signal(active, signal.SIGKILL)
-                    active.process.wait()
-                    self._active = None
-                self._last = active.ref
-                self._publish("error", error="Could not save the recording status")
+                self.on_exit(active, rc, error=error)
+            finally:
+                self._active = None
 
-    def on_exit(self, active: _Active, returncode: int) -> None:
+    def on_exit(self, active: _Active, returncode: int, *, error=None) -> None:
+        try:
+            rec = self._read_rec(active.ref) or {}
+        except (OSError, ValueError):
+            rec = {}
+            error = error or "Could not read the recording counters"
+        self._pending_finish = _PendingFinish(
+            active, returncode, datetime.now(UTC).isoformat(), error or rec.get("error"), rec
+        )
+        self._save_finish()
+
+    def _save_finish(self) -> bool:
+        pending = self._pending_finish
+        active, rec = pending.active, pending.rec
         ref = active.ref
-        rec = self._read_rec(ref) or {}
-        iq = self.store.path(ref, "iq.u8")
-        nbytes = iq.stat().st_size if iq.is_file() else 0
-        error = rec.get("error")
-        if not error and returncode != 0:
-            if returncode == -signal.SIGTERM and active.stop_at is not None and nbytes == 0:
-                error = None
-            elif returncode == -signal.SIGKILL and active.stop_at is not None:
-                error = "The recorder could not stop cleanly"
+        try:
+            if pending.changes is None:
+                iq = self.store.path(ref, "iq.u8")
+                nbytes = iq.stat().st_size if iq.is_file() else 0
+                if not pending.error and pending.returncode != 0:
+                    if pending.returncode == -signal.SIGKILL and active.stop_at is not None:
+                        pending.error = "The recorder could not stop cleanly"
+                    elif pending.returncode != -signal.SIGTERM or active.stop_at is None or nbytes:
+                        pending.error = "The recorder stopped unexpectedly"
+                source, warnings = self._recorder_details(active, rec)
+                recorder = {"source": source, "warnings": warnings}
+                if active.process is not None:
+                    recorder.update(pid=active.process.pid, pgid=active.process.pid)
+                pending.changes = {
+                    "state": "error" if pending.error else "stopped",
+                    "error": pending.error,
+                    "stopped": pending.stopped,
+                    "bytes": nbytes,
+                    "recorder": recorder,
+                    "seconds": nbytes // 2 / active.rate,
+                    "samples": nbytes // 2,
+                    "expected_samples": rec.get("expected_samples", 0),
+                    "gaps": rec.get("gaps", []),
+                    "clip_frac": rec.get("clip_samples", 0) / nbytes if nbytes else 0,
+                }
+            discarded = pending.changes["bytes"] == 0
+            if discarded:
+                self.store.discard(ref)
             else:
-                error = "The recorder stopped unexpectedly"
-        if nbytes == 0:
-            self.store.discard(ref)
-            if error:
-                self._publish("error", active=active, rec=rec, error=error, discarded=True)
-            else:
-                self._publish("idle")
-            return
+                self.store.finish(ref, pending.error, pending.changes["bytes"], details=pending.changes)
+        except (OSError, ValueError):
+            self._publish("error", active=active, rec=rec, error=_SAVE_FAILED)
+            return False
 
-        source, warnings = self._recorder_details(active, rec)
-        self.store.update(
-            ref,
-            recorder={"source": source, "warnings": warnings},
-            seconds=nbytes // 2 / active.rate,
-            samples=nbytes // 2,
-            expected_samples=rec.get("expected_samples", 0),
-            gaps=rec.get("gaps", []),
-            clip_frac=rec.get("clip_samples", 0) / nbytes,
-        )
-        self.store.finish(ref, error, nbytes)
-        self._last = ref
+        self._pending_finish = None
+        if not discarded:
+            self._last = ref
+        error = pending.error
         self._publish(
-            "error" if error else "idle", active=active if error else None, rec=rec if error else None, error=error
+            "error" if error else "idle",
+            active=active if error else None,
+            rec=rec if error else None,
+            error=error,
+            discarded=discarded,
         )
+        return True
 
     def current(self) -> dict | None:
         with self._lock:
+            if self._pending_finish is not None:
+                pending = self._pending_finish
+                return {**self.store.read(pending.active.ref), **(pending.changes or {}), "rec": pending.rec}
             ref = self._active.ref if self._active else self._last
             if ref is None:
                 return None

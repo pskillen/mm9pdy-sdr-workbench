@@ -2,10 +2,11 @@ import json
 import os
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
-from workbench.recorder.fallback import build_argv, classify_rtl
+from workbench.recorder.fallback import build_argv, capture, classify_rtl
 
 
 def test_argv_is_fixed_and_auto_is_zero():
@@ -97,3 +98,33 @@ def test_fallback_copies_stdout_and_keeps_stderr(tmp_path, monkeypatch):
     assert rec["source"] == "rtl_sdr"
     assert rec["digital_agc"] is False
     assert rec["state"] == "stopped"
+
+
+@pytest.mark.parametrize(("exit_code", "diagnostics"), [(1, ""), (0, "Library error -1, exiting...")])
+def test_stop_after_fallback_failure_keeps_the_error(tmp_path, monkeypatch, exit_code, diagnostics):
+    fake = tmp_path / "rtl_sdr"
+    fake.write_text(
+        f"#!{sys.executable}\nimport os\nos.write(1, b'0123')\nos.write(2, {diagnostics.encode()!r})\n"
+        f"raise SystemExit({exit_code})\n"
+    )
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    processes = []
+    popen = subprocess.Popen
+
+    def launch(*args, **kwargs):
+        child = popen(*args, **kwargs)
+        processes.append(child)
+        return child
+
+    monkeypatch.setattr("workbench.recorder.fallback.subprocess.Popen", launch)
+    args = SimpleNamespace(freq=433350000, rate=240000, gain="auto", ppm=0, max_samples=2400000)
+    output = bytearray()
+
+    def write(data):
+        output.extend(data)
+        return len(data)
+
+    with pytest.raises(RuntimeError, match="rtl_sdr exited early"):
+        capture(args, write, lambda: processes[0].returncode is not None)
+    assert output == b"0123"

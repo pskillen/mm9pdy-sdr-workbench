@@ -19,11 +19,14 @@ current project.
 3. Set the PPM correction, sample rate and maximum length in seconds. The estimate below the sample rate shows
    how much time will fit on disk at that rate. Add a label if you want the band to show a name for the run.
 4. Choose **Start**. The band shows **LISTENING**, **REC** and the capture clock as samples arrive. **CLIP**
-   appears when more than 1% of I/Q bytes clip in the latest counter window. The band also reports sample gaps.
+   appears when more than 1% of I/Q bytes clip in the latest counter window. When the recorder detects gaps,
+   the band shows the total missing time, how many gaps it detected and when the latest gap appeared on the capture clock.
 5. Choose **Stop** in the band. The controls return to **IDLE**. **STOPPED** accompanies the saved totals.
 
 If the band turns red and says **NOT RECORDING**, read the Run card for the cause and steps to try.
 **Try again** uses the settings already entered. Choose **Edit settings** to change them before retrying.
+If the workbench could not save the recording status, check the recording disk. **Try again** saves the previous
+run's status before starting a new run.
 Use `sdr-workbench serve --demo` to try the controls with synthetic samples.
 
 ## Pair a phone

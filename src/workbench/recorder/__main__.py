@@ -20,6 +20,7 @@ def _arguments():
     parser.add_argument("--max-samples", type=int, required=True)
     parser.add_argument("--demo-iq", type=Path)
     parser.add_argument("--offset", type=int, default=50000)
+    parser.add_argument("--wait-for-start", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     if args.rate <= 0 or args.max_samples <= 0:
@@ -37,6 +38,10 @@ def main():
 
     signal.signal(signal.SIGTERM, terminate)
     signal.signal(signal.SIGINT, terminate)
+
+    # EOF means the server died before it could save our process identity.
+    if args.wait_for_start and (sys.stdin.buffer.read(1) != b"\x01" or stop):
+        return 0
 
     counters = Counters(args.rate)
     meta_path = args.output.with_name("rec.json")

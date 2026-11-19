@@ -12,26 +12,35 @@ python -I -m workbench.recorder --source demo --freq 433350000 --rate 240000 --g
 --ppm 0 --dagc off --max-samples 240000 --offset 50000 <run-dir>/iq.u8
 ```
 
-The controller passes `--demo-iq <file>` when the server was started with that option. The child writes its
+The controller passes `--demo-iq <file>` when the server was started with that option. It uses an internal
+`--wait-for-start` flag so the child waits to open the IQ file until the controller has saved its process
+and process group IDs in `run.json`. If the start pipe closes before that signal, the child exits. The child writes its
 diagnostics to `rtl.log` through stderr. The default librtlsdr path skips the first two buffers while the tuner
 settles and selects the nearest supported tuner setting for manual gain. When the library cannot load, the child
 runs `rtl_sdr` with a fixed argument vector and reads its stdout in the same buffer format.
 
 The child writes I/Q bytes to `iq.u8` and atomically replaces `rec.json` on the first buffer, about once per
 second and on exit. The first buffer's Unix timestamp anchors marker times. The monotonic elapsed clock drives
-the expected sample count and the gap check. The expected count is the sample rate multiplied by elapsed time,
-rounded down. The gap threshold is strictly greater than one buffer after previously counted losses are
-subtracted. Clipping counts individual bytes at 0 or 255.
+the expected sample count and the gap check. The expected count includes the first buffer's samples plus the
+sample rate multiplied by elapsed time, rounded to the nearest sample. The gap threshold is strictly greater
+than one buffer after previously counted losses are subtracted. Clipping counts individual bytes at 0 or 255.
 
 The watcher reads `rec.json` about once per second and publishes the revisioned `recording`, `recorder` and
 `error` parts. `recording` carries the run reference, clock, byte count, disk usage and remaining time.
-`recorder` carries the source, gain, warnings, per-second clip fraction and gap summary. The browser reads run
+`recorder` carries the source, gain, warnings, per-second clip fraction and gap summary. Its `gapless` object
+includes `ok`, cumulative `missing_s`, the latest gap's `at_s` and the gap `count`. The browser reads run
 metadata from `GET /api/runs/current` and initial inputs from `GET /api/dongle/defaults`.
 
 Stop sends SIGTERM to the recorder's process group. If it is still running after five seconds, the watcher sends
-SIGKILL. `RecordingController.on_exit` reads the final counters if available, records the actual IQ file size
-and final run state, and makes a saved IQ file read-only. A killed child leaves its last snapshot intact. Runs
-left in the recording state when the server restarts are marked interrupted.
+SIGKILL. An `rtl_sdr` error or non-zero exit still produces a recorder error when Stop arrives during exit.
+`RecordingController.on_exit` reads the final counters if available and makes a saved IQ file read-only before
+writing the final size and state atomically. If saving fails, the current-run response retains the terminal
+state in memory, the page shows an error, and the next Stop or Start retries the save. Start requires that
+save to succeed. A killed child leaves its last snapshot intact.
+
+On restart, recovery checks a recording run's saved process identity against the Linux process command line
+and the exact IQ path. It sends TERM to a matching recorder group and escalates to KILL if the recorder
+is still there after a short wait. Recovery then makes the IQ file read-only and marks the run interrupted.
 
 ## Try the demo
 

@@ -123,7 +123,30 @@ def dongle_busy(page: Page) -> None:
     expect(page.get_by_role("button", name="Try again")).to_be_enabled()
 
 
-SCENES = {"shell": idle, "idle": idle, "recording": recording, "dongle-busy": dongle_busy}
+def recording_gaps(page: Page) -> None:
+    expect(page.get_by_text("STOPPED", exact=True)).to_be_visible()
+    expect(page.get_by_text("0.3 s of samples missing (2 gaps, latest at 12:41)", exact=True)).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+_RUN_WITH_GAPS = {
+    "id": "demo-with-gaps",
+    "state": "stopped",
+    "label": "Demo free run",
+    "frequency_hz": 433400000,
+    "dongle": {"sample_rate": 240000, "offset_hz": 50000},
+    "recorder": {"source": "demo"},
+    "bytes": 384000000,
+    "seconds": 800,
+    "gaps": [{"at_s": 240, "missing_samples": 24000}, {"at_s": 761, "missing_samples": 48000}],
+}
+SCENES = {
+    "shell": idle,
+    "idle": idle,
+    "recording": recording,
+    "dongle-busy": dongle_busy,
+    "recording-gaps": recording_gaps,
+}
 _LAYOUTS = (
     ("desktop-light.png", 1440, 900, "light"),
     ("desktop-dark.png", 1440, 900, "dark"),
@@ -153,6 +176,8 @@ def main() -> None:
                 )
                 try:
                     errors = watch_errors(page)
+                    if args.scene == "recording-gaps":
+                        page.route("**/api/runs/current", lambda route: route.fulfill(json=_RUN_WITH_GAPS))
                     open_shell(page, server)
                     SCENES[args.scene](page)
                     page.evaluate("document.fonts.ready.then(() => true)")

@@ -39,7 +39,7 @@ export function Band() {
   const clip = stopped ? current.rec?.clip_frac_1s : recorder?.clip_frac_1s;
   const gap = stopped && current.gaps.length ? {
     ok: false, missing_s: current.gaps.reduce((sum, item) => sum + item.missing_samples, 0) / current.dongle.sample_rate,
-    at_s: current.gaps.at(-1).at_s,
+    at_s: current.gaps.at(-1).at_s, count: current.gaps.length,
   } : recorder?.gapless;
   const name = run?.label || run?.id || recording?.run?.id || (failed && attempt?.label);
 
@@ -58,7 +58,8 @@ export function Band() {
         ${active && html`<span>${clock(recording.seconds_left)} left</span>`}
         ${disk && html`<span>Disk ${size(disk.used)} / ${size(disk.cap)}</span>`}
         ${clip > .01 && html`<strong class="band-chip">CLIP ${Number((clip * 100).toFixed(1))} %</strong>`}
-        ${gap && !gap.ok && html`<strong>${Number(gap.missing_s.toFixed(3))} s of samples missing at ${clock(gap.at_s)}</strong>`}
+        ${gap && !gap.ok && html`<strong>${Number(gap.missing_s.toFixed(3))} s of samples missing
+          (${gap.count} ${gap.count === 1 ? "gap" : "gaps"}, latest at ${clock(gap.at_s)})</strong>`}
         ${gap?.ok && (bytes > 0) && html`<span>Gapless</span>`}
       </div>
       <div class="band-stats">

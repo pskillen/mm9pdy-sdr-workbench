@@ -22,7 +22,7 @@ created before starting the recorder. A start that saves no samples is discarded
 | `label`, `notes` | Optional run label and notes, defaulting to empty strings. |
 | `frequency_hz`, `tune_hz` | Requested channel frequency and actual tuned centre, in hertz. |
 | `dongle` | Requested settings with `gain` in dB or `"auto"`, `digital_agc` as a boolean, `ppm`, `sample_rate` in samples/s and `offset_hz`. |
-| `recorder` | `source` and `warnings` array. Updated after the child exits to reflect any fallback. |
+| `recorder` | `source` and `warnings` array. Updated after the child exits to reflect any fallback. New runs also store the recorder `pid` and process group `pgid` for recovery. |
 | `workbench` | `version` and `git_sha` (null when unavailable). |
 | `marks` | Array of `{t, key, label, nonce}` objects. `t` is seconds from the first buffer. `key` may be null. The nonce deduplicates retries. |
 | `error` | Plain-words terminal error or null. |
@@ -43,5 +43,6 @@ The run's final byte count comes from the file even when the last snapshot preda
 | `gaps` | Array of `{at_s, missing_samples}` entries. |
 | `digital_agc`, `error` | Whether the librtlsdr recorder requested digital AGC, and the child's plain-words error or null. |
 
-The authenticated `GET /api/runs/current` combines the active or latest saved run's metadata with a nested
-`rec` snapshot. The snapshot is null until it exists, and the entire response is null when there is no run.
+The authenticated `GET /api/runs/current` combines the active or latest run's metadata with a nested
+`rec` snapshot. It shows the in-memory terminal metadata while a failed final write is pending. The snapshot
+is null until it exists, and the entire response is null when there is no run.

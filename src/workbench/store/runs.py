@@ -2,6 +2,8 @@ import json
 import os
 import re
 import shutil
+import signal
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -32,11 +34,51 @@ class RunRef:
     dir: Path
 
 
+def _recorder_matches(pid: int, iq: Path) -> bool:
+    try:
+        # A recorder starts a new session with its PID as the process group ID.
+        if os.getpgid(pid) != pid or os.getsid(pid) != pid:
+            return False
+        argv = Path(f"/proc/{pid}/cmdline").read_bytes().rstrip(b"\0").split(b"\0")
+    except (OSError, OverflowError):
+        return False
+    return argv[1:5] == [b"-I", b"-m", b"workbench.recorder", b"--source"] and argv[-1] == os.fsencode(iq)
+
+
+def _stop_orphan(record: dict, iq: Path) -> None:
+    recorder = record.get("recorder", {})
+    if not isinstance(recorder, dict):
+        return
+    pid = recorder.get("pid")
+    if type(pid) is not int or pid <= 1 or recorder.get("pgid") != pid or not _recorder_matches(pid, iq):
+        return
+    try:
+        os.killpg(pid, signal.SIGTERM)
+        deadline = time.monotonic() + 0.5
+        while _recorder_matches(pid, iq):
+            if time.monotonic() >= deadline:
+                os.killpg(pid, signal.SIGKILL)
+                deadline = time.monotonic() + 0.5
+                while _recorder_matches(pid, iq):
+                    if time.monotonic() >= deadline:
+                        raise OSError("Could not stop the previous recorder")
+                    time.sleep(0.025)
+                return
+            time.sleep(0.025)
+    except ProcessLookupError:
+        pass
+
+
 class RunStore:
     def __init__(self, data_dir: Path, disk_cap_bytes: int):
         self.root = inside(data_dir, Path("runs"))
         self.disk_cap_bytes = disk_cap_bytes
         self._lock = RLock()
+
+    def project_dir(self, project_id: str) -> Path:
+        if not _SLUG.fullmatch(project_id):
+            raise PathError("Invalid project ID")
+        return inside(self.root.parent, Path("runs") / project_id)
 
     def _dir(self, ref: RunRef) -> Path:
         if not _SLUG.fullmatch(ref.project) or not _SLUG.fullmatch(ref.id):
@@ -121,18 +163,19 @@ class RunStore:
             self.update(ref, marks=[*marks, mark])
             return mark
 
-    def finish(self, ref: RunRef, error: str | None, nbytes: int) -> dict:
+    def finish(self, ref: RunRef, error: str | None, nbytes: int, *, details: dict | None = None) -> dict:
         with self._lock:
             iq = self.path(ref, "iq.u8")
             if iq.is_file():
                 iq.chmod(0o444)
-            return self.update(
-                ref,
-                state="error" if error else "stopped",
-                error=error,
-                bytes=nbytes,
-                stopped=datetime.now(UTC).isoformat(),
-            )
+            terminal = {
+                "state": "error" if error else "stopped",
+                "error": error,
+                "bytes": nbytes,
+                "stopped": datetime.now(UTC).isoformat(),
+                **(details or {}),
+            }
+            return self.update(ref, **terminal)
 
     def discard(self, ref: RunRef) -> None:
         with self._lock:
@@ -172,14 +215,12 @@ class RunStore:
             for ref, record in self._entries(None):
                 if record.get("state") != "recording":
                     continue
+                iq = self.path(ref, "iq.u8")
+                _stop_orphan(record, iq)
                 nbytes = 0
-                try:
-                    iq = self.path(ref, "iq.u8")
-                    if iq.is_file():
-                        nbytes = iq.stat().st_size
-                        iq.chmod(0o444)
-                except (OSError, PathError):
-                    pass
+                if iq.is_file():
+                    iq.chmod(0o444)
+                    nbytes = iq.stat().st_size
                 rate = record.get("dongle", {}).get("sample_rate")
                 self.update(
                     ref,

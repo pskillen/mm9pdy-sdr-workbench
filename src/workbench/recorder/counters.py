@@ -11,6 +11,7 @@ class Counters:
         self.gaps: list[dict] = []
         self.first: float | None = None
         self.elapsed = 0.0
+        self._first_samples = 0
         self._next_second = 1
         self._missing = 0
         self._window_bytes = 0
@@ -18,16 +19,18 @@ class Counters:
         self._clip_frac_1s = 0.0
 
     def on_buffer(self, data: bytes, now: float) -> None:
+        samples = len(data) // 2
         if self.first is None:
             self.first = now
+            self._first_samples = samples
         self.elapsed = max(self.elapsed, now - self.first)
         clipped = data.count(0) + data.count(255)
-        self.samples += len(data) // 2
+        self.samples += samples
         self.clip_samples += clipped
         self._window_bytes += len(data)
         self._window_clipped += clipped
         if self.elapsed >= self._next_second:
-            shortfall = int(self.rate * self.elapsed) - self.samples - self._missing
+            shortfall = self._expected_samples() - self.samples - self._missing
             if shortfall > BUFFER_BYTES // 2:
                 self.gaps.append({"at_s": round(self.elapsed, 3), "missing_samples": shortfall})
                 self._missing += shortfall
@@ -36,6 +39,10 @@ class Counters:
             self._window_bytes = 0
             self._next_second = int(self.elapsed) + 1
 
+    def _expected_samples(self) -> int:
+        # The first callback delivers samples acquired before the elapsed clock starts.
+        return self._first_samples + round(self.rate * self.elapsed)
+
     def snapshot(self) -> dict:
         if self.elapsed < 1 and self._window_bytes:
             clip = self._window_clipped / self._window_bytes
@@ -43,7 +50,7 @@ class Counters:
             clip = self._clip_frac_1s
         return {
             "samples": self.samples,
-            "expected_samples": int(self.rate * self.elapsed),
+            "expected_samples": self._expected_samples(),
             "elapsed_s": self.elapsed,
             "clip_frac_1s": clip,
             "clip_samples": self.clip_samples,

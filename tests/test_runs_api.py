@@ -1,11 +1,20 @@
+import errno
+import json
+import os
 import time
 from importlib.util import find_spec
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
 
 from workbench.config import Config
 from workbench.server.app import create_app
+from workbench.server.recording import RecordingController, RunRequest
+from workbench.store import runs
+from workbench.store.disk import DiskCapError
 
 
 def make_client(tmp_path, *, demo_iq=None, **settings):
@@ -134,3 +143,80 @@ def test_empty_start_failure_is_discarded(tmp_path):
             time.sleep(0.025)
         assert not folder.exists()
         assert client.get("/api/runs/current").json() is None
+
+
+@pytest.mark.parametrize("retry_endpoint", ["/api/runs/current/stop", "/api/runs"])
+def test_failed_final_write_keeps_terminal_state_and_blocks_start(client, tmp_path, monkeypatch, retry_endpoint):
+    authorize(client)
+    hub = client.app.state.wb.hub
+    publish = Mock(wraps=hub.publish_state)
+    monkeypatch.setattr(hub, "publish_state", publish)
+    ref = client.post("/api/runs", json={}).json()
+    folder = tmp_path / "runs" / ref["project"] / ref["id"]
+    path = folder / "run.json"
+    run = wait_for_run(client, lambda run: run and run["rec"] and run["rec"]["samples"] > 0)
+    pid = run["recorder"]["pid"]
+    assert run["recorder"]["pgid"] == os.getpgid(pid) == pid
+
+    write_json = runs.write_json
+    attempted = []
+
+    def fail_terminal_write(target, record):
+        if target == path and record["state"] == "stopped":
+            assert (folder / "iq.u8").stat().st_mode & 0o777 == 0o444
+            attempted.append(record.copy())
+            if len(attempted) < 3:
+                raise OSError(errno.ENOSPC, "injected metadata failure")
+        return write_json(target, record)
+
+    monkeypatch.setattr(runs, "write_json", fail_terminal_write)
+    assert client.post("/api/runs/current/stop").status_code == 204
+    assert len(attempted) == 1
+    part, value = publish.call_args.args
+    assert part == "error" and "Could not save the recording status" in value["message"]
+    assert json.loads(path.read_text())["state"] == "recording"
+    run = client.get("/api/runs/current").json()
+    assert run["state"] == "stopped"
+    assert run["bytes"] == (folder / "iq.u8").stat().st_size
+    assert (folder / "iq.u8").stat().st_mode & 0o777 == 0o444
+
+    blocked = client.post("/api/runs", json={})
+    assert blocked.status_code == 409
+    assert "Could not save the recording status" in blocked.json()["error"]
+    assert len(list(folder.parent.iterdir())) == 1
+
+    retried = client.post(retry_endpoint, json={})
+    assert retried.status_code == (204 if retry_endpoint.endswith("/stop") else 200)
+    assert attempted == [attempted[0]] * 3
+    assert json.loads(path.read_text()) == attempted[0]
+
+
+def test_start_checks_free_space_on_the_project_directory(tmp_path, monkeypatch):
+    controller = RecordingController(Config(data_dir=tmp_path), Mock(), demo=True, demo_iq=None)
+    controller.startup()
+    project_dir = tmp_path / "runs" / "default"
+    checked = []
+
+    def statvfs(path):
+        path = Path(path)
+        assert path.is_dir()
+        checked.append(path)
+        return SimpleNamespace(f_bavail=0 if path == project_dir else 10000, f_frsize=4096)
+
+    monkeypatch.setattr(os, "statvfs", statvfs)
+    with pytest.raises(DiskCapError, match="Not enough free disk space"):
+        controller.start(RunRequest())
+    assert checked and set(checked) == {project_dir}
+    assert not list(project_dir.iterdir())
+
+
+def test_gap_status_reports_cumulative_duration_count_and_latest_time(tmp_path):
+    hub = Mock()
+    controller = RecordingController(Config(data_dir=tmp_path), hub, demo=True, demo_iq=None)
+    controller.startup()
+    controller._publish(
+        "recording",
+        rec={"gaps": [{"at_s": 240, "missing_samples": 24000}, {"at_s": 761, "missing_samples": 48000}]},
+    )
+    _, recorder = hub.publish_state.call_args_list[-2].args
+    assert recorder["gapless"] == {"ok": False, "count": 2, "missing_s": 0.3, "at_s": 761}
