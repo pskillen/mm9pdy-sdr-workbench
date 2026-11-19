@@ -4,12 +4,13 @@
 
 A free run captures one stream of unsigned I/Q samples into its own folder under
 `runs/default/`. There is one shared recorder. Start a run on **Bench** or **Steps**,
-and use **Stop** in the state band to end it. The band says **LISTENING** and shows
-**REC** during capture. After a clean stop it returns to **IDLE** and shows
+and use **Stop** in the state band to end it. The band shows **REC** and switches
+between **LISTENING** and **ON AIR** during capture. After a clean stop it returns to **IDLE** and shows
 **STOPPED** with the saved run's size and duration.
 
 - [Recorder process](recorder.md) covers the sources, counters and lifecycle.
 - [Run folder](../../reference/run-folder.md) lists the files and fields.
+- [Live view](../live-view/README.md) covers the plots, on-air detector, key-up strip and markers.
 - [Browser guide](../../guide/browser.md#record-a-free-run) covers the controls.
 
 ## Sources and settings
@@ -48,5 +49,5 @@ Failures before the first sample leave the library without a new run folder.
 
 ## Known gaps
 
-Live waterfall, on-air detection, browser markers, timelines and analysis are pending. The error card cannot
+Timelines and analysis are pending. The error card cannot
 identify which program holds the dongle.

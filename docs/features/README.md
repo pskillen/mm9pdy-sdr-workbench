@@ -5,3 +5,4 @@
 | [lan-access](lan-access/README.md) | Local serving, pairing and request checks | Done |
 | [web-ui](web-ui/README.md) | Browser shell, themes, presence and WebSocket updates | In progress |
 | [recording](recording/README.md) | Free runs, capture status, recorder process and disk cap | In progress |
+| [live-view](live-view/README.md) | Live RF plots, ON AIR, markers and completed key-ups | In progress |

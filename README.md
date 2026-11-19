@@ -10,7 +10,7 @@ scripts while keying a radio was impractical. The aim is a bench tool that stand
 narrowband analogue or simple-digital transmitter test: does it transmit, is it on frequency, is the deviation right,
 does the audio come through, does the data burst decode, and is the second key-up the same as the first.
 
-> **Status:** early. The CLI, authenticated browser and free-run recorder are available.
+> **Status:** early. The CLI, authenticated browser, free-run recorder and live view are available.
 
 ## Principles
 
@@ -42,13 +42,14 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
 
 - Start and stop a free run from a desktop or phone. The band shows the capture clock, file size, remaining room,
   clipping and a summary of sample gaps. Each run saves I/Q and capture metadata together.
+- Follow the live FFT, waterfall, SNR and **ON AIR** band while recording. Stamp numbered or free-text markers
+  and see completed key-ups as they arrive. The phone has a dedicated **Live** tab.
 - Try the recorder without hardware with `sdr-workbench serve --demo`. The demo source writes synthetic I/Q
   at the selected sample rate.
 
 ## Planned features
 
 - Channel set-up with presets (frequency, bandwidth, gain, PPM, markers).
-- Live view while recording: level/SNR meter, RF waterfall, an "on air" indicator, one-key markers.
 - Per-transmission results: timing, level, SNR, offset, peak and RMS deviation, stacked RF and audio spectrograms,
   playable audio.
 - Configurable data-burst decoding (2-FSK frame profiles).

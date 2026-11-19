@@ -18,7 +18,8 @@ current project.
    Digital AGC is a separate checkbox supported by librtlsdr.
 3. Set the PPM correction, sample rate and maximum length in seconds. The estimate below the sample rate shows
    how much time will fit on disk at that rate. Add a label if you want the band to show a name for the run.
-4. Choose **Start**. The band shows **LISTENING**, **REC** and the capture clock as samples arrive. **CLIP**
+4. Choose **Start**. The band shows **LISTENING**, **REC** and the capture clock as samples arrive. The band
+   changes to **ON AIR** during a detected transmission. **CLIP**
    appears when more than 1% of I/Q bytes clip in the latest counter window. When the recorder detects gaps,
    the band shows the total missing time, how many gaps it detected and when the latest gap appeared on the capture clock.
 5. Choose **Stop** in the band. The controls return to **IDLE**. **STOPPED** accompanies the saved totals.
@@ -28,6 +29,17 @@ If the band turns red and says **NOT RECORDING**, read the Run card for the caus
 If the workbench could not save the recording status, check the recording disk. **Try again** saves the previous
 run's status before starting a new run.
 Use `sdr-workbench serve --demo` to try the controls with synthetic samples.
+
+## Watch and mark a live run
+
+On desktop, **Live** is to the right of **Run**. On a phone, use the **Live** tab for the full waterfall,
+FFT, SNR meter and markers. The strip under the phone's recording band shows the most recent RF activity
+on every tab. New waterfall rows appear at the top and scroll down.
+
+Click or tap a numbered marker to stamp its label on the capture. On the desktop Bench, press **1–9**
+when you are outside a text field. To stamp your own label, enter it in **Marker text** and choose
+**Add marker**. Check **Key-ups this run** after a transmission ends for its capture time, duration and
+the last marker set before it started. The live timing is provisional.
 
 ## Pair a phone
 

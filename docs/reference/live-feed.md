@@ -1,0 +1,41 @@
+# Live feed
+
+The authenticated `/api/ws` feed normally publishes one waterfall frame per 20 ms of captured samples.
+The phone sends `{"type":"wf_every","n":2}` to receive every second live row. The hub accepts 1, 2 or 3
+per connection and defaults to 1. The initial `hello` can arrive before this subscription is applied.
+Later snapshots sample the most recent 40 rows at the requested spacing.
+
+## Waterfall frame
+
+A binary `wf` frame is 153 bytes, little-endian.
+
+| Byte offset | Type | Field |
+| --- | --- | --- |
+| 0 | u8 | Kind (1 for waterfall) |
+| 1 | u32 | Row sequence, starting at 1 per run |
+| 5 | f32 | Time in seconds on the capture clock |
+| 9 | i16 | SNR in centidB |
+| 11 | i16 | In-channel power in centidB |
+| 13 | u8 × 140 | FFT bins from low to high frequency, normalized to the display floor |
+
+The hub keeps 400 frames. `hello.wf` contains up to 40 complete frames encoded as base64 strings, oldest
+first. `hello.seq.wf` counts publications across runs. `hello.live_run` identifies the displayed run
+as `project/id` and is null until the first live run. An ordered `wf_reset` event carries the new `run`
+before the first frame or live event of that run.
+
+## State and events
+
+- `state.project.value` provides the project ID, name and marker definitions.
+- `state.live.value` reports the current and peak SNR, in-channel power, frequency bounds in Hz relative
+  to channel centre, and the completed key-up count.
+- `onair` events and `state.onair.value` carry `{on, t}` for transitions and snapshot recovery.
+- `keyup` events carry `{live_id, t0, t1, tags, step, marker}` plus the event envelope. IDs start at 1
+  per run. `tags` is currently an empty object and `step` is null.
+
+`GET /api/runs/current/live-keyups` returns completed live key-ups in capture order. An optional
+`run=project/id` query limits the response to that run so a reconnect read cannot mix key-ups from
+different runs. The current run takes precedence. Its completed key-ups stay available after stopping
+until another run starts.
+
+`POST /api/runs/current/markers` takes a key or text and a nonce. The browser also sends the displayed
+run as `run: "project/id"`. The server checks it before saving or replaying the marker.
