@@ -43,7 +43,13 @@ class AuthMiddleware:
         async def send_with_headers(message: Message) -> None:
             if message["type"] in ("http.response.start", "websocket.http.response.start", "websocket.accept"):
                 headers = [(k, v) for k, v in message.get("headers", []) if k.lower() not in _SECURITY_NAMES]
-                headers.extend((key.lower().encode(), value.encode()) for key, value in SECURITY_HEADERS.items())
+                security = SECURITY_HEADERS
+                digest = scope.get("state", {}).get("import_map_hash")
+                if message["type"] == "http.response.start" and message["status"] == 200 and digest:
+                    policy = SECURITY_HEADERS["Content-Security-Policy"]
+                    policy = policy.replace("script-src 'self';", f"script-src 'self' 'sha256-{digest}';")
+                    security = {**SECURITY_HEADERS, "Content-Security-Policy": policy}
+                headers.extend((key.lower().encode(), value.encode()) for key, value in security.items())
                 message = {**message, "headers": headers}
             await send(message)
 
@@ -91,6 +97,7 @@ class AuthMiddleware:
             destination = escape(location)
             response = HTMLResponse(
                 '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Paired</title>'
+                '<link rel="icon" href="/favicon.ico">'
                 f'<meta http-equiv="refresh" content="0;url={destination}"></head>'
                 f'<body><a href="{destination}">Paired. Continue</a></body></html>',
                 headers={"Cache-Control": "no-store"},
