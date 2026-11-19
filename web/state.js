@@ -7,3 +7,7 @@ export const conn = signal("connecting");
 export const serverState = signal({});
 export const browserId = signal(null);
 export const presence = computed(() => serverState.value.presence?.value.devices ?? []);
+export const liveRun = signal(null);
+export const onAir = signal(false);
+export const waterfallFrames = signal([]);
+export const liveKeyups = signal([]);

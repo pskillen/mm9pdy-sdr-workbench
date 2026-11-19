@@ -1,6 +1,8 @@
 import htm from "htm";
 import { h } from "preact";
+import { onAir } from "../state.js";
 import { recorderSource, sampleRate, tuningOffset, useCapture } from "./freerun.js";
+import { WaterfallStrip } from "./live.js";
 
 const html = htm.bind(h);
 
@@ -21,13 +23,14 @@ function mhz(hz) {
   return `${(hz / 1e6).toFixed(3)} MHz`;
 }
 
-export function Band() {
+export function Band({ phone }) {
   const { active, attempt, connected, current, defaults, error, issue, pending, recorder, recording,
     showError, state, stop } = useCapture();
   const failed = state === "error";
   const stopped = state === "idle" && current?.state === "stopped";
-  const bandColor = failed ? "error" : active ? "recording" : "idle";
-  const title = { idle: "IDLE", starting: "STARTING", recording: "LISTENING", stopping: "STOPPING",
+  const transmitting = active && connected && onAir.value && state !== "stopping";
+  const bandColor = transmitting ? "on-air" : failed ? "error" : active ? "recording" : "idle";
+  const title = transmitting ? "ON AIR" : { idle: "IDLE", starting: "STARTING", recording: "LISTENING", stopping: "STOPPING",
     error: "NOT RECORDING" }[state];
   const run = active || failed || stopped ? current : null;
   const frequency = run?.frequency_hz ?? (failed ? attempt?.frequency : null) ?? defaults?.frequency_hz;
@@ -43,10 +46,11 @@ export function Band() {
   } : recorder?.gapless;
   const name = run?.label || run?.id || recording?.run?.id || (failed && attempt?.label);
 
-  return html`<section class=${"band band-" + bandColor} aria-label="Recording status">
+  return html`<div class=${phone && active ? "band-stack with-waterfall" : "band-stack"}>
+  <section class=${"band band-" + bandColor} aria-label="Recording status">
     <div class="band-mode">
       <div class="band-title"><strong role="status">${title}</strong>
-        ${state === "recording" && html`<span class="band-chip">REC</span>`}
+        ${(state === "recording" || transmitting) && html`<span class="band-chip">REC</span>`}
         ${stopped && html`<span class="band-chip">STOPPED</span>`}
       </div>
       ${frequency != null && html`<div>${typeof frequency === "number" ? mhz(frequency) : frequency}
@@ -75,6 +79,8 @@ export function Band() {
         onClick=${stop}>${state === "stopping" ? "Stopping…" : "Stop"}</button>`}
     </div>
   </section>
+  ${phone && active && html`<${WaterfallStrip} />`}
+  </div>
   ${issue && !(showError && issue === error) && html`<p class="capture-issue" role="alert">${issue}</p>`}`;
 }
 

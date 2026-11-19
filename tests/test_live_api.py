@@ -76,3 +76,38 @@ def test_live_keyups_requires_token_and_tracks_the_current_run(tmp_path):
         assert client.get(path, headers=headers).json() == keyups
         assert client.post("/api/runs", json={"max_s": 1}, headers=headers).status_code == 200
         assert client.get(path, headers=headers).json() == []
+
+
+def test_live_run_identity_fences_markers_and_matches_the_waterfall_reset(tmp_path):
+    path = "/api/runs/current/markers"
+    with _client(tmp_path) as client:
+        headers = _bearer(client)
+        with client.websocket_connect(_WS, headers=headers) as socket:
+            hello = socket.receive_json()
+            assert hello["live_run"] is None
+            assert hello["state"]["project"]["value"]["markers"][0]["key"] == "1"
+            first = client.post("/api/runs", headers=headers, json={"max_s": 10}).json()
+            run = f"{first['project']}/{first['id']}"
+            while (message := socket.receive())["type"] == "websocket.send":
+                assert "bytes" not in message, "The reset must precede the first frame"
+                event = json.loads(message["text"])
+                if event["type"] == "wf_reset":
+                    assert event["run"] == run
+                    break
+            else:
+                raise AssertionError("Missing waterfall reset")
+        with client.websocket_connect(_WS, headers=headers) as socket:
+            assert socket.receive_json()["live_run"] == run
+
+        deadline = time.monotonic() + 5
+        while not (client.get("/api/runs/current", headers=headers).json()["rec"] or {}).get("first_buffer_unix"):
+            assert time.monotonic() < deadline
+            time.sleep(0.025)
+        mark = {"nonce": "one-press", "key": "1", "run": run}
+        saved = client.post(path, headers=headers, json=mark)
+        assert saved.status_code == 200
+        assert client.post(path, headers=headers, json=mark).json() == saved.json()
+        assert client.post("/api/runs/current/stop", headers=headers).status_code == 204
+        assert client.post("/api/runs", headers=headers, json={"max_s": 1}).status_code == 200
+        assert client.post(path, headers=headers, json=mark).status_code == 409
+        assert client.get("/api/runs/current", headers=headers).json()["marks"] == []

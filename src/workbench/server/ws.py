@@ -73,6 +73,7 @@ class Hub:
         self._clients: set[_Client] = set()
         self._seq: dict[str, int] = {}
         self._wf_rows: deque[bytes] = deque(maxlen=_WF_HISTORY)
+        self._live_run: str | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._flush: asyncio.TimerHandle | None = None
         self._publish_lock = Lock()
@@ -105,9 +106,9 @@ class Hub:
         """Replace a named state part from any thread."""
         self._schedule(partial(self._set_state, part, deepcopy(value)), part=part)
 
-    def reset_waterfall(self) -> None:
+    def reset_waterfall(self, run: str | None = None) -> None:
         """Start a fresh run history in publication order."""
-        self._schedule(self._reset_waterfall)
+        self._schedule(partial(self._reset_waterfall, run))
 
     def publish_binary(self, data: bytes) -> None:
         """Queue an encoded waterfall frame from any thread."""
@@ -152,6 +153,7 @@ class Hub:
             "seq": self._seq.copy(),
             "state": self._state.snapshot(),
             "client_id": client.id,
+            "live_run": self._live_run,
             "wf": [b64encode(row).decode("ascii") for row in rows],
         }
 
@@ -205,10 +207,13 @@ class Hub:
         for client in self._clients:
             self._offer(client, frame)
 
-    def _reset_waterfall(self) -> None:
+    def _reset_waterfall(self, run: str | None) -> None:
         self._wf_rows.clear()
+        self._live_run = run
         for client in self._clients:
             client.wf_skip = 0
+        self._set_state("onair", {"on": False, "t": 0.0})
+        self._broadcast_json("wf_reset", {"run": run})
 
     def _broadcast_binary(self, data: bytes) -> None:
         self._advance("wf")

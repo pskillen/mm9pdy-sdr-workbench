@@ -47,5 +47,5 @@ def defaults(request: Request):
 
 
 @router.get("/api/runs/current/live-keyups")
-def live_keyups(request: Request):
-    return request.app.state.wb.recording.live_keyups()
+def live_keyups(request: Request, run: str | None = None):
+    return request.app.state.wb.recording.live_keyups(run)

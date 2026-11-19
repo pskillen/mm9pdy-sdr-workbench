@@ -60,6 +60,7 @@ class MarkerRequest(BaseModel):
     key: Annotated[str, Field(pattern=r"^[1-9]$")] | None = None
     text: Annotated[str, Field(max_length=80)] | None = None
     nonce: Annotated[str, Field(min_length=1)]
+    run: str | None = None
 
 
 class RecordingError(ValueError):
@@ -111,6 +112,7 @@ class RecordingController:
         if runs:
             last = runs[0]
             self._last = RunRef(last["project"], last["id"], self.store.root / last["project"] / last["id"])
+        self.hub.publish_state("project", {field: self.project[field] for field in ("id", "name", "markers")})
         self._publish("idle")
 
     def shutdown(self) -> None:
@@ -320,7 +322,7 @@ class RecordingController:
             active = _Active(ref, process, self.source, gain, rate, warnings, max_samples)
             self._active = active
             active.live = LiveTail(iq, rate, offset, self.hub, KeyupDetector(), lambda: self.store.read(ref)["marks"])
-            active.live.start()
+            active.live.start(f"{ref.project}/{ref.id}")
             active.watcher = Thread(target=self._watch, args=(active,), name="recorder-watcher", daemon=True)
             active.watcher.start()
             self._publish("starting", active=active)
@@ -456,9 +458,12 @@ class RecordingController:
                 return None
             return {**self.store.read(ref), "rec": self._read_rec(ref)}
 
-    def live_keyups(self) -> list[dict]:
+    def live_keyups(self, run: str | None = None) -> list[dict]:
         with self._lock:
             active = self._active or (self._pending_finish.active if self._pending_finish else None)
+            ref = active.ref if active else self._last
+            if run is not None and (ref is None or run != f"{ref.project}/{ref.id}"):
+                return []
             live = active.live if active else self._last_live
             return live.keyups() if live else []
 
@@ -466,6 +471,8 @@ class RecordingController:
         with self._lock:
             active = self._active
             ref = active.ref if active else self._last
+            if req.run is not None and (ref is None or req.run != f"{ref.project}/{ref.id}"):
+                raise RecordingError("That recording has ended")
             if ref is not None:
                 for mark in self.store.read(ref)["marks"]:
                     if mark["nonce"] == req.nonce:

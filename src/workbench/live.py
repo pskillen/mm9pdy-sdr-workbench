@@ -17,7 +17,7 @@ _FRAME = Struct(f"<BIfhh{_COLUMNS}s")
 
 
 class LiveHub(Protocol):
-    def reset_waterfall(self) -> None: ...
+    def reset_waterfall(self, run: str | None = None) -> None: ...
     def publish_binary(self, data: bytes) -> None: ...
     def publish(self, kind: str, payload: dict) -> None: ...
     def publish_state(self, part: str, value: dict) -> None: ...
@@ -59,8 +59,8 @@ class LiveTail:
         self._noise_floor = None
         self._peak_snr = None
 
-    def start(self) -> None:
-        self.hub.reset_waterfall()
+    def start(self, run: str | None = None) -> None:
+        self.hub.reset_waterfall(run)
         self.hub.publish_state("onair", {"on": False, "t": 0.0})
         self._publish_live(None, None, _MIN_HZ, _MAX_HZ)
         self._thread.start()

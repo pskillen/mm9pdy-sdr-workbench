@@ -24,6 +24,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 class DemoServer:
     base_url: str
     cli: tuple[str, ...]
+    data: Path
 
     def token(self) -> str:
         return subprocess.check_output([*self.cli, "token"], text=True, timeout=5).strip()
@@ -43,7 +44,7 @@ class DemoServer:
 
 
 @contextmanager
-def start_server(*, demo_fail: str | None = None) -> Iterator[DemoServer]:
+def start_server(*, demo_fail: str | None = None, demo_iq: Path | None = None) -> Iterator[DemoServer]:
     with TemporaryDirectory(prefix="sdr-workbench-demo-") as directory:
         data = Path(directory)
         cli = (
@@ -54,6 +55,8 @@ def start_server(*, demo_fail: str | None = None) -> Iterator[DemoServer]:
             str(data),
         )
         command = [*cli, "serve", "--demo", "--lan", "127.0.0.1", "--port", "0"]
+        if demo_iq is not None:
+            command += ["--demo-iq", str(demo_iq.resolve())]
         env = os.environ.copy()
         env.pop("WORKBENCH_DEMO_FAIL", None)
         if demo_fail:
@@ -71,7 +74,7 @@ def start_server(*, demo_fail: str | None = None) -> Iterator[DemoServer]:
                         raise RuntimeError(f"Demo server did not start.\n{stderr.read()}")
                     time.sleep(0.025)
                 state = json.loads(state_path.read_text(encoding="utf-8"))
-                yield DemoServer(f"http://127.0.0.1:{state['port']}", cli)
+                yield DemoServer(f"http://127.0.0.1:{state['port']}", cli, data)
             finally:
                 if process.poll() is None:
                     process.terminate()
@@ -129,6 +132,17 @@ def recording_gaps(page: Page) -> None:
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
+def live_scene(page: Page, *, on_air: bool) -> None:
+    if page.viewport_size["width"] <= 700:
+        page.get_by_role("navigation", name="Views").get_by_role("link", name="Live", exact=True).click()
+    live = page.get_by_role("region", name="Live", exact=True)
+    # The second completed key-up is the FSK burst. Keep it in the visible history.
+    expect(live.locator("tbody tr").nth(1)).to_be_visible(timeout=12_000)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    band = page.get_by_role("region", name="Recording status")
+    expect(band.get_by_role("status")).to_have_text("ON AIR" if on_air else "LISTENING", timeout=12_000)
+
+
 _RUN_WITH_GAPS = {
     "id": "demo-with-gaps",
     "state": "stopped",
@@ -146,6 +160,8 @@ SCENES = {
     "recording": recording,
     "dongle-busy": dongle_busy,
     "recording-gaps": recording_gaps,
+    "live-listening": lambda page: live_scene(page, on_air=False),
+    "live-on-air": lambda page: live_scene(page, on_air=True),
 }
 _LAYOUTS = (
     ("desktop-light.png", 1440, 900, "light"),
@@ -163,7 +179,7 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     busy = args.scene == "dongle-busy"
     with start_server(demo_fail="busy" if busy else None) as server, sync_playwright() as playwright:
-        if args.scene == "recording" or busy:
+        if args.scene == "recording" or args.scene.startswith("live-") or busy:
             server.start_run()
         if args.scene == "recording":
             time.sleep(3)
@@ -179,8 +195,8 @@ def main() -> None:
                     if args.scene == "recording-gaps":
                         page.route("**/api/runs/current", lambda route: route.fulfill(json=_RUN_WITH_GAPS))
                     open_shell(page, server)
-                    SCENES[args.scene](page)
                     page.evaluate("document.fonts.ready.then(() => true)")
+                    SCENES[args.scene](page)
                     page.screenshot(path=args.out / name)
                     if errors:
                         raise RuntimeError(f"{name}: browser logged errors\n" + "\n".join(errors))

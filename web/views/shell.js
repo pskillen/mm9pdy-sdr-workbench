@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { browserId, conn, presence, serverState } from "../state.js";
 import { Band, DonglePanel } from "./band.js";
 import { CaptureControls, FreeRun } from "./freerun.js";
+import { Live } from "./live.js";
 
 const html = htm.bind(h);
 
@@ -84,7 +85,7 @@ function PairDialog({ dialog }) {
 function Header({ navigation, phone }) {
   const status = conn.value;
   const server = serverState.value.server?.value;
-  const projectName = "Default project";
+  const projectName = serverState.value.project?.value.name ?? "Default project";
   const signedOut = status === "signed-out";
   const [error, setError] = useState("");
   const [rotating, setRotating] = useState(false);
@@ -159,7 +160,7 @@ export function Bench({ route, phone }) {
       <div class="bench-column"><${FreeRun} />${phone && html`<${DonglePanel} />`}</div>
     `}
     ${(!phone || route === "live") && html`
-      <div class="bench-column"><${Panel} title="Live" /><${DonglePanel} /></div>
+      <div class="bench-column"><${Live} phone=${phone} />${!phone && html`<${DonglePanel} />`}</div>
     `}
     ${(!phone || route === "results") && html`<${Panel} title="Results" /><${Panel} title="Inspector" />`}
   </div>`;
@@ -171,7 +172,7 @@ export function Shell({ tabs, active, phone, children }) {
     <${Header} navigation=${!phone && navigation} phone=${phone} />
     <main>
       <${CaptureControls}>
-        <${Band} />
+        <${Band} phone=${phone} />
         ${children}
       <//>
     </main>
