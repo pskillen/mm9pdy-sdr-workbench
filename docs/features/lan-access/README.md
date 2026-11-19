@@ -25,6 +25,7 @@ computer to pair a phone on the LAN. Keep the listener off the internet.
 | Host | Must match the bind address, `localhost` or `127.0.0.1`, optionally with a port. Invalid hosts get 400. |
 | Token | A pairing GET needs the current query token. Other requests need the Bearer token or the derived cookie. Missing or invalid credentials get 401. |
 | Origin | Cookie-authenticated POST, PUT, PATCH, DELETE and WebSocket upgrades require an Origin whose host and port match Host. Missing or foreign origins get 403. Bearer authentication uses Host and token checks. |
+| WebSocket rotation | The workbench checks the token every second and closes sockets using a revoked token with code 4401. |
 | CORS | Preflights get 403. The server offers no cross-origin access. |
 | Response headers | Responses include `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and a Content Security Policy for same-origin resources. |
 
