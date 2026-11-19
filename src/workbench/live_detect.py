@@ -1,0 +1,53 @@
+from typing import Literal, TypedDict
+
+
+class Keyup(TypedDict):
+    live_id: int
+    t0: float
+    t1: float
+
+
+Event = tuple[Literal["on", "off"], float] | tuple[Literal["keyup"], Keyup]
+
+# Keep decimal hop boundaries stable despite float subtraction.
+_TIME_EPSILON = 1e-9
+
+
+class KeyupDetector:
+    def __init__(self, threshold_db=10.0, hysteresis_db=3.0, min_s=0.05, join_s=0.06):
+        self.threshold_db = threshold_db
+        self.hysteresis_db = hysteresis_db
+        self.min_s = min_s
+        self.join_s = join_s
+        self._start: float | None = None
+        self._pending: tuple[float, float] | None = None
+        self._live_id = 0
+
+    @property
+    def on_air(self) -> bool:
+        return self._start is not None
+
+    def feed(self, t: float, snr_db: float, floor_db: float) -> list[Event]:
+        """Consume one hop. SNR is in dB above the supplied running floor."""
+        power_db = snr_db + floor_db
+        events: list[Event] = []
+        if not self.on_air:
+            if self._pending is not None and t - self._pending[1] >= self.join_s - _TIME_EPSILON:
+                events.append(self._emit())
+            if power_db >= floor_db + self.threshold_db:
+                self._start = t
+                events.append(("on", t))
+        elif power_db < floor_db + self.threshold_db - self.hysteresis_db:
+            events.append(("off", t))
+            start, self._start = self._start, None
+            if t - start >= self.min_s - _TIME_EPSILON:
+                self._pending = (self._pending[0] if self._pending else start, t)
+            elif self._pending is not None and t - self._pending[1] >= self.join_s - _TIME_EPSILON:
+                events.append(self._emit())
+        return events
+
+    def _emit(self) -> Event:
+        t0, t1 = self._pending
+        self._pending = None
+        self._live_id += 1
+        return ("keyup", {"live_id": self._live_id, "t0": t0, "t1": t1})

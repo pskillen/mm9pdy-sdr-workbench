@@ -1,0 +1,176 @@
+from collections.abc import Callable
+from copy import deepcopy
+from pathlib import Path
+from struct import Struct
+from threading import Event, Lock, Thread
+from typing import Protocol
+
+import numpy as np
+
+from workbench.dsp.core import live_row
+from workbench.live_detect import KeyupDetector
+
+_COLUMNS = 140
+_FFT_SAMPLES = 4096
+_MIN_HZ, _MAX_HZ = -25_000.0, 25_000.0
+_FRAME = Struct(f"<BIfhh{_COLUMNS}s")
+
+
+class LiveHub(Protocol):
+    def reset_waterfall(self) -> None: ...
+    def publish_binary(self, data: bytes) -> None: ...
+    def publish(self, kind: str, payload: dict) -> None: ...
+    def publish_state(self, part: str, value: dict) -> None: ...
+
+
+def pack_wf(seq: int, t: float, snr_db: float, power_db: float, row: bytes) -> bytes:
+    def centidb(db: float) -> int:
+        return max(-32768, min(32767, round(db * 100)))
+
+    if len(row) != _COLUMNS:
+        raise ValueError(f"A waterfall row needs {_COLUMNS} columns")
+    return _FRAME.pack(1, seq, t, centidb(snr_db), centidb(power_db), row)
+
+
+class LiveTail:
+    """Read a growing capture on its sample clock and publish live measurements."""
+
+    def __init__(
+        self,
+        path: Path,
+        sample_rate: int,
+        offset_hz: float,
+        hub: LiveHub,
+        detector: KeyupDetector,
+        marks_provider: Callable[[], list[dict]],
+    ):
+        self.path = path
+        self.sample_rate = sample_rate
+        self.offset_hz = offset_hz
+        self.hub = hub
+        self.detector = detector
+        self.marks_provider = marks_provider
+        self._stop = Event()
+        self._lock = Lock()
+        self._thread = Thread(target=self._run, name="live-tail", daemon=True)
+        self._keyups: list[dict] = []
+        self._seq = 0
+        self._display_floor = None
+        self._noise_floor = None
+        self._peak_snr = None
+
+    def start(self) -> None:
+        self.hub.reset_waterfall()
+        self.hub.publish_state("onair", {"on": False, "t": 0.0})
+        self._publish_live(None, None, _MIN_HZ, _MAX_HZ)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._thread.join()
+
+    def keyups(self) -> list[dict]:
+        with self._lock:
+            return deepcopy(self._keyups)
+
+    def _read_window(self, start: int, end: int) -> bytes | None:
+        nbytes = (end - start) * 2
+        try:
+            if self.path.stat().st_size < end * 2:
+                return None
+            with self.path.open("rb") as handle:
+                handle.seek(start * 2)
+                data = handle.read(nbytes)
+        except OSError:
+            return None
+        return data if len(data) == nbytes else None
+
+    def _run(self) -> None:
+        hop = round(0.02 * self.sample_rate)
+        end = hop
+        while True:
+            stopping = self._stop.is_set()
+            start = max(0, end - _FFT_SAMPLES)
+            data = self._read_window(start, end)
+            if data is None:
+                if stopping:
+                    break
+                self._stop.wait(0.02)
+                continue
+            self._sample(data, start, end)
+            end += hop
+        if self.detector.on_air:
+            self._publish_onair(False, (end - hop) / self.sample_rate)
+
+    def _sample(self, data: bytes, start: int, end: int) -> None:
+        # Get all cropped bins. The prototype's integer-width groups can drop
+        # part of the band or return fewer columns at higher sample rates.
+        raw = np.frombuffer(data, dtype=np.uint8)
+        row, f0, f1, snr, power, self._display_floor = live_row(
+            raw,
+            self.sample_rate,
+            self.offset_hz,
+            start,
+            self._display_floor,
+            cols=_FFT_SAMPLES,
+        )
+        if row is None:
+            return
+        bins = np.asarray(row, dtype=np.uint8)
+        edges = np.arange(_COLUMNS) * len(bins) // _COLUMNS
+        row = np.maximum.reduceat(bins, edges) if len(bins) >= _COLUMNS else bins[edges]
+        t = end / self.sample_rate
+        self._seq += 1
+        self.hub.publish_binary(pack_wf(self._seq, t, snr, power, row.tobytes()))
+
+        self._detect(raw, end, snr, power, t)
+        self._peak_snr = snr if self._peak_snr is None else max(snr, self._peak_snr)
+        self._publish_live(snr, power, f0, f1)
+
+    def _detect(self, raw: np.ndarray, end: int, snr: float, power: float, t: float) -> None:
+        # A long FFT smears brief bursts across hop boundaries at lower rates.
+        # At higher rates even the full window spans less than 5 ms.
+        if self.sample_rate < _FFT_SAMPLES * 200:
+            _, _, _, snr, power, _ = live_row(raw[-2048:], self.sample_rate, self.offset_hz, end - 1024, None)
+
+        # Adjacent-band mean is on the same scale as in-channel power. Keep its
+        # running floor separate from the waterfall's display percentile.
+        noise = power - snr
+        if self._noise_floor is None or noise < self._noise_floor:
+            self._noise_floor = noise
+        else:
+            self._noise_floor += 0.01 * (noise - self._noise_floor)
+        for kind, value in self.detector.feed(t, power - self._noise_floor, self._noise_floor):
+            if kind == "keyup":
+                self._publish_keyup(value)
+            else:
+                self._publish_onair(kind == "on", value)
+
+    def _publish_onair(self, on: bool, t: float) -> None:
+        value = {"on": on, "t": t}
+        self.hub.publish("onair", value)
+        self.hub.publish_state("onair", value)
+
+    def _publish_keyup(self, span: dict) -> None:
+        try:
+            earlier = (mark for mark in reversed(self.marks_provider()) if mark["t"] <= span["t0"])
+            mark = max(earlier, key=lambda item: item["t"], default=None)
+        except (OSError, ValueError):
+            mark = None
+        keyup = {**span, "tags": {}, "step": None, "marker": mark["label"] if mark else None}
+        with self._lock:
+            self._keyups.append(keyup)
+        self.hub.publish("keyup", keyup)
+
+    def _publish_live(self, snr, power, f0, f1) -> None:
+        self.hub.publish_state(
+            "live",
+            {
+                "snr_db": snr,
+                "power_db": power,
+                "peak_snr_db": self._peak_snr,
+                "f0": f0,
+                "f1": f1,
+                "keyups": len(self._keyups),
+            },
+        )

@@ -14,6 +14,8 @@ from pydantic import BaseModel, Field, field_validator
 
 from workbench import version
 from workbench.config import Config, coerce_frequency
+from workbench.live import LiveTail
+from workbench.live_detect import KeyupDetector
 from workbench.server.ws import Hub
 from workbench.store.disk import OVERHEAD_BYTES, DiskCapError, ensure_room, usage_by_project
 from workbench.store.runs import RunRef, RunStore
@@ -75,6 +77,7 @@ class _Active:
     max_samples: int
     stop_at: float | None = None
     watcher: Thread | None = None
+    live: LiveTail | None = None
 
 
 @dataclass
@@ -98,6 +101,7 @@ class RecordingController:
         self._lock = RLock()
         self._active: _Active | None = None
         self._last: RunRef | None = None
+        self._last_live: LiveTail | None = None
         self._pending_finish: _PendingFinish | None = None
 
     def startup(self) -> None:
@@ -283,7 +287,8 @@ class RecordingController:
                 argv.extend(["--offset", str(offset)])
                 if self.demo_iq is not None:
                     argv.extend(["--demo-iq", str(self.demo_iq)])
-            argv.append(str(self.store.path(ref, "iq.u8")))
+            iq = self.store.path(ref, "iq.u8")
+            argv.append(str(iq))
             process = None
             try:
                 with self.store.path(ref, "rtl.log").open("xb") as log:
@@ -314,6 +319,8 @@ class RecordingController:
 
             active = _Active(ref, process, self.source, gain, rate, warnings, max_samples)
             self._active = active
+            active.live = LiveTail(iq, rate, offset, self.hub, KeyupDetector(), lambda: self.store.read(ref)["marks"])
+            active.live.start()
             active.watcher = Thread(target=self._watch, args=(active,), name="recorder-watcher", daemon=True)
             active.watcher.start()
             self._publish("starting", active=active)
@@ -375,6 +382,8 @@ class RecordingController:
                 self._active = None
 
     def on_exit(self, active: _Active, returncode: int, *, error=None) -> None:
+        if active.live is not None:
+            active.live.stop()
         try:
             rec = self._read_rec(active.ref) or {}
         except (OSError, ValueError):
@@ -426,6 +435,7 @@ class RecordingController:
         self._pending_finish = None
         if not discarded:
             self._last = ref
+            self._last_live = active.live
         error = pending.error
         self._publish(
             "error" if error else "idle",
@@ -445,6 +455,12 @@ class RecordingController:
             if ref is None:
                 return None
             return {**self.store.read(ref), "rec": self._read_rec(ref)}
+
+    def live_keyups(self) -> list[dict]:
+        with self._lock:
+            active = self._active or (self._pending_finish.active if self._pending_finish else None)
+            live = active.live if active else self._last_live
+            return live.keyups() if live else []
 
     def add_mark(self, req: MarkerRequest) -> dict:
         with self._lock:

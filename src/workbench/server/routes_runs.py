@@ -44,3 +44,8 @@ def current(request: Request):
 @router.get("/api/dongle/defaults")
 def defaults(request: Request):
     return request.app.state.wb.recording.defaults()
+
+
+@router.get("/api/runs/current/live-keyups")
+def live_keyups(request: Request):
+    return request.app.state.wb.recording.live_keyups()

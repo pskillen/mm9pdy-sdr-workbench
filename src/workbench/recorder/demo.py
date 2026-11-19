@@ -1,10 +1,9 @@
 import os
 import time
-from contextlib import nullcontext
-
-import numpy as np
+from io import BytesIO
 
 from workbench.recorder.counters import BUFFER_BYTES
+from workbench.sdk import synthetic
 
 
 def _loop_file(file, nbytes: int) -> bytes:
@@ -24,34 +23,28 @@ def _loop_file(file, nbytes: int) -> bytes:
     return data + restart * repeats + restart[:tail]
 
 
-def _synthetic(rng, start: int, count: int, rate: int, offset: int) -> bytes:
-    t = (start + np.arange(count)) / rate
-    burst = t % 6 < 2
-    phase = 2 * np.pi * offset * t + 2.5 * np.sin(2 * np.pi * 1000 * t)
-    iq = rng.normal(127.5, 8, (count, 2))
-    iq[:, 0] += 65 * burst * np.cos(phase)
-    iq[:, 1] += 65 * burst * np.sin(phase)
-    return iq.clip(0, 255).astype(np.uint8).tobytes()
+def _scene(rate: int, offset: int) -> BytesIO:
+    scene = BytesIO()
+    scene.write(synthetic.demo_iq(rate, offset))
+    for seed in (461, 462, 463):
+        scene.write(synthetic.noise(1, fs=rate, sigma=1.2, seed=seed))
+    scene.seek(0)
+    return scene
 
 
 def capture(args, write, stopped):
     if os.environ.get("WORKBENCH_DEMO_FAIL") == "busy":
         raise RuntimeError("Dongle busy: another program has it open")
-    rng = np.random.default_rng(461)
-    with args.demo_iq.open("rb") if args.demo_iq else nullcontext() as file:
-        if file is not None:
-            file.seek(0, 2)
-            if file.tell() == 0 or file.tell() % 2:
-                raise RuntimeError("The demo IQ file needs complete I and Q samples")
-            file.seek(0)
+    with args.demo_iq.open("rb") if args.demo_iq else _scene(args.rate, args.offset) as file:
+        file.seek(0, 2)
+        if file.tell() == 0 or file.tell() % 2:
+            raise RuntimeError("The demo IQ file needs complete I and Q samples")
+        file.seek(0)
         started = time.monotonic()
         samples = 0
         while samples < args.max_samples and not stopped():
             count = min(BUFFER_BYTES // 2, args.max_samples - samples)
-            if file is None:
-                data = _synthetic(rng, samples, count, args.rate, args.offset)
-            else:
-                data = _loop_file(file, count * 2)
+            data = _loop_file(file, count * 2)
             delay = started + (samples + count) / args.rate - time.monotonic()
             if delay > 0:
                 time.sleep(delay)

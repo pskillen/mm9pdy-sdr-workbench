@@ -1,5 +1,6 @@
 import asyncio
 import json
+from base64 import b64encode
 from collections import deque
 from collections.abc import Callable
 from contextlib import asynccontextmanager
@@ -17,6 +18,8 @@ from workbench.secret import SecretError, TokenSource
 from workbench.server.state import StateStore
 
 _QUEUE_LIMIT = 200
+_WF_HISTORY = 400
+_WF_HELLO = 40
 _STATE_INTERVAL = 0.1
 _TOKEN_INTERVAL = 1
 _PRESENCE_INTERVAL = 5
@@ -31,6 +34,8 @@ class _Client:
     label: str = "Browser"
     since: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     last_seen: str = field(init=False)
+    wf_every: int = 1
+    wf_skip: int = 0
     pending: deque[Frame] = field(default_factory=deque)
     pending_hello: dict | None = None
     deferred_hello: dict | None = None
@@ -67,6 +72,7 @@ class Hub:
         self._state = StateStore(server={**server, "demo": demo}, presence={"devices": []})
         self._clients: set[_Client] = set()
         self._seq: dict[str, int] = {}
+        self._wf_rows: deque[bytes] = deque(maxlen=_WF_HISTORY)
         self._loop: asyncio.AbstractEventLoop | None = None
         self._flush: asyncio.TimerHandle | None = None
         self._publish_lock = Lock()
@@ -98,6 +104,10 @@ class Hub:
     def publish_state(self, part: str, value: dict) -> None:
         """Replace a named state part from any thread."""
         self._schedule(partial(self._set_state, part, deepcopy(value)), part=part)
+
+    def reset_waterfall(self) -> None:
+        """Start a fresh run history in publication order."""
+        self._schedule(self._reset_waterfall)
 
     def publish_binary(self, data: bytes) -> None:
         """Queue an encoded waterfall frame from any thread."""
@@ -134,12 +144,15 @@ class Hub:
         return seq
 
     def _hello(self, client: _Client) -> dict:
+        rows = list(self._wf_rows)[-_WF_HELLO:]
+        rows = rows[:: -client.wf_every][::-1]
         return {
             "type": "hello",
             "server": self._server,
             "seq": self._seq.copy(),
             "state": self._state.snapshot(),
             "client_id": client.id,
+            "wf": [b64encode(row).decode("ascii") for row in rows],
         }
 
     @staticmethod
@@ -192,10 +205,18 @@ class Hub:
         for client in self._clients:
             self._offer(client, frame)
 
+    def _reset_waterfall(self) -> None:
+        self._wf_rows.clear()
+        for client in self._clients:
+            client.wf_skip = 0
+
     def _broadcast_binary(self, data: bytes) -> None:
         self._advance("wf")
+        self._wf_rows.append(data)
         for client in self._clients:
-            self._offer(client, data)
+            if client.wf_skip == 0:
+                self._offer(client, data)
+            client.wf_skip = (client.wf_skip + 1) % client.wf_every
 
     def _set_state(self, part: str, value: dict) -> None:
         if self._state.set(part, value) and self._flush is None:
@@ -248,9 +269,13 @@ class Hub:
                 client.label = data["device"]
                 client.last_seen = datetime.now(UTC).isoformat()
                 self._presence()
+            elif data.get("type") == "wf_every":
+                n = data.get("n")
+                if type(n) is int and n in (1, 2, 3):
+                    client.wf_every = n
+                    client.wf_skip = 0
             elif data.get("type") == "resume" and isinstance(data.get("seq"), dict):
-                # No replay history in this phase. A fresh baseline also
-                # handles a server restart where sequence counters reset.
+                # A fresh baseline also handles a server restart.
                 self._offer(client, self._hello(client))
 
     async def serve(self, ws: WebSocket) -> None:
