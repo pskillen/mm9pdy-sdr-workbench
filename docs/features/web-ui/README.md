@@ -37,9 +37,12 @@ The server reads the page at app startup and serves scripts and styles with `Cac
 ## WebSocket
 
 The browser opens one socket at `/api/ws` and reconnects with a delay that grows from 250 ms to 8 s. Each client
-has a separate queue of 200 frames. Overflow drops its oldest waterfall frames first and queues a fresh snapshot.
-With a full queue of JSON frames the server uses a fresh snapshot as the baseline. Producers may call
-`Hub.publish`, `publish_state` and `publish_binary` from any thread while the hub is running.
+has a separate queue of 200 frames. Overflow drops the oldest queued waterfall frames first and schedules one
+`hello` snapshot at a time. A queue full of JSON discards incoming waterfall frames. If another JSON event
+arrives while the queue is full of JSON, the server can reset the queue and send a fresh baseline.
+Producers may call `Hub.publish`, `publish_state` and `publish_binary` from any thread while the hub is running.
+Before the event loop drains those publications, the buffer keeps the latest update per state part and up to
+200 of the newest waterfall frames.
 
 | Message | Direction | Contents |
 | --- | --- | --- |

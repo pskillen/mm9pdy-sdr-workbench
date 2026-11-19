@@ -2,6 +2,7 @@ import asyncio
 import time
 from importlib.util import find_spec
 from threading import Thread
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 import uvloop
@@ -132,6 +133,118 @@ def test_overflow_drops_oldest_waterfall_and_resyncs_only_slow_client(tmp_path):
             await asyncio.sleep(0)
             assert slow.pending[0]["message"] == "latest"
             assert slow.pending[1]["type"] == "hello"
+
+    uvloop.run(exercise())
+
+
+def test_binary_burst_preserves_queued_notice(tmp_path):
+    hub = create_app(Config(data_dir=tmp_path)).state.wb.hub
+    slow = _Client("token")
+
+    async def exercise():
+        async with hub.running():
+            hub._clients.add(slow)
+            hub.publish("notice", {"message": "keep this"})
+            for number in range(3 * _QUEUE_LIMIT):
+                hub.publish_binary(number.to_bytes(2))
+                await asyncio.sleep(0)
+
+            assert slow.pending[0] == {"type": "notice", "seq": 1, "message": "keep this"}
+            assert slow.pending[-1] == (3 * _QUEUE_LIMIT - 1).to_bytes(2)
+            assert len(slow.pending) == _QUEUE_LIMIT
+
+    uvloop.run(exercise())
+
+
+def test_sustained_overflow_queues_one_hello(tmp_path):
+    hub = create_app(Config(data_dir=tmp_path)).state.wb.hub
+    slow = _Client("token")
+
+    async def exercise():
+        async with hub.running():
+            hub._clients.add(slow)
+            for number in range(3 * _QUEUE_LIMIT):
+                hub.publish_binary(number.to_bytes(2))
+                await asyncio.sleep(0)
+                if number >= _QUEUE_LIMIT:
+                    hellos = [frame for frame in slow.pending if isinstance(frame, dict) and frame["type"] == "hello"]
+                    assert len(hellos) == 1
+
+    uvloop.run(exercise())
+
+
+def test_json_only_queue_sends_all_notices_before_overflow_hello(tmp_path):
+    hub = create_app(Config(data_dir=tmp_path)).state.wb.hub
+    slow = _Client("token")
+    socket = Mock(send_json=AsyncMock(), send_bytes=AsyncMock())
+
+    async def exercise():
+        async with hub.running():
+            hub._clients.add(slow)
+            for number in range(_QUEUE_LIMIT):
+                hub.publish("notice", {"number": number})
+            hub.publish_binary(b"overflow")
+            await asyncio.sleep(0)
+            assert len(slow.pending) == _QUEUE_LIMIT
+
+            sender = asyncio.create_task(slow.send_frames(socket))
+            try:
+                await asyncio.sleep(0)
+                *notices, hello = [call.args[0] for call in socket.send_json.await_args_list]
+                assert [notice["number"] for notice in notices] == list(range(_QUEUE_LIMIT))
+                assert hello["type"] == "hello"
+                assert slow.pending_hello is None
+                socket.send_bytes.assert_not_awaited()
+            finally:
+                sender.cancel()
+                await asyncio.gather(sender, return_exceptions=True)
+
+    uvloop.run(exercise())
+
+
+def test_worker_binary_burst_schedules_one_drain_and_delivers_latest_frames(tmp_path, monkeypatch):
+    hub = create_app(Config(data_dir=tmp_path)).state.wb.hub
+    receiver = _Client("token")
+
+    def publish():
+        for number in range(10_000):
+            hub.publish_binary(number.to_bytes(2))
+
+    async def exercise():
+        async with hub.running():
+            hub._clients.add(receiver)
+            loop = asyncio.get_running_loop()
+            schedule = Mock(wraps=loop.call_soon_threadsafe)
+            monkeypatch.setattr(loop, "call_soon_threadsafe", schedule)
+            worker = Thread(target=publish)
+            worker.start()
+            # Hold the loop until the burst is buffered to exercise the backlog limit.
+            worker.join()
+            assert schedule.call_count == 1
+            await asyncio.sleep(0)
+
+            assert list(receiver.pending) == [number.to_bytes(2) for number in range(10_000 - _QUEUE_LIMIT, 10_000)]
+
+    uvloop.run(exercise())
+
+
+def test_pending_state_updates_coalesce_by_part(tmp_path):
+    hub = create_app(Config(data_dir=tmp_path)).state.wb.hub
+
+    def publish():
+        hub.publish_state("meter", {"number": 1})
+        hub.publish_state("other", {"enabled": True})
+        hub.publish_state("meter", {"number": 2})
+
+    async def exercise():
+        async with hub.running():
+            worker = Thread(target=publish)
+            worker.start()
+            worker.join()
+            await asyncio.sleep(0)
+            state = hub._state.snapshot()
+            assert state["meter"] == {"rev": 1, "value": {"number": 2}}
+            assert state["other"] == {"rev": 1, "value": {"enabled": True}}
 
     uvloop.run(exercise())
 
