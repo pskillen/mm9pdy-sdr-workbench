@@ -10,7 +10,7 @@ scripts while keying a radio was impractical. The aim is a bench tool that stand
 narrowband analogue or simple-digital transmitter test: does it transmit, is it on frequency, is the deviation right,
 does the audio come through, does the data burst decode, and is the second key-up the same as the first.
 
-> **Status:** early. The CLI and authenticated server are available. The browser interface and recorder are planned.
+> **Status:** early. The CLI and authenticated browser shell are available. The recorder is planned.
 
 ## Principles
 
@@ -32,9 +32,11 @@ source .venv/bin/activate
 sdr-workbench serve
 ```
 
+Open the pairing link printed by the server, or run `sdr-workbench open` from another terminal.
+
 For phone pairing, start the server with `sdr-workbench serve --lan <address>`, using your computer's LAN IP address.
-In a second terminal with the venv active, run `sdr-workbench pair` to get the link and QR code. See the
-[LAN access guide](docs/features/lan-access/README.md) for setup and verification.
+Choose **Pair phone** in the browser header, or run `sdr-workbench pair` in a second terminal.
+See the [browser guide](docs/guide/browser.md) for pairing and device controls.
 
 ## Planned features
 
@@ -45,7 +47,6 @@ In a second terminal with the venv active, run `sdr-workbench pair` to get the l
 - Configurable data-burst decoding (2-FSK frame profiles).
 - Side-by-side comparison of two transmissions.
 - A capture library: label, notes, search, re-analyse, export, delete.
-- Works in a desktop browser and on a phone.
 
 ## Hardware
 

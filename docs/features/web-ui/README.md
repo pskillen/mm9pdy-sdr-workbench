@@ -1,0 +1,74 @@
+# Browser interface
+
+**Status:** In progress
+
+The workbench serves an authenticated browser shell with the current project, connection status and controls for
+pairing and signing out devices. See the [browser guide](../../guide/browser.md) for setup and everyday use.
+
+## Page and layout
+
+- `web/app.js` registers hash routes. Desktop has Bench, Project, Runs and Compare. At widths up to 700 px the
+  bottom bar offers Steps, Live, Results, Project and Runs.
+- The phone header fits on one row. It shows the app name, connection status, Demo chip in demo mode and device
+  menu. The project name appears at the top of that menu. Pair phone is available in the desktop header.
+- The Bench shows an Idle band above two rows. Run and Live share the upper row in a 60/40 split, with Results
+  and Inspector below. On a phone the state band sticks to the top while scrolling and the selected tab fills
+  the content area.
+- `web/styles.css` follows the system light or dark preference and defines colours for the idle, recording, on-air
+  and error states.
+- `web/state.js` exposes connection, state and presence signals. Result components receive immutable analysis
+  revision objects as props and append list items by stable ID. Keep their rendering independent of live signals.
+
+## Browser modules
+
+The page uses native ES modules with Preact, htm and Preact Signals. It runs directly from the shipped files in
+`web/`. The import map in `web/index.html` points to local module builds. At app startup the server hashes the
+import-map text and adds that SHA-256 to the page's Content Security Policy. The policy permits that inline
+script and same-origin module files.
+
+To update a library, select a stable release published at least two weeks ago. Extract the browser ESM files and
+licence directly from the npm release archive. Record the archive URL, version and SHA-256 of each copied file
+in [the vendor manifest](../../../web/vendor/VERSIONS.md). Update the import map when filenames change, restart the
+server and run `scripts/check.sh --e2e`.
+
+The server reads the page at app startup and serves scripts and styles with `Cache-Control: no-cache`.
+`WORKBENCH_WEB_DIR` overrides the asset directory. Restart the server after changing the HTML or its import map.
+
+## WebSocket
+
+The browser opens one socket at `/api/ws` and reconnects with a delay that grows from 250 ms to 8 s. Each client
+has a separate queue of 200 frames. Overflow drops its oldest waterfall frames first and queues a fresh snapshot.
+With a full queue of JSON frames the server uses a fresh snapshot as the baseline. Producers may call
+`Hub.publish`, `publish_state` and `publish_binary` from any thread while the hub is running.
+
+| Message | Direction | Contents |
+| --- | --- | --- |
+| `hello` | Server to browser | Build details, sequences by stream, all state parts and this socket's `client_id`. |
+| `state` | Server to browser | An incremental sequence and changed parts under `state`. Each part has `rev` and `value`. Updates are coalesced to at most ten messages per second. |
+| `hi` | Browser to server | A `device` value of Desktop or Phone, based on viewport width or the browser's device hint. |
+| `resume` | Browser to server | Last known sequences in `seq`. The server replies with a fresh `hello` snapshot. |
+
+The `server` part has build details and the demo flag. The `presence` part holds a `devices` list with each
+socket's ID, label, connection time (`since`) and heartbeat time (`last_seen`). Presence updates on connect,
+identification and disconnect, and refreshes every five seconds. Token rotation closes sockets bearing the
+revoked token with code 4401 on the one-second token check. See [LAN access](../lan-access/README.md) for
+request authentication.
+
+## Manual verification
+
+Run the workbench in a temporary data directory with a free port.
+
+```bash
+D=$(mktemp -d)
+.venv/bin/sdr-workbench --config "$D/config.json" --data "$D" serve --port 0
+```
+
+Open the printed pairing URL. Check that the header reads **Connected: this browser**, then switch the system
+appearance between light and dark.
+Resize the browser to 390 px and check that the state band and bottom tabs fit. To capture all three layouts,
+run `.venv/bin/python scripts/demo_shot.py shell --out <directory>`.
+
+## Known gaps
+
+Run, Live, Results, Inspector, Project, Runs and Compare contain placeholder regions. Demo mode displays the
+Demo chip. Capture controls and replayable demo data are planned.

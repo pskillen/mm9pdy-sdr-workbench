@@ -21,6 +21,10 @@ scripts/check.sh
 scripts/check.sh --e2e
 ```
 
+Playwright uses system Google Chrome for browser checks. For a browser change, run
+`.venv/bin/python scripts/demo_shot.py <scene> --out <phase screenshot directory>`. Open the two desktop
+PNGs and the 390 px phone PNG to check the theme, layout and clipping before hand-back.
+
 Run a focused check with `.venv/bin/pytest -q tests/<file>`. The default gate runs
 `.venv/bin/ruff check .`, `.venv/bin/ruff format --check .` and
 `.venv/bin/pytest -q -m "not e2e and not hardware"`. The `--e2e` flag adds
