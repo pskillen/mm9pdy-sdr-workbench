@@ -2,6 +2,8 @@ import htm from "htm";
 import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { browserId, conn, presence, serverState } from "../state.js";
+import { Band, DonglePanel } from "./band.js";
+import { CaptureControls, FreeRun } from "./freerun.js";
 
 const html = htm.bind(h);
 
@@ -153,8 +155,12 @@ export function Panel({ title }) {
 
 export function Bench({ route, phone }) {
   return html`<div class="bench-grid">
-    ${(!phone || route === "bench") && html`<${Panel} title="Run" />`}
-    ${(!phone || route === "live") && html`<${Panel} title="Live" />`}
+    ${(!phone || route === "bench") && html`
+      <div class="bench-column"><${FreeRun} />${phone && html`<${DonglePanel} />`}</div>
+    `}
+    ${(!phone || route === "live") && html`
+      <div class="bench-column"><${Panel} title="Live" /><${DonglePanel} /></div>
+    `}
     ${(!phone || route === "results") && html`<${Panel} title="Results" /><${Panel} title="Inspector" />`}
   </div>`;
 }
@@ -164,8 +170,10 @@ export function Shell({ tabs, active, phone, children }) {
   return html`
     <${Header} navigation=${!phone && navigation} phone=${phone} />
     <main>
-      <div class="band band-idle"><strong>Idle</strong></div>
-      ${children}
+      <${CaptureControls}>
+        <${Band} />
+        ${children}
+      <//>
     </main>
     ${phone && navigation}
   `;
