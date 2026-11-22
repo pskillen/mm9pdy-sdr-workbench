@@ -86,7 +86,7 @@ def test_an_image_is_served_as_a_picture_that_cannot_run_script(served):
     assert response.status_code == 200 and response.headers["content-type"] == "image/png"
     assert response.content.startswith(b"\x89PNG")
     assert response.headers["x-content-type-options"] == "nosniff"
-    assert "script-src 'self'" in response.headers["content-security-policy"]
+    assert response.headers["content-security-policy"] == "default-src 'none'; style-src 'unsafe-inline'"
     for bad in (
         "plugins/ok_all/k01/..%2Fk02%2Fplot.png",
         "plugins/ok_all/k01/%2e%2e%2f%2e%2e%2fsummary.json",

@@ -22,6 +22,7 @@ Rev = Annotated[int, PathParam(ge=1)]
 class AnalyseRequest(BaseModel):
     now: Annotated[bool, Field(strict=True)] = False
     threshold_db: Annotated[float, Field(ge=1, le=40)] = 10.0
+    only: Annotated[str | None, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")] = None  # re-run one analyser
 
 
 def _error(message: str, status: int) -> JSONResponse:
@@ -61,7 +62,7 @@ def _analyse(request: Request, body: AnalyseRequest, project: str, run: str | No
     try:
         if not wb.recording.store.path(ref, "iq.u8").stat().st_size:
             return _error("This run has no samples to analyse", 409)
-        job = wb.analysis.request(ref, now=body.now, threshold_db=body.threshold_db)
+        job = wb.analysis.request(ref, now=body.now, threshold_db=body.threshold_db, only=body.only)
     except (OSError, RuntimeError):
         return _error("Could not start the analysis", 409)
     return JSONResponse({"queued": True, "provisional": job.provisional}, status_code=202)
@@ -155,6 +156,9 @@ def _fingerprints(ref: RunRef) -> dict | None:
 
 _PLUGIN = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _PART = re.compile(r"k\d{2,}|capture")
+# An image is only ever the source of an <img>. Opened on its own, an SVG may run nothing and load nothing. The auth
+# middleware keeps this policy in place of the page's own (server/auth.py).
+_IMAGE_POLICY = {"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"}
 _IMAGE_TYPES = {".png": "image/png", ".svg": "image/svg+xml"}
 
 
@@ -220,7 +224,7 @@ def plugin_image(
         return _error("That image is not available", 404)
     if not path.is_file():
         return _error("That image is not available", 404)
-    return FileResponse(path, media_type=_IMAGE_TYPES[suffix], headers=_headers(project))
+    return FileResponse(path, media_type=_IMAGE_TYPES[suffix], headers={**_headers(project), **_IMAGE_POLICY})
 
 
 @router.get("/api/runs/current/revs/{rev}/clips/{n}.wav")

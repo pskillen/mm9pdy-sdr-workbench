@@ -42,8 +42,11 @@ class AuthMiddleware:
 
         async def send_with_headers(message: Message) -> None:
             if message["type"] in ("http.response.start", "websocket.http.response.start", "websocket.accept"):
+                own = [v for k, v in message.get("headers", []) if k.lower() == b"content-security-policy"]
                 headers = [(k, v) for k, v in message.get("headers", []) if k.lower() not in _SECURITY_NAMES]
                 security = SECURITY_HEADERS
+                if own and own[0].startswith(b"default-src 'none'"):  # a stricter policy a route set for its file
+                    security = {**SECURITY_HEADERS, "Content-Security-Policy": own[0].decode()}
                 digest = scope.get("state", {}).get("import_map_hash")
                 if message["type"] == "http.response.start" and message["status"] == 200 and digest:
                     policy = SECURITY_HEADERS["Content-Security-Policy"]

@@ -37,6 +37,7 @@ class Job:
     provisional: bool = False
     threshold_db: float = 10.0
     upto_bytes: int | None = None
+    only: str | None = None  # re-run just this analyser (a built-in or one of the project's own)
 
     @property
     def run(self) -> str:
@@ -86,13 +87,13 @@ class AnalysisLane:
         if self._thread is not None:
             self._thread.join(timeout=10)
 
-    def request(self, ref: RunRef, *, now: bool = False, threshold_db: float = 10.0) -> Job:
+    def request(self, ref: RunRef, *, now: bool = False, threshold_db: float = 10.0, only: str | None = None) -> Job:
         """Queue an analysis. A second request for a run that is already waiting replaces the waiting one."""
         upto = None
         if now:
             size = self.store.path(ref, "iq.u8").stat().st_size
             upto = size - size % 2
-        job = Job(ref, provisional=now, threshold_db=threshold_db, upto_bytes=upto)
+        job = Job(ref, provisional=now, threshold_db=threshold_db, upto_bytes=upto, only=only)
         with self._cond:
             if self._closed:
                 raise RuntimeError("The analysis lane is stopped")
@@ -142,6 +143,8 @@ class AnalysisLane:
             "--data-dir",
             str(self.store.root.parent),
         ]
+        if job.only:
+            argv += ["--only", job.only]
         if job.upto_bytes is not None:
             argv += ["--upto-bytes", str(job.upto_bytes)]
         if self.plugin_memory_bytes:

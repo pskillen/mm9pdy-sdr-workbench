@@ -41,6 +41,11 @@ export function loadCapture(run, rev) {
   return load(`${revisionPath(run, rev)}/capture`, "Could not load the capture overview");
 }
 
+// One of the project's own analysers over the whole revision: `{keyups: {n: result}}` or `{capture: result}`.
+export function loadPlugin(run, rev, name) {
+  return load(`${revisionPath(run, rev)}/plugins/${name}`, "Could not load this analyser's results");
+}
+
 export function clipUrl(run, rev, n) {
   return `${revisionPath(run, rev)}/clips/${n}.wav`;
 }

@@ -62,6 +62,8 @@ def test_analyse_now_then_stop_writes_two_revisions(tmp_path):
         assert client.get("/api/runs/default/..%2F..%2Fetc/revs/1/summary").status_code == 404
         assert client.get("/api/runs/default/nothing/revs/1/summary").status_code == 404
         assert client.post("/api/runs/current/analyse", json={"threshold_db": 99}).status_code == 422
+        for bad in ("../x", "Levels", "", 5):
+            assert client.post("/api/runs/current/analyse", json={"only": bad}).status_code == 422, bad
 
         assert client.post("/api/runs/current/analyse", json={}).status_code == 202
         run = _poll(client, lambda run: run.get("analysis", {}).get("current_rev") == 3)
@@ -89,3 +91,15 @@ def test_killed_worker_is_a_job_error_and_keeps_the_previous_revision(tmp_path):
         assert jobs["status"] == "error"
         assert client.get("/api/runs/current").json()["analysis"]["current_rev"] == 1
         assert client.get("/api/runs/current/revs/1/summary").status_code == 200
+
+
+def test_analyse_accepts_one_analyser_to_re_run(tmp_path):
+    with make_client(tmp_path, demo_iq=FIXTURES / "uv5r-131941.u8") as client:
+        authorize(client)
+        client.post("/api/runs", json={})
+        wait_for_run(client, lambda run: run["rec"] and run["rec"]["samples"] >= 2 * 240_000)
+        client.post("/api/runs/current/stop")
+        _poll(client, lambda run: run.get("analysis", {}).get("current_rev") == 1)
+        assert client.post("/api/runs/current/analyse", json={"only": "levels"}).status_code == 202
+        _poll(client, lambda run: run.get("analysis", {}).get("current_rev") == 2)
+        assert client.get("/api/runs/current/revs/2/summary").json()["keyups"]

@@ -7,6 +7,7 @@ import {
 } from "../eye-model.js";
 import { drawDensity } from "../plots/density.js";
 import { drawXY } from "../plots/xy.js";
+import { AnalyserCard } from "./analyser-card.js";
 
 const html = htm.bind(h);
 const MATCHED = "rrc0.5";
@@ -37,7 +38,7 @@ function M17Block({ values }) {
 // The fsk4 analyser's result for one key-up (`{values, table, series, density, notes}`) as props. Reads no live
 // signal. 4FSK mode draws the three eyes, the figures, the symbol histogram and H(f); preamble mode the three
 // level figures and the reading rule. Both end with the M17 decode.
-export function EyePanel({ result }) {
+export function EyePanel({ result, run, rev, onRerun }) {
   const v = result.values ?? {};
   const failed = Boolean(result.status && result.status !== "ok");
   const usable = !failed && Boolean(v.mode);
@@ -88,14 +89,13 @@ export function EyePanel({ result }) {
     return () => mounts.forEach((mount) => mount.destroy());
   }, [result]);
 
+  const card = (extra, children) => html`<${AnalyserCard} result=${result} builtin className="eye-panel" label="Eye diagram" run=${run} rev=${rev} onRerun=${onRerun} extra=${extra}>${children}<//>`;
   if (!usable) {
     const said = result.status === "timeout" ? "ran out of time" : "did not finish";
     const notes = result.notes ?? [];
-    return html`<section class="eye-panel" aria-label="Eye diagram">
-      <h3 class="eye-head"><span>fsk4</span><span class="badge badge-builtin" title="Built into the workbench">built-in</span></h3>
+    return card(null, html`
       <p class="live-muted" role="alert">${failed ? `The eye analysis ${said} for this key-up.` : "This key-up has no eye figures."}</p>
-      ${notes.length > 0 && html`<ul class="eye-notes">${notes.map((note) => html`<${Note} key=${note} text=${note} />`)}</ul>`}
-    </section>`;
+      ${notes.length > 0 && html`<ul class="eye-notes">${notes.map((note) => html`<${Note} key=${note} text=${note} />`)}</ul>`}`);
   }
   const figures = !preamble && result.table ? figureRows(result) : null;
   const vs = vsNominalText(v);
@@ -103,12 +103,7 @@ export function EyePanel({ result }) {
   const hasResponse = Boolean(named(result.series, "response"));
   const hasHistogram = Boolean(named(result.series, "histogram"));
   const rawWider = !preamble && v.eye_open_raw > v.eye_open;
-  return html`<section class="eye-panel" aria-label="Eye diagram">
-    <h3 class="eye-head">
-      <span>fsk4</span>
-      <span class="badge badge-builtin" title="Built into the workbench">built-in</span>
-      <span class="eye-mode">${preamble ? "Preamble" : modeText(v)}${v.protocol ? ` · ${String(v.protocol).toUpperCase()}` : ""}</span>
-    </h3>
+  return card(html`<span class="eye-mode">${preamble ? "Preamble" : modeText(v)}${v.protocol ? ` · ${String(v.protocol).toUpperCase()}` : ""}</span>`, html`
     ${result.status && result.status !== "ok" && html`<p class="live-muted" role="alert">This analyser reported: ${result.status}.</p>`}
     ${!preamble && html`<p class="eye-headline">${headline(v)}</p>`}
     ${preamble && html`<div class="eye-preamble">
@@ -151,5 +146,5 @@ export function EyePanel({ result }) {
     ${hasResponse && caveat(result) && html`<p class="eye-help">${caveat(result)}</p>`}
     <${M17Block} values=${v} />
     ${notes.length > 0 && html`<ul class="eye-notes">${notes.map((note) => html`<${Note} key=${note} text=${note} />`)}</ul>`}
-  </section>`;
+  `);
 }
