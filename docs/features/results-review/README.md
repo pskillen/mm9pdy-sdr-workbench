@@ -11,6 +11,7 @@ the page only reads them.
 | --- | --- |
 | This page | Results list, overview, Inspector, lanes, decode panel, the stay-put rules |
 | [library.md](library.md) | **Runs**: every run in one list, search, labels and notes, open a past run, re-analyse, downloads, delete |
+| [eye-panel.md](eye-panel.md) | The **Eye** card for 4-level FSK key-ups: three eyes, levels, histogram, H(f), the M17 decode and the preamble reading rule |
 | [compare.md](compare.md) | **Compare**: two key-ups from any runs on the same scales, with a B minus A column |
 
 ## Layout
@@ -25,10 +26,14 @@ the page only reads them.
 
 ## Results list
 
-One row per key-up: number, capture time, length, level, SNR, offset, peak and RMS deviation, the decode text and
-flags (`silent`, `clipped`, `after gap`, `near gap`). A click selects a row; with the list focused, **Up** and
+One row per key-up: number, capture time, length, level, SNR, offset, peak and RMS deviation, an **Eye** figure (desktop), the decode
+text and flags (`silent`, `clipped`, `after gap`, `near gap`). A click selects a row; with the list focused, **Up** and
 **Down** move the selection. The selected row is highlighted and scrolled into view. Rows are keyed by key-up
 number and a row renders again only when its object or its selected state changes.
+
+The **Eye** column reads "±2402 / ±803 · 0.98" for a 4-level FSK key-up, "pre 2412" for a preamble-only one and "—"
+otherwise. When the M17 decode found sync and the FSK decoder found none, the Decode cell reads "M17 MM9PDY → @ALL ·
+LSF ok" instead of "no sync". See [eye-panel.md](eye-panel.md).
 
 Above the list the **capture overview** draws the whole run: SNR as teal bars, clipped share as orange ticks along
 the top, and every key-up's span shaded. Each span is a button (**Key-up 2**) that selects that key-up. The strip
@@ -39,7 +44,8 @@ reads the detector's `snr`/`clip_frac` series from `GET .../revs/{rev}/capture` 
 
 Header: key-up number, `silent`, `clipped` and `after gap` badges, capture time and length, and previous/next
 buttons. Then six tiles (level, SNR, offset, peak deviation, RMS deviation, clip share; the offset tile's tooltip
-gives `offset_demod_hz`), the audio player, the lanes and the decode panel.
+gives `offset_demod_hz`), the audio player, the lanes and the decode panel. A key-up with an `fsk4` result also gets
+the [Eye card](eye-panel.md) under the decode panel.
 
 ### Lanes and the shared axis
 
@@ -99,7 +105,7 @@ The list, the overview and the inspector take an immutable revision object as pr
 ## Code
 
 `web/views/results.js` (loads revisions, owns the selection and the phone's open/back state),
-`results-list.js`, `overview.js`, `inspector.js` (its header links to [Compare](compare.md)), `decode-panel.js`, `web/plots/axis.js`, `web/plots/lanes.js`,
+`results-list.js`, `overview.js`, `inspector.js` (its header links to [Compare](compare.md)), `decode-panel.js`, `eye-panel.js`, `web/plots/axis.js`, `web/plots/lanes.js`,
 `web/results-cache.js` (fetch-once, frozen). `ReviewPanels` in `results.js` is the Results and Inspector pair, used by
 the Bench and by an opened past run alike. Selection lives in `selectedKeyup` in `web/state.js`.
 Browser checks: `tests/e2e/test_inspector.py`; screenshots with `scripts/demo_shot.py inspector-voice`,

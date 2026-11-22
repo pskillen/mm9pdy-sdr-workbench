@@ -42,7 +42,9 @@ panes so every row is on screen at once. B minus A of Level means little across 
 sample rate; the screen does not show either, so check the runs' `run.json` (`dongle`) before reading a level difference.
  A value either side lacks gives `—` and no
 difference. The **Decode** row shows each side's decode summary and **Dead carrier** says whether the key-up was
-marked silent. The table reads the revision summaries, not the lanes.
+marked silent. When either side has an eye result (a 4-level FSK key-up) the table adds Outer (matched), Inner
+(matched), Ratio, Eye opening, Eye SNR and BER est. rows (Preamble RMS and Preamble matched for a preamble key-up); a
+side without the value shows `—`. See [eye-panel.md](eye-panel.md). The table reads the revision summaries, not the lanes.
 
 ## Code
 
@@ -53,7 +55,8 @@ phone stack) and `tests/test_web_compare.py`. Screenshots: `scripts/demo_shot.py
 
 ## Known gaps
 
-- Two key-ups only; there is no overlay of one on the other.
+- Two key-ups only; there is no overlay of one on the other, and the eyes themselves are not drawn side by side (only
+  their figures are compared).
 - No audio player in Compare; open the key-up in the Inspector to listen.
 - The phone's bottom bar has no Compare tab; reach it from the Inspector's **Compare**, or by address.
 - A is not marked as "the reference" anywhere except by its position, and the table has no tolerance or

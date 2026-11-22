@@ -62,7 +62,9 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
 - Measure 4-level FSK (M17, DMR, NXDN96): each key-up with a 4800 symbol/s clock gets eye levels, the outer to
   inner deviation ratio, eye opening and SNR, an M17 decode (callsigns, CRC) with the decoder's bit error estimate, and
   the FM path's response, written to the export. A key-up that is only the M17 preamble reads its level in a mode of
-  its own.  See [fsk4](docs/features/analysis/fsk4.md).
+  its own.  See [fsk4](docs/features/analysis/fsk4.md). The Inspector draws the three eyes, the levels, the M17 decode
+  and H(f) in an Eye card, the results list shows the eye figure and the M17 callsigns, and Compare lists the eye
+  figures. See [checking a 4FSK or M17 transmitter](docs/guide/m17-eye.md).
 - Compare two key-ups, from any runs, side by side on the same time, dB and deviation scales, with a **B - A**
   column for the numbers; zooming one side moves the other, and the address reopens the comparison.
 - Export a run: after each analysis the run's `export/` folder holds `results.json`, `keyups.csv` and
