@@ -9,6 +9,30 @@ from workbench.project import load_project
 WS = "ws://127.0.0.1:49152/api/ws"
 
 
+def _current(client):
+    return next(row["id"] for row in client.get("/api/projects").json() if row["current"])
+
+
+def test_a_real_server_lists_only_default_and_leaves_the_id_demo_free(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from workbench.config import Config
+    from workbench.server.app import create_app
+
+    mine = copy_project(UV5R, tmp_path / "mine")
+    edit_manifest(mine, lambda m: m.update(id="demo", name="My own demo"))
+    app = create_app(Config(data_dir=tmp_path / "data", projects=[mine]), demo=False)
+    with TestClient(app, base_url="http://127.0.0.1:49152") as client:
+        authorize(client)
+        rows = client.get("/api/projects").json()
+        assert [(row["id"], row["builtin"]) for row in rows] == [("default", True), ("demo", False)]
+        assert rows[1]["name"] == "My own demo" and rows[1]["selectable"] and not rows[1]["errors"]
+    plain = create_app(Config(data_dir=tmp_path / "plain"), demo=False)
+    with TestClient(plain, base_url="http://127.0.0.1:49152") as client:
+        authorize(client)
+        assert [row["id"] for row in client.get("/api/projects").json()] == ["default"]
+
+
 def test_every_project_route_needs_the_token(tmp_path):
     with make_client(tmp_path) as client:
         assert client.get("/api/projects").status_code == 401
@@ -110,10 +134,10 @@ def test_selecting_a_project_updates_state_defaults_and_survives_a_restart(tmp_p
         assert client.post("/api/projects/current", json={"id": "uv5r-mini-messaging"}).status_code == 200
         assert client.get("/api/dongle/defaults").json()["frequency_hz"] == 433_400_000.0
         assert client.get("/api/dongle/defaults").json()["offset_hz"] == 50_000  # the config's, the project gives none
-        assert [row["current"] for row in client.get("/api/projects").json()] == [False, False, True, False]
+        assert _current(client) == "uv5r-mini-messaging"
     with make_client(tmp_path, **cfg) as client:  # the choice is kept
         authorize(client)
-        assert [row["current"] for row in client.get("/api/projects").json()] == [False, False, True, False]
+        assert _current(client) == "uv5r-mini-messaging"
 
 
 def test_the_default_project_keeps_the_configured_frequency(tmp_path):
@@ -137,8 +161,9 @@ def test_a_second_project_with_the_same_id_is_flagged(tmp_path):
         authorize(client)
         rows = client.get("/api/projects").json()
         assert [row["id"] for row in rows] == ["default", "demo", "uv5r-mini-messaging", "twin"]
-        assert rows[2]["selectable"] and not rows[3]["selectable"]
-        assert "already uses the id" in rows[3]["errors"][0]["message"]
+        by_id = {row["id"]: row for row in rows}
+        assert by_id["uv5r-mini-messaging"]["selectable"] and not by_id["twin"]["selectable"]
+        assert "already uses the id" in by_id["twin"]["errors"][0]["message"]
 
 
 def test_a_run_starts_under_the_current_project_with_a_snapshot(tmp_path):
@@ -199,7 +224,7 @@ def test_editing_the_project_mid_run_changes_nothing_for_that_run(tmp_path):
 
             edit_manifest(folder, lambda m: m.update(description="edited while recording"))
             assert client.get("/api/projects/uv5r-mini-messaging").json()["changed_on_disk"] is True
-            assert [row["current"] for row in client.get("/api/projects").json()][2] is True
+            assert _current(client) == "uv5r-mini-messaging"
             while True:
                 update = ws.receive_json().get("state", {})
                 if "project" in update:
@@ -244,7 +269,7 @@ def test_a_read_only_project_opens_but_will_not_start(tmp_path):
     edit_manifest(folder, lambda m: m.update(workbench=">=9,<10"))
     with make_client(tmp_path / "data", projects=[folder]) as client:
         authorize(client)
-        listed = client.get("/api/projects").json()[2]
+        listed = next(row for row in client.get("/api/projects").json() if row["id"] == "uv5r-mini-messaging")
         assert listed["read_only"] is True and listed["selectable"] is True
         assert listed["reason"].startswith("made for workbench >=9,<10, this is ")
         assert client.post("/api/projects/current", json={"id": "uv5r-mini-messaging"}).json()["read_only"] is True

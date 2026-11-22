@@ -416,9 +416,17 @@ def compatibility(manifest: Manifest, running: str | None = None) -> str | None:
     return f"made for workbench {manifest.workbench}, this is {running}"
 
 
-def builtin_projects() -> list[Project]:
-    """The projects that ship with the workbench, by folder name."""
-    return [load_project(folder, builtin=True) for folder in sorted(BUILTIN_DIR.iterdir()) if folder.is_dir()]
+DEMO_ID = "demo"
+
+
+def builtin_projects(include_demo: bool = False) -> list[Project]:
+    """The projects that ship with the workbench, by folder name. The demo project is only for `--demo` servers
+    (and the CLI): on a real bench server it would clutter the picker and reserve the id `demo`."""
+    return [
+        load_project(folder, builtin=True)
+        for folder in sorted(BUILTIN_DIR.iterdir())
+        if folder.is_dir() and (include_demo or folder.name != DEMO_ID)
+    ]
 
 
 def snapshot(project: Project) -> dict:

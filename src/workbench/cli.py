@@ -121,7 +121,7 @@ def _project_folder(target: str, cfg: Config) -> Path:
     path = Path(target).expanduser()
     if path.is_dir():
         return path
-    for project in builtin_projects():
+    for project in builtin_projects(include_demo=True):
         if project.id == target:
             return project.dir
     for folder in cfg.projects:
@@ -171,7 +171,7 @@ def _projects(args: argparse.Namespace, cfg: Config) -> int:
         print(f"Removed {args.target} ({folder} and its runs are untouched)")
     else:
         rows = []
-        for project in builtin_projects():
+        for project in builtin_projects(include_demo=True):
             rows.append(
                 {"id": project.id, "name": project.name, "path": str(project.dir), "builtin": True, "problem": None}
             )

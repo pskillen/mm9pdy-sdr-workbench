@@ -69,8 +69,9 @@ def _read_text(project: Project, relative: str | None) -> str | None:
 
 
 class ProjectManager:
-    def __init__(self, cfg: Config, hub: Hub):
+    def __init__(self, cfg: Config, hub: Hub, *, demo: bool = False):
         self.cfg = cfg
+        self.demo = demo
         self.hub = hub
         self._lock = RLock()
         self._state_file = cfg.data_dir / "current-project.json"
@@ -104,7 +105,7 @@ class ProjectManager:
         entries: list[_Entry] = []
         seen: set[str] = set()
         loaded = getattr(self, "_loaded", None)
-        for project in builtin_projects():
+        for project in builtin_projects(include_demo=self.demo):
             seen.add(project.id)
             entries.append(self._entry(project.id, project.dir, project, [], True))
         for folder in self.cfg.projects:

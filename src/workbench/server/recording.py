@@ -111,7 +111,7 @@ class RecordingController:
         self.store = RunStore(cfg.data_dir, cfg.disk_cap_bytes)
         self.source = "demo" if demo else cfg.recorder
         self.demo_iq = demo_iq
-        self.projects = projects if projects is not None else ProjectManager(cfg, hub)
+        self.projects = projects if projects is not None else ProjectManager(cfg, hub, demo=demo)
         self._lock = RLock()
         self._active: _Active | None = None
         self._last: RunRef | None = None
