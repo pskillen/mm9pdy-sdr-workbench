@@ -36,7 +36,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
-from workbench.analysis.plugin_result import check_image, clean_plugin_output
+from workbench.analysis.plugin_result import check_image, clean_plugin_output, clean_verdict
 from workbench.analysis.result import validate
 from workbench.store.paths import PathError, inside
 
@@ -76,6 +76,7 @@ class Block:
     references: dict[str, str] = field(default_factory=dict)  # name -> project-relative path, as written
     reference_sha256: dict[str, str] = field(default_factory=dict)
     problem: str | None = None  # a reference that cannot be used: the analyser is reported as an error, not run
+    entry: str = "analyse"  # "check" for a project's Python test (tests_eval), which gives a verdict, not a result
 
     def fingerprint(self) -> dict:
         """What `stale` compares a stored result with."""
@@ -376,6 +377,8 @@ def failure(block: Block, scope: str, context: dict, status: str, reason: str) -
     reason = str(reason)
     if len(reason) > ERROR_MAX_CHARS:
         reason = "..." + reason[-ERROR_MAX_CHARS:]
+    if block.entry == "check":
+        return {"name": block.name, "status": status, "error": reason, "verdict": None}
     return _result(
         block, scope, context, status=status, error=reason, notes=[f"{block.name}: {reason.splitlines()[0]}"]
     )
@@ -438,6 +441,7 @@ def run_plugin(
     context: dict | None = None,
     progress: Callable[[float], None] | None = None,
     project_dir: Path | None = None,
+    check: dict | None = None,
 ) -> dict:
     """Run one analyser over a job and return `{"scope", "status", "results": {n: result} | {"capture": result},
     "error": str | None, "duration_s"}`. `rev_dir` is the directory the revision is being built in: images go to
@@ -445,7 +449,7 @@ def run_plugin(
     context = context or {}
     started = time.monotonic()
     scope = block.scope
-    wanted = ["capture"] if scope == "capture" else [str(item["n"]) for item in keyups]
+    wanted = ["capture"] if scope == "capture" else ["run"] if scope == "run" else [str(item["n"]) for item in keyups]
     scratch = rev_dir / ".scratch" / block.name
     shutil.rmtree(scratch, ignore_errors=True)
     out_root = scratch / "out"
@@ -482,6 +486,8 @@ def run_plugin(
             "memory_bytes": limits.memory_bytes,
             "keyups": keyups if scope == "keyup" else [],
             "capture": capture if scope == "capture" else None,
+            "entry": block.entry,
+            "run": check,
         }
         in_json.write_text(json.dumps(spec), encoding="utf-8")
     except (PluginError, OSError) as error:
@@ -632,6 +638,15 @@ def _accept(block: Block, scope: str, context: dict, key: str, entry: dict, out_
     if entry.get("status") != "ok":
         reason = entry.get("error")
         return failure(block, scope, context, "error", reason if isinstance(reason, str) and reason else "It failed")
+    if block.entry == "check":
+        try:
+            output = entry.get("output")
+            found = clean_verdict(output.get("verdict") if isinstance(output, dict) else None)
+        except Exception as error:  # noqa: BLE001 - the entry is the child's: any way it can break is a refusal
+            return failure(block, scope, context, "error", f"The verdict was refused: {error}")
+        if found is None:
+            return failure(block, scope, context, "error", "check() returned nothing; return verdict(status, reason)")
+        return {"name": block.name, "status": "ok", "verdict": found}
     folder_name = "capture" if key == "capture" else f"k{int(key):02d}"
     try:
         folder = inside(out_root, Path(folder_name))

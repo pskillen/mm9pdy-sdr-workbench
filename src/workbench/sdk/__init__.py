@@ -22,9 +22,10 @@ from __future__ import annotations
 import numpy as np
 
 from workbench.sdk import synthetic
+from workbench.sdk.run import Run
 from workbench.sdk.types import Capture, Context, Keyup, SdkError
 
-__all__ = ["Capture", "Context", "Keyup", "SdkError", "smooth_mean", "synthetic", "verdict"]
+__all__ = ["Capture", "Context", "Keyup", "Run", "SdkError", "smooth_mean", "synthetic", "verdict"]
 
 VERDICT_STATUSES = ("pass", "warn", "fail", "unrated")
 
@@ -32,7 +33,8 @@ VERDICT_STATUSES = ("pass", "warn", "fail", "unrated")
 def verdict(status: str, reason: str, refs: list[str] | None = None) -> dict:
     """A verdict for the result's `verdict` field. `status` is "pass", "warn", "fail" or "unrated" (use that when the
     analyser could not judge, for example no frame was found); `reason` is one plain sentence (at most 200
-    characters); `refs` optionally names the values or series the verdict rests on."""
+    characters); `refs` optionally names the values or series the verdict rests on. A Python test's `refs` are the
+    numbers of the other key-ups it compared with (`refs=[prev.n]`)."""
     if status not in VERDICT_STATUSES:
         raise SdkError(f"verdict status must be one of {', '.join(VERDICT_STATUSES)}, not {status!r}")
     out: dict = {"status": status, "reason": str(reason)}

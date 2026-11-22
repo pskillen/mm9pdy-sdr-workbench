@@ -304,3 +304,43 @@ def test_shared_decode_profiles_resolve_from_the_data_dir(tmp_path):
     (shared / "bk4819-2fsk@2.json").write_text(profile)
     assert validate_project(folder, data_dir=tmp_path / "data").ok
     assert not validate_project(folder, data_dir=tmp_path / "empty").ok
+
+
+def _change_test(tmp_path, change):
+    folder = copy_project(UV5R, tmp_path / "p")
+    edit_manifest(folder, change)
+    return validate_project(folder)
+
+
+def test_threshold_expressions_are_parsed_and_a_syntax_error_shows_a_caret(tmp_path):
+    report = _change_test(tmp_path, lambda m: m["tests"][1].update({"pass": "abs(levels.offset_hz) <"}))
+    [error] = report.errors
+    assert error.where == "project.json: tests[1].pass"
+    assert "ends too soon" in error.message and error.message.splitlines()[-1].strip() == "^" and error.fix
+    warn = _change_test(tmp_path / "w", lambda m: m["tests"][0].update({"warn": "levels.rms_dev_audio_hz >>> 10"}))
+    assert [e.where for e in warn.errors] == ["project.json: tests[0].warn"]
+
+
+def test_threshold_refs_must_name_known_analysers_declared_tags_and_declared_input_fields(tmp_path):
+    def change(m):
+        m["tests"][1]["pass"] = "levl.offset_hz > 1 and tags.nope == 1 and input.bogus == 1 and tags.rate == 450"
+        m["tests"][0]["pass"] = 'input.rx == "Good" and fsk_frame_timing.ok == true and tags.rate == 450'
+
+    report = _change_test(tmp_path, change)
+    messages = [(e.where, e.message) for e in report.errors]
+    assert len(messages) == 3
+    assert any("'levl' is not a built-in analyser" in m for _, m in messages)
+    assert any("Tag 'nope' is not declared" in m for _, m in messages)
+    assert any("'bogus'" in m and "input step" in m for _, m in messages)  # `input.rx` is asked for by bench2
+
+
+def test_python_test_files_need_check_version_known_scope_and_analysers(tmp_path):
+    folder = copy_project(UV5R, tmp_path / "p")
+    (folder / "tests" / "seq_increments.py").write_text('NEEDS = ["fsk9"]\nSCOPE = "capture"\n', encoding="utf-8")
+    messages = [e.message for e in validate_project(folder).errors]
+    assert any("no check(keyup, run) function" in m for m in messages)
+    assert any("no VERSION" in m for m in messages)
+    assert any("SCOPE must be" in m for m in messages)
+    assert any("NEEDS names 'fsk9'" in m for m in messages)
+    (folder / "tests" / "seq_increments.py").write_text("def check(:\n", encoding="utf-8")
+    assert any("not valid Python" in e.message for e in validate_project(folder).errors)

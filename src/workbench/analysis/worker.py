@@ -1,7 +1,7 @@
 """Analysis worker: `python -I -m workbench.analysis.worker <run_dir> --rev N [--only NAME] [--upto-bytes B]`.
 
 Prints one JSON progress object per line (`{"phase", "frac"}`), then a last `{"phase": "done", ...}` line. Writes
-`analysis/rev-N/{detector,levels,spectra,audio,fsk2,fsk4,summary}.json` and `clips/` through `revs.write_rev`, then
+`analysis/rev-N/{detector,levels,spectra,audio,fsk2,fsk4,tests,summary}.json` and `clips/` through `revs.write_rev`, then
 rewrites the run's `export/` folder. An analyser that raises gets
 `status: error` with the end of its traceback and never stops the others.
 """
@@ -17,7 +17,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from workbench.analysis import bind, keyup_audio, plugins, revs
+from workbench.analysis import bind, keyup_audio, plugins, revs, tests_eval
 from workbench.analysis.builtins import audio, detector, fsk2, fsk4, levels, spectra
 from workbench.analysis.result import make_result
 from workbench.analysis.stream import detect
@@ -338,6 +338,14 @@ def analyse_run(
             plugin_rows,
             provisional=provisional,
         )
+    computed = None
+    if det is not None:
+        tests = _evaluate_tests(
+            record, keyups, files, staging.path, run_dir, rev, project_dir, provisional, plugin_memory_bytes
+        )
+        files["tests.json"] = tests
+        _put_verdicts(keyups, tests)
+        computed = tests["run"]["computed"]
     files["summary.json"] = {
         "rev": rev,
         "provisional": provisional,
@@ -358,7 +366,149 @@ def analyse_run(
     if point:
         revs.point_run_json(run_dir, block)
         revs.prune(run_dir)
-    emit("done", 1.0, rev=rev, keyups=len(keyups), errors=errors, analysis=block, export_error=export_error)
+    emit(
+        "done",
+        1.0,
+        rev=rev,
+        keyups=len(keyups),
+        errors=errors,
+        analysis=block,
+        export_error=export_error,
+        computed=computed,
+    )
+    return block
+
+
+def _read_json(path: Path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _collect_results(files: dict | None, directory: Path) -> dict[str, dict]:
+    """`{analyser: {n: result}}` for tests: the built-ins from `files` (being built) or from the revision's files, then
+    the project's own analysers from `plugins/`. Results of a capture-scope analyser have no key-ups and are left out."""
+    found: dict[str, dict] = {}
+    for name in PER_KEYUP:
+        body = files.get(f"{name}.json") if files is not None else _read_json(directory / f"{name}.json")
+        if isinstance(body, dict) and isinstance(body.get("keyups"), dict):
+            found[name] = body["keyups"]
+    for path in sorted((directory / "plugins").glob("*.json")):
+        body = _read_json(path)
+        if isinstance(body, dict) and isinstance(body.get("keyups"), dict):
+            found[path.stem] = body["keyups"]
+    return found
+
+
+def _evaluate_tests(
+    record, rows, files, directory, run_dir, rev, project_dir, provisional, plugin_memory_bytes=None
+) -> dict:
+    """The `tests.json` body. A failure of the tests themselves is written as such; it never sinks the revision."""
+    limits = plugins.Limits(**({"memory_bytes": plugin_memory_bytes} if plugin_memory_bytes else {}))
+    try:
+        return tests_eval.evaluate_revision(
+            record,
+            rows,
+            _collect_results(files, directory),
+            rev=rev,
+            rev_dir=directory,
+            run_dir=run_dir,
+            project_dir=project_dir,
+            provisional=provisional,
+            limits=limits,
+        )
+    except Exception as error:  # noqa: BLE001
+        reason = f"The tests could not be run: {type(error).__name__}: {error}"
+        return {
+            "rev": rev,
+            "provisional": provisional,
+            "tests": [],
+            "skipped": [],
+            "error": reason,
+            "keyups": {},
+            "run": {
+                "computed": {"status": "unrated", "source": None, "reason": reason, "keyup": None, "sources": []},
+                "votes": [],
+                "counts": {"pass": 0, "warn": 0, "fail": 0, "unrated": 0},
+                "errors": {"analysers": 0, "tests": 1, "items": []},
+            },
+        }
+
+
+def _put_verdicts(rows: list[dict], tests: dict) -> None:
+    """Give each summary row its `verdict` (`{status, source, reason}`) from `tests.json`, for the lists to show."""
+    for row in rows:
+        found = (tests.get("keyups") or {}).get(str(row["n"]), {}).get("verdict")
+        row["verdict"] = (
+            {"status": found["verdict"], "source": found.get("source"), "reason": found.get("reason", "")}
+            if isinstance(found, dict)
+            else None
+        )
+
+
+def retest_run(
+    run_dir: Path,
+    rev: int,
+    *,
+    point: bool = True,
+    export: bool = True,
+    plugin_memory_bytes: int | None = None,
+) -> dict:
+    """A tests-only revision: the current revision's analyser results carried forward untouched (the files are copied
+    byte for byte), the key-ups' tags, steps, inputs and superseded flags read again from `run.json`, and every test
+    evaluated again. For when only an input, a redo or a project test changed."""
+    record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    current = revs.current(run_dir)
+    if current is None:
+        raise ValueError("There is nothing to test yet: analyse the run first")
+    source = revs.rev_dir(run_dir, current)
+    summary = _read_json(source / "summary.json")
+    if not isinstance(summary, dict):
+        raise FileNotFoundError("The current revision has no summary to test")
+    provisional = bool(summary.get("provisional"))
+    upto_bytes = summary.get("upto_bytes")
+    emit("tests", 0.0)
+    staging = revs.Staging(run_dir, rev)
+    shutil.copytree(
+        source,
+        staging.path,
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns("tests.json", "meta.json", "summary.json", ".scratch"),
+    )
+    rows = summary.get("keyups", [])
+    for row in rows:
+        row.update(bind.bind_keyup(record, row["t0"], row["t1"]))
+    project_dir = _project_settings(record)[1]
+    tests = _evaluate_tests(
+        record, rows, None, staging.path, run_dir, rev, project_dir, provisional, plugin_memory_bytes
+    )
+    _put_verdicts(rows, tests)
+    files = {"summary.json": {**summary, "rev": rev, "keyups": rows}, "tests.json": tests}
+    emit("write", 1.0)
+    revs.write_rev(run_dir, rev, files, provisional=provisional, upto_bytes=upto_bytes, staging=staging)
+    export_error = None
+    if export:
+        try:
+            write_export(run_dir, rev)
+        except Exception as error:  # noqa: BLE001
+            export_error = f"{type(error).__name__}: {error}"
+    threshold = float((record.get("analysis") or {}).get("threshold_db") or 10.0)
+    block = revs.analysis_block(run_dir, rev, provisional=provisional, upto_bytes=upto_bytes, threshold_db=threshold)
+    if point:
+        revs.point_run_json(run_dir, block)
+        revs.prune(run_dir)
+    emit(
+        "done",
+        1.0,
+        rev=rev,
+        keyups=len(rows),
+        errors=summary.get("errors", 0),
+        analysis=block,
+        export_error=export_error,
+        computed=tests["run"]["computed"],
+        tests_only=True,
+    )
     return block
 
 
@@ -567,6 +717,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--data-dir", type=Path, help="the data folder whose decode-profiles/ is searched next")
     parser.add_argument("--no-export", action="store_true", help="leave the export/ folder alone")
+    parser.add_argument(
+        "--tests-only",
+        action="store_true",
+        help="carry the current revision's analyser results forward and only re-run the tests",
+    )
     parser.add_argument("--upto-bytes", type=int)
     parser.add_argument("--threshold-db", type=float, default=10.0)
     parser.add_argument(
@@ -574,6 +729,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     try:
+        if args.tests_only:
+            retest_run(
+                args.run_dir.resolve(),
+                args.rev,
+                point=not args.no_point,
+                export=not args.no_export,
+                plugin_memory_bytes=args.plugin_memory_bytes,
+            )
+            return 0
         analyse_run(
             args.run_dir.resolve(),
             args.rev,

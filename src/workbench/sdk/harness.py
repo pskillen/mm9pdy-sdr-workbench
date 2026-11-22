@@ -31,9 +31,10 @@ from pathlib import Path
 import numpy as np
 
 from workbench.analysis.keyup_audio import load_span
-from workbench.analysis.plugin_result import clean_plugin_output
+from workbench.analysis.plugin_result import clean_plugin_output, clean_verdict
 from workbench.analysis.stream import CONTEXT_WINDOWS, window_raw
 from workbench.dsp import core
+from workbench.sdk.run import Run, keyup_from_record
 from workbench.sdk.types import AUDIO_RATE, IQ_MAX_SAMPLES, Capture, Context, Keyup, SdkError, chunk_samples
 
 NEEDS_ALLOWED = ("iq", "audio")
@@ -44,8 +45,10 @@ class Fatal(Exception):
     """The file cannot be used at all (a missing module, a missing VERSION): the whole job is an error."""
 
 
-def load_block(path: Path):
-    """Import the analyser file and check its attributes. Returns `(module, meta)`."""
+def load_block(path: Path, entry: str = "analyse"):
+    """Import the analyser file and check its attributes. Returns `(module, meta)`. With `entry="check"` the file is a
+    project's Python test instead: `SCOPE` is "keyup" or "run", `NEEDS` names analysers and `check(keyup, run)` is
+    the function."""
     spec = importlib.util.spec_from_file_location("workbench_plugin", path)
     if spec is None or spec.loader is None:
         raise Fatal("The file could not be loaded as Python")
@@ -65,6 +68,15 @@ def load_block(path: Path):
     if not isinstance(version, str) or not version.strip() or len(version) > 40:
         raise Fatal('VERSION must be a short string such as "1.0.0"')
     scope = getattr(module, "SCOPE", "keyup")
+    if entry == "check":
+        if scope not in ("keyup", "run"):
+            raise Fatal('SCOPE must be "keyup" or "run"')
+        needs = getattr(module, "NEEDS", [])
+        if not isinstance(needs, list | tuple) or not all(isinstance(item, str) for item in needs):
+            raise Fatal("NEEDS must be a list of analyser names")
+        if not callable(getattr(module, "check", None)):
+            raise Fatal("The file has no check(keyup, run) function")
+        return module, {"version": version, "scope": scope, "needs": list(needs), "lanes": []}
     if scope not in SCOPES:
         raise Fatal('SCOPE must be "keyup" or "capture"')
     needs = getattr(module, "NEEDS", ["iq"])
@@ -208,6 +220,35 @@ def _append(partial: Path, entry: dict) -> None:
         handle.flush()
 
 
+def _run_checks(module, meta: dict, spec: dict, partial: Path, target: Path, memory_bytes: int) -> int:
+    """A Python test: call `check(keyup, run)` for each key-up (or once with `None` for a run-scope test)."""
+    run = Run.from_record(spec["run"])
+
+    def attempt(keyup) -> dict:
+        try:
+            raw = module.check(keyup, run)
+            return {"status": "ok", "output": {"verdict": clean_verdict(raw) if raw is not None else None}}
+        except (Exception, SystemExit) as error:  # noqa: BLE001 - the test's own failure, reported as its error
+            reason = "check() called sys.exit()" if isinstance(error, SystemExit) else _failure(error, memory_bytes)
+            return {"status": "error", "error": reason}
+
+    outcome: dict = {"module": meta}
+    if meta["scope"] == "run":
+        entry = attempt(None)
+        outcome["keyups"] = {"run": entry}
+        _append(partial, {"n": "run", **entry})
+    else:
+        outcome["keyups"] = {}
+        for row in spec["keyups"]:
+            entry = attempt(keyup_from_record(row))
+            outcome["keyups"][str(row["n"])] = entry
+            _append(partial, {"n": row["n"], **entry})
+    temporary = target.with_name(target.name + ".tmp")
+    temporary.write_text(json.dumps(outcome), encoding="utf-8")
+    os.replace(temporary, target)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if len(args) != 3:
@@ -218,13 +259,16 @@ def main(argv: list[str] | None = None) -> int:
     spec = json.loads(source.read_text(encoding="utf-8"))
     _NAME[0] = str(spec.get("name") or "analyser")
     memory_bytes = int(spec.get("memory_bytes") or 0)
+    check = spec.get("entry") == "check"
     try:
-        module, meta = load_block(block)
+        module, meta = load_block(block, "check" if check else "analyse")
         if meta["scope"] != spec["scope"]:
             raise Fatal(f"SCOPE is {meta['scope']!r} in the file but the workbench read {spec['scope']!r}")
     except Fatal as error:
         target.write_text(json.dumps({"fatal": str(error)}), encoding="utf-8")
         return 2
+    if check:
+        return _run_checks(module, meta, spec, partial, target, memory_bytes)
     base = spec["ctx"]
     wide = {
         "sample_rate": int(base["sample_rate"]),

@@ -19,8 +19,9 @@ from pathlib import Path
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
 from workbench.analysis.plugins import NAME as ANALYSER_NAME
-from workbench.analysis.plugins import PluginError, resolve_reference
+from workbench.analysis.plugins import PluginError, _literals, resolve_reference
 from workbench.profiles import ProfileError, load_profile, resolve_profile
+from workbench.project import expr
 from workbench.project.loader import MANIFEST, Problem, Project, compatibility, read_project
 from workbench.project.schema import (
     BUILTIN_ANALYSERS,
@@ -426,7 +427,10 @@ class _Checker:
         for index, test in enumerate(self.manifest.tests):
             where = f"{MANIFEST}: tests[{index}]"
             self.applies(where, test.applies)
-            if test.kind != "python":
+            if test.kind == "threshold":
+                self.expression(f"{where}.pass", test.pass_)
+                if test.warn:
+                    self.expression(f"{where}.warn", test.warn)
                 continue
             try:
                 path = inside(self.project.dir, Path(test.file))
@@ -448,6 +452,84 @@ class _Checker:
                     f"{where}.file",
                     f"{Path(test.file).with_suffix('.md').as_posix()} is missing",
                     "Write the sidecar describing what the test checks and why",
+                )
+            if path.is_file() and not self.leaves_folder(str(path.relative_to(self.project.dir))):
+                self.python_test(where, path)
+
+    def input_fields(self) -> set[str]:
+        return {
+            field.name
+            for timeline in self.project.timelines.values()
+            for step in timeline.steps
+            if getattr(step, "block", None) == "input"
+            for field in step.fields
+        }
+
+    def result_names(self) -> set[str]:
+        """Names a test may read: the analysers (built-in and the project's own) and the results actions' `name`."""
+        found = set(self.analyser_names)
+        found.update(action.results.name for action in self.manifest.actions.values() if action.results)
+        return found
+
+    def expression(self, where: str, text: str) -> None:
+        """Parse a threshold expression (a syntax error shows the expression with a caret) and check what it reads."""
+        try:
+            tree = expr.parse(text)
+        except expr.ExprError as error:
+            self.error(where, f"{error}\n{error.caret()}", "Fix the expression")
+            return
+        names = self.result_names()
+        declared_inputs = self.input_fields()
+        for ref in expr.refs(tree):
+            root, _, rest = ref.partition(".")
+            field = rest.split(".")[0]
+            if root == "tags":
+                if not field:
+                    self.error(where, "`tags` needs a tag name, such as tags.rate", "Name a declared tag")
+                elif field not in self.manifest.tags:
+                    self.error(where, f"Tag {field!r} is not declared", f"Add {field!r} under `tags`, or use another")
+            elif root == "input":
+                if not field:
+                    self.error(where, "`input` needs a field name, such as input.rx", "Name an input field")
+                elif field not in declared_inputs:
+                    self.error(
+                        where,
+                        f"No input step asks for a field named {field!r}",
+                        "Add the field to an `input` step in a timeline, or use another name",
+                    )
+            elif root not in names:
+                self.error(
+                    where,
+                    f"{root!r} is not a built-in analyser, one of the project's analysers or an action result",
+                    f"Use one of {', '.join(sorted(names))}, tags.<name> or input.<field>",
+                )
+
+    def python_test(self, where: str, path: Path) -> None:
+        """What the test file declares: a `check` function, a VERSION, a known SCOPE and the analysers it NEEDS."""
+        text = path.read_text(encoding="utf-8", errors="replace")
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError, RecursionError):
+            self.error(f"{where}.file", f"{path.name} is not valid Python", "Fix the syntax error")
+            return
+        if not any(isinstance(node, ast.FunctionDef) and node.name == "check" for node in tree.body):
+            self.error(f"{where}.file", f"{path.name} has no check(keyup, run) function", "Define `check(keyup, run)`")
+        literals = _literals(text)
+        if not isinstance(literals.get("VERSION"), str):
+            self.error(f"{where}.file", f"{path.name} has no VERSION", 'Add VERSION = "1.0.0"')
+        if literals.get("SCOPE", "keyup") not in ("keyup", "run"):
+            self.error(f"{where}.file", 'SCOPE must be "keyup" or "run"', 'Use SCOPE = "keyup" or SCOPE = "run"')
+        needs = literals.get("NEEDS", [])
+        if not isinstance(needs, list | tuple) or not all(isinstance(item, str) for item in needs):
+            self.error(f"{where}.file", "NEEDS must be a list of analyser names", 'Use NEEDS = ["fsk2"]')
+            return
+        names = self.result_names()
+        for name in needs:
+            if name not in names:
+                self.error(
+                    f"{where}.file",
+                    f"NEEDS names {name!r}, which is not an analyser of this project",
+                    f"Use one of {', '.join(sorted(names))}",
                 )
 
     def results_table(self) -> None:
