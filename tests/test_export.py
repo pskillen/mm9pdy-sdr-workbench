@@ -12,9 +12,7 @@ from workbench.analysis.worker import analyse_run
 from workbench.sdk import synthetic
 from workbench.store.export import EXPORT_NAMES, KEYUP_COLUMNS
 
-KEYUPS_HEADER = (
-    "n,t0_s,length_s,marker,level_db,snr_db,offset_hz,peak_dev_hz,rms_dev_audio_hz,silent,clip_frac,fsk_crc_ok,fsk_text"
-)
+KEYUPS_HEADER = "n,t0_s,length_s,marker,level_db,snr_db,offset_hz,peak_dev_hz,rms_dev_audio_hz,silent,clip_frac,fsk_crc_ok,fsk_text,verdict,verdict_reason"
 
 
 def _scene():
@@ -95,7 +93,7 @@ def test_power_snr_csv_is_the_prototype_format(exported):
 
 def test_results_json_has_the_documented_shape(exported):
     results = _results(exported)
-    assert set(results) == {"run", "rev", "provisional", "keyups", "analysers"}
+    assert set(results) == {"run", "rev", "provisional", "verdict", "keyups", "analysers"}
     assert results["run"] == {
         "project": "default",
         "id": "20261122-120000-free",

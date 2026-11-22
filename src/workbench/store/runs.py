@@ -12,6 +12,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import RLock
 
+from workbench.analysis.verdicts import run_verdict_view
 from workbench.run.record import interrupt_steps
 from workbench.store.paths import PathError, inside
 
@@ -268,7 +269,7 @@ class RunStore:
             "keyups": self._keyups(ref, rev),
             "current_rev": rev if type(rev) is int else None,
             "provisional": bool(analysis.get("provisional")),
-            "verdict": None,
+            "verdict": _verdict_summary(record),
         }
 
     def search(self, project_id: str | None = None, q: str | None = None) -> list[dict]:
@@ -362,3 +363,19 @@ def folder_bytes(folder: Path) -> int:
             if stat.S_ISREG(info.st_mode):
                 total += info.st_size
     return total
+
+
+def _verdict_summary(record: dict) -> dict | None:
+    """The run's verdict as a list shows it: `{status, source, reason, set_by_you}` (the owner's override when there
+    is one, else an abort, else the tests' computed verdict), or None before any tests have run."""
+    stored = record.get("verdict") if isinstance(record.get("verdict"), dict) else {}
+    view = run_verdict_view(stored.get("computed"), stored)
+    if view["status"] is None:
+        return None
+    shown = view["override"] or view["computed"] or {}
+    return {
+        "status": view["status"],
+        "source": "you" if view["set_by_you"] else shown.get("source"),
+        "reason": shown.get("note") if view["set_by_you"] else shown.get("reason"),
+        "set_by_you": view["set_by_you"],
+    }

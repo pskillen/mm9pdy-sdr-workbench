@@ -15,6 +15,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from workbench.analysis import revs
+from workbench.analysis.verdicts import run_verdict_view
 
 EXPORT_NAMES = ("results.json", "keyups.csv", "power_snr.csv")
 DOWNLOADS = (*EXPORT_NAMES, "iq.u8", "run.json")
@@ -32,6 +33,8 @@ KEYUP_COLUMNS = (
     "clip_frac",
     "fsk_crc_ok",
     "fsk_text",
+    "verdict",
+    "verdict_reason",
 )
 # Appended (before any tag columns) only when some key-up has an fsk4 result: (column, fsk4 value).
 FSK4_COLUMNS = (
@@ -114,9 +117,14 @@ def build_results(run_dir: Path, rev: int) -> dict:
     summary = _load(directory, "summary.json") or {}
     per_keyup = _keyup_files(directory)
     marks = [m for m in record.get("marks", []) if isinstance(m, dict) and m.get("label")]
+    tests = _load(directory, "tests.json")
+    tests = tests if isinstance(tests, dict) else {}
+    judged = tests.get("keyups") if isinstance(tests.get("keyups"), dict) else {}
     keyups = []
     for row in summary.get("keyups", []):
         n = str(row["n"])
+        judged_row = judged.get(n) if isinstance(judged.get(n), dict) else {}
+        roll = judged_row.get("verdict") if isinstance(judged_row.get("verdict"), dict) else None
         values = {}
         for found in per_keyup.values():
             result = found.get(n)
@@ -138,6 +146,12 @@ def build_results(run_dir: Path, rev: int) -> dict:
                 "after_gap": row.get("after_gap", False),
                 "near_gap": row.get("near_gap", False),
                 "values": values,
+                "verdict": (
+                    {"status": roll["verdict"], "source": roll.get("source"), "reason": roll.get("reason", "")}
+                    if roll
+                    else None
+                ),
+                "votes": judged_row.get("votes", []),
             }
         )
     analysers = []
@@ -155,10 +169,16 @@ def build_results(run_dir: Path, rev: int) -> dict:
             if result.get("status", "ok") != "ok":
                 entry["status"] = result["status"]
     analysers.extend(seen.values())
+    run_part = tests.get("run") if isinstance(tests.get("run"), dict) else {}
+    verdict = run_verdict_view(run_part.get("computed"), record.get("verdict"))
+    verdict["counts"] = run_part.get("counts")
+    verdict["errors"] = run_part.get("errors")
+    verdict["votes"] = run_part.get("votes", [])
     return {
         "run": {key: record.get(key) for key in RUN_FIELDS},
         "rev": rev,
         "provisional": bool(summary.get("provisional")),
+        "verdict": verdict,
         "keyups": keyups,
         "analysers": analysers,
     }
@@ -186,6 +206,7 @@ def keyups_csv(results: dict) -> str:
         levels = keyup["values"].get("levels", {}).get("values", {})
         fsk = keyup["values"].get("fsk2", {}).get("values", {})
         text = fsk.get("text_stripped") if fsk.get("sync_found") else None
+        judged = keyup.get("verdict") or {}
         row = [
             keyup["n"],
             keyup["t0"],
@@ -200,6 +221,8 @@ def keyups_csv(results: dict) -> str:
             levels.get("clip_frac"),
             _flag(fsk.get("crc_ok")) if fsk else "",
             text,
+            judged.get("status"),
+            judged.get("reason"),
         ]
         if with_fsk4:
             eye = keyup["values"].get("fsk4", {}).get("values", {})

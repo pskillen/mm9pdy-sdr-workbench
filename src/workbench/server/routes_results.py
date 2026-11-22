@@ -1,7 +1,8 @@
 import json
 import re
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Request
 from fastapi import Path as PathParam
@@ -9,8 +10,9 @@ from pydantic import BaseModel, Field
 from starlette.responses import FileResponse, JSONResponse
 
 from workbench.analysis import plugins, revs
+from workbench.analysis.verdicts import run_verdict_view
 from workbench.server.auth import STRICT_CSP
-from workbench.store.export import DOWNLOADS
+from workbench.store.export import DOWNLOADS, write_export
 from workbench.store.paths import PathError, inside
 from workbench.store.runs import RunRef
 
@@ -24,6 +26,14 @@ class AnalyseRequest(BaseModel):
     now: Annotated[bool, Field(strict=True)] = False
     threshold_db: Annotated[float, Field(ge=1, le=40)] = 10.0
     only: Annotated[str | None, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")] = None  # re-run one analyser
+
+
+class VerdictOverride(BaseModel):
+    """The owner's own verdict for a run, with the reason they give for it."""
+
+    status: Literal["pass", "warn", "fail"]
+    note: Annotated[str, Field(max_length=2000)] = ""
+    device: Annotated[str, Field(max_length=40)] = ""
 
 
 def _error(message: str, status: int) -> JSONResponse:
@@ -264,3 +274,113 @@ def download(request: Request, name: str, project: str = "current", run: str | N
         return _error("That file is not available yet. Analyse the run first.", 404)
     types = {".json": "application/json", ".csv": "text/csv; charset=utf-8", ".u8": "application/octet-stream"}
     return FileResponse(path, media_type=types[path.suffix], filename=f"{ref.id}-{name}", headers=_NO_STORE)
+
+
+def _verdict_body(ref: RunRef, record: dict) -> dict:
+    """What `GET .../verdict` and the writes return: the run's verdict as the page shows it."""
+    rev = record.get("analysis", {}).get("current_rev")
+    tests = _read(ref, rev, "tests.json") if type(rev) is int else None
+    part = tests.get("run") if isinstance(tests, dict) and isinstance(tests.get("run"), dict) else {}
+    stored = record.get("verdict") if isinstance(record.get("verdict"), dict) else {}
+    # The computed verdict a revision carries is the truth for that revision; run.json's copy is for lists.
+    view = run_verdict_view(part.get("computed") or stored.get("computed"), stored)
+    return {
+        **view,
+        "rev": rev,
+        "counts": part.get("counts"),
+        "errors": part.get("errors"),
+        "votes": part.get("votes", []),
+    }
+
+
+def _rewrite_export(ref: RunRef, record: dict) -> None:
+    rev = record.get("analysis", {}).get("current_rev")
+    if type(rev) is int and revs.rev_dir(ref.dir, rev).is_dir():
+        try:
+            write_export(ref.dir, rev)
+        except Exception:  # noqa: BLE001, S110 - the verdict is saved; the next analysis rewrites the files
+            pass
+
+
+def _verdict_changed(request: Request, ref: RunRef) -> None:
+    wb = request.app.state.wb
+    wb.recording.library_changed()
+    wb.hub.publish("library", {"change": "verdict", "runs": [f"{ref.project}/{ref.id}"]})
+
+
+@router.get("/api/runs/current/verdict")
+@router.get("/api/runs/{project}/{run}/verdict")
+def verdict(request: Request, project: str = "current", run: str | None = None):
+    """The run's verdict: computed, the owner's override, and the counts behind it. Not cached."""
+    ref = _resolve(request, project, run)
+    if isinstance(ref, JSONResponse):
+        return ref
+    record = request.app.state.wb.recording.store.read(ref)
+    return JSONResponse(_verdict_body(ref, record), headers=_NO_STORE)
+
+
+@router.post("/api/runs/current/verdict")
+@router.post("/api/runs/{project}/{run}/verdict")
+def set_verdict(request: Request, body: VerdictOverride, project: str = "current", run: str | None = None):
+    """Set the run's verdict yourself. It is kept beside the computed one, with the time, the device and your note, and
+    survives every later analysis. The computed verdict is never changed by it."""
+    ref = _resolve(request, project, run)
+    if isinstance(ref, JSONResponse):
+        return ref
+    store = request.app.state.wb.recording.store
+    override = {
+        "status": body.status,
+        "note": body.note.strip(),
+        "at": datetime.now(UTC).isoformat(),
+        "device": body.device.strip(),
+    }
+
+    def change(record: dict) -> None:
+        stored = record.get("verdict") if isinstance(record.get("verdict"), dict) else {}
+        record["verdict"] = {**stored, "override": override}
+
+    record = store.modify(ref, change)
+    _rewrite_export(ref, record)
+    _verdict_changed(request, ref)
+    return JSONResponse(_verdict_body(ref, record), headers=_NO_STORE)
+
+
+@router.delete("/api/runs/current/verdict")
+@router.delete("/api/runs/{project}/{run}/verdict")
+def clear_verdict(request: Request, project: str = "current", run: str | None = None):
+    """Take your override away: the computed verdict shows again."""
+    ref = _resolve(request, project, run)
+    if isinstance(ref, JSONResponse):
+        return ref
+
+    def change(record: dict) -> None:
+        stored = record.get("verdict") if isinstance(record.get("verdict"), dict) else {}
+        record["verdict"] = {key: value for key, value in stored.items() if key != "override"}
+
+    record = request.app.state.wb.recording.store.modify(ref, change)
+    _rewrite_export(ref, record)
+    _verdict_changed(request, ref)
+    return JSONResponse(_verdict_body(ref, record), headers=_NO_STORE)
+
+
+@router.post("/api/runs/current/retest", status_code=202)
+@router.post("/api/runs/{project}/{run}/retest", status_code=202)
+def retest(request: Request, project: str = "current", run: str | None = None):
+    """Run the tests again over the current revision's analyser results (a new revision; no analyser re-runs)."""
+    ref = _resolve(request, project, run)
+    if isinstance(ref, JSONResponse):
+        return ref
+    if revs.current(ref.dir) is None:
+        return _error("This run has not been analysed yet", 409)
+    try:
+        request.app.state.wb.analysis.retest(ref)
+    except RuntimeError:
+        return _error("Could not start the tests", 409)
+    return JSONResponse({"queued": True}, status_code=202)
+
+
+@router.get("/api/runs/current/revs/{rev}/tests")
+@router.get("/api/runs/{project}/{run}/revs/{rev}/tests")
+def tests(request: Request, rev: Rev, project: str = "current", run: str | None = None):
+    """Every vote of a revision: `{keyups: {n: {verdict, votes}}, run: {computed, votes, counts, errors}}`."""
+    return _revision(request, rev, "tests.json", project, run)

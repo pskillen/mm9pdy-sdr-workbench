@@ -38,6 +38,7 @@ class Job:
     threshold_db: float = 10.0
     upto_bytes: int | None = None
     only: str | None = None  # re-run just this analyser (a built-in or one of the project's own)
+    tests_only: bool = False  # carry the current revision's analyser results forward and re-run only the tests
 
     @property
     def run(self) -> str:
@@ -87,21 +88,40 @@ class AnalysisLane:
         if self._thread is not None:
             self._thread.join(timeout=10)
 
-    def request(self, ref: RunRef, *, now: bool = False, threshold_db: float = 10.0, only: str | None = None) -> Job:
-        """Queue an analysis. A second request for a run that is already waiting replaces the waiting one."""
+    def request(
+        self,
+        ref: RunRef,
+        *,
+        now: bool = False,
+        threshold_db: float = 10.0,
+        only: str | None = None,
+        tests_only: bool = False,
+    ) -> Job:
+        """Queue an analysis. A second request for a run that is already waiting replaces the waiting one, except that
+        a tests-only request never replaces a waiting full analysis (that one runs the tests too)."""
         upto = None
-        if now:
+        if now and not tests_only:
             size = self.store.path(ref, "iq.u8").stat().st_size
             upto = size - size % 2
-        job = Job(ref, provisional=now, threshold_db=threshold_db, upto_bytes=upto, only=only)
+        job = Job(ref, provisional=now and not tests_only, threshold_db=threshold_db, upto_bytes=upto, only=only)
+        job.tests_only = tests_only
         with self._cond:
             if self._closed:
                 raise RuntimeError("The analysis lane is stopped")
+            if tests_only:
+                waiting = next((item for item in self._queue if item.ref == ref), None)
+                if waiting is not None:
+                    return waiting
             self._queue = deque(waiting for waiting in self._queue if waiting.ref != ref)
             self._queue.append(job)
             self._cond.notify()
         self._publish("queued", job)
         return job
+
+    def retest(self, ref: RunRef) -> Job:
+        """Queue a tests-only pass over the run's current revision: new revision, same analyser results. The run
+        engine calls this after an input step; the page calls it after a project's test changed."""
+        return self.request(ref, tests_only=True)
 
     def is_busy(self, ref: RunRef) -> bool:
         """Whether an analysis of this run is running or waiting."""
@@ -143,6 +163,8 @@ class AnalysisLane:
             "--data-dir",
             str(self.store.root.parent),
         ]
+        if job.tests_only:
+            argv += ["--tests-only"]
         if job.only:
             argv += ["--only", job.only]
         if job.upto_bytes is not None:
@@ -192,7 +214,7 @@ class AnalysisLane:
             tail = stderr.strip()[-_STDERR_TAIL:]
             self._publish("error", job, error=_STALLED if stalled else tail or _FAILED)
             return
-        self.store.update(job.ref, analysis=done["analysis"])  # the lane is the only run.json writer here
+        self.store.modify(job.ref, lambda record: _point(record, done))  # the lane is the only run.json writer here
         revs.prune(run_dir)
         self._publish("done", job)
         self.hub.publish(
@@ -202,7 +224,7 @@ class AnalysisLane:
                 "rev": rev,
                 "keyups": done.get("keyups", 0),
                 "provisional": job.provisional,
-                "changed": ["detector", "levels", "spectra", "audio", "fsk2"],
+                "changed": ["tests"] if job.tests_only else ["detector", "levels", "spectra", "audio", "fsk2", "tests"],
             },
         )
 
@@ -224,6 +246,16 @@ class AnalysisLane:
         self.hub.publish_state("jobs", {"analysis": body})
         if status in ("running", "error"):
             self.hub.publish("job", body)
+
+
+def _point(record: dict, done: dict) -> None:
+    """Point `run.json` at the new revision and keep the tests' computed run verdict beside the engine's `aborted`
+    and the owner's `override`, which are never touched here."""
+    record["analysis"] = done["analysis"]
+    computed = done.get("computed")
+    if isinstance(computed, dict):
+        stored = record.get("verdict") if isinstance(record.get("verdict"), dict) else {}
+        record["verdict"] = {**stored, "computed": computed}
 
 
 def _kill(process: subprocess.Popen) -> None:

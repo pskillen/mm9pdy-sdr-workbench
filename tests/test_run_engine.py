@@ -503,3 +503,19 @@ def test_a_marker_that_arrives_late_is_inserted_in_time_order():
     assert tags_at(state.timeline, 10.5) == {"radio": "B", "kind": "voice"}  # the later step's own change still wins
     assert state.current == {"radio": "B", "kind": "voice"}
     assert tags_at(state.timeline, 7.0) == {"radio": "A"}
+
+
+def test_an_input_asks_the_analysis_lane_to_retest_once_there_is_a_revision(tmp_path):
+    from types import SimpleNamespace
+
+    asked = []
+    lane = SimpleNamespace(retest=asked.append, request=lambda *a, **k: None, is_busy=lambda ref: False)
+    fields = [{"name": "rx", "type": "choice", "options": ["Good", "Bad"]}]
+    steps = [{"id": f"i{n}", "block": "input", "text": "Q", "bind": "run", "fields": fields} for n in (1, 2)]
+    engine, _, _, _, store = make_engine(tmp_path, steps, analysis=lane)
+    ref = engine.start(None, "t")
+    press(engine, "input", {"values": {"rx": "Good"}})
+    assert asked == []  # nothing has been analysed yet, so there is nothing to retest
+    store.update(ref, analysis={"current_rev": 1})
+    press(engine, "input", {"values": {"rx": "Bad"}})
+    assert asked == [ref]
