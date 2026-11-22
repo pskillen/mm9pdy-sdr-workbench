@@ -39,7 +39,9 @@ def test_analyse_now_then_stop_writes_two_revisions(tmp_path):
         assert run["analysis"]["upto_bytes"] >= 3 * 240_000 * 2
         provisional = client.get("/api/runs/current/revs/1/summary")
         assert provisional.status_code == 200
-        assert provisional.headers["cache-control"] == "private, max-age=31536000, immutable"
+        assert provisional.headers["cache-control"] == "no-store"  # the `current` alias is never cacheable
+        explicit = client.get(f"/api/runs/{ref['project']}/{ref['id']}/revs/1/summary")
+        assert explicit.headers["cache-control"] == "private, max-age=31536000, immutable"
         assert provisional.json()["provisional"] is True
 
         assert client.post("/api/runs/current/stop").status_code == 204

@@ -35,7 +35,7 @@ def run(det: Detection) -> dict:
     p_t0, p_y = _grid(det, power_db, WINDOW_S, det.seg_t0, 2)
     c_t0, c_y = _grid(det, det.clip, WINDOW_S, det.seg_t0, 4)
     s_t0, s_y = _grid(det, det.snr, det.snr_dt(), det.snr_t0, 1)
-    rows = [[k.n, round(k.t0, 2), round(k.t1, 2), round(k.length_s, 2), k.after_gap] for k in det.keyups]
+    rows = [[k.n, round(k.t0, 2), round(k.t1, 2), round(k.length_s, 2), k.after_gap, k.near_gap] for k in det.keyups]
     return make_result(
         NAME,
         VERSION,
@@ -54,5 +54,5 @@ def run(det: Detection) -> dict:
             make_series("snr", "dB", s_t0, det.snr_dt(), s_y),
             make_series("clip_frac", "fraction", c_t0, WINDOW_S, c_y),
         ],
-        table={"columns": ["n", "t0_s", "t1_s", "length_s", "after_gap"], "rows": rows},
+        table={"columns": ["n", "t0_s", "t1_s", "length_s", "after_gap", "near_gap"], "rows": rows},
     )

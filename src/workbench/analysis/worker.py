@@ -8,7 +8,9 @@ Prints one JSON progress object per line (`{"phase", "frac"}`), then a last `{"p
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
+import os
 import sys
 import traceback
 from pathlib import Path
@@ -94,14 +96,20 @@ def analyse_run(
             for index, keyup in enumerate(det.keyups):
                 emit("levels", 0.8 + 0.2 * index / max(1, len(det.keyups)))
                 try:
-                    per_keyup[str(keyup.n)] = levels.run(det, keyup, iq)
+                    per_keyup[str(keyup.n)] = levels.run(
+                        det,
+                        keyup,
+                        iq,
+                        progress=lambda frac, index=index: emit("levels", 0.8 + 0.2 * (index + frac) / len(det.keyups)),
+                    )
                 except Exception as error:  # noqa: BLE001
                     per_keyup[str(keyup.n)] = _failure(levels, error)
                     errors += 1
             files["levels.json"] = {"keyups": per_keyup}
         else:
             kept = _load_previous(run_dir, "levels")
-            if kept is not None:
+            # Carry the old results over only when the key-ups are numbered the same way.
+            if kept is not None and len(kept.get("keyups", {})) == len(det.keyups):
                 files["levels.json"] = kept
         by_n = files.get("levels.json", {}).get("keyups", {})
         for keyup in det.keyups:
@@ -113,6 +121,7 @@ def analyse_run(
                     "t1": round(keyup.t1, 3),
                     "length_s": round(keyup.length_s, 3),
                     "after_gap": keyup.after_gap,
+                    "near_gap": keyup.near_gap,
                     "values": {name: values.get(name) for name in SUMMARY_VALUES},
                 }
             )
@@ -134,6 +143,8 @@ def analyse_run(
 
 
 def main(argv: list[str] | None = None) -> int:
+    with contextlib.suppress(OSError):
+        os.nice(10)  # a mid-run analysis must not take CPU from the recorder
     parser = argparse.ArgumentParser(prog="workbench.analysis.worker")
     parser.add_argument("run_dir", type=Path)
     parser.add_argument("--rev", type=int, required=True)

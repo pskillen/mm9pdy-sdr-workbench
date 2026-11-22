@@ -84,7 +84,7 @@ export function Band({ phone }) {
       <time class="capture-clock" aria-label="Capture clock">${clock(elapsed)}</time>
       ${state === "recording" && html`<button type="button" disabled=${!connected || pending || !recording?.bytes}
         onClick=${() => analyse(true)}>Analyse now</button>`}
-      ${stopped && current.bytes > 0 && html`<button type="button" disabled=${!connected || pending || analysing}
+      ${!active && ["stopped", "interrupted", "error"].includes(current?.state) && current.bytes > 0 && html`<button type="button" disabled=${!connected || pending || analysing}
         onClick=${() => analyse(false)}>Re-analyse</button>`}
       ${stopped && !phone && shownResults.value?.run === runKey && html`<button type="button" class="primary"
         onClick=${() => { shownResults.value = null; }}>New run</button>`}

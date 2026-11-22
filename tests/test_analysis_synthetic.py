@@ -222,3 +222,15 @@ def test_a_long_keyup_at_1_024_msps_is_measured_whole_in_bounded_memory(make_run
     assert values["silent"] is False
     assert not any("first 60 s" in note for note in result["notes"])
     assert len(result["series"][1]["y"]) == pytest.approx(40 / 0.02, rel=0.02)
+
+
+def test_keyup_ending_just_before_a_gap_is_flagged_near_gap(make_run, analyse):
+    fs = 240_000
+    # Key-up on 0.3-1.1 s; the gap is noticed at 1.4 s (file position), inside the one-second notice window.
+    first = synthetic.tone_burst(0.8, 0.3, 0.0, 2000.0, 1000.0, amp=50, seed=15)
+    second = synthetic.tone_burst(0.8, 3.0, 0.0, 2000.0, 1000.0, amp=50, seed=16)
+    iq = np.concatenate([first, second])
+    cut_s = len(first) / 2 / fs
+    summary, _, detector = analyse(make_run(iq, gaps=[{"at_s": cut_s + 0.1, "missing_samples": 24_000}]))
+    assert [k["near_gap"] for k in summary["keyups"]] == [True, False]
+    assert detector["table"]["columns"][-1] == "near_gap"

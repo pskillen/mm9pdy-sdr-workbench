@@ -12,10 +12,12 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from collections import deque
 from dataclasses import dataclass
-from threading import Condition, Thread
+from pathlib import Path
+from threading import Condition, Event, Thread
 
 from workbench.analysis import revs
 from workbench.server.ws import Hub
@@ -24,6 +26,9 @@ from workbench.store.runs import RunRef, RunStore
 _PROGRESS_INTERVAL = 0.25
 _STDERR_TAIL = 400
 _FAILED = "The analysis stopped unexpectedly. Try Re-analyse."
+_STALLED = "The analysis took too long and was stopped. Try Re-analyse."
+_STALL_SECONDS = 180  # no progress line for this long: the worker is hung
+_WORKER = [b"-I", b"-m", b"workbench.analysis.worker"]
 
 
 @dataclass
@@ -49,7 +54,22 @@ class AnalysisLane:
         self._closed = False
         self._thread: Thread | None = None
 
+    def _reap_orphans(self) -> None:
+        """Kill analysis workers of this data dir left running by a server that was killed."""
+        root = os.fsencode(str(self.store.root))
+        for entry in os.scandir("/proc"):
+            if not entry.name.isdigit():
+                continue
+            pid = int(entry.name)
+            try:
+                argv = Path(f"/proc/{pid}/cmdline").read_bytes().rstrip(b"\0").split(b"\0")
+                if argv[1:4] == _WORKER and argv[4].startswith(root) and os.getpgid(pid) == pid:
+                    os.killpg(pid, signal.SIGKILL)
+            except (OSError, IndexError):
+                continue
+
     def start(self) -> None:
+        self._reap_orphans()
         self._thread = Thread(target=self._loop, name="analysis-lane", daemon=True)
         self._thread.start()
         self._publish(None)
@@ -117,9 +137,8 @@ class AnalysisLane:
         if job.upto_bytes is not None:
             argv += ["--upto-bytes", str(job.upto_bytes)]
         self._publish("running", job, phase="detect", frac=0.0)
-        process = subprocess.Popen(
-            argv, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
-        )
+        stderr_file = tempfile.TemporaryFile("w+")  # noqa: SIM115 - a file, so a chatty worker can never fill a pipe
+        process = subprocess.Popen(argv, start_new_session=True, stdout=subprocess.PIPE, stderr=stderr_file, text=True)
         with self._cond:
             self._process = process
             closed = self._closed
@@ -127,8 +146,21 @@ class AnalysisLane:
             _kill(process)
         done: dict | None = None
         last = 0.0
+        beat = [time.monotonic()]
+        finished = Event()
+        stalled = []
+
+        def watchdog() -> None:
+            while not finished.wait(5):
+                if time.monotonic() - beat[0] > _STALL_SECONDS:
+                    stalled.append(True)
+                    _kill(process)
+                    return
+
+        Thread(target=watchdog, name="analysis-watchdog", daemon=True).start()
         assert process.stdout is not None
         for line in process.stdout:
+            beat[0] = time.monotonic()
             try:
                 message = json.loads(line)
             except ValueError:
@@ -138,11 +170,14 @@ class AnalysisLane:
             elif time.monotonic() - last >= _PROGRESS_INTERVAL:
                 last = time.monotonic()
                 self._publish("running", job, phase=message.get("phase"), frac=message.get("frac", 0.0))
-        stderr = process.stderr.read() if process.stderr else ""
         returncode = process.wait()
+        finished.set()
+        stderr_file.seek(0)
+        stderr = stderr_file.read()
+        stderr_file.close()
         if returncode != 0 or done is None:
             tail = stderr.strip()[-_STDERR_TAIL:]
-            self._publish("error", job, error=tail or _FAILED)
+            self._publish("error", job, error=_STALLED if stalled else tail or _FAILED)
             return
         self.store.update(job.ref, analysis=done["analysis"])  # the lane is the only run.json writer here
         revs.prune(run_dir)

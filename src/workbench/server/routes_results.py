@@ -13,6 +13,7 @@ from workbench.store.runs import RunRef
 
 router = APIRouter()
 _IMMUTABLE = {"Cache-Control": "private, max-age=31536000, immutable"}
+_NO_STORE = {"Cache-Control": "no-store"}
 Rev = Annotated[int, PathParam(ge=1)]
 
 
@@ -64,16 +65,19 @@ def _analyse(request: Request, body: AnalyseRequest, project: str, run: str | No
     return JSONResponse({"queued": True, "provisional": job.provisional}, status_code=202)
 
 
-def _revision(request: Request, rev: int, name: str, project: str, run: str | None = None, *, pick=None):
+def _headers(project: str) -> dict:
+    """A revision at its own URL never changes. The `current` alias names a different run over time."""
+    return _NO_STORE if project == "current" else _IMMUTABLE
+
+
+def _revision(request: Request, rev: int, name: str, project: str, run: str | None = None):
     ref = _resolve(request, project, run)
     if isinstance(ref, JSONResponse):
         return ref
     body = _read(ref, rev, name)
-    if body is not None and pick is not None:
-        body = pick(body)
     if body is None:
         return _error("That revision is not available", 404)
-    return JSONResponse(body, headers=_IMMUTABLE)
+    return JSONResponse(body, headers=_headers(project))
 
 
 @router.post("/api/runs/current/analyse", status_code=202)
@@ -103,8 +107,15 @@ def capture(request: Request, rev: Rev, project: str = "current", run: str | Non
 def keyup(
     request: Request, rev: Rev, n: Annotated[int, PathParam(ge=1)], project: str = "current", run: str | None = None
 ):
-    def pick(levels: dict):
-        found = levels.get("keyups", {}).get(str(n))
-        return None if found is None else {"n": n, "results": {found["name"]: found}}
-
-    return _revision(request, rev, "levels.json", project, run, pick=pick)
+    ref = _resolve(request, project, run)
+    if isinstance(ref, JSONResponse):
+        return ref
+    results = {}
+    for path in sorted(revs.rev_dir(ref.dir, rev).glob("*.json")):
+        body = _read(ref, rev, path.name)
+        found = body.get("keyups") if isinstance(body, dict) else None
+        if isinstance(found, dict) and isinstance(found.get(str(n)), dict):
+            results[found[str(n)].get("name", path.stem)] = found[str(n)]
+    if not results:
+        return _error("That revision is not available", 404)
+    return JSONResponse({"n": n, "results": results}, headers=_headers(project))

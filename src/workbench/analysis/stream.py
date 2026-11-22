@@ -28,6 +28,7 @@ WINDOW_S = 0.01
 WINDOW_AUDIO = AUDIO_RATE // 100
 MIN_RUN = 5
 JOIN_GAP = 6
+GAP_NOTICE_S = 1.0  # the recorder looks for missing samples once a second
 CONTEXT_WINDOWS = 20
 SNR_NFFT = 4096
 MIN_SECONDS = 0.1
@@ -55,7 +56,11 @@ def check_rate(sample_rate: int) -> None:
 
 def gap_free_segments(total: int, sample_rate: int, gaps: Sequence[dict]) -> list[tuple[int, int]]:
     """Split [0, total) at the recorder's gaps. `at_s` is capture-clock time; the file holds no samples for the
-    missing stretch, so its file position is the clock position minus everything missing up to and including it."""
+    missing stretch, so its file position is the clock position minus everything missing up to and including it.
+
+    The recorder notices a gap when it next checks the sample clock (once a second), so the real discontinuity lies
+    somewhere in the `GAP_NOTICE_S` before the cut and cannot be recovered from the counters. `detect` therefore
+    flags key-ups that end in that window as `near_gap`."""
     cuts = []
     missing = 0
     for gap in sorted(gaps, key=lambda g: g["at_s"]):
@@ -141,6 +146,7 @@ class KeyUp:
     segment: int
     w0: int  # first window within the segment
     w1: int
+    near_gap: bool = False  # ends within GAP_NOTICE_S before a recorder gap: its end may be discontinuous
 
     @property
     def length_s(self) -> float:
@@ -233,10 +239,11 @@ def detect(
     keyups: list[KeyUp] = []
     for index, powers in enumerate(power_arrays):
         t_seg = segments[index][0] / sample_rate
+        cut = segments[index + 1][0] / sample_rate if index + 1 < len(segments) else None
         for w0, w1 in _runs_with_gap_join(powers > hot_level):
-            keyups.append(
-                KeyUp(len(keyups) + 1, t_seg + w0 * WINDOW_S, t_seg + w1 * WINDOW_S, index > 0, index, int(w0), int(w1))
-            )
+            t0, t1 = t_seg + w0 * WINDOW_S, t_seg + w1 * WINDOW_S
+            near = cut is not None and bool(t1 > cut - GAP_NOTICE_S)
+            keyups.append(KeyUp(len(keyups) + 1, t0, t1, index > 0, index, int(w0), int(w1), near))
     return Detection(
         sample_rate,
         offset_hz,

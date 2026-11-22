@@ -15,7 +15,7 @@ class ResultRow extends Component {
     return next.row !== this.props.row;
   }
 
-  render({ row: { n, t0, length_s, after_gap, values } }) {
+  render({ row: { n, t0, length_s, after_gap, near_gap, values } }) {
     return html`<tr data-keyup=${n} class=${values.silent ? "is-silent" : ""}>
       <td>${n}</td><td>${captureTime(t0)}</td><td>${length_s.toFixed(2)}</td>
       <td class="minor">${number(values.level_db)}</td><td class="minor">${number(values.snr_db)}</td>
@@ -25,6 +25,7 @@ class ResultRow extends Component {
         ${values.silent && html`<span class="badge badge-silent">silent</span>`}
         ${values.clip_frac > CLIP_WARNING && html`<span class="badge badge-clip">clipped ${(values.clip_frac * 100).toFixed(0)} %</span>`}
         ${after_gap && html`<span class="badge">after gap</span>`}
+        ${near_gap && html`<span class="badge" title="Samples went missing within a second after this key-up">near gap</span>`}
       </td>
     </tr>`;
   }

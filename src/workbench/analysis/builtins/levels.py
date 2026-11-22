@@ -132,6 +132,7 @@ def run(
     *,
     bandwidth_hz: float = 12_500.0,
     silent_rms_hz: float = SILENT_RMS_HZ,
+    progress=None,
 ) -> dict:
     rate = det.sample_rate
     nwin_seg = len(det.power[keyup.segment])
@@ -141,6 +142,7 @@ def run(
     a0 = (w0 - lo_w) * WINDOW_AUDIO
     a1 = a0 + (w1 - w0) * WINDOW_AUDIO
     pairs = a1 - 1 - a0  # demodulated pairs inside the key-up
+    span = (hi_w - lo_w) * WINDOW_AUDIO
     trim = min(int(TRIM_S * AUDIO_RATE), int(TRIM_FRACTION * pairs))
     mm = np.memmap(iq_path, dtype=np.uint8, mode="r", shape=(2 * det.total_samples,))
     try:
@@ -152,6 +154,8 @@ def run(
             if i1 > i0:
                 counts += np.bincount(_bins(freq[i0:i1], _HIST_RANGE), minlength=len(counts))
             s0, s1 = max(a0, first) - first, min(a1, first + len(audio)) - first
+            if progress is not None:
+                progress(0.5 * (first + len(audio)) / span)
             if s1 > s0:
                 psd.add(audio[s0:s1])
         offset_demod = _quantile(counts, 0.5, _HIST_RANGE)
@@ -180,6 +184,8 @@ def run(
                 if whole:
                     series.extend(leftover[:whole].reshape(-1, block).mean(axis=1).tolist())
                     leftover = leftover[whole:]
+            if progress is not None:
+                progress(0.5 + 0.5 * (_first + len(_audio)) / span)
             r0, r1 = max(a0 + trim, g0) - g0, min(a1 - 1 - trim, g0 + len(freq)) - g0
             if r1 > r0:
                 squares += float(np.sum(band[r0:r1] ** 2))
