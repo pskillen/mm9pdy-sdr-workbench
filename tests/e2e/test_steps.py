@@ -55,7 +55,7 @@ def test_two_browsers_walk_the_demo_timeline_and_move_together(pair):
     _card(desktop).get_by_role("button", name="Next", exact=True).click()  # sets radio A; kind=voice follows silently
     for page in (desktop, phone):
         expect(_card(page).get_by_text("Key up on voice", exact=True)).to_be_visible(timeout=10_000)
-        expect(_card(page).get_by_label("Tags in force")).to_contain_text("kind: voice")
+        expect(page.get_by_label("Tags in force")).to_contain_text("kind = voice")
 
     _card(phone).get_by_role("button", name="Next", exact=True).click()  # pressed on the phone, seen on the desktop
     for page in (desktop, phone):
@@ -72,13 +72,13 @@ def test_two_browsers_walk_the_demo_timeline_and_move_together(pair):
     _card(phone).get_by_role("button", name="B", exact=True).click()
     for page in (desktop, phone):
         expect(_card(page).get_by_text("What did Radio B show?", exact=True)).to_be_visible(timeout=10_000)
-        expect(_card(page).get_by_label("Tags in force")).to_contain_text("radio: B")
+        expect(page.get_by_label("Tags in force")).to_contain_text("radio = B")
 
     form = _card(desktop)
     form.get_by_role("button", name="Submit", exact=True).click()  # rx is required
     expect(form.get_by_text("This is needed")).to_be_visible()
-    form.get_by_label("rx").select_option("Good")
-    form.get_by_label("text (optional)").fill("clear audio")
+    form.get_by_role("radio", name="Good").click()
+    form.get_by_label("text").fill("clear audio")
     form.get_by_role("button", name="Submit", exact=True).click()
     for page in (desktop, phone):
         expect(_card(page).get_by_text("Run complete", exact=True)).to_be_visible(timeout=10_000)
@@ -90,11 +90,13 @@ def test_aborting_from_the_phone_shows_on_the_desktop(pair):
     _start(desktop)
     for page in (desktop, phone):
         expect(_card(page).get_by_text("Radio A is the transmitter", exact=True)).to_be_visible(timeout=10_000)
-    _card(phone).get_by_role("button", name="Abort", exact=True).click()
-    reason = _card(phone).get_by_label("Why are you stopping?")
-    expect(_card(phone).get_by_role("button", name="Abort run", exact=True)).to_be_disabled()  # a reason is needed
+    _card(phone).get_by_role("button", name="Stop", exact=True).click()  # the phone's dock button opens the reason dialog
+    reason = phone.get_by_label("Why are you stopping?")
+    expect(phone.get_by_role("button", name="Abort run", exact=True)).to_be_disabled()  # a reason is needed
+    phone.get_by_role("button", name="Radio crashed", exact=True).click()  # a quick pick fills it in
+    expect(reason).to_have_value("radio crashed")
     reason.fill("Radio fell off the bench")
-    _card(phone).get_by_role("button", name="Abort run", exact=True).click()
+    phone.get_by_role("button", name="Abort run", exact=True).click()
     for page in (desktop, phone):
         expect(_card(page).get_by_text("Run aborted", exact=True)).to_be_visible(timeout=10_000)
         expect(_card(page).get_by_text("Reason: Radio fell off the bench")).to_be_visible()
@@ -111,10 +113,10 @@ def test_skip_and_redo_move_the_card_and_a_late_press_is_ignored(pair):
     expect(_card(phone).get_by_text("Radio A is the transmitter", exact=True)).to_be_visible(timeout=10_000)
     _card(desktop).get_by_role("button", name="Skip", exact=True).click()  # radio A is not set
     expect(_card(phone).get_by_text("Key up on voice", exact=True)).to_be_visible(timeout=10_000)
-    expect(_card(phone).get_by_label("Tags in force")).not_to_contain_text("radio")
+    expect(phone.get_by_label("Tags in force")).not_to_contain_text("radio")
     _card(phone).get_by_role("button", name="Redo", exact=True).click()
     for page in (desktop, phone):
-        expect(_card(page).get_by_text("attempt 2")).to_be_visible(timeout=10_000)
+        expect(_card(page).get_by_text("Redo 2", exact=True)).to_be_visible(timeout=10_000)
     assert not _unexpected(errors[0]) and not _unexpected(errors[1]), errors
 
 

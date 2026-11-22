@@ -519,3 +519,17 @@ def test_an_input_asks_the_analysis_lane_to_retest_once_there_is_a_revision(tmp_
     store.update(ref, analysis={"current_rev": 1})
     press(engine, "input", {"values": {"rx": "Bad"}})
     assert asked == [ref]
+
+
+def test_a_latest_keyup_input_takes_a_key_up_picked_on_the_page_instead(tmp_path):
+    fields = [{"name": "rx", "type": "choice", "options": ["Good", "Bad"]}]
+    steps = [
+        {"id": "i1", "block": "input", "text": "Q", "bind": "latest-keyup", "fields": fields},
+        {"id": "i2", "block": "input", "text": "Q", "bind": "latest-keyup", "fields": fields},
+    ]
+    engine, recorder, _, _, store = make_engine(tmp_path, steps)
+    ref = engine.start(None, "t")
+    recorder.keyups = [{"t0": 1.0, "t1": 2.0}, {"t0": 4.0, "t1": 6.0}]
+    press(engine, "input", {"values": {"rx": "Good"}, "keyup_t": 1.5})  # the earlier key-up, picked
+    press(engine, "input", {"values": {"rx": "Bad"}, "keyup_t": "nonsense"})  # unusable: the latest one
+    assert [i["t"] for i in store.read(ref)["inputs"]] == [1.5, 5.0]

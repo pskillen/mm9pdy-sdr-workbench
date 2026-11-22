@@ -190,7 +190,10 @@ class InputHandler(Handler):
         values = clean_values(step, body.get("values"))
         keyup_t = None
         if step.bind == "latest-keyup":
-            keyup_t = ctx.latest_keyup_t()
+            # The page's "Change key-up" picker names another key-up of this run; without it, the latest one.
+            keyup_t = _number(body.get("keyup_t"))
+            if keyup_t is None or keyup_t < 0:
+                keyup_t = ctx.latest_keyup_t()
             if keyup_t is None:
                 raise StepError("No key-up has been heard yet. Key up first, then send this.", 400)
         elif step.bind == "pick":

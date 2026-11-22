@@ -1,6 +1,7 @@
 import htm from "htm";
 import { h } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
+import { useKeys } from "../keyboard.js";
 import { captureTime } from "./keyup-strip.js";
 
 const html = htm.bind(h);
@@ -41,20 +42,11 @@ export function Markers({ run, markers, enabled, phone }) {
     send({ ...marker, nonce, run });
   }
 
-  useEffect(() => {
-    if (!enabled || phone) return;
-    function shortcut(event) {
-      const editing = event.target instanceof Element &&
-        (event.target.closest("input, textarea, select, [role=textbox]") || event.target.isContentEditable);
-      if (editing || document.querySelector("dialog[open]") || event.defaultPrevented ||
-          event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
-          !KEYS.includes(event.key) || !labels[event.key]) return;
-      event.preventDefault();
-      press({ key: event.key });
-    }
-    addEventListener("keydown", shortcut);
-    return () => removeEventListener("keydown", shortcut);
-  }, [enabled, phone, markers, run]);
+  // 1 to 9 press the markers (the page keyboard, `web/keyboard.js`, decides when a key counts).
+  useKeys(Object.fromEntries(KEYS.map((key) => [key, () => {
+    if (!enabled || phone || !labels[key]) return false;
+    press({ key });
+  }])));
 
   return html`<section class="live-markers" aria-label="Markers">
     <h3>Markers</h3>

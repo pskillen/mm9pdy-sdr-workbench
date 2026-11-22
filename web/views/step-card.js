@@ -1,10 +1,15 @@
 import htm from "htm";
 import { h } from "preact";
-import { useEffect, useState } from "preact/hooks";
-import { liveKeyups, serverState } from "../state.js";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { useKeys } from "../keyboard.js";
+import { blockIcon } from "../project-model.js";
+import { analysisJob, liveKeyups, typingKeyup } from "../state.js";
+import { Clock, useNow } from "./clock.js";
 import { useCapture } from "./freerun.js";
+import { captureTime } from "./keyup-strip.js";
 
 const html = htm.bind(h);
+const FORM = "rstep-input";
 
 // Send a command for one step. The uid says which step it is for: a 409 means the step already moved on (another
 // browser pressed it first), so it is ignored without a word and the next state message shows the new step.
@@ -30,65 +35,107 @@ export function secondsLeft(timerEnd, now) {
   return timerEnd == null ? null : Math.max(0, Math.ceil(timerEnd - now / 1000));
 }
 
-function useNow(active) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!active) return;
-    const timer = setInterval(() => setNow(Date.now()), 250);
-    return () => clearInterval(timer);
-  }, [active]);
-  return now;
+const middle = (row) => (row.t0 + row.t1) / 2;
+const keyupName = (row) => `#${row.live_id} · ${captureTime(row.t0)} · ${(row.t1 - row.t0).toFixed(2)} s`;
+
+// One letter per option, when the first letters are all different and none is a key the card already uses.
+export function optionKeys(options) {
+  const keys = options.map((option) => String(option).trim().charAt(0).toLowerCase());
+  const taken = new Set(["s", "r", ...("123456789".split(""))]);
+  return new Set(keys).size === keys.length && keys.every((key) => key && !taken.has(key)) ? keys : null;
 }
 
-function Field({ field, value, error, onChange }) {
+function Kbd({ children }) {
+  return html`<kbd aria-hidden="true">${children}</kbd>`;
+}
+
+function Segments({ label, options, value, onChange, keys, disabled }) {
+  return html`<div class="segments" role="radiogroup" aria-label=${label}>
+    ${options.map((option, index) => html`<button key=${option} type="button" role="radio" disabled=${disabled}
+      aria-checked=${value === option} aria-keyshortcuts=${keys?.[index]} class=${value === option ? "on" : ""}
+      onClick=${() => onChange(option)}>${option}${keys && html` <${Kbd}>${keys[index].toUpperCase()}<//>`}</button>`)}
+  </div>`;
+}
+
+function Field({ field, value, error, onChange, keys, disabled }) {
   const label = field.name.replace(/_/g, " ");
   const required = field.required !== false;
+  const number = field.type === "int" || field.type === "number";
   let control;
-  if (field.type === "choice") {
-    control = html`<select value=${value ?? ""} onChange=${(event) => onChange(event.currentTarget.value)}>
+  if (field.type === "choice" && field.options.length <= 5) {
+    control = html`<${Segments} label=${label} options=${field.options} value=${value} onChange=${onChange} keys=${keys}
+      disabled=${disabled} />`;
+  } else if (field.type === "choice") {
+    control = html`<select aria-label=${label} value=${value ?? ""} onChange=${(event) => onChange(event.currentTarget.value)}>
       <option value="">Choose…</option>
       ${field.options.map((option) => html`<option key=${option} value=${option}>${option}</option>`)}
     </select>`;
   } else {
-    const number = field.type === "int" || field.type === "number";
     control = html`<input type=${number ? "number" : "text"} step=${field.type === "int" ? "1" : number ? "any" : undefined}
-      inputmode=${number ? "decimal" : undefined} value=${value ?? ""} maxLength=${number ? undefined : 500}
-      onInput=${(event) => onChange(event.currentTarget.value)} />`;
+      inputmode=${field.type === "int" ? "numeric" : number ? "decimal" : undefined} aria-label=${label}
+      value=${value ?? ""} maxLength=${number ? undefined : 500} onInput=${(event) => onChange(event.currentTarget.value)} />`;
   }
-  return html`<label>${label}${required ? "" : " (optional)"}${control}
-    ${error && html`<span class="rstep-error" role="alert">${error}</span>`}</label>`;
+  return html`<div class="rstep-field">
+    <span class="rstep-label">${label}${required ? html`<b class="rstep-required" aria-hidden="true"> *</b>` : html` <span class="rstep-optional">(optional)</span>`}
+      <small>${field.type}</small></span>
+    ${control}
+    ${error && html`<span class="rstep-error" role="alert">${error}</span>`}
+  </div>`;
+}
+
+// The key-up an answer is for: the latest one heard unless the owner picked another.
+function BoundKeyup({ rows, picked, setPicked, whole }) {
+  const [opening, setOpening] = useState(false);
+  if (whole) return html`<p class="rstep-bound">This answer is for the whole run.</p>`;
+  const bound = rows.find((row) => row.live_id === picked) ?? rows.at(-1);
+  return html`<div class="rstep-bound">
+    <span>${bound ? html`For key-up <strong>${keyupName(bound)}</strong>` : "No key-up heard yet. Key up first."}</span>
+    ${rows.length > 1 && html`<button type="button" class="link-button" aria-expanded=${opening}
+      onClick=${() => setOpening(!opening)}>Change key-up…</button>`}
+    ${opening && html`<select aria-label="Key-up" value=${String(bound.live_id)} onChange=${(event) => {
+      setPicked(Number(event.currentTarget.value));
+      setOpening(false);
+    }}>${[...rows].reverse().map((row) => html`<option key=${row.live_id} value=${row.live_id}>${keyupName(row)}</option>`)}</select>`}
+  </div>`;
 }
 
 function InputForm({ step, uid, busy, run }) {
   const [values, setValues] = useState({});
-  const [picked, setPicked] = useState("");
+  const [picked, setPicked] = useState(null);
   const [problem, setProblem] = useState(null);
-  const keyups = liveKeyups.value;
-  const pick = step.bind === "pick";
+  const rows = liveKeyups.value;
+  const whole = step.bind === "run";
+  const bound = whole ? null : rows.find((row) => row.live_id === picked) ?? rows.at(-1);
+  const choices = step.fields.filter((field) => field.type === "choice" && field.options.length <= 5);
+  const keys = choices.length === 1 ? optionKeys(choices[0].options) : null;
+
+  useEffect(() => {
+    typingKeyup.value = bound?.live_id ?? null;
+  }, [bound?.live_id]);
+  useEffect(() => () => { typingKeyup.value = null; }, []);
 
   async function submit(event) {
-    event.preventDefault();
-    const given = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== ""));
-    const chosen = keyups.find((item) => String(item.live_id ?? item.t0) === (picked || String(keyups.at(-1)?.live_id ?? keyups.at(-1)?.t0)));
+    event?.preventDefault();
+    const given = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== "" && value !== undefined));
     const body = { values: given };
-    if (pick && chosen) body.keyup_t = (chosen.t0 + chosen.t1) / 2;
+    // "pick" always names its key-up; "latest-keyup" does only when the owner chose another one.
+    if (bound && (step.bind === "pick" || picked !== null)) body.keyup_t = middle(bound);
     setProblem(null);
     const result = await run(stepPath(uid, "input"), body);
     if (!result.ok && result.error) setProblem(result);
   }
 
-  return html`<form class="rstep-form" onSubmit=${submit}>
+  useKeys(keys ? Object.fromEntries(choices[0].options.map((option, index) => [keys[index], () => {
+    if (busy) return false;
+    setValues((old) => ({ ...old, [choices[0].name]: option }));
+  }])) : {});
+
+  return html`<form id=${FORM} class="rstep-form" onSubmit=${submit}>
+    <${BoundKeyup} rows=${rows} picked=${picked} setPicked=${setPicked} whole=${whole} />
     ${step.fields.map((field) => html`<${Field} key=${field.name} field=${field} value=${values[field.name]}
-      error=${problem?.fields?.[field.name]} onChange=${(value) => setValues((old) => ({ ...old, [field.name]: value }))} />`)}
-    ${pick && html`<label>Which key-up
-      <select value=${picked} onChange=${(event) => setPicked(event.currentTarget.value)}>
-        ${keyups.length === 0 && html`<option value="">None heard yet</option>`}
-        ${keyups.map((item, index) => html`<option key=${item.live_id ?? item.t0} value=${String(item.live_id ?? item.t0)}>
-          Key-up ${index + 1} at ${item.t0.toFixed(1)} s</option>`)}
-      </select></label>`}
-    ${step.bind === "latest-keyup" && html`<p class="field-hint">This goes with the latest key-up heard.</p>`}
+      error=${problem?.fields?.[field.name]} disabled=${busy} keys=${field === choices[0] ? keys : null}
+      onChange=${(value) => setValues((old) => ({ ...old, [field.name]: value }))} />`)}
     ${problem && !Object.keys(problem.fields ?? {}).length && html`<p class="rstep-error" role="alert">${problem.error}</p>`}
-    <button class="primary" disabled=${busy}>Submit</button>
   </form>`;
 }
 
@@ -96,6 +143,8 @@ function Choose({ step, uid, busy, run }) {
   const names = Object.keys(step.choose);
   const [picked, setPicked] = useState({});
   const [problem, setProblem] = useState("");
+  const single = names.length === 1;
+  const keys = single ? optionKeys(step.choose[names[0]]) : null;
 
   async function choose(choice) {
     setProblem("");
@@ -103,24 +152,37 @@ function Choose({ step, uid, busy, run }) {
     if (!result.ok && result.error) setProblem(result.error);
   }
 
-  // One tag: a button per value answers at once. Several tags: pick each, then OK.
+  useKeys(keys ? Object.fromEntries(step.choose[names[0]].map((value, index) => [keys[index], () => {
+    if (busy) return false;
+    choose({ [names[0]]: value });
+  }])) : {});
+
+  // One tag: a large button per value answers at once. Several tags: pick each, then OK.
   return html`<div class="rstep-choose">
     ${names.map((name) => html`<div key=${name} class="rstep-choices" role="group" aria-label=${name}>
-      ${names.length > 1 && html`<span class="rstep-choice-name">${name}</span>`}
-      ${step.choose[name].map((value) => html`<button key=${value} type="button" disabled=${busy}
-        class=${names.length === 1 ? "primary" : picked[name] === value ? "primary" : ""}
-        aria-pressed=${names.length > 1 ? picked[name] === value : undefined}
-        onClick=${() => names.length === 1 ? choose({ [name]: value }) : setPicked((old) => ({ ...old, [name]: value }))}>${value}</button>`)}
+      ${!single && html`<span class="rstep-choice-name">${name}</span>`}
+      ${step.choose[name].map((value, index) => html`<button key=${value} type="button" disabled=${busy}
+        class=${"choice-big" + (single || picked[name] === value ? " primary" : "")}
+        aria-pressed=${single ? undefined : picked[name] === value} aria-keyshortcuts=${single ? keys?.[index] : undefined}
+        onClick=${() => single ? choose({ [name]: value }) : setPicked((old) => ({ ...old, [name]: value }))}>${value}${
+          single && keys && html` <${Kbd}>${keys[index].toUpperCase()}<//>`}</button>`)}
     </div>`)}
-    ${names.length > 1 && html`<button type="button" class="primary" disabled=${busy || names.some((name) => picked[name] === undefined)}
+    ${!single && html`<button type="button" class="primary" disabled=${busy || names.some((name) => picked[name] === undefined)}
       onClick=${() => choose(picked)}>OK</button>`}
     ${problem && html`<p class="rstep-error" role="alert">${problem}</p>`}
   </div>`;
 }
 
+const QUICK = ["Voice failed", "Radio crashed", "Radio fell off the bench"];
+
 function Abort({ busy, run, cancel }) {
+  const dialog = useRef(null);
   const [reason, setReason] = useState("");
   const [problem, setProblem] = useState("");
+
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
 
   async function submit(event) {
     event.preventDefault();
@@ -128,19 +190,57 @@ function Abort({ busy, run, cancel }) {
     if (!result.ok) setProblem(result.fields?.reason ? "Say why you are stopping." : result.error ?? "");
   }
 
-  return html`<form class="rstep-abort" onSubmit=${submit}>
-    <label>Why are you stopping?
-      <input type="text" maxLength="200" required autofocus value=${reason}
-        onInput=${(event) => setReason(event.currentTarget.value)} /></label>
-    ${problem && html`<p class="rstep-error" role="alert">${problem}</p>`}
-    <div class="rstep-actions">
-      <button class="danger" disabled=${busy || !reason.trim()}>Abort run</button>
-      <button type="button" onClick=${cancel}>Keep going</button>
-    </div>
-  </form>`;
+  return html`<dialog ref=${dialog} class="abort-dialog" aria-labelledby="abort-title" onClose=${cancel}>
+    <form class="rstep-abort" onSubmit=${submit}>
+      <h2 id="abort-title">Abort this run</h2>
+      <p class="rstep-hint">The recording stops and the run ends as aborted.</p>
+      <div class="quick-picks" role="group" aria-label="Quick reasons">
+        ${QUICK.map((text) => html`<button key=${text} type="button" onClick=${() => setReason(text.toLowerCase())}>${text}</button>`)}
+      </div>
+      <label>Why are you stopping?
+        <input type="text" maxLength="200" required value=${reason} onInput=${(event) => setReason(event.currentTarget.value)} /></label>
+      ${problem && html`<p class="rstep-error" role="alert">${problem}</p>`}
+      <div class="rstep-actions">
+        <button class="danger" disabled=${busy || !reason.trim()}>Abort run</button>
+        <button type="button" onClick=${() => dialog.current?.close()}>Keep going</button>
+      </div>
+    </form>
+  </dialog>`;
 }
 
-function Active({ run: state, current }) {
+function KeyupHeard({ current, uid }) {
+  const heard = liveKeyups.value.filter((row) => row.step === uid);
+  const wanted = current.expect?.keyups;
+  if (!wanted && !heard.length) return null;
+  const last = heard.at(-1);
+  return html`<div class=${"rstep-heard" + (last ? " yes" : "")} role="status">
+    ${last ? html`<span class="tick" aria-hidden="true">✓</span> Key-up <strong>#${last.live_id}</strong> heard · ${
+      (last.t1 - last.t0).toFixed(2)} s${wanted ? ` · ${heard.length} of ${wanted}` : ""}`
+      : html`${wanted} ${wanted === 1 ? "key-up" : "key-ups"} expected`}
+  </div>`;
+}
+
+function TimerClock({ current }) {
+  const running = current.timer_end != null;
+  const now = useNow(running, 100);
+  const total = current.seconds;
+  const elapsed = running ? Math.min(total, Math.max(0, total - (current.timer_end - now / 1000))) : 0;
+  return html`<${Clock} mode="down" elapsed=${elapsed} total=${total} note=${running ? "" : "press Start"} />`;
+}
+
+// The buttons the owner presses to move on: what the current step's primary action is, if it has one.
+function primaryFor(current, left) {
+  if (current.block === "prompt" || (current.block === "set-tags" && current.tags && !current.choose)) {
+    return { label: "Next", verb: "next" };
+  }
+  if (current.block === "timer") {
+    return current.timer_end == null ? { label: "Start", verb: "start-timer" } : { label: "Next", verb: "next", off: left > 0 };
+  }
+  if (current.block === "input") return { label: "Submit", form: true };
+  return null;
+}
+
+function Active({ run: state, current, phone, groupPos }) {
   const { connected } = useCapture();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -148,6 +248,7 @@ function Active({ run: state, current }) {
   const timer = current.block === "timer";
   const now = useNow(timer && current.timer_end != null);
   const left = secondsLeft(current.timer_end, now);
+  const root = useRef(null);
 
   async function run(path, body) {
     setBusy(true);
@@ -161,39 +262,67 @@ function Active({ run: state, current }) {
       return { ok: false };
     } finally {
       setBusy(false);
+      // A button that kept focus would take the next Enter, and the next step is not the one it was pressed for.
+      if (root.current?.contains(document.activeElement)) document.activeElement.blur();
     }
   }
 
   const off = busy || !connected;
   const uid = current.uid;
-  const group = current.group ? `${current.group} · ` : "";
-  return html`<div class="rstep-body">
-    <p class="rstep-count">${group}Step ${state.index + 1} of ${state.total}${current.attempt > 1 ? ` · attempt ${current.attempt}` : ""}</p>
+  const primary = primaryFor(current, left);
+  const press = primary && (primary.form ? () => document.getElementById(FORM)?.requestSubmit()
+    : () => run(stepPath(uid, primary.verb)));
+  const [icon, name] = blockIcon(current.block);
+
+  useKeys({
+    Enter: () => (!primary || primary.off || off || aborting ? false : press()),
+    s: () => (off || aborting ? false : run(stepPath(uid, "skip"))),
+    r: () => (off || aborting ? false : run(stepPath(uid, "redo"))),
+  });
+
+  const primaryButton = primary && html`<button type=${primary.form ? "submit" : "button"} form=${primary.form ? FORM : undefined}
+    class="primary" aria-keyshortcuts="Enter" disabled=${off || primary.off}
+    onClick=${primary.form ? undefined : press}>${primary.label}${!phone && html` <${Kbd}>↵<//>`}</button>`;
+
+  return html`<div class="rstep-body" ref=${root}>
+    <div class="rstep-head">
+      <span class="rstep-block"><span aria-hidden="true">${icon}</span> ${name}</span>
+      ${current.group && html`<span class="rstep-group">${current.group}</span>`}
+      ${current.attempt > 1 && html`<span class="badge rstep-attempt" title=${"Attempt " + current.attempt}>Redo ${current.attempt}</span>`}
+      <span class="rstep-count">Step ${state.index + 1} of ${state.total}${groupPos ? ` · ${groupPos}` : ""}</span>
+    </div>
     <p class="rstep-text" role="status">${current.text}</p>
     ${current.hint && html`<p class="rstep-hint">${current.hint}</p>`}
-    ${current.block === "prompt" && current.expect && html`<p class="rstep-hint">${
-      `Expect ${current.expect.keyups} ${current.expect.keyups === 1 ? "key-up" : "key-ups"}.`}</p>`}
-    ${current.block === "timer" && html`<p class="rstep-timer" aria-label="Seconds left">${
-      current.timer_end == null ? current.seconds : left} <small>s</small></p>`}
+    ${current.block === "prompt" && html`<${KeyupHeard} current=${current} uid=${uid} />`}
+    ${timer && html`<${TimerClock} current=${current} />`}
     ${current.block === "set-tags" && current.tags && html`<p class="rstep-hint">Sets ${Object.entries(current.tags)
       .map(([name, value]) => `${name} = ${value}`).join(", ")}.</p>`}
     ${current.block === "input" && html`<${InputForm} key=${uid} step=${current} uid=${uid} busy=${off} run=${run} />`}
     ${current.block === "set-tags" && current.choose && html`<${Choose} key=${uid} step=${current} uid=${uid} busy=${off} run=${run} />`}
-    ${!aborting && html`<div class="rstep-actions">
-      ${current.block === "prompt" && html`<button class="primary" disabled=${off} onClick=${() => run(stepPath(uid, "next"))}>Next</button>`}
-      ${current.block === "set-tags" && current.tags && html`<button class="primary" disabled=${off}
-        onClick=${() => run(stepPath(uid, "next"))}>Next</button>`}
-      ${timer && current.timer_end == null && html`<button class="primary" disabled=${off}
-        onClick=${() => run(stepPath(uid, "start-timer"))}>Start</button>`}
-      ${timer && current.timer_end != null && html`<button class="primary" disabled=${off || left > 0}
-        onClick=${() => run(stepPath(uid, "next"))}>Next</button>`}
-      <button type="button" disabled=${off} onClick=${() => run(stepPath(uid, "skip"))}>Skip</button>
-      <button type="button" disabled=${off} onClick=${() => run(stepPath(uid, "redo"))}>Redo</button>
-      <button type="button" class="danger" disabled=${!connected} onClick=${() => setAborting(true)}>Abort</button>
+    ${problem && html`<p class="rstep-error" role="alert">${problem}</p>`}
+    <div class="rstep-actions">
+      ${!phone && primaryButton}
+      <button type="button" disabled=${off} aria-keyshortcuts="s" onClick=${() => run(stepPath(uid, "skip"))}>Skip${
+        !phone && html` <${Kbd}>S<//>`}</button>
+      <button type="button" disabled=${off} aria-keyshortcuts="r" onClick=${() => run(stepPath(uid, "redo"))}>Redo${
+        !phone && html` <${Kbd}>R<//>`}</button>
+      ${!phone && html`<button type="button" class="danger rstep-abort-open" disabled=${!connected}
+        onClick=${() => setAborting(true)}>Abort…</button>`}
+    </div>
+    ${phone && html`<div class="rstep-dock">
+      <button type="button" class="danger rstep-stop" disabled=${!connected} onClick=${() => setAborting(true)}><span aria-hidden="true">■</span> Stop</button>
+      ${primaryButton}
     </div>`}
     ${aborting && html`<${Abort} busy=${off} run=${run} cancel=${() => setAborting(false)} />`}
-    ${problem && html`<p class="rstep-error" role="alert">${problem}</p>`}
   </div>`;
+}
+
+function Analysis({ run }) {
+  const job = analysisJob.value;
+  const mine = job && job.run === `${run.run.project}/${run.run.id}`;
+  if (!mine || !["queued", "running", "error"].includes(job.status)) return null;
+  return html`<p class="rstep-hint" role="status">${job.status === "error" ? "The analysis stopped unexpectedly. Try Analyse again."
+    : job.status === "queued" ? "Analysis queued…" : "Analysing" + (job.frac ? " " + Math.round(job.frac * 100) + " %" : "…")}</p>`;
 }
 
 function Ended({ state }) {
@@ -209,23 +338,22 @@ function Ended({ state }) {
     <p class="rstep-count">${state.timeline.name}</p>
     <p class="rstep-text" role="status">${words}</p>
     ${ended.reason && html`<p class="rstep-reason">Reason: ${ended.reason}</p>`}
+    <${Analysis} run=${state} />
     <div class="rstep-actions">
       ${hasSamples && html`<button class="primary" disabled=${!connected || pending} onClick=${() => analyse(false)}>Analyse</button>`}
     </div>
   </div>`;
 }
 
-export function StepCard() {
-  const state = serverState.value.run?.value;
-  if (!state) return null;
+// The current step of a timeline run, or how the run ended. `groupPos` is "2 of 5 in group" when known.
+export function StepCard({ state, phone, groupPos }) {
   const finishing = state.state === "finishing";
   return html`<section class="panel run-panel rstep-panel" aria-label="Run steps">
     <h2>${state.timeline.name}</h2>
-    ${state.state === "running" && state.current && html`<${Active} key=${state.run.id} run=${state} current=${state.current} />`}
-    ${finishing && html`<div class="rstep-body"><p class="rstep-text" role="status">All steps done. Finishing the recording…</p></div>`}
+    ${state.state === "running" && state.current && html`<${Active} key=${state.run.id} run=${state} current=${state.current}
+      phone=${phone} groupPos=${groupPos} />`}
+    ${finishing && html`<div class="rstep-body"><p class="rstep-text" role="status">All steps done. Finishing the recording…</p>
+      <${Analysis} run=${state} /></div>`}
     ${state.state === "ended" && html`<${Ended} state=${state} />`}
-    ${state.state === "running" && state.up_next.length > 0 && html`<p class="rstep-next">Up next: ${state.up_next[0].text}</p>`}
-    ${Object.keys(state.tags).length > 0 && html`<p class="rstep-tags" aria-label="Tags in force">${
-      Object.entries(state.tags).map(([name, value]) => html`<span key=${name} class="badge">${name}: ${value}</span>`)}</p>`}
   </section>`;
 }
