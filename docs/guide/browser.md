@@ -51,6 +51,25 @@ far, and **Re-analyse** repeats the analysis of a stopped run. The list only cha
 newer revision. On the desktop the list takes over the left column; **New run** brings the controls back. On a
 phone the list is on the **Results** tab, which shows fewer columns.
 
+## Inspect a key-up
+
+Click a row in **Results**, or focus the list and press **Up** or **Down**, to open the **Inspector** beside it.
+The strip above the list shows the whole capture (SNR in teal, clipping in orange) with each key-up shaded;
+click a span to open that key-up. On a phone, tap a row to open the inspector full width and use **Back** to
+return to the list.
+
+The inspector shows the key-up's numbers, then lanes that share one time axis: RF spectrogram, audio
+spectrogram, deviation, SNR and clipping. Dashed lines mark where the key-up starts and ends. On a **silent**
+key-up the deviation trace stays inside the shaded **dead carrier** band (±100 Hz). Scroll or pinch to zoom,
+drag to pan, double-click or **Reset zoom** to go back. **Play** (or **Space**) plays the audio clip from the
+start of the key-up and a playhead moves across every lane; click or tap a lane to jump there. The decode
+panel under the lanes lists tones, bit rate, CRC, the decoded fields, the payload and the text, or why no
+frame was found.
+
+The inspector stays as it is when a newer revision arrives: you get the **Results updated** toast, and a clip
+that is playing keeps playing. **Show** swaps to the new revision and keeps the same transmission open.
+See [results review](../features/results-review/README.md) for the details.
+
 The **Decode** column reads a data burst: "FSK 1200 · CRC ok · seq 3" when a frame decoded, "no sync" when
 no frame was found (voice always reads "no sync"). The **inferred** badge means the frame format has not been
 confirmed against a real capture yet, so treat a decode as a strong hint. The **Export** menu downloads

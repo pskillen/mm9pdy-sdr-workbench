@@ -109,8 +109,6 @@ hidden on a provisional list) while the run is still recording.
 
 ## Known gaps
 
-- The inspector, audio player and decode panel that read spectra, clips and decodes arrive later; the list shows
-  summary values and the decode only.
 - Project analysers, project-local decode profiles and tests come later (the worker already takes `--project-dir`).
 - `spectra` packs 160 columns by merging whole groups of bins, so the RF spectrogram ends near +9.9 kHz, not +12.5 kHz
   (the prototype's packing; `f1` says where).

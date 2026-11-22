@@ -12,7 +12,8 @@ pairing and signing out devices. See the [browser guide](../../guide/browser.md)
 - The phone header fits on one row. It shows the app name, connection status, Demo chip in demo mode and device
   menu. The project name appears at the top of that menu. Pair phone is available in the desktop header.
 - The Bench shows the recording state band above two rows. Run and Live share the upper row in a 60/40 split,
-  with Results and Inspector below. On a phone the state band sticks to the top while scrolling and the selected
+  with Results and Inspector below (in review the live columns step aside and the two share the width, about
+  60/40). On a phone the state band sticks to the top while scrolling and the selected
   tab fills the content area. The Run panel contains the free-run form or recorder error card.
   See [Recording](../recording/README.md) for capture controls and state.
 - `web/styles.css` follows the system light or dark preference and defines colours for the idle, recording, on-air
@@ -74,4 +75,5 @@ run `.venv/bin/python scripts/demo_shot.py shell --out <directory>`.
 
 ## Known gaps
 
-Live, Results, Inspector, Project, Runs and Compare contain placeholder regions.
+Project, Runs and Compare contain placeholder regions. Results and the Inspector are described in
+[results review](../results-review/README.md).

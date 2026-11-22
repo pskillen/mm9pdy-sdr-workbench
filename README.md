@@ -49,7 +49,11 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   when samples clipped. **Analyse now** gives a provisional list while still recording.
 - Read a data burst: each key-up is tried against a decode profile (the built-in `bk4819-2fsk@1`, a 2-FSK frame
   with sync word, length and CRC) and the list shows "FSK 1200 · CRC ok · seq 3" or "no sync", marked **inferred**
-  until a profile is verified. Each key-up also gets spectrograms and a WAV clip for the inspector to come.
+  until a profile is verified.
+- Inspect a key-up: click a row (or use the up and down arrows) and the **Inspector** opens beside the list with
+  RF and audio spectrograms, deviation (with the shaded dead-carrier zone), SNR and clipping on one shared time
+  axis, an audio player whose playhead moves across every lane, the numbers and the decode. A strip above the
+  list shows the whole capture. Nothing on screen changes when a new analysis arrives until you press **Show**.
 - Export a run: after each analysis the run's `export/` folder holds `results.json`, `keyups.csv` and
   `power_snr.csv`, so an agent can read results without a browser. See
   [reading results without a browser](docs/guide/agents-reading-results.md).
@@ -59,7 +63,6 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
 ## Planned features
 
 - Channel set-up with presets (frequency, bandwidth, gain, PPM, markers).
-- Per-transmission detail: stacked RF and audio spectrograms and playable audio (the data is analysed already).
 - Your own decode profiles per project.
 - Side-by-side comparison of two transmissions.
 - A capture library: label, notes, search, re-analyse, export, delete.

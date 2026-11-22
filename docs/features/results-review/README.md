@@ -1,0 +1,103 @@
+# Results review
+
+**Status:** In progress
+
+After a run stops, its key-ups are listed in **Results** and one of them is open in the **Inspector** beside the
+list. This page describes what each shows, how the lanes share a time axis, and the rules that keep the screen
+still while a new analysis revision arrives. The numbers come from the [analysis](../analysis/README.md) worker;
+the page only reads them.
+
+## Layout
+
+- **Review (desktop).** Once the results of the stopped run are shown, the Results panel takes the left column
+  (about 60 %), the Inspector the right (about 40 %), and the live columns step aside until **New run**.
+- **While recording.** Results and Inspector sit below the live columns. Choosing **Analyse now** gives a
+  provisional revision, and a click on a row opens the inspector there.
+- **Phone.** The **Results** tab shows the overview strip and the list. Tapping a row opens the inspector full
+  width with a **Back** button. The player is pinned above the tab bar so Play stays in reach while the lanes and
+  the decode scroll.
+
+## Results list
+
+One row per key-up: number, capture time, length, level, SNR, offset, peak and RMS deviation, the decode text and
+flags (`silent`, `clipped`, `after gap`, `near gap`). A click selects a row; with the list focused, **Up** and
+**Down** move the selection. The selected row is highlighted and scrolled into view. Rows are keyed by key-up
+number and a row renders again only when its object or its selected state changes.
+
+Above the list the **capture overview** draws the whole run: SNR as teal bars, clipped share as orange ticks along
+the top, and every key-up's span shaded. Each span is a button (**Key-up 2**) that selects that key-up. The strip
+reads the detector's `power`/`snr`/`clip_frac` series from `GET .../revs/{rev}/capture`.
+
+## Inspector
+
+Header: key-up number, `silent`, `clipped` and `after gap` badges, capture time and length, and previous/next
+buttons. Then six tiles (level, SNR, offset, peak deviation, RMS deviation, clip share; the offset tile's tooltip
+gives `offset_demod_hz`), the audio player, the lanes and the decode panel.
+
+### Lanes and the shared axis
+
+Five lanes and a time scale draw against **one** axis object (`web/plots/axis.js`). The axis covers the key-up
+plus 200 ms either side; the dashed lines mark the key-up's start and end on every lane.
+
+| Lane | Source | Drawn as |
+| --- | --- | --- |
+| RF | `spectra` series `rf` | Spectrogram, frequency up, kHz labels |
+| Audio | `spectra` series `af` | Spectrogram, 0 to 3.7 kHz |
+| Deviation | `levels` series `deviation` | Trace on a symmetric scale, `zones` shaded and labelled (the ±100 Hz "dead carrier") |
+| SNR | `levels` series `snr` | Trace |
+| Clip | detector `clip_frac` | Bars for steps over 1 %, full height at 20 % |
+
+The deviation scale fits the 99th percentile of |deviation| (at least 1.5 times the zone), so a one-sample click
+at the key-up's edge cannot flatten the trace; it is drawn clipped at the lane edge. A silent key-up's trace
+therefore sits inside the shaded zone.
+
+- **Zoom** with the wheel (around the pointer) or by pinching, **pan** by dragging, **double-click** or
+  **Reset zoom** to return. Every lane moves together. Lanes redraw on a change of the axis, a resize or a colour
+  scheme change, never on playhead movement.
+- **Playhead.** One overlay line across all lanes, driven by the clip's clock. Click or tap a lane to seek.
+- **Audio.** Play starts at the key-up itself, skipping the 200 ms of context that opens the clip (it holds the
+  receiver's noise click). **Space** plays and pauses when focus is not on a button or a field.
+
+The spectrogram cells are the packed u8 values from the analysis (`db[0] + v/255 * (db[1] - db[0])` dB) coloured
+with the same five colour tokens as the live waterfall.
+
+### Decode panel
+
+The `fsk2` result: profile and **inferred** badge while the profile is unverified, CRC verdict with the CRC
+variant, tones, bit rate with its nominal value, bit order, polarity, length, the decoded fields as a table, the
+payload in hex (16 bytes a line) and the text. With no sync it says so with the analyser's `reason`.
+
+## Results stay put
+
+The list, the overview and the inspector take an immutable revision object as props and never read a live signal.
+
+- A new revision for the run on screen shows a toast, **Results updated (rev N): Show**. Until **Show** the list,
+  the open key-up, its lanes, the zoom and a **playing clip** stay exactly as they are.
+- **Show** swaps the list and the inspector to the new revision. The same transmission stays selected, matched by
+  overlap in capture time (key-up numbers can change between revisions); if nothing overlaps, the selection clears.
+- Clip URLs include the revision. Old revisions' clips stay on disk until two newer revisions exist, so playback is
+  never cut off.
+
+## Keyboard
+
+| Key | Does |
+| --- | --- |
+| Up / Down (list focused) | Select the previous / next key-up |
+| Space | Play or pause the clip |
+| Wheel, pinch, drag, double-click | Zoom, pan, reset on the lanes |
+
+## Code
+
+`web/views/results.js` (loads revisions, owns the selection and the phone's open/back state),
+`results-list.js`, `overview.js`, `inspector.js`, `decode-panel.js`, `web/plots/axis.js`, `web/plots/lanes.js`,
+`web/results-cache.js` (fetch-once, frozen). Selection lives in `selectedKeyup` in `web/state.js`.
+Browser checks: `tests/e2e/test_inspector.py`; screenshots with `scripts/demo_shot.py inspector-voice`,
+`inspector-dead` and `inspector-fsk`.
+
+## Known gaps
+
+- The key-up's marker is not part of the revision summary, so the inspector header does not show it yet.
+- The overview does not mark the zoomed window of the inspector.
+- Playback does not follow the playhead past a zoomed view, and there is no loop or speed control.
+- The clip has no deviation or level meter; use the lanes.
+- Runs library, labels and notes, compare, analyser cards and tags are separate features not built yet.
