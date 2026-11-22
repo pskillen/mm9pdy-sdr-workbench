@@ -82,8 +82,8 @@ def test_a_bad_registered_project_does_not_stop_the_server_starting(tmp_path):
     with make_client(tmp_path / "data", projects=[folder, UV5R]) as client:
         authorize(client)
         rows = client.get("/api/projects").json()
-        assert [row["id"] for row in rows] == ["default", "p", "uv5r-mini-messaging"]
-        assert not rows[1]["selectable"] and "nested too deeply" in rows[1]["errors"][0]["message"]
+        assert [row["id"] for row in rows] == ["default", "demo", "p", "uv5r-mini-messaging"]
+        assert not rows[2]["selectable"] and "nested too deeply" in rows[2]["errors"][0]["message"]
         assert client.post("/api/projects/current", json={"id": "uv5r-mini-messaging"}).status_code == 200
     ProjectManager(Config(data_dir=tmp_path / "again", projects=[folder]), None)  # and at construction
 

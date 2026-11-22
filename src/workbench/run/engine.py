@@ -1,0 +1,635 @@
+"""The run engine: a project's timeline driven from the server, one step at a time.
+
+All run state lives here and in the run's `run.json`; a browser only shows it and sends commands. Every command
+names the step it is for (`uid`), so a second browser pressing the same button, or a page that has not caught up,
+gets a refusal instead of moving the run twice. See docs/features/timelines/README.md.
+
+Locking: one lock (`_lock`) guards the run. The engine calls the recorder with that lock held, so the recorder must
+never call back into it with its own lock held: it only queues work (`recording_ended`, `mark_added`), which the
+ticker thread (or `tick()`) takes up. A key-up asking what applied when it started reads an immutable snapshot with
+no lock at all, so a live thread can never wait on a command that is waiting on it.
+"""
+
+from __future__ import annotations
+
+import time
+from collections import deque
+from collections.abc import Callable
+from contextlib import suppress
+from copy import deepcopy
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from threading import Event, RLock, Thread
+
+from workbench.project.schema import ActionStep, Check, Timeline
+from workbench.run import record as keys
+from workbench.run.steps import REGISTRY, StepError, fill
+from workbench.run.tags import TagState, tags_at
+from workbench.store.runs import RunRef, RunStore
+
+_LATER = "This timeline uses checks or actions, which arrive in a later version"
+_NO_STEP = "That step is not active"
+_REASON_LIMIT = 200
+_UP_NEXT = 3
+
+
+class RunError(ValueError):
+    """A request the engine cannot do. The message is in plain words; `status` is the HTTP code."""
+
+    def __init__(self, message: str, status: int = 409, fields: dict | None = None):
+        super().__init__(message)
+        self.status = status
+        self.fields = fields or {}
+
+
+@dataclass
+class _Run:
+    ref: RunRef
+    timeline_id: str
+    timeline: Timeline
+    firmware: str
+    steps: list[dict]
+    tags: TagState = field(default_factory=TagState)
+    inputs: list[dict] = field(default_factory=list)
+    superseded: list[dict] = field(default_factory=list)
+    restored: list[float] = field(default_factory=list)
+    index: int = 0
+    cur: dict | None = None
+    attempts: dict[str, int] = field(default_factory=dict)
+    window: str = "before"  # before | recording | after
+    t_end: float | None = None
+    stop_at: float | None = None
+    phase: str = "running"  # running | finishing | ended
+    ended: dict | None = None
+
+    def step(self, step_id: str):
+        return next(item for item in self.timeline.steps if item.id == step_id)
+
+
+def _iso(wall: float) -> str:
+    return datetime.fromtimestamp(wall, UTC).isoformat()
+
+
+class RunEngine:
+    def __init__(
+        self,
+        recorder,
+        hub,
+        store: RunStore,
+        analysis=None,
+        *,
+        clock: Callable[[], float] = time.time,
+        ticker: bool = True,
+        tick_s: float = 0.1,
+    ):
+        self.recorder = recorder
+        self.hub = hub
+        self.store = store
+        self.analysis = analysis
+        self.clock = clock
+        self._ticker = ticker
+        self._tick_s = tick_s
+        self._lock = RLock()
+        self._run: _Run | None = None
+        self._events: deque[tuple] = deque()
+        self._bind: tuple[RunRef | None, tuple, tuple] = (None, (), ())
+        self._device = ""
+        self._stop = Event()
+        self._thread: Thread | None = None
+
+    # -- lifecycle --
+
+    def startup(self) -> None:
+        self._publish()
+        if self._ticker:
+            self._thread = Thread(target=self._loop, name="run-engine", daemon=True)
+            self._thread.start()
+
+    def shutdown(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+        with self._lock:
+            run = self._run
+            if run is not None and run.phase != "ended":
+                self._end(run, "interrupted", reason="The workbench was stopped", interrupt=True)
+
+    def _loop(self) -> None:
+        while not self._stop.wait(self._tick_s):
+            with suppress(Exception):  # one bad tick must never stop the engine
+                self.tick()
+
+    # -- hooks the recorder calls with its own lock held: queue only --
+
+    def recording_ended(self, ref: RunRef, error: str | None) -> None:
+        self._events.append(("ended", ref, error))
+
+    def mark_added(self, ref: RunRef, mark: dict, tags: dict | None) -> None:
+        if tags:
+            self._events.append(("mark", ref, mark, tags))
+
+    def keyup_context(self, ref: RunRef, t0: float) -> dict:
+        """What a key-up that started at `t0` carries: the tags then and the step then. Takes no lock."""
+        bound, timeline, starts = self._bind
+        if bound != ref:
+            return {}
+        step = None
+        for t_start, uid in starts:
+            if t_start <= t0:
+                step = uid
+        return {"tags": tags_at(timeline, t0), "step": step}
+
+    # -- time --
+
+    def now(self) -> float:
+        return self.clock()
+
+    def _t(self, run: _Run) -> float | None:
+        """Now on the capture clock: null before recording, the frozen end after it."""
+        if run.window == "before":
+            return None
+        if run.window == "after":
+            return run.t_end
+        found = self.recorder.capture_time()
+        return 0.0 if found is None else found
+
+    # -- starting --
+
+    def start(self, req, timeline_id: str):
+        with self._lock:
+            if self._run is not None and self._run.phase != "ended":
+                raise RunError("One run at a time: stop the current run first")
+            project = self.recorder.projects.refresh_current()
+            timeline = project.timelines.get(timeline_id)
+            if timeline is None:
+                raise RunError(f"This project has no timeline called {timeline_id!r}", 404)
+            if any(isinstance(step, Check | ActionStep) for step in timeline.steps):
+                raise RunError(_LATER)
+            ref = self.recorder.start(req, timeline_id)
+            # What the run really holds is its own snapshot, not what the folder says a moment later.
+            snap = self.store.read(ref)["project_snapshot"]
+            timeline = Timeline.model_validate(snap["timelines"][timeline_id])
+            expects = (snap["manifest"].get("firmware") or {}).get("expects") or ""
+            run = _Run(ref, timeline_id, timeline, expects, [])
+            run.steps = [self._instance(step, 1, "pending") for step in timeline.steps]
+            run.attempts = {step.id: 1 for step in timeline.steps}
+            self._run = run
+            self._persist(
+                run,
+                timeline={
+                    "id": timeline_id,
+                    "name": timeline.name,
+                    "frequency": timeline.frequency,
+                    "recording": timeline.recording.model_dump(mode="json", by_alias=True),
+                },
+            )
+            if timeline.recording.from_ == "start":
+                self._open_window(run)
+            self._enter(run, 0)
+            self._settle(run)
+            return ref
+
+    @staticmethod
+    def _instance(step, attempt: int, status: str) -> dict:
+        found = {
+            "uid": f"{step.id}#{attempt}",
+            "step_id": step.id,
+            "attempt": attempt,
+            "block": step.block,
+            "status": status,
+            "t_start": None,
+            "t_end": None,
+            "wall_start": None,
+            "wall_end": None,
+        }
+        expect = getattr(step, "expect", None)
+        if expect is not None:
+            found["expect"] = expect.model_dump()
+        return found
+
+    # -- moving through the steps --
+
+    def _enter(self, run: _Run, index: int) -> None:
+        """Make step `index` active, and keep going while steps finish themselves."""
+        while True:
+            run.index = index
+            step = run.timeline.steps[index]
+            inst = next(item for item in run.steps if item["step_id"] == step.id and item["status"] == "pending")
+            self._activate(run, step, inst)
+            if run.cur is not inst or inst["status"] != "active":
+                return  # the run ended or moved on while activating
+            if not REGISTRY[step.block].activate(self, step, inst):
+                return
+            self._close(run, inst, "done")
+            index += 1
+            if index >= len(run.timeline.steps):
+                self._complete(run)
+                return
+
+    def _activate(self, run: _Run, step, inst: dict) -> None:
+        recording = run.timeline.recording
+        if run.window == "before" and step.id == recording.from_:
+            self._open_window(run)
+        inst.update(status="active", wall_start=self.now(), t_start=self._t(run))
+        run.cur = inst
+        self._publish_bind(run)
+        if step.id == recording.to and run.window == "recording" and run.stop_at is None:
+            run.stop_at = self.now() + float(recording.stop_after_s)
+            if recording.stop_after_s == 0:
+                self._stop_recording(run)
+
+    def _open_window(self, run: _Run) -> None:
+        run.window = "recording"
+        self.recorder.begin_window()
+
+    def _close(self, run: _Run, inst: dict, status: str, *, reason: str | None = None) -> None:
+        inst.update(status=status, wall_end=self.now(), t_end=self._t(run))
+        if reason:
+            inst["reason"] = reason
+        self._publish_bind(run)
+
+    def _advance(self, run: _Run) -> None:
+        if run.index + 1 >= len(run.timeline.steps):
+            self._complete(run)
+        else:
+            self._enter(run, run.index + 1)
+
+    def _complete(self, run: _Run) -> None:
+        """Every step is done. Recording may still run for `stop_after_s` after the last one."""
+        run.cur = None
+        run.phase = "finishing"
+        if run.window == "before":
+            self._end(run, "completed")
+            return
+        if run.window == "recording" and run.stop_at is None:
+            run.stop_at = self.now() + float(run.timeline.recording.stop_after_s)
+        self._settle(run)
+
+    def _settle(self, run: _Run) -> None:
+        """Stop recording when its time has come, close a finished run, then save and publish."""
+        if run.window == "recording" and run.stop_at is not None and self.now() >= run.stop_at:
+            self._stop_recording(run)
+        if run.phase == "finishing" and run.window == "after":
+            self._end(run, "completed")
+        else:
+            self._save(run)
+
+    def _stop_recording(self, run: _Run) -> None:
+        run.t_end = self.recorder.capture_time()
+        run.window = "after"
+        run.stop_at = None
+        with suppress(Exception):  # nothing recording is fine: the aim is that it is stopped
+            self.recorder.stop()
+        if run.t_end is None:
+            run.t_end = self._recorded_seconds(run)
+
+    def _recorded_seconds(self, run: _Run) -> float | None:
+        try:
+            seconds = self.store.read(run.ref).get("seconds")
+        except (OSError, ValueError):
+            return None
+        return float(seconds) if isinstance(seconds, int | float) and seconds else None
+
+    def _end(self, run: _Run, kind: str, *, reason: str | None = None, interrupt: bool = False) -> None:
+        run.phase = "ended"
+        run.cur = None
+        run.ended = {"kind": kind, **({"reason": reason} if reason else {})}
+        if run.window in ("before", "recording"):
+            # Armed and waiting, or recording: either way the recorder must not outlive the run.
+            run.t_end = self.recorder.capture_time() if run.window == "recording" else None
+            run.window = "after"
+            with suppress(Exception):
+                self.recorder.stop()
+            if run.t_end is None:
+                run.t_end = self._recorded_seconds(run)
+        self._publish_bind(run)
+        self._save(run, interrupt=reason if interrupt else None, aborted=reason if kind == "aborted" else None)
+
+    # -- commands --
+
+    def command(self, uid: str, verb: str, body: dict | None = None):
+        body = body if isinstance(body, dict) else {}
+        with self._lock:
+            self._drain()
+            run = self._run
+            if run is None or run.phase != "running" or run.cur is None or run.cur["uid"] != uid:
+                raise RunError(_NO_STEP)
+            inst = run.cur
+            step = run.step(inst["step_id"])
+            self._device = str(body.get("device") or "")[:40] if verb == "input" else ""
+            try:
+                if verb == "skip":
+                    self._close(run, inst, "skipped")
+                    self._advance(run)
+                elif verb == "redo":
+                    self._redo(run, step, inst)
+                elif REGISTRY[step.block].command(self, step, inst, verb, body):
+                    self._close(run, inst, "done")
+                    self._advance(run)
+            except StepError as error:
+                raise RunError(str(error), error.status, error.fields) from None
+            self._settle(run)
+            return self._view(run)
+
+    def _redo(self, run: _Run, step, inst: dict) -> None:
+        t_to = self._t(run)
+        if inst["t_start"] is not None and t_to is not None and t_to > inst["t_start"]:
+            run.superseded.append({"attempt_uid": inst["uid"], "t_from": inst["t_start"], "t_to": t_to})
+        self._close(run, inst, "overridden")
+        attempt = run.attempts[step.id] + 1
+        run.attempts[step.id] = attempt
+        fresh = self._instance(step, attempt, "pending")
+        run.steps.insert(run.steps.index(inst) + 1, fresh)
+        self._publish_bind(run)
+        self._activate(run, step, fresh)
+        if REGISTRY[step.block].activate(self, step, fresh):
+            self._close(run, fresh, "done")
+            self._advance(run)
+
+    def abort(self, reason: str):
+        reason = " ".join(str(reason or "").split())
+        if not reason:
+            raise RunError("Say why you are stopping", 400, {"reason": "A reason is needed"})
+        if len(reason) > _REASON_LIMIT:
+            raise RunError(f"Keep the reason to {_REASON_LIMIT} characters", 400, {"reason": "Too long"})
+        with self._lock:
+            self._drain()
+            run = self._run
+            if run is None or run.phase != "running":
+                raise RunError("There is no run to abort")
+            if run.cur is not None:
+                self._close(run, run.cur, "aborted", reason=reason)
+            self._end(run, "aborted", reason=reason)
+            return self._view(run)
+
+    def stop_run(self) -> bool:
+        """The Stop button for a timeline run: an abort in the owner's words. False when no timeline run is going."""
+        with self._lock:
+            run = self._run
+            if run is None or run.phase == "ended":
+                return False
+            if run.phase == "running":
+                self.abort("Stopped by the owner")
+            else:
+                self._stop_recording(run)
+                self._settle(run)
+            return True
+
+    def restore(self, project: str, run_id: str, t0: float) -> dict:
+        """Put a superseded key-up back (it started at `t0`). Works on any finished run too."""
+        with self._lock:
+            ref = self.store.ref(project, run_id)
+            if ref is None:
+                raise RunError("That run does not exist", 404)
+            run = self._run if self._run is not None and self._run.ref == ref else None
+            if run is not None:
+                if not keys.in_span(run.superseded, t0):
+                    raise RunError("That key-up was not set aside by a redo", 400)
+                if not keys.is_restored(run.restored, t0):
+                    run.restored.append(t0)
+                self._save(run)
+            else:
+                outcome: list[bool] = []
+
+                def change(record: dict) -> None:
+                    outcome.append(keys.restore(record, t0))
+
+                self.store.modify(ref, change)
+                if not outcome or not outcome[0]:
+                    raise RunError("That key-up was not set aside by a redo", 400)
+            self._reanalyse(ref)
+            return {"restored": t0}
+
+    def _reanalyse(self, ref: RunRef) -> None:
+        """The results are immutable per revision, so a restored key-up shows from the next one."""
+        if self.analysis is None or self.recorder.is_recording(ref):
+            return
+        with suppress(Exception):
+            if self.store.path(ref, "iq.u8").stat().st_size:
+                self.analysis.request(ref)
+
+    # -- what handlers ask for (the `Context`) --
+
+    def apply_tags(self, tags: dict, uid: str) -> None:
+        run = self._run
+        run.tags.apply(tags, self._t(run), self.now(), uid)
+        self._publish_bind(run)
+
+    def record_input(self, uid: str, step, values: dict, keyup_t: float | None) -> None:
+        run = self._run
+        run.inputs.append(
+            {
+                "step_uid": uid,
+                "bind": "run" if step.bind == "run" else "keyup",
+                "t": keyup_t,
+                "values": values,
+                "at": _iso(self.now()),
+                "device": self._device,
+            }
+        )
+        self._persist(run)
+        retest = getattr(self.analysis, "retest", None)  # the tests phase adds this; until then nothing re-tests
+        if retest is not None and self._has_revision(run.ref):
+            with suppress(Exception):
+                retest(run.ref)
+
+    def _has_revision(self, ref: RunRef) -> bool:
+        with suppress(OSError, ValueError):
+            return bool(self.store.read(ref).get("analysis", {}).get("current_rev"))
+        return False
+
+    def latest_keyup_t(self) -> float | None:
+        run = self._run
+        found = self.recorder.live_keyups(f"{run.ref.project}/{run.ref.id}")
+        return (found[-1]["t0"] + found[-1]["t1"]) / 2 if found else None
+
+    def run_analysis(self, step) -> None:
+        run = self._run
+        if self.analysis is None:
+            return
+        with suppress(Exception):  # a failed analysis request must not stop the timeline
+            if not self.store.path(run.ref, "iq.u8").stat().st_size:
+                return
+            if self.recorder.is_recording(run.ref):
+                self.analysis.request(run.ref, now=True)
+            elif not self.analysis.is_busy(run.ref):
+                self.analysis.request(run.ref)
+
+    # -- events from the recorder, and time --
+
+    def tick(self) -> None:
+        with self._lock:
+            self._drain()
+            run = self._run
+            if run is not None and run.phase != "ended":
+                self._settle_timed(run)
+
+    def _settle_timed(self, run: _Run) -> None:
+        if run.window == "recording" and run.stop_at is not None and self.now() >= run.stop_at:
+            self._stop_recording(run)
+            if run.phase == "finishing":
+                self._end(run, "completed")
+            else:
+                self._save(run)
+
+    def _drain(self) -> None:
+        while self._events:
+            event = self._events.popleft()
+            run = self._run
+            if run is None or run.phase == "ended" or event[1] != run.ref:
+                continue
+            if event[0] == "mark":
+                _, _, mark, tags = event
+                run.tags.apply(tags, mark["t"], self.now(), f"marker:{mark['key']}")
+                self._publish_bind(run)
+                self._save(run)
+            elif run.window in ("before", "recording"):
+                # The recorder ended on its own: the dongle failed, or the length ceiling was reached.
+                error = event[2]
+                run.window = "after"
+                run.t_end = self._recorded_seconds(run)
+                reason = error or "The recording reached its longest allowed length"
+                if run.phase == "running":
+                    if run.cur is not None:
+                        self._close(run, run.cur, "aborted", reason=reason)
+                    self._end(run, "aborted", reason=reason)
+                else:
+                    self._end(run, "completed")
+            elif run.window == "after" and run.phase == "finishing":
+                self._end(run, "completed")
+
+    # -- publishing and saving --
+
+    def _publish_bind(self, run: _Run) -> None:
+        starts = tuple((item["t_start"], item["uid"]) for item in run.steps if item["t_start"] is not None)
+        self._bind = (run.ref, tuple(deepcopy(run.tags.timeline)), starts)
+
+    def _persist(self, run: _Run, **extra) -> None:
+        def change(record: dict) -> None:
+            record.update(
+                steps=deepcopy(run.steps),
+                tags_timeline=deepcopy(run.tags.timeline),
+                inputs=deepcopy(run.inputs),
+                superseded=deepcopy(run.superseded),
+                restored=list(run.restored),
+                **extra,
+            )
+
+        self.store.modify(run.ref, change)
+
+    def _save(self, run: _Run, *, interrupt: str | None = None, aborted: str | None = None) -> None:
+        extra: dict = {}
+        if aborted is not None:
+            # Only the engine's own key: the tests phase owns `verdict.computed` and `verdict.override`.
+            def change(record: dict) -> None:
+                verdict = record.get("verdict") if isinstance(record.get("verdict"), dict) else {}
+                record.update(
+                    verdict={**verdict, "aborted": aborted},
+                    steps=deepcopy(run.steps),
+                    tags_timeline=deepcopy(run.tags.timeline),
+                    inputs=deepcopy(run.inputs),
+                    superseded=deepcopy(run.superseded),
+                    restored=list(run.restored),
+                )
+
+            self.store.modify(run.ref, change)
+        else:
+            self._persist(run, **extra)
+        if interrupt is not None:
+            self.store.modify(run.ref, lambda record: keys.interrupt_steps(record, interrupt, self.now()))
+        self._publish_state(run)
+
+    def _publish_state(self, run: _Run | None) -> None:
+        self.hub.publish_state("run", None if run is None else self._view(run))
+
+    def _publish(self) -> None:
+        self._publish_state(self._run)
+
+    def _drop_ended(self) -> None:
+        """A new run replaces the last, ended one in the published state."""
+        if self._run is not None and self._run.phase == "ended":
+            self._run = None
+            self._bind = (None, (), ())
+
+    def discard_ended(self) -> None:
+        """A free run is starting: the last timeline run's card goes away."""
+        with self._lock:
+            if self._run is not None and self._run.phase == "ended":
+                self._drop_ended()
+                self._publish()
+
+    def _values(self, run: _Run) -> dict:
+        return {**run.tags.current, "run_id": run.ref.id, "firmware": run.firmware}
+
+    def _view(self, run: _Run) -> dict:
+        values = self._values(run)
+        steps = run.timeline.steps
+        current = None
+        if run.cur is not None:
+            step = run.step(run.cur["step_id"])
+            current = {
+                "uid": run.cur["uid"],
+                "step_id": step.id,
+                "block": step.block,
+                "text": fill(step.text, values),
+                "hint": fill(step.hint, values),
+                "group": step.group,
+                "attempt": run.cur["attempt"],
+                "status": run.cur["status"],
+                "timer_end": run.cur.get("timer_end"),
+                "fields": None,
+                "choose": None,
+                "expect": None,
+                "cue_s": getattr(step, "cue_s", None),
+                **REGISTRY[step.block].view(step, run.cur),
+            }
+        ahead = steps[run.index + 1 : run.index + 1 + _UP_NEXT] if run.cur is not None else []
+        return {
+            "run": {"project": run.ref.project, "id": run.ref.id},
+            "timeline": {"id": run.timeline_id, "name": run.timeline.name},
+            "state": run.phase,
+            "ended": run.ended,
+            "total": len(steps),
+            "index": run.index,
+            "current": current,
+            "up_next": [
+                {"step_id": item.id, "block": item.block, "text": fill(item.text, values), "group": item.group}
+                for item in ahead
+            ],
+            "tags": run.tags.current,
+            "recording": {"window_state": run.window, "stop_at": run.stop_at},
+        }
+
+    def view(self) -> dict | None:
+        with self._lock:
+            return None if self._run is None else self._view(self._run)
+
+    def snapshot(self, ref: RunRef | None = None) -> dict | None:
+        """The steps, tags, inputs and superseded spans of the engine's run, or of any run folder's `run.json`."""
+        with self._lock:
+            run = self._run
+            if run is not None and (ref is None or run.ref == ref):
+                return {
+                    "run": {"project": run.ref.project, "id": run.ref.id},
+                    "state": run.phase,
+                    "ended": run.ended,
+                    "steps": deepcopy(run.steps),
+                    "tags_timeline": deepcopy(run.tags.timeline),
+                    "inputs": deepcopy(run.inputs),
+                    "superseded": deepcopy(run.superseded),
+                    "restored": list(run.restored),
+                }
+        if ref is None:
+            return None
+        try:
+            record = self.store.read(ref)
+        except (OSError, ValueError):
+            return None
+        if "steps" not in record:
+            return None
+        return {
+            "run": {"project": ref.project, "id": ref.id},
+            "state": "ended",
+            "ended": None,
+            **{key: record.get(key, []) for key in ("steps", "tags_timeline", "inputs", "superseded", "restored")},
+        }

@@ -52,7 +52,18 @@ def test_projects_add_list_remove(tmp_path, capsys):
     config.parent.mkdir()
     config.write_text(json.dumps({"port": 9100, "dongle": {"ppm": 2}}), encoding="utf-8")
     assert run(tmp_path, "projects", "list") == 0
-    assert capsys.readouterr().out.split() == ["default", "Default", "project", "built", "in"]
+    assert capsys.readouterr().out.split() == [
+        "default",
+        "Default",
+        "project",
+        "built",
+        "in",
+        "demo",
+        "Demo",
+        "project",
+        "built",
+        "in",
+    ]
 
     assert run(tmp_path, "projects", "add", str(UV5R)) == 0
     assert "Registered uv5r-mini-messaging" in capsys.readouterr().out
@@ -63,8 +74,8 @@ def test_projects_add_list_remove(tmp_path, capsys):
     capsys.readouterr()
     assert run(tmp_path, "projects", "list", "--json") == 0
     rows = json.loads(capsys.readouterr().out)
-    assert [row["id"] for row in rows] == ["default", "uv5r-mini-messaging", "dm32-m17-rx"]
-    assert [row["builtin"] for row in rows] == [True, False, False]
+    assert [row["id"] for row in rows] == ["default", "demo", "uv5r-mini-messaging", "dm32-m17-rx"]
+    assert [row["builtin"] for row in rows] == [True, True, False, False]
     assert all(row["problem"] is None for row in rows)
 
     assert run(tmp_path, "projects", "remove", "uv5r-mini-messaging") == 0

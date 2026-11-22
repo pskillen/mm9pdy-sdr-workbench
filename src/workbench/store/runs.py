@@ -5,12 +5,14 @@ import shutil
 import signal
 import stat
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import RLock
 
+from workbench.run.record import interrupt_steps
 from workbench.store.paths import PathError, inside
 
 SLUG = re.compile(r"[a-z0-9][a-z0-9_-]*")
@@ -165,6 +167,15 @@ class RunStore:
             write_json(self.path(ref, "run.json"), record)
             return record
 
+    def modify(self, ref: RunRef, change: Callable[[dict], None]) -> dict:
+        """Read `run.json`, let `change` edit it in place and write it back, all under the store's lock, so two
+        writers of different keys never lose each other's edit."""
+        with self._lock:
+            record = self.read(ref)
+            change(record)
+            write_json(self.path(ref, "run.json"), record)
+            return record
+
     def add_mark(self, ref: RunRef, mark: dict) -> dict:
         with self._lock:
             marks = self.read(ref)["marks"]
@@ -313,8 +324,15 @@ class RunStore:
                     iq.chmod(0o444)
                     nbytes = iq.stat().st_size
                 rate = record.get("dongle", {}).get("sample_rate")
+                steps = record.get("steps")
+                if isinstance(steps, list):  # a timeline run: its active step stopped with it
+                    interrupt_steps(record, "The workbench stopped while this run was active")
+                    changes = {"steps": steps}
+                else:
+                    changes = {}
                 self.update(
                     ref,
+                    **changes,
                     state="interrupted",
                     error="Recording was interrupted when the workbench stopped.",
                     stopped=datetime.now(UTC).isoformat(),

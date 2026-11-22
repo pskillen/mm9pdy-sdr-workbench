@@ -41,12 +41,19 @@ def capture(args, write, stopped):
             raise RuntimeError("The demo IQ file needs complete I and Q samples")
         file.seek(0)
         started = time.monotonic()
-        samples = 0
+        samples = 0  # samples kept
+        produced = 0  # samples the clock has paid for, kept or not (an armed recorder keeps none)
+        waiting = getattr(write, "waiting", lambda: False)
         while samples < args.max_samples and not stopped():
             count = min(BUFFER_BYTES // 2, args.max_samples - samples)
+            place = file.tell()
             data = _loop_file(file, count * 2)
-            delay = started + (samples + count) / args.rate - time.monotonic()
+            produced += count
+            delay = started + produced / args.rate - time.monotonic()
             if delay > 0:
                 time.sleep(delay)
             if not stopped():
-                samples += write(data) // 2
+                kept = write(data) // 2
+                samples += kept
+                if not kept and waiting():
+                    file.seek(place)  # armed: the scene begins when the window opens, not before

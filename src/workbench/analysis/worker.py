@@ -17,7 +17,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from workbench.analysis import keyup_audio, plugins, revs
+from workbench.analysis import bind, keyup_audio, plugins, revs
 from workbench.analysis.builtins import audio, detector, fsk2, fsk4, levels, spectra
 from workbench.analysis.result import make_result
 from workbench.analysis.stream import detect
@@ -268,13 +268,19 @@ def analyse_run(
         if "fsk2" in chosen:
             profile_list, profile_error = _load_profiles(profiles, project_dir, data_dir)
         total = max(1, len(det.keyups))
+        bound: dict[int, dict] = {
+            keyup.n: bind.bind_keyup(record, round(keyup.t0, 3), round(keyup.t1, 3)) for keyup in det.keyups
+        }
         for index, keyup in enumerate(det.keyups):
 
             def step(name: str, part: float, index: int = index) -> None:
                 emit(name, _DETECT_SHARE + (1 - _DETECT_SHARE) * (index + part) / total)
 
+            # The `bandwidth` tag in force when the key-up started sets the channel width it is measured in.
+            width = bind.bandwidth_hz(bound[keyup.n]["tags"])
+            options = {**levels_options, "bandwidth_hz": width} if width else levels_options
             made = _measure_keyup(
-                det, keyup, iq, chosen, staging, profile_list, profile_error, step, levels_options, fsk4_options
+                det, keyup, iq, chosen, staging, profile_list, profile_error, step, options, fsk4_options
             )
             for name, result in made.items():
                 if isinstance(result, fsk4.Skipped):
@@ -312,6 +318,7 @@ def analyse_run(
                     "values": {name: values.get(name) for name in SUMMARY_VALUES},
                     "decode": _decode_summary(by_name["fsk2"].get(n)),
                     "eye": _eye_summary(by_name["fsk4"].get(n)),
+                    **bound[keyup.n],
                 }
             )
         errors += _run_plugins(
@@ -419,8 +426,9 @@ def _carry_plugin(run_dir: Path, staging: Path, name: str) -> dict | None:
     return row
 
 
-def _plugin_keyup(keyup, det, by_name: dict, marks: list[dict]) -> dict:
+def _plugin_keyup(keyup, det, by_name: dict, marks: list[dict], bound: dict | None = None) -> dict:
     n = str(keyup.n)
+    bound = bound or {}
     return {
         "n": keyup.n,
         "t0": round(keyup.t0, 3),
@@ -428,10 +436,10 @@ def _plugin_keyup(keyup, det, by_name: dict, marks: list[dict]) -> dict:
         "length_s": round(keyup.length_s, 3),
         "after_gap": keyup.after_gap,
         "near_gap": keyup.near_gap,
-        "tags": {},
-        "step": None,
-        "marker": _marker(marks, keyup.t0),
-        "input": {},
+        "tags": bound.get("tags", {}),
+        "step": bound.get("step"),
+        "marker": bound["marker"] if "marker" in bound else _marker(marks, keyup.t0),
+        "input": bound.get("input", {}),
         "values": {
             name: found[n]["values"]
             for name, found in by_name.items()
@@ -470,6 +478,7 @@ def _run_plugins(
     marks = [m for m in record.get("marks", []) if isinstance(m, dict) and m.get("label")]
     marks = [m for m in marks if isinstance(m.get("t"), int | float)]
     errors = 0
+    rows_by_n = {row["n"]: row for row in keyups}
     wanted = [name for name in custom if settings.get(name, {}).get("enabled", True)]
     for index, name in enumerate(wanted):
         if (only is not None and only != name) or provisional:
@@ -490,12 +499,15 @@ def _run_plugins(
         if block.scope == "capture":
             detector = files.get("detector.json", {})
             capture = {
-                "keyups": [_plugin_keyup(k, det, by_name, marks) for k in det.keyups],
+                "keyups": [_plugin_keyup(k, det, by_name, marks, rows_by_n.get(k.n)) for k in det.keyups],
                 "iq_path": str(iq),
                 "total_samples": det.total_samples,
                 "values": detector.get("values", {}),
             }
         bandwidth = (settings.get("levels", {}).get("options") or {}).get("bandwidth_hz")
+        # The run's `bandwidth` tag (the first key-up's) wins; each key-up still carries its own in `tags`.
+        tagged = next((w for w in (bind.bandwidth_hz(r["tags"]) for r in keyups) if w), None)
+        bandwidth = tagged or bandwidth
         ctx_base = {
             "sample_rate": det.sample_rate,
             "offset_hz": det.offset_hz,
@@ -510,7 +522,9 @@ def _run_plugins(
                 block,
                 run_dir,
                 staging.path,
-                [_plugin_keyup(k, det, by_name, marks) for k in det.keyups] if block.scope == "keyup" else [],
+                [_plugin_keyup(k, det, by_name, marks, rows_by_n.get(k.n)) for k in det.keyups]
+                if block.scope == "keyup"
+                else [],
                 ctx_base,
                 block.timeout_s,
                 limits,

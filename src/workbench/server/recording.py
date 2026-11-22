@@ -30,6 +30,8 @@ _NO_DIGITAL_AGC = "rtl_sdr does not support digital AGC."
 _BUSY = "One run at a time: stop the current run first"
 _NO_RUN = "Nothing is recording"
 _SAVE_FAILED = "Could not save the recording status. Check the recording disk and try again."
+_ARM_SECONDS = 10
+_NOT_ARMED = "The dongle did not answer. Check it is plugged in, then try again."
 
 
 class RunRequest(BaseModel):
@@ -40,6 +42,7 @@ class RunRequest(BaseModel):
     sample_rate: Annotated[int, Field(strict=True)] | None = None
     max_s: Annotated[int, Field(strict=True, ge=1, le=3600)] = 3600
     label: Annotated[str, Field(max_length=80)] = ""
+    timeline: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")] | None = None
 
     @field_validator("frequency", mode="before")
     @classmethod
@@ -83,6 +86,10 @@ class _Active:
     watcher: Thread | None = None
     live: LiveTail | None = None
     marker_labels: dict[str, str] = field(default_factory=dict)
+    marker_tags: dict[str, dict] = field(default_factory=dict)
+    armed: bool = False  # opened and reading, writing nothing until `begin_window`
+    keep_empty: bool = False  # a timeline run keeps its run.json even if no sample was ever written
+    abandoned: bool = False  # `start` gave up on it: the watcher must leave it alone
 
 
 @dataclass
@@ -111,6 +118,11 @@ class RecordingController:
         self._last_live: LiveTail | None = None
         self._pending_finish: _PendingFinish | None = None
         self.on_stopped: Callable[[RunRef], None] | None = None
+        # Called with the recording lock held: they must only queue work, never take another lock.
+        self.on_ended: Callable[[RunRef, str | None], None] | None = None
+        self.on_mark: Callable[[RunRef, dict, dict | None], None] | None = None
+        # `(t0) -> {"tags": {...}, "step": uid | None}`: what a key-up that started at `t0` carries.
+        self.keyup_context: Callable[[RunRef, float], dict] | None = None
 
     def startup(self) -> None:
         self.store.root.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -242,7 +254,10 @@ class RecordingController:
         except (FileNotFoundError, json.JSONDecodeError):
             return None
 
-    def start(self, req: RunRequest) -> RunRef:
+    def start(self, req: RunRequest, timeline_id: str | None = None) -> RunRef:
+        """Start a recording. With `timeline_id` the run is a timeline run: its frequency and length ceiling come
+        from the timeline, and the recorder starts *armed*: it opens the dongle now (so a busy dongle fails here,
+        before any run folder is kept) and writes nothing until `begin_window`."""
         with self._lock:
             if self._active is not None:
                 raise RecordingError(_BUSY)
@@ -256,6 +271,13 @@ class RecordingController:
             if reason:
                 raise RecordingError(f"This project is read-only: it was {reason}")
             defaults = self._defaults_for(project)
+            timeline = None
+            if timeline_id is not None:
+                timeline = project.timelines.get(timeline_id)
+                if timeline is None:
+                    raise RecordingError(f"This project has no timeline called {timeline_id!r}")
+                chosen = next(item for item in project.manifest.frequencies if item.id == timeline.frequency)
+                defaults = {**defaults, "frequency_hz": float(chosen.hz)}
             settings = RunRequest.model_validate(
                 {
                     "frequency": defaults["frequency_hz"],
@@ -287,12 +309,14 @@ class RecordingController:
             except OSError:
                 raise RecordingError("Could not check free space on the recording disk") from None
             room = min(disk["cap"] - disk["used"], disk["free"]) - OVERHEAD_BYTES
-            max_samples = min(settings.max_s * rate, room // 2)
+            max_s = settings.max_s if timeline is None else min(settings.max_s, timeline.recording.max_s)
+            max_samples = min(max_s * rate, room // 2)
             recorder_warnings = [*warnings, _NO_DIGITAL_AGC] if self.source == "rtl_sdr" else warnings
             ref = self.store.create(
                 project.id,
-                "free",
+                "free" if timeline is None else "timeline",
                 {
+                    **({} if timeline is None else {"timeline_id": timeline_id}),
                     "label": " ".join(settings.label.splitlines()).strip(),
                     "frequency_hz": frequency,
                     "tune_hz": tune,
@@ -333,6 +357,8 @@ class RecordingController:
                 str(max_samples),
                 "--wait-for-start",
             ]
+            if timeline is not None:
+                argv.append("--armed")
             if self.source == "demo":
                 argv.extend(["--offset", str(offset)])
                 if self.demo_iq is not None:
@@ -376,11 +402,20 @@ class RecordingController:
                 warnings,
                 max_samples,
                 marker_labels={marker.key: marker.label for marker in project.manifest.markers},
+                marker_tags={marker.key: dict(marker.tags) for marker in project.manifest.markers if marker.tags},
+                armed=timeline is not None,
+                keep_empty=timeline is not None,
             )
             self._active = active
             try:
                 active.live = LiveTail(
-                    iq, rate, offset, self.hub, KeyupDetector(), lambda: self.store.read(ref)["marks"]
+                    iq,
+                    rate,
+                    offset,
+                    self.hub,
+                    KeyupDetector(),
+                    lambda: self.store.read(ref)["marks"],
+                    lambda t0: self.keyup_context(ref, t0) if self.keyup_context else {},
                 )
                 active.live.start(f"{ref.project}/{ref.id}")
                 active.watcher = Thread(target=self._watch, args=(active,), name="recorder-watcher", daemon=True)
@@ -394,7 +429,60 @@ class RecordingController:
                 self.on_exit(active, 1, error=error)
                 raise RecordingError(error) from None
             self._publish("starting", active=active)
+            if active.armed:
+                failure = self._await_armed(active)
+                if failure is not None:
+                    self._abandon(active, failure)
+                    raise RecordingError(failure)
             return ref
+
+    def _await_armed(self, active: _Active) -> str | None:
+        """Wait until the armed recorder says it is reading the dongle. Returns why not, in plain words."""
+        deadline = time.monotonic() + _ARM_SECONDS
+        while time.monotonic() < deadline:
+            rec = self._read_rec(active.ref)
+            if rec and rec.get("state") == "armed":
+                return None
+            if active.process.poll() is not None:
+                rec = self._read_rec(active.ref) or {}
+                return rec.get("error") or "The recorder stopped before it started"
+            time.sleep(0.02)
+        return _NOT_ARMED
+
+    def _abandon(self, active: _Active, why: str) -> None:
+        """A start that failed after the folder was made: stop everything and leave no run folder."""
+        active.abandoned = True
+        self._signal(active, signal.SIGKILL)
+        active.process.wait()
+        self._active = None
+        if active.live is not None:
+            active.live.stop(0)
+        with suppress(OSError):
+            self.store.discard(active.ref)
+        self._publish("error", error=why)
+
+    def capture_time(self) -> float | None:
+        """Seconds on the capture clock now (the clock marks and key-ups use), None until samples are being kept."""
+        with self._lock:
+            active = self._active
+            rec = self._read_rec(active.ref) if active else None
+            first = rec.get("first_buffer_unix") if rec else None
+            if first is None:
+                return None
+            return max(0.0, time.time() - first + (rec.get("first_buffer_samples") or 0) / active.rate)
+
+    def begin_window(self) -> bool:
+        """Tell an armed recorder to start keeping samples. False when there is no armed recorder."""
+        with self._lock:
+            active = self._active
+            if active is None or not active.armed or active.stop_at is not None:
+                return False
+            try:
+                os.kill(active.process.pid, signal.SIGUSR1)  # the recorder only: never its rtl_sdr child
+            except ProcessLookupError:
+                return False
+            active.armed = False
+            return True
 
     @staticmethod
     def _signal(active: _Active, sig: signal.Signals) -> None:
@@ -430,6 +518,8 @@ class RecordingController:
                     break
                 except subprocess.TimeoutExpired:
                     with self._lock:
+                        if active.abandoned:
+                            return
                         rec = self._read_rec(active.ref)
                         if active.stop_at is not None:
                             if time.monotonic() - active.stop_at >= 5:
@@ -444,6 +534,8 @@ class RecordingController:
             error = "Could not read the recording status"
 
         with self._lock:
+            if active.abandoned:
+                return
             try:
                 if rc != 0:
                     self._signal(active, signal.SIGKILL)
@@ -498,7 +590,7 @@ class RecordingController:
                     "gaps": rec.get("gaps", []),
                     "clip_frac": rec.get("clip_samples", 0) / nbytes if nbytes else 0,
                 }
-            discarded = pending.changes["bytes"] == 0
+            discarded = pending.changes["bytes"] == 0 and not active.keep_empty
             if discarded:
                 self.store.discard(ref)
             else:
@@ -511,10 +603,13 @@ class RecordingController:
         if not discarded:
             self._last = ref
             self._last_live = active.live
-            if self.on_stopped is not None:
+            if self.on_stopped is not None and pending.changes["bytes"] > 0:
                 with suppress(Exception):  # analysis problems must not fail the stop
                     self.on_stopped(ref)
         error = pending.error
+        if self.on_ended is not None:
+            with suppress(Exception):
+                self.on_ended(ref, error)
         self._publish(
             "error" if error else "idle",
             active=active if error else None,
@@ -587,7 +682,11 @@ class RecordingController:
             # first_buffer_unix is when the first buffer arrived, after its samples were taken, so the
             # capture clock was already that buffer's duration old. Key-ups use this same sample clock.
             lead = (rec.get("first_buffer_samples") or 0) / active.rate
-            return self.store.add_mark(
+            mark = self.store.add_mark(
                 active.ref,
                 {"t": max(0, time.time() - first + lead), "key": req.key, "label": label, "nonce": req.nonce},
             )
+            if self.on_mark is not None:
+                with suppress(Exception):
+                    self.on_mark(active.ref, mark, active.marker_tags.get(req.key) if req.key else None)
+            return mark

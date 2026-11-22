@@ -41,7 +41,7 @@ def test_example_projects_load():
 
 
 def test_built_in_default_project_loads():
-    [default] = builtin_projects()
+    default = next(item for item in builtin_projects() if item.id == "default")
     assert default.id == "default" and default.builtin
     assert default.manifest.decode_profiles == ["bk4819-2fsk@1"]
 

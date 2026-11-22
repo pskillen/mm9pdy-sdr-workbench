@@ -12,6 +12,7 @@ from workbench.server import (
     routes_results,
     routes_runs,
     routes_static,
+    routes_steps,
     routes_system,
     routes_ws,
 )
@@ -27,11 +28,13 @@ def create_app(cfg: Config, *, demo: bool = False, demo_iq: Path | None = None) 
         async with wb.hub.running():
             wb.projects.startup()
             await run_in_threadpool(wb.recording.startup)
+            wb.engine.startup()
             wb.analysis.start()
             wb.projects.start_watching()
             try:
                 yield
             finally:
+                await run_in_threadpool(wb.engine.shutdown)
                 await run_in_threadpool(wb.projects.shutdown)
                 await run_in_threadpool(wb.recording.shutdown)
                 await run_in_threadpool(wb.analysis.shutdown)
@@ -40,6 +43,7 @@ def create_app(cfg: Config, *, demo: bool = False, demo_iq: Path | None = None) 
     app.state.wb = wb
     app.add_middleware(AuthMiddleware, bind=cfg.bind, tokens=wb.tokens)
     app.include_router(routes_system.router)
+    app.include_router(routes_steps.router)
     app.include_router(routes_runs.router)
     app.include_router(routes_projects.router)
     app.include_router(routes_library.router)

@@ -1,0 +1,473 @@
+import json
+import threading
+
+import pytest
+from run_helpers import make_engine, prompt
+
+from workbench.analysis.bind import bind_keyup
+from workbench.run.engine import RunError
+from workbench.run.steps import fill
+
+DM32_STEPS = [
+    prompt("flash"),
+    {"id": "boot", "block": "timer", "text": "Boot", "seconds": 8},
+    prompt("send"),
+    prompt("back"),
+    prompt("usb"),
+    {"id": "res", "block": "input", "text": "Results", "bind": "run", "fields": [{"name": "halves", "type": "int"}]},
+    {"id": "an", "block": "analyse", "text": "Analyse"},
+]
+DM32_WINDOW = {"from": "boot", "to": "back", "stop_after_s": 5, "max_s": 300}
+
+
+def current(engine):
+    return engine.view()["current"]
+
+
+def press(engine, verb="next", body=None):
+    return engine.command(current(engine)["uid"], verb, body)
+
+
+def saved(store, recorder):
+    return store.read(recorder.ref)
+
+
+def test_prompt_timer_input_set_tags_and_analyse_walk(tmp_path):
+    steps = [
+        {"id": "ra", "block": "set-tags", "text": "Radio A", "tags": {"radio": "A"}},
+        prompt("go", expect={"keyups": 1}),
+        {"id": "wait", "block": "timer", "text": "Wait", "seconds": 5},
+        {"id": "pick", "block": "set-tags", "text": "Who", "choose": {"radio": ["A", "B"]}},
+        {
+            "id": "ask",
+            "block": "input",
+            "text": "What?",
+            "bind": "run",
+            "fields": [{"name": "rx", "type": "choice", "options": ["Good", "Bad"]}],
+        },
+        {"id": "an", "block": "analyse", "text": "Analyse"},
+    ]
+    engine, recorder, clock, hub, store = make_engine(tmp_path, steps)
+    ref = engine.start(None, "t")
+    view = hub.parts["run"]
+    assert view["total"] == 6 and view["index"] == 0 and view["state"] == "running"
+    assert view["current"]["uid"] == "ra#1" and view["current"]["block"] == "set-tags"
+    assert [item["step_id"] for item in view["up_next"]] == ["go", "wait", "pick"]
+    assert recorder.began and view["recording"]["window_state"] == "recording"
+
+    press(engine)  # set-tags (prompt-style): Next applies the tags
+    assert hub.parts["run"]["tags"] == {"radio": "A"} and current(engine)["step_id"] == "go"
+    assert current(engine)["expect"] == {"keyups": 1}
+    press(engine)
+    assert current(engine)["step_id"] == "wait" and current(engine)["timer_end"] is None
+    press(engine, "start-timer")
+    assert current(engine)["timer_end"] == clock.now + 5
+    clock.advance(5)
+    press(engine)
+    assert current(engine)["step_id"] == "pick" and current(engine)["choose"] == {"radio": ["A", "B"]}
+    press(engine, "choose", {"radio": "B"})
+    assert engine.view()["tags"] == {"radio": "B"} and current(engine)["step_id"] == "ask"
+    press(engine, "input", {"values": {"rx": "Good"}})
+    final = engine.view()
+    assert final["state"] == "ended" and final["ended"] == {"kind": "completed"} and final["current"] is None
+
+    record = store.read(ref)
+    assert [(s["uid"], s["status"]) for s in record["steps"]] == [
+        ("ra#1", "done"),
+        ("go#1", "done"),
+        ("wait#1", "done"),
+        ("pick#1", "done"),
+        ("ask#1", "done"),
+        ("an#1", "done"),
+    ]
+    assert record["kind"] == "timeline" and record["timeline"]["id"] == "t"
+    assert record["inputs"][0]["step_uid"] == "ask#1" and record["inputs"][0]["bind"] == "run"
+    assert record["inputs"][0]["t"] is None and record["inputs"][0]["values"] == {"rx": "Good"}
+    assert [e["source"] for e in record["tags_timeline"]] == ["ra#1", "pick#1"]
+    assert recorder.stopped == 1  # window "to: end": recording stops when the last step is done
+
+
+def test_a_silent_set_tags_applies_and_moves_on_with_no_click(tmp_path):
+    steps = [{"id": "k", "block": "set-tags", "text": "Voice", "silent": True, "tags": {"kind": "voice"}}, prompt("go")]
+    engine, *_ = make_engine(tmp_path, steps)
+    engine.start(None, "t")
+    assert current(engine)["step_id"] == "go" and engine.view()["tags"] == {"kind": "voice"}
+
+
+def test_choose_refuses_a_value_the_step_does_not_list(tmp_path):
+    steps = [{"id": "pick", "block": "set-tags", "text": "Who", "choose": {"radio": ["A", "B"]}}, prompt("go")]
+    engine, *_ = make_engine(tmp_path, steps)
+    engine.start(None, "t")
+    with pytest.raises(RunError) as bad:
+        press(engine, "choose", {"radio": "C"})
+    assert bad.value.status == 400 and "radio" in bad.value.fields
+    with pytest.raises(RunError) as missing:
+        press(engine, "choose", {})
+    assert missing.value.status == 400
+    with pytest.raises(RunError) as extra:
+        press(engine, "choose", {"radio": "A", "kind": "voice"})
+    assert extra.value.fields == {"kind": "There is no such tag to choose"}
+    assert current(engine)["step_id"] == "pick"  # nothing moved
+
+
+def test_the_timer_refuses_next_until_the_countdown_ends(tmp_path):
+    engine, _, clock, *_ = make_engine(
+        tmp_path, [{"id": "t5", "block": "timer", "text": "W", "seconds": 5}, prompt("go")]
+    )
+    engine.start(None, "t")
+    with pytest.raises(RunError) as early:
+        press(engine)
+    assert early.value.status == 409
+    press(engine, "start-timer")
+    with pytest.raises(RunError) as second:
+        press(engine, "start-timer")
+    assert second.value.status == 409
+    clock.advance(4.9)
+    with pytest.raises(RunError) as soon:
+        press(engine)
+    assert soon.value.status == 409
+    clock.advance(0.2)
+    press(engine)
+    assert current(engine)["step_id"] == "go"
+
+
+def test_a_command_for_a_step_that_is_not_active_is_a_409(tmp_path):
+    engine, *_ = make_engine(tmp_path, [prompt("a"), prompt("b")])
+    engine.start(None, "t")
+    engine.command("a#1", "next")
+    with pytest.raises(RunError) as old:
+        engine.command("a#1", "next")  # the page is a step behind
+    assert old.value.status == 409
+    with pytest.raises(RunError) as future:
+        engine.command("b#2", "next")
+    assert future.value.status == 409
+    with pytest.raises(RunError) as unsupported:
+        engine.command("b#1", "choose", {"x": 1})
+    assert unsupported.value.status == 409
+    assert current(engine)["uid"] == "b#1"
+
+
+def test_two_browsers_pressing_next_together_advance_once(tmp_path):
+    engine, *_ = make_engine(tmp_path, [prompt(f"s{n}") for n in range(8)])
+    engine.start(None, "t")
+    for _round in range(6):
+        uid = current(engine)["uid"]
+        gate = threading.Barrier(8)
+        outcomes = []
+
+        def press_it(uid=uid, gate=gate, outcomes=outcomes):
+            gate.wait()
+            try:
+                engine.command(uid, "next")
+                outcomes.append("ok")
+            except RunError as error:
+                outcomes.append(error.status)
+
+        threads = [threading.Thread(target=press_it) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        assert outcomes.count("ok") == 1 and outcomes.count(409) == 7
+        assert current(engine)["uid"] != uid
+    assert current(engine)["step_id"] == "s6"  # six presses, six steps, never seven
+
+
+def test_skip_marks_the_step_skipped_and_the_tags_are_not_applied(tmp_path):
+    steps = [{"id": "ra", "block": "set-tags", "text": "A", "tags": {"radio": "A"}}, prompt("go")]
+    engine, _, _, _, store = make_engine(tmp_path, steps)
+    ref = engine.start(None, "t")
+    press(engine, "skip")
+    assert engine.view()["tags"] == {} and current(engine)["step_id"] == "go"
+    assert store.read(ref)["steps"][0]["status"] == "skipped"
+
+
+def test_redo_starts_the_next_attempt_and_sets_aside_the_keyups_of_the_old_one(tmp_path):
+    engine, recorder, _, _, store = make_engine(tmp_path, [prompt("a"), prompt("b"), prompt("c")])
+    ref = engine.start(None, "t")
+    recorder.t = 2.0
+    press(engine)  # a done at t=2
+    recorder.t = 10.0
+    press(engine, "redo")  # b attempt 1 lasted 2..10
+    assert current(engine)["uid"] == "b#2" and current(engine)["attempt"] == 2
+    record = store.read(ref)
+    assert [(s["uid"], s["status"]) for s in record["steps"]] == [
+        ("a#1", "done"),
+        ("b#1", "overridden"),
+        ("b#2", "active"),
+        ("c#1", "pending"),
+    ]
+    assert record["superseded"] == [{"attempt_uid": "b#1", "t_from": 2.0, "t_to": 10.0}]
+
+    # A key-up at 5 s started during the old attempt; one at 11 s during the new one.
+    old = bind_keyup(record, 5.0, 6.0)
+    new = bind_keyup(record, 11.0, 12.0)
+    assert old["superseded"] is True and old["step"] == "b#1"
+    assert new["superseded"] is False and new["step"] == "b#2"
+
+    engine.restore(ref.project, ref.id, 5.0)  # one click puts it back
+    record = store.read(ref)
+    assert record["restored"] == [5.0] and bind_keyup(record, 5.0, 6.0)["superseded"] is False
+    with pytest.raises(RunError) as outside:
+        engine.restore(ref.project, ref.id, 11.0)
+    assert outside.value.status == 400
+
+
+def test_restore_works_on_a_finished_run_that_the_engine_no_longer_holds(tmp_path):
+    engine, recorder, _, _, store = make_engine(tmp_path, [prompt("a")])
+    ref = engine.start(None, "t")
+    recorder.t = 3.0
+    press(engine, "redo")
+    recorder.t = 4.0
+    press(engine)
+    engine.discard_ended()  # the engine has let go of it
+    engine.restore(ref.project, ref.id, 0.5)
+    assert store.read(ref)["restored"] == [0.5]
+    with pytest.raises(RunError) as nothing:
+        engine.restore(ref.project, ref.id, 3.5)  # after the superseded span
+    assert nothing.value.status == 400
+
+
+def test_abort_needs_a_reason_sets_the_verdict_and_stops_recording(tmp_path):
+    engine, recorder, _, hub, store = make_engine(tmp_path, [prompt("a"), prompt("b")])
+    ref = engine.start(None, "t")
+    store.modify(ref, lambda record: record.update(verdict={"computed": {"status": "pass"}, "override": None}))
+    with pytest.raises(RunError) as blank:
+        engine.abort("  ")
+    assert blank.value.status == 400 and "reason" in blank.value.fields
+    engine.abort("Radio fell off the bench")
+    record = store.read(ref)
+    assert record["verdict"] == {
+        "computed": {"status": "pass"},
+        "override": None,
+        "aborted": "Radio fell off the bench",
+    }
+    assert record["steps"][0]["status"] == "aborted" and record["steps"][1]["status"] == "pending"
+    assert recorder.stopped == 1
+    assert hub.parts["run"]["state"] == "ended"
+    assert hub.parts["run"]["ended"] == {"kind": "aborted", "reason": "Radio fell off the bench"}
+    with pytest.raises(RunError) as again:
+        engine.abort("twice")
+    assert again.value.status == 409
+    with pytest.raises(RunError):
+        engine.command("a#1", "next")
+
+
+def test_the_window_starts_at_the_from_step_and_stops_after_the_to_step(tmp_path):
+    engine, recorder, clock, hub, store = make_engine(tmp_path, DM32_STEPS, recording=DM32_WINDOW)
+    ref = engine.start(None, "t")
+    assert not recorder.began and hub.parts["run"]["recording"]["window_state"] == "before"
+    assert current(engine)["step_id"] == "flash" and store.read(ref)["steps"][0]["t_start"] is None
+    press(engine)  # flash done: boot, the from step, opens
+    assert recorder.began and hub.parts["run"]["recording"]["window_state"] == "recording"
+    assert current(engine)["step_id"] == "boot"
+    assert store.read(ref)["steps"][1]["t_start"] == 0.0
+
+    recorder.t = 8.5
+    press(engine, "start-timer")
+    clock.advance(8)
+    press(engine)
+    press(engine)  # send done; back becomes active
+    assert current(engine)["step_id"] == "back"
+    recorder.t = 20.0
+    assert recorder.stopped == 0
+    assert hub.parts["run"]["recording"]["stop_at"] == clock.now + 5  # five seconds after back opened
+
+    clock.advance(4.9)
+    engine.tick()
+    assert recorder.stopped == 0
+    clock.advance(0.2)
+    engine.tick()
+    assert recorder.stopped == 1 and hub.parts["run"]["recording"]["window_state"] == "after"
+    assert current(engine)["step_id"] == "back"  # the run goes on without a recording
+
+    press(engine)  # back
+    press(engine)  # usb
+    press(engine, "input", {"values": {"halves": 4}})
+    assert hub.parts["run"]["ended"] == {"kind": "completed"}
+    steps = store.read(ref)["steps"]
+    assert steps[2]["t_start"] is not None and steps[4]["t_start"] == pytest.approx(20.0, abs=0.1)
+    assert steps[5]["t_start"] == steps[4]["t_end"]  # after the window: the frozen end
+
+
+def test_a_zero_stop_after_stops_the_moment_the_to_step_opens(tmp_path):
+    engine, recorder, *_ = make_engine(
+        tmp_path, [prompt("a"), prompt("b"), prompt("c")], recording={"from": "a", "to": "b", "stop_after_s": 0}
+    )
+    engine.start(None, "t")
+    press(engine)
+    assert recorder.stopped == 1 and current(engine)["step_id"] == "b"
+
+
+def test_a_run_with_the_default_window_stops_the_recording_when_it_completes(tmp_path):
+    engine, recorder, clock, hub, _ = make_engine(tmp_path, [prompt("a")], recording={"stop_after_s": 3})
+    engine.start(None, "t")
+    press(engine)
+    assert hub.parts["run"]["state"] == "finishing" and recorder.stopped == 0
+    clock.advance(3)
+    engine.tick()
+    assert recorder.stopped == 1 and hub.parts["run"]["ended"] == {"kind": "completed"}
+
+
+def test_a_recorder_that_ends_on_its_own_aborts_the_run(tmp_path):
+    engine, recorder, _, hub, store = make_engine(tmp_path, [prompt("a"), prompt("b")])
+    ref = engine.start(None, "t")
+    recorder.recording = False
+    engine.recording_ended(ref, "Dongle unplugged")
+    engine.tick()
+    assert hub.parts["run"]["ended"] == {"kind": "aborted", "reason": "Dongle unplugged"}
+    assert store.read(ref)["verdict"]["aborted"] == "Dongle unplugged"
+
+
+def test_a_keyup_takes_the_tags_in_force_when_it_started(tmp_path):
+    steps = [
+        {"id": "ra", "block": "set-tags", "text": "A", "tags": {"radio": "A"}},
+        prompt("one"),
+        {"id": "rb", "block": "set-tags", "text": "B", "tags": {"radio": "B"}},
+        prompt("two"),
+    ]
+    engine, recorder, _, _, store = make_engine(tmp_path, steps)
+    ref = engine.start(None, "t")
+    recorder.t = 1.0
+    press(engine)  # tags A from t=1
+    recorder.t = 5.0
+    press(engine)  # one done
+    recorder.t = 10.0
+    press(engine)  # tags B from t=10
+    assert engine.keyup_context(ref, 0.5) == {"tags": {}, "step": "ra#1"}
+    # A key-up that began at 9 s (and would only be reported later) still has radio A...
+    assert engine.keyup_context(ref, 9.0) == {"tags": {"radio": "A"}, "step": "rb#1"}
+    # ...and one that began at 10.5 s has B.
+    assert engine.keyup_context(ref, 10.5) == {"tags": {"radio": "B"}, "step": "two#1"}
+    record = store.read(ref)
+    assert bind_keyup(record, 9.0, 9.5)["tags"] == {"radio": "A"}
+    assert bind_keyup(record, 10.5, 11)["tags"] == {"radio": "B"}
+
+
+def test_marker_tags_apply_from_the_markers_time(tmp_path):
+    engine, recorder, _, hub, store = make_engine(tmp_path, [prompt("a")])
+    ref = engine.start(None, "t")
+    recorder.t = 30.0
+    engine.mark_added(ref, {"t": 12.0, "key": "1", "label": "Voice"}, {"kind": "voice"})
+    engine.mark_added(ref, {"t": 14.0, "key": "3", "label": "Plain"}, None)  # no tags: nothing to do
+    engine.tick()
+    assert hub.parts["run"]["tags"] == {"kind": "voice"}
+    assert engine.keyup_context(ref, 11.9)["tags"] == {}
+    assert engine.keyup_context(ref, 12.1)["tags"] == {"kind": "voice"}
+    assert store.read(ref)["tags_timeline"][-1]["source"] == "marker:1"
+
+
+def test_input_binds_the_midpoint_of_the_latest_keyup_or_a_picked_one(tmp_path):
+    fields = [
+        {"name": "rx", "type": "choice", "options": ["Good", "Bad"]},
+        {"name": "note", "type": "text", "required": False},
+    ]
+    steps = [
+        {"id": "i1", "block": "input", "text": "Q", "bind": "latest-keyup", "fields": fields},
+        {"id": "i2", "block": "input", "text": "Q", "bind": "pick", "fields": fields},
+    ]
+    engine, recorder, _, _, store = make_engine(tmp_path, steps)
+    ref = engine.start(None, "t")
+    with pytest.raises(RunError) as none_yet:
+        press(engine, "input", {"values": {"rx": "Good"}})
+    assert none_yet.value.status == 400
+    recorder.keyups = [{"t0": 1.0, "t1": 2.0}, {"t0": 4.0, "t1": 6.0}]
+    with pytest.raises(RunError) as bad:
+        press(engine, "input", {"values": {"rx": "Maybe"}})
+    assert bad.value.fields["rx"].startswith("Choose one of")
+    press(engine, "input", {"values": {"rx": "Good", "note": " ok "}, "device": "phone"})
+    with pytest.raises(RunError) as unpicked:
+        press(engine, "input", {"values": {"rx": "Bad"}})
+    assert unpicked.value.status == 400 and "keyup_t" in unpicked.value.fields
+    press(engine, "input", {"values": {"rx": "Bad"}, "keyup_t": 1.5})
+    inputs = store.read(ref)["inputs"]
+    assert [(i["step_uid"], i["bind"], i["t"], i["values"]) for i in inputs] == [
+        ("i1#1", "keyup", 5.0, {"rx": "Good", "note": "ok"}),
+        ("i2#1", "keyup", 1.5, {"rx": "Bad"}),
+    ]
+    assert inputs[0]["device"] == "phone"
+    # It names a time, so the final key-up that covers that time takes it, whatever its number.
+    record = store.read(ref)
+    assert bind_keyup(record, 4.1, 5.9)["input"] == {"rx": "Good", "note": "ok"}
+    assert bind_keyup(record, 0.9, 2.1)["input"] == {"rx": "Bad"}
+    assert bind_keyup(record, 7.0, 8.0)["input"] == {}
+
+
+def test_input_field_types_and_required_are_checked(tmp_path):
+    fields = [
+        {"name": "n", "type": "int"},
+        {"name": "x", "type": "number", "required": False},
+        {"name": "who", "type": "text"},
+    ]
+    engine, *_ = make_engine(tmp_path, [{"id": "i", "block": "input", "text": "Q", "bind": "run", "fields": fields}])
+    engine.start(None, "t")
+    with pytest.raises(RunError) as bad:
+        press(engine, "input", {"values": {"n": 1.5, "x": "abc", "extra": 1}})
+    assert set(bad.value.fields) == {"n", "x", "who", "extra"} and bad.value.status == 400
+    press(engine, "input", {"values": {"n": "3", "x": "2.5", "who": "me"}})
+    assert engine.view()["ended"] == {"kind": "completed"}
+
+
+def test_a_timeline_with_checks_or_actions_is_refused_at_start(tmp_path):
+    manifest = {
+        "actions": {"probe": {"kind": "check", "argv": ["/bin/true"]}},
+    }
+    steps = [prompt("a"), {"id": "c", "block": "check", "text": "Check", "action": "probe"}]
+    engine, recorder, *_ = make_engine(tmp_path, steps, manifest=manifest)
+    with pytest.raises(RunError) as later:
+        engine.start(None, "t")
+    assert str(later.value) == "This timeline uses checks or actions, which arrive in a later version"
+    assert recorder.ref is None  # nothing was started, so no run folder
+
+
+def test_placeholders_are_filled_for_display_only():
+    values = {"radio": "A", "run_id": "r1", "firmware": "9.9"}
+    assert fill("{radio} on {firmware} ({run_id}) {nope} {{x}}", values) == "A on 9.9 (r1) {nope} {x}"
+    assert fill(None, values) is None
+
+
+def test_the_text_of_a_step_shows_the_tags_in_force(tmp_path):
+    steps = [
+        {"id": "ra", "block": "set-tags", "text": "A", "tags": {"radio": "A"}},
+        prompt("go", text="Radio {radio}, build {firmware}", hint="Run {run_id}"),
+    ]
+    engine, *_ = make_engine(tmp_path, steps)
+    ref = engine.start(None, "t")
+    press(engine)
+    assert current(engine)["text"] == "Radio A, build 9.9" and current(engine)["hint"] == f"Run {ref.id}"
+
+
+def test_shutdown_marks_the_active_step_and_a_restart_marks_a_crashed_run_interrupted(tmp_path):
+    engine, _, _, hub, store = make_engine(tmp_path, [prompt("a"), prompt("b")])
+    ref = engine.start(None, "t")
+    engine.shutdown()
+    record = store.read(ref)
+    assert record["steps"][0]["status"] == "aborted" and hub.parts["run"]["ended"]["kind"] == "interrupted"
+
+    # A crash leaves the recorder's state as "recording" and a step active; recover() settles both.
+    engine2, _, _, _, store2 = make_engine(tmp_path / "two", [prompt("a")])
+    ref2 = engine2.start(None, "t")
+    assert store2.read(ref2)["steps"][0]["status"] == "active"
+    store2.modify(ref2, lambda record: record.update(state="recording"))
+    store2.recover()
+    after = store2.read(ref2)
+    assert after["state"] == "interrupted" and after["steps"][0]["status"] == "aborted"
+    assert "stopped while this run was active" in after["steps"][0]["reason"]
+    json.dumps(after)
+
+
+def test_a_free_run_start_clears_the_ended_card(tmp_path):
+    engine, _, _, hub, _ = make_engine(tmp_path, [prompt("a")])
+    engine.start(None, "t")
+    press(engine)
+    assert hub.parts["run"]["state"] == "ended"
+    engine.discard_ended()
+    assert hub.parts["run"] is None
+
+
+def test_a_second_run_cannot_start_while_one_is_going(tmp_path):
+    engine, *_ = make_engine(tmp_path, [prompt("a")])
+    engine.start(None, "t")
+    with pytest.raises(RunError) as busy:
+        engine.start(None, "t")
+    assert busy.value.status == 409

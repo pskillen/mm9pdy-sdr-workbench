@@ -24,7 +24,7 @@ def test_dm32_example_has_only_the_gain_warning():
 def test_built_in_default_project_validates_clean():
     from workbench.project import builtin_projects
 
-    [default] = builtin_projects()
+    default = next(item for item in builtin_projects() if item.id == "default")
     assert validate_project(default.dir).warnings == [] and validate_project(default.dir).ok
 
 

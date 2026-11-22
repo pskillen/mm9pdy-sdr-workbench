@@ -131,6 +131,9 @@ def build_results(run_dir: Path, rev: int) -> dict:
                 "t1": row["t1"],
                 "length_s": row["length_s"],
                 "tags": row.get("tags", {}),
+                "step": row.get("step"),
+                "superseded": bool(row.get("superseded")),
+                "input": row.get("input") or {},
                 "marker": _marker(marks, row["t0"]),
                 "after_gap": row.get("after_gap", False),
                 "near_gap": row.get("near_gap", False),
@@ -167,7 +170,18 @@ def keyups_csv(results: dict) -> str:
     writer = csv.writer(out, lineterminator="\n")
     with_fsk4 = any("fsk4" in keyup["values"] for keyup in results["keyups"])
     columns = [name for name, _ in FSK4_COLUMNS] if with_fsk4 else []
-    writer.writerow([*KEYUP_COLUMNS, *columns, *(f"tag_{name}" for name in tags)])
+    # Timeline columns only when some key-up has them: a free run's file keeps its old shape.
+    with_run = any(keyup.get("step") or keyup.get("superseded") for keyup in results["keyups"])
+    typed = sorted({name for keyup in results["keyups"] for name in keyup.get("input", {})})
+    writer.writerow(
+        [
+            *KEYUP_COLUMNS,
+            *columns,
+            *(["step", "superseded"] if with_run else []),
+            *(f"tag_{name}" for name in tags),
+            *(f"input_{name}" for name in typed),
+        ]
+    )
     for keyup in results["keyups"]:
         levels = keyup["values"].get("levels", {}).get("values", {})
         fsk = keyup["values"].get("fsk2", {}).get("values", {})
@@ -190,7 +204,10 @@ def keyups_csv(results: dict) -> str:
         if with_fsk4:
             eye = keyup["values"].get("fsk4", {}).get("values", {})
             row.extend(eye.get(value) for _, value in FSK4_COLUMNS)
+        if with_run:
+            row.extend([keyup.get("step"), _flag(bool(keyup.get("superseded")))])
         row.extend(keyup["tags"].get(name) for name in tags)
+        row.extend(keyup.get("input", {}).get(name) for name in typed)
         writer.writerow([_cell(v) for v in row])
     return out.getvalue()
 

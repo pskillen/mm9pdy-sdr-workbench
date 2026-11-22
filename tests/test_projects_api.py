@@ -20,7 +20,7 @@ def test_list_has_the_built_in_default_and_every_registered_project(tmp_path):
     with make_client(tmp_path, projects=[UV5R, DM32, BROKEN]) as client:
         authorize(client)
         rows = {row["id"]: row for row in client.get("/api/projects").json()}
-        assert list(rows) == ["default", "uv5r-mini-messaging", "dm32-m17-rx", "broken-demo"]
+        assert list(rows) == ["default", "demo", "uv5r-mini-messaging", "dm32-m17-rx", "broken-demo"]
         assert rows["default"] | {"warnings": [], "errors": []} == {
             "id": "default",
             "name": "Default project",
@@ -110,10 +110,10 @@ def test_selecting_a_project_updates_state_defaults_and_survives_a_restart(tmp_p
         assert client.post("/api/projects/current", json={"id": "uv5r-mini-messaging"}).status_code == 200
         assert client.get("/api/dongle/defaults").json()["frequency_hz"] == 433_400_000.0
         assert client.get("/api/dongle/defaults").json()["offset_hz"] == 50_000  # the config's, the project gives none
-        assert [row["current"] for row in client.get("/api/projects").json()] == [False, True, False]
+        assert [row["current"] for row in client.get("/api/projects").json()] == [False, False, True, False]
     with make_client(tmp_path, **cfg) as client:  # the choice is kept
         authorize(client)
-        assert [row["current"] for row in client.get("/api/projects").json()] == [False, True, False]
+        assert [row["current"] for row in client.get("/api/projects").json()] == [False, False, True, False]
 
 
 def test_the_default_project_keeps_the_configured_frequency(tmp_path):
@@ -136,9 +136,9 @@ def test_a_second_project_with_the_same_id_is_flagged(tmp_path):
     with make_client(tmp_path / "data", projects=[UV5R, twin]) as client:
         authorize(client)
         rows = client.get("/api/projects").json()
-        assert [row["id"] for row in rows] == ["default", "uv5r-mini-messaging", "twin"]
-        assert rows[1]["selectable"] and not rows[2]["selectable"]
-        assert "already uses the id" in rows[2]["errors"][0]["message"]
+        assert [row["id"] for row in rows] == ["default", "demo", "uv5r-mini-messaging", "twin"]
+        assert rows[2]["selectable"] and not rows[3]["selectable"]
+        assert "already uses the id" in rows[3]["errors"][0]["message"]
 
 
 def test_a_run_starts_under_the_current_project_with_a_snapshot(tmp_path):
@@ -199,7 +199,7 @@ def test_editing_the_project_mid_run_changes_nothing_for_that_run(tmp_path):
 
             edit_manifest(folder, lambda m: m.update(description="edited while recording"))
             assert client.get("/api/projects/uv5r-mini-messaging").json()["changed_on_disk"] is True
-            assert [row["current"] for row in client.get("/api/projects").json()][1] is True
+            assert [row["current"] for row in client.get("/api/projects").json()][2] is True
             while True:
                 update = ws.receive_json().get("state", {})
                 if "project" in update:
@@ -244,7 +244,7 @@ def test_a_read_only_project_opens_but_will_not_start(tmp_path):
     edit_manifest(folder, lambda m: m.update(workbench=">=9,<10"))
     with make_client(tmp_path / "data", projects=[folder]) as client:
         authorize(client)
-        listed = client.get("/api/projects").json()[1]
+        listed = client.get("/api/projects").json()[2]
         assert listed["read_only"] is True and listed["selectable"] is True
         assert listed["reason"].startswith("made for workbench >=9,<10, this is ")
         assert client.post("/api/projects/current", json={"id": "uv5r-mini-messaging"}).json()["read_only"] is True

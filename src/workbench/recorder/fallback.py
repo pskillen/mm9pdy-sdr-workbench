@@ -57,7 +57,8 @@ def classify_rtl(stderr: str, *, user_stop: bool, nbytes: int, returncode: int |
 
 
 def capture(args, write, stopped) -> None:
-    unlimited = args.max_samples > _MAX_RTL_SDR_SAMPLES
+    # An armed recorder discards samples until told to write, so rtl_sdr cannot count the limit for it.
+    unlimited = args.max_samples > _MAX_RTL_SDR_SAMPLES or getattr(args, "armed", False)
     argv = build_argv(args.freq, args.rate, args.gain, args.ppm, 0 if unlimited else args.max_samples, "-")
     started = time.monotonic()
     nbytes = 0

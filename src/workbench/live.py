@@ -46,6 +46,7 @@ class LiveTail:
         hub: LiveHub,
         detector: KeyupDetector,
         marks_provider: Callable[[], list[dict]],
+        context_provider: Callable[[float], dict] | None = None,
     ):
         self.path = path
         self.sample_rate = sample_rate
@@ -53,6 +54,7 @@ class LiveTail:
         self.hub = hub
         self.detector = detector
         self.marks_provider = marks_provider
+        self.context_provider = context_provider
         self._stop = Event()
         self._lock = Lock()
         self._thread = Thread(target=self._run, name="live-tail", daemon=True)
@@ -177,7 +179,17 @@ class LiveTail:
             mark = max(earlier, key=lambda item: item["t"], default=None)
         except (OSError, ValueError):
             mark = None
-        keyup = {**span, "tags": {}, "step": None, "marker": mark["label"] if mark else None}
+        try:
+            # What was in force when the key-up *started* (the step and tags then), not when it ended.
+            context = self.context_provider(span["t0"]) if self.context_provider else {}
+        except Exception:  # noqa: BLE001 - a run-engine problem must never lose a key-up
+            context = {}
+        keyup = {
+            **span,
+            "tags": context.get("tags") or {},
+            "step": context.get("step"),
+            "marker": mark["label"] if mark else None,
+        }
         with self._lock:
             self._keyups.append(keyup)
         self.hub.publish("keyup", keyup)

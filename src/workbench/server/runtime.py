@@ -14,6 +14,7 @@ import uvicorn
 
 from workbench import version
 from workbench.config import Config
+from workbench.run.engine import RunEngine
 from workbench.secret import TokenSource
 from workbench.server.analysis_lane import AnalysisLane
 from workbench.server.projects import ProjectManager
@@ -33,6 +34,10 @@ class Workbench:
         self.recording = RecordingController(cfg, self.hub, demo=demo, demo_iq=demo_iq, projects=self.projects)
         self.analysis = AnalysisLane(self.recording.store, self.hub, plugin_memory_bytes=cfg.plugin_memory_bytes)
         self.recording.on_stopped = self.analysis.request
+        self.engine = RunEngine(self.recording, self.hub, self.recording.store, self.analysis)
+        self.recording.on_ended = self.engine.recording_ended
+        self.recording.on_mark = self.engine.mark_added
+        self.recording.keyup_context = self.engine.keyup_context
 
 
 class ServerError(ValueError):
