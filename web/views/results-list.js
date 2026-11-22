@@ -1,6 +1,8 @@
 import htm from "htm";
 import { Component, h } from "preact";
+import { useEffect, useRef } from "preact/hooks";
 import { captureTime } from "./keyup-strip.js";
+import { Overview } from "./overview.js";
 
 const html = htm.bind(h);
 const CLIP_WARNING = 0.01;
@@ -25,14 +27,15 @@ function Decode({ decode }) {
   </td>`;
 }
 
-// A revision is immutable, so a row renders again only for a different row object.
+// A revision is immutable, so a row renders again only for a different row object or a change of selection.
 class ResultRow extends Component {
   shouldComponentUpdate(next) {
-    return next.row !== this.props.row;
+    return next.row !== this.props.row || next.selected !== this.props.selected;
   }
 
-  render({ row: { n, t0, length_s, after_gap, near_gap, values, decode } }) {
-    return html`<tr data-keyup=${n} class=${values.silent ? "is-silent" : ""}>
+  render({ row: { n, t0, length_s, after_gap, near_gap, values, decode }, selected, onSelect }) {
+    return html`<tr data-keyup=${n} class=${(values.silent ? "is-silent" : "") + (selected ? " is-selected" : "")}
+      aria-selected=${selected} onClick=${() => onSelect(n)}>
       <td>${n}</td><td>${captureTime(t0)}</td><td>${length_s.toFixed(2)}</td>
       <td class="minor">${number(values.level_db)}</td><td class="minor">${number(values.snr_db)}</td>
       <td class="minor">${number(values.offset_hz, 0)}</td><td>${number(values.peak_dev_hz, 0)}</td>
@@ -63,23 +66,42 @@ function ExportMenu({ run, provisional }) {
   </details>`;
 }
 
-// Takes one analysis revision summary (and the run it belongs to) as props and reads no live signal.
-export function ResultsList({ summary, run }) {
+// Up and down arrows move the selection by one row. `selected` is a key-up number or null.
+function step(keyups, selected, delta) {
+  const at = keyups.findIndex(({ n }) => n === selected);
+  const next = at < 0 ? (delta > 0 ? 0 : keyups.length - 1) : Math.min(Math.max(at + delta, 0), keyups.length - 1);
+  return keyups[next]?.n ?? null;
+}
+
+// Takes one analysis revision summary (and the run it belongs to) as props and reads no live signal. The selected
+// key-up (a number, or null) and `onSelect(n)` belong to the caller, which decides what a selection opens.
+export function ResultsList({ summary, run, selected = null, onSelect = () => {} }) {
   const { keyups, rev, provisional } = summary;
+  const scroller = useRef(null);
+  useEffect(() => {
+    scroller.current?.querySelector("tr.is-selected")?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
+  const onKeyDown = (event) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const next = step(keyups, selected, event.key === "ArrowDown" ? 1 : -1);
+    if (next != null) onSelect(next);
+  };
   return html`<div class="results-list">
     <div class="results-top">
       <p class="results-head">Rev ${rev}${provisional && html` <span class="badge badge-provisional">provisional</span>`}
 ${" "}· ${keyups.length} ${keyups.length === 1 ? "key-up" : "key-ups"}</p>
       ${run && html`<${ExportMenu} run=${run} provisional=${provisional} />`}
     </div>
+    ${run && keyups.length > 0 && html`<${Overview} revision=${summary} run=${run} selected=${selected} onSelect=${onSelect} />`}
     ${!keyups.length && html`<p class="live-muted">No key-ups found in this recording.</p>`}
-    <div class="results-scroll">
+    <div class="results-scroll" ref=${scroller} tabindex="0" role="group" aria-label="Key-ups. Up and down arrows choose one." onKeyDown=${onKeyDown}>
       <table hidden=${!keyups.length}>
         <thead><tr><th scope="col">#</th><th scope="col">Time</th><th scope="col">Length s</th>
           <th scope="col" class="minor">Level dB</th><th scope="col" class="minor">SNR dB</th>
           <th scope="col" class="minor">Offset Hz</th><th scope="col">Peak Hz</th>
           <th scope="col" class="minor">RMS Hz</th><th scope="col">Decode</th><th scope="col">Flags</th></tr></thead>
-        <tbody>${keyups.map((row) => html`<${ResultRow} key=${row.n} row=${row} />`)}</tbody>
+        <tbody>${keyups.map((row) => html`<${ResultRow} key=${row.n} row=${row} selected=${row.n === selected} onSelect=${onSelect} />`)}</tbody>
       </table>
     </div>
   </div>`;

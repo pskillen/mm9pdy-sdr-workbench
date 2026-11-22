@@ -16,3 +16,6 @@ export const liveKeyups = signal([]);
 export const resultsNotice = signal(null);
 export const shownResults = signal(null);
 export const analysisJob = computed(() => serverState.value.jobs?.value.analysis ?? null);
+// The key-up open in the inspector: `{run, rev, n, t0, t1, open}`. Not a live signal: only a click, a keypress or a
+// Show changes it. `open` is the phone's "inspector is full width" flag.
+export const selectedKeyup = signal(null);

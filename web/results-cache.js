@@ -1,5 +1,6 @@
-// Fetch-once cache of analysis revisions keyed by (project, id, rev). Revisions are immutable, so a cached
-// revision never needs a refetch. Returned objects are deeply frozen (series may hold null for sample gaps).
+// Fetch-once cache of analysis revisions keyed by path (project, id, rev, and what is asked for). Revisions are
+// immutable, so a cached answer never needs a refetch. Returned objects are deeply frozen (series may hold null
+// for sample gaps).
 const cache = new Map();
 
 function freeze(value) {
@@ -10,15 +11,36 @@ function freeze(value) {
   return value;
 }
 
-export function loadSummary(project, id, rev) {
-  const key = `${project}/${id}/${rev}`;
-  if (!cache.has(key)) {
-    const request = fetch(`/api/runs/${project}/${id}/revs/${rev}/summary`).then((response) => {
-      if (!response.ok) throw new Error("Could not load these results");
+function load(path, failure) {
+  if (!cache.has(path)) {
+    const request = fetch(path).then((response) => {
+      if (!response.ok) throw new Error(failure);
       return response.json();
     }).then(freeze);
-    cache.set(key, request);
-    request.catch(() => cache.delete(key));
+    cache.set(path, request);
+    request.catch(() => cache.delete(path));
   }
-  return cache.get(key);
+  return cache.get(path);
+}
+
+export function revisionPath(run, rev) {
+  return `/api/runs/${run}/revs/${rev}`;
+}
+
+export function loadSummary(project, id, rev) {
+  return load(`${revisionPath(`${project}/${id}`, rev)}/summary`, "Could not load these results");
+}
+
+// Every analyser's result for one key-up: `{n, results: {levels, spectra, audio, fsk2}}`. `run` is "project/id".
+export function loadKeyup(run, rev, n) {
+  return load(`${revisionPath(run, rev)}/keyups/${n}`, "Could not load this key-up");
+}
+
+// The detector's whole-run series (power, snr, clip_frac), for the overview strip and the clip lane.
+export function loadCapture(run, rev) {
+  return load(`${revisionPath(run, rev)}/capture`, "Could not load the capture overview");
+}
+
+export function clipUrl(run, rev, n) {
+  return `${revisionPath(run, rev)}/clips/${n}.wav`;
 }

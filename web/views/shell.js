@@ -169,7 +169,7 @@ export function Bench({ route, phone }) {
     ${(!phone || route === "live") && html`
       <div class="bench-column" hidden=${review}><${Live} phone=${phone} />${!phone && html`<${DonglePanel} />`}</div>
     `}
-    ${(!phone || route === "results") && html`<${Results} /><${Panel} title="Inspector" />`}
+    ${(!phone || route === "results") && html`<${Results} phone=${phone} />`}
   </div>`;
 }
 
