@@ -16,6 +16,7 @@ from workbench import version
 from workbench.config import Config
 from workbench.secret import TokenSource
 from workbench.server.analysis_lane import AnalysisLane
+from workbench.server.projects import ProjectManager
 from workbench.server.recording import RecordingController
 from workbench.server.ws import Hub
 
@@ -28,7 +29,9 @@ class Workbench:
         self.demo = demo
         self.demo_iq = demo_iq
         self.hub = Hub(self.tokens, version.describe(), demo=demo)
-        self.recording = RecordingController(cfg, self.hub, demo=demo, demo_iq=demo_iq)
+        self.projects = ProjectManager(cfg, self.hub)
+        self.recording = RecordingController(cfg, self.hub, demo=demo, demo_iq=demo_iq, projects=self.projects)
+        self.projects.busy = self.recording.is_busy
         self.analysis = AnalysisLane(self.recording.store, self.hub)
         self.recording.on_stopped = self.analysis.request
 

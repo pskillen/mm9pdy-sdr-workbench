@@ -80,9 +80,17 @@ class DemoServer:
 
 
 @contextmanager
-def start_server(*, demo_fail: str | None = None, demo_iq: Path | None = None) -> Iterator[DemoServer]:
+def start_server(
+    *, demo_fail: str | None = None, demo_iq: Path | None = None, projects: tuple[Path, ...] = ()
+) -> Iterator[DemoServer]:
+    """Start `sdr-workbench serve --demo` on a temporary data dir and a free port. `projects` are registered in the
+    temporary config.json before the server starts."""
     with TemporaryDirectory(prefix="sdr-workbench-demo-") as directory:
         data = Path(directory)
+        if projects:
+            (data / "config.json").write_text(
+                json.dumps({"projects": [str(Path(project).resolve()) for project in projects]}), encoding="utf-8"
+            )
         cli = (
             str(Path(sys.executable).with_name("sdr-workbench")),
             "--config",
@@ -481,6 +489,29 @@ def inspector_fsk_scene(page: Page, server: DemoServer) -> None:
     expect(page.get_by_role("region", name="Decode")).to_contain_text("MM9PDY TEST")
 
 
+def project_chip_scene(page: Page, server: DemoServer) -> None:
+    """Three projects are registered (two good, one that does not load). Pick the UV-5R one and leave the switcher
+    open: the header chip with its firmware pin, the list, and the Run form on the project's frequency."""
+    phone = page.viewport_size["width"] <= 700
+    header = page.get_by_role("banner")
+    if phone:
+        header.get_by_label("Device options").click()
+        header.get_by_label("Switch project").select_option("uv5r-mini-messaging")
+        expect(header.locator(".menu-project")).to_have_text("UV-5R Mini FSK messaging")
+        expect(header.get_by_label("Switch project")).to_have_value("uv5r-mini-messaging")
+    else:
+        chip = header.locator(".project-switch summary")
+        chip.click()
+        header.get_by_role("button", name="UV-5R Mini FSK messaging").click()
+        expect(chip).to_contain_text("UV-5R Mini FSK messaging")
+        expect(chip).to_contain_text("fw 0.9.2-rc.1")
+        expect(page.get_by_label("Frequency")).to_have_value("433.4M")
+        chip.click()
+        expect(header.get_by_role("button", name="DM32 M17 RX")).to_be_visible()
+        expect(header.locator(".project-menu-problem")).to_have_count(1)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 _RUN_WITH_GAPS = {
     "id": "demo-with-gaps",
     "state": "stopped",
@@ -511,11 +542,15 @@ FIXTURE_SCENES = {
     "runs-open": runs_open_scene,
     "compare": compare_scene,
 }
+PROJECT_SCENES = {"project-chip": project_chip_scene}  # on the demo source with the example projects registered
 DEMO_SCENES = {
     "decoded": decoded_scene,
     "inspector-fsk": inspector_fsk_scene,
 }  # run on the built-in demo source, not the fixture capture
 _FIXTURE_IQ = _ROOT / "tests" / "fixtures" / "iq" / "uv5r-131941.u8"
+_EXAMPLE_PROJECTS = tuple(
+    _ROOT / "tests" / "fixtures" / "projects" / name for name in ("uv5r-mini-messaging", "dm32-m17-rx", "broken")
+)
 _LAYOUTS = (
     ("desktop-light.png", 1440, 900, "light"),
     ("desktop-dark.png", 1440, 900, "dark"),
@@ -525,7 +560,7 @@ _LAYOUTS = (
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("scene", choices=[*SCENES, *LIVE_SCENES, *FIXTURE_SCENES, *DEMO_SCENES])
+    parser.add_argument("scene", choices=[*SCENES, *LIVE_SCENES, *FIXTURE_SCENES, *DEMO_SCENES, *PROJECT_SCENES])
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
 
@@ -533,7 +568,9 @@ def main() -> None:
     busy = args.scene == "dongle-busy"
     with (
         start_server(
-            demo_fail="busy" if busy else None, demo_iq=_FIXTURE_IQ if args.scene in FIXTURE_SCENES else None
+            demo_fail="busy" if busy else None,
+            demo_iq=_FIXTURE_IQ if args.scene in FIXTURE_SCENES else None,
+            projects=_EXAMPLE_PROJECTS if args.scene in PROJECT_SCENES else (),
         ) as server,
         sync_playwright() as playwright,
     ):
@@ -565,8 +602,8 @@ def main() -> None:
                                 break
                         else:
                             raise RuntimeError(f"{name}: the burst ended before the screenshot, three times")
-                    elif args.scene in FIXTURE_SCENES or args.scene in DEMO_SCENES:
-                        {**FIXTURE_SCENES, **DEMO_SCENES}[args.scene](page, server)
+                    elif args.scene in FIXTURE_SCENES or args.scene in DEMO_SCENES or args.scene in PROJECT_SCENES:
+                        {**FIXTURE_SCENES, **DEMO_SCENES, **PROJECT_SCENES}[args.scene](page, server)
                         page.screenshot(path=args.out / name)
                     else:
                         SCENES[args.scene](page)

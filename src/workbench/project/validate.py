@@ -484,14 +484,22 @@ class _Checker:
                         )
 
 
+def check_project(
+    project: Project,
+    problems: list[Problem] | None = None,
+    *,
+    data_dir: Path | None = None,
+    version: str | None = None,
+) -> Report:
+    """The cross-checks for an already loaded project; `problems` are the ones its loading found."""
+    checked = _Checker(project, data_dir, version).run()
+    return Report(errors=[*(problems or []), *checked.errors], warnings=checked.warnings)
+
+
 def validate_project(path: str | Path, *, data_dir: Path | None = None, version: str | None = None) -> Report:
     """Check a project folder and return every problem found. `data_dir` is where shared decode profiles live;
     `version` is the running workbench version (default: this one)."""
     project, problems = read_project(path)
-    report = Report(errors=list(problems))
     if project is None:
-        return report
-    checked = _Checker(project, data_dir, version).run()
-    report.errors += checked.errors
-    report.warnings += checked.warnings
-    return report
+        return Report(errors=list(problems))
+    return check_project(project, problems, data_dir=data_dir, version=version)

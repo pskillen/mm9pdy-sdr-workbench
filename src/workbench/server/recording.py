@@ -6,7 +6,7 @@ import sys
 import time
 from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock, Thread
@@ -18,6 +18,8 @@ from workbench import version
 from workbench.config import Config, coerce_frequency
 from workbench.live import LiveTail
 from workbench.live_detect import KeyupDetector
+from workbench.project import compatibility, snapshot
+from workbench.server.projects import ProjectError, ProjectManager
 from workbench.server.ws import Hub
 from workbench.store.disk import OVERHEAD_BYTES, DiskCapError, ensure_room, usage_by_project
 from workbench.store.runs import RunRef, RunStore
@@ -28,7 +30,6 @@ _NO_DIGITAL_AGC = "rtl_sdr does not support digital AGC."
 _BUSY = "One run at a time: stop the current run first"
 _NO_RUN = "Nothing is recording"
 _SAVE_FAILED = "Could not save the recording status. Check the recording disk and try again."
-_PROJECT_PATH = Path(__file__).resolve().parents[1] / "builtin/projects/default/project.json"
 
 
 class RunRequest(BaseModel):
@@ -81,6 +82,7 @@ class _Active:
     stop_at: float | None = None
     watcher: Thread | None = None
     live: LiveTail | None = None
+    marker_labels: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -94,13 +96,15 @@ class _PendingFinish:
 
 
 class RecordingController:
-    def __init__(self, cfg: Config, hub: Hub, *, demo: bool, demo_iq: Path | None):
+    def __init__(
+        self, cfg: Config, hub: Hub, *, demo: bool, demo_iq: Path | None, projects: ProjectManager | None = None
+    ):
         self.cfg = cfg
         self.hub = hub
         self.store = RunStore(cfg.data_dir, cfg.disk_cap_bytes)
         self.source = "demo" if demo else cfg.recorder
         self.demo_iq = demo_iq
-        self.project = json.loads(_PROJECT_PATH.read_text(encoding="utf-8"))
+        self.projects = projects if projects is not None else ProjectManager(cfg, hub)
         self._lock = RLock()
         self._active: _Active | None = None
         self._last: RunRef | None = None
@@ -115,7 +119,6 @@ class RecordingController:
         if runs:
             last = runs[0]
             self._last = RunRef(last["project"], last["id"], self.store.root / last["project"] / last["id"])
-        self.hub.publish_state("project", {field: self.project[field] for field in ("id", "name", "markers")})
         self._publish("idle")
 
     def shutdown(self) -> None:
@@ -127,19 +130,46 @@ class RecordingController:
             watcher = self._request_stop(self._active)
         watcher.join()
 
-    def defaults(self) -> dict:
+    def is_busy(self) -> bool:
+        """Whether a run is recording or still being saved."""
+        with self._lock:
+            return self._active is not None or self._pending_finish is not None
+
+    def _defaults_for(self, project) -> dict:
+        """The frequency and dongle settings a run starts with: the config's, overridden by what the project says.
+        The built-in default project keeps the config's frequency, which the owner can set."""
         dongle = self.cfg.dongle
-        return {
+        settings = {
             "frequency_hz": self.cfg.default_frequency_hz,
-            "gain": "auto" if dongle.gain_db == 0 else dongle.gain_db,
+            "gain": dongle.gain_db,
             "digital_agc": dongle.digital_agc,
             "ppm": dongle.ppm,
             "sample_rate": dongle.sample_rate,
             "offset_hz": dongle.offset_hz,
         }
+        if project.builtin:
+            return settings
+        manifest = project.manifest
+        settings["frequency_hz"] = float(manifest.frequencies[0].hz)
+        block = manifest.dongle
+        if block is not None:
+            for name, value in (
+                ("gain", block.gain_db),
+                ("digital_agc", block.digital_agc),
+                ("ppm", block.ppm),
+                ("sample_rate", block.sample_rate),
+                ("offset_hz", block.offset_hz),
+            ):
+                if value is not None:
+                    settings[name] = value
+        return settings
+
+    def defaults(self) -> dict:
+        settings = self._defaults_for(self.projects.current)
+        return {**settings, "gain": "auto" if settings["gain"] == 0 else settings["gain"]}
 
     def _disk(self, *, for_start=False) -> dict:
-        project_dir = self.store.project_dir(self.project["id"])
+        project_dir = self.store.project_dir(self.projects.current_id)
         used = sum(usage_by_project(self.store.root).values())
         cap = self.cfg.disk_cap_bytes
         if for_start:
@@ -215,11 +245,18 @@ class RecordingController:
                 raise RecordingError(_BUSY)
             if self._pending_finish is not None and not self._save_finish():
                 raise RecordingError(_SAVE_FAILED)
-            defaults = self.defaults()
+            try:
+                project = self.projects.refresh_current()
+            except ProjectError as error:
+                raise RecordingError(str(error)) from None
+            reason = compatibility(project.manifest)
+            if reason:
+                raise RecordingError(f"This project is read-only: it was {reason}")
+            defaults = self._defaults_for(project)
             settings = RunRequest.model_validate(
                 {
-                    "frequency": self.cfg.default_frequency_hz,
-                    "gain": self.cfg.dongle.gain_db,
+                    "frequency": defaults["frequency_hz"],
+                    "gain": defaults["gain"],
                     "digital_agc": defaults["digital_agc"],
                     "ppm": defaults["ppm"],
                     "sample_rate": defaults["sample_rate"],
@@ -250,7 +287,7 @@ class RecordingController:
             max_samples = min(settings.max_s * rate, room // 2)
             recorder_warnings = [*warnings, _NO_DIGITAL_AGC] if self.source == "rtl_sdr" else warnings
             ref = self.store.create(
-                self.project["id"],
+                project.id,
                 "free",
                 {
                     "label": " ".join(settings.label.splitlines()).strip(),
@@ -265,6 +302,11 @@ class RecordingController:
                     },
                     "recorder": {"source": self.source, "warnings": recorder_warnings},
                     "workbench": version.describe(),
+                    "project_snapshot": snapshot(project),
+                    "firmware": project.manifest.firmware.model_dump(exclude_none=True)
+                    if project.manifest.firmware
+                    else None,
+                    "project_hash": project.content_hash,
                 },
             )
             argv = [
@@ -322,7 +364,16 @@ class RecordingController:
                 self.on_exit(_Active(ref, process, self.source, gain, rate, warnings, max_samples), 1, error=error)
                 raise RecordingError(error) from None
 
-            active = _Active(ref, process, self.source, gain, rate, warnings, max_samples)
+            active = _Active(
+                ref,
+                process,
+                self.source,
+                gain,
+                rate,
+                warnings,
+                max_samples,
+                marker_labels={marker.key: marker.label for marker in project.manifest.markers},
+            )
             self._active = active
             try:
                 active.live = LiveTail(
@@ -529,8 +580,7 @@ class RecordingController:
             first = rec["first_buffer_unix"] if rec else None
             if first is None:
                 raise RecordingError("Wait for the recorder to receive samples before adding a marker")
-            labels = {marker["key"]: marker["label"] for marker in self.project["markers"]}
-            label = req.text or labels.get(req.key) or (f"Marker {req.key}" if req.key else "Marker")
+            label = req.text or active.marker_labels.get(req.key) or (f"Marker {req.key}" if req.key else "Marker")
             # first_buffer_unix is when the first buffer arrived, after its samples were taken, so the
             # capture clock was already that buffer's duration old. Key-ups use this same sample clock.
             lead = (rec.get("first_buffer_samples") or 0) / active.rate

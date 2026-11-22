@@ -118,6 +118,38 @@ button:hover:not(:disabled), summary:hover { background: var(--chip); }
 
 .project-name { font-weight: 650; }
 
+.project-switch { position: relative; min-width: 0; }
+.project-switch summary { display: flex; align-items: center; gap: 6px; max-width: 40ch; list-style: none; }
+.project-switch summary::-webkit-details-marker { display: none; }
+.project-switch summary::after { content: "▾"; color: var(--muted); font-size: 11px; }
+.project-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-pin { color: var(--muted); font: 500 11px var(--mono); white-space: nowrap; }
+.project-menu {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 6px);
+  left: 0;
+  width: max-content;
+  min-width: 260px;
+  max-width: min(92vw, 440px);
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 6px 16px #0002;
+}
+.project-menu ul { margin: 0; padding: 0; list-style: none; }
+.project-menu button { display: grid; width: 100%; gap: 1px; border-color: transparent; background: transparent; text-align: left; }
+.project-menu button[aria-current="true"] { background: var(--chip); box-shadow: inset 3px 0 0 var(--accent); }
+.project-menu small { color: var(--muted); font: 500 11px var(--mono); overflow-wrap: anywhere; }
+.project-menu small.project-menu-problem { color: var(--danger); }
+.project-menu .field-hint { padding: 2px 8px 6px; }
+.project-issue { margin: 4px 8px; color: var(--danger); white-space: normal; }
+.menu-project-switch { display: grid; gap: 4px; padding: 2px 6px 6px; white-space: normal; }
+.menu-project-switch label { display: grid; gap: 3px; color: var(--muted); font-size: 12px; }
+.menu-project-pins { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 10px; }
+.menu-project-pins:empty { display: none; }
+
 .desktop-tabs, .phone-tabs {
   display: flex;
   align-items: center;

@@ -86,6 +86,17 @@ class Project:
 # --- problems from pydantic -----------------------------------------------------------------------------------
 
 
+# What to do about each of the schema's own value checks (their messages are in schema.py).
+_VALUE_FIXES = (
+    ("needs 'cue_s'", "Add `cue_s` (seconds into the step), or remove `cue_text`"),
+    ("'options'", "Give a `choice` field an `options` list, or use another type; other types take no `options`"),
+    ("either 'tags'", "Write `tags` to set values or `choose` to ask for them, not both and not neither"),
+    ("either 'values'", "Write `values` (a list) or `pattern` (a regular expression), one of the two"),
+    ("'values' needs", "List at least one value"),
+    ("regular expression", "Fix the regular expression"),
+)
+
+
 def _location(loc: tuple) -> str:
     out = ""
     for part in loc:
@@ -109,7 +120,7 @@ def _fix(error: dict) -> str:
     if kind in ("too_short", "too_long"):
         return "Give at least one item" if kind == "too_short" else "Shorten it"
     if kind == "value_error":
-        return "Follow the message above"
+        return next((fix for text, fix in _VALUE_FIXES if text in error["msg"]), "Follow the message above")
     if kind.endswith(("_type", "_parsing")):
         return f"Give `{key}` the right kind of value: {error['msg'].lower()}"
     return f"Correct `{key}`: {error['msg'].lower()}"

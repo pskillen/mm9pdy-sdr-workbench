@@ -12,7 +12,7 @@ from workbench.project.loader import (
     read_project,
     snapshot,
 )
-from workbench.project.validate import Report, validate_project
+from workbench.project.validate import Report, check_project, validate_project
 
 __all__ = [
     "Problem",
@@ -20,6 +20,7 @@ __all__ = [
     "ProjectError",
     "Report",
     "builtin_projects",
+    "check_project",
     "compatibility",
     "content_hash",
     "current_hash",

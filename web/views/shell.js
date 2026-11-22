@@ -5,6 +5,7 @@ import { browserId, conn, presence, serverState, shownResults } from "../state.j
 import { Band, DonglePanel } from "./band.js";
 import { CaptureControls, FreeRun, useCapture } from "./freerun.js";
 import { Live } from "./live.js";
+import { ProjectChip, ProjectSelect } from "./project-chip.js";
 import { Results } from "./results.js";
 import { ResultsToast } from "./toast.js";
 
@@ -87,7 +88,6 @@ function PairDialog({ dialog }) {
 function Header({ navigation, phone }) {
   const status = conn.value;
   const server = serverState.value.server?.value;
-  const projectName = serverState.value.project?.value.name ?? "Default project";
   const signedOut = status === "signed-out";
   const [error, setError] = useState("");
   const [rotating, setRotating] = useState(false);
@@ -126,7 +126,7 @@ function Header({ navigation, phone }) {
 
   return html`<header class="app-header">
     <div class="brand">SDR WORKBENCH${!phone && html`<small>MM9PDY${server?.version ? " · v" + server.version : ""}</small>`}</div>
-    ${!phone && html`<div class="project-name">${projectName}</div>`}
+    ${!phone && html`<${ProjectChip} />`}
     ${navigation}
     <${Presence} phone=${phone} />
     ${server?.demo && html`<span class="demo">Demo</span>`}
@@ -135,7 +135,7 @@ function Header({ navigation, phone }) {
       <details ref=${menu} class="device-menu">
         <summary aria-label="Device options">⋯</summary>
         <div class="options">
-          ${phone && html`<p class="menu-project">${projectName}</p>`}
+          ${phone && html`<${ProjectSelect} />`}
           ${!signedOut && html`<button type="button" onClick=${confirmRotation}>Forget all devices</button>`}
         </div>
       </details>

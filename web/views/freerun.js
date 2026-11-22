@@ -47,6 +47,14 @@ export function CaptureControls({ children }) {
   const [issue, setIssue] = useState("");
   const [editingError, setEditingError] = useState(null);
 
+  // A run starts with the current project's frequency and dongle settings, so a new project means new defaults
+  // and drops what was typed for the old one.
+  const projectId = parts.project?.value.id;
+  const readOnly = parts.project?.value.read_only ? parts.project.value.reason : null;
+  useEffect(() => {
+    setEdits({});
+  }, [projectId]);
+
   useEffect(() => {
     if (!connected) return;
     const request = new AbortController();
@@ -58,7 +66,7 @@ export function CaptureControls({ children }) {
       if (!request.signal.aborted) setLoadFailed(true);
     });
     return () => request.abort();
-  }, [connected, reload]);
+  }, [connected, reload, projectId]);
 
   useEffect(() => {
     if (!connected || !currentKey) return;
@@ -134,7 +142,7 @@ export function CaptureControls({ children }) {
   }
 
   const capture = {
-    connected, recording, recorder, error, state, active, current, defaults, attempt, form, issue, pending,
+    connected, recording, recorder, error, state, active, current, defaults, attempt, form, issue, pending, readOnly,
     loadFailed, retryLoad: () => { setLoadFailed(false); setReload(reload + 1); },
     edit: (name, value) => setEdits((previous) => ({ ...previous, [name]: value })),
     start,
@@ -149,7 +157,7 @@ export function CaptureControls({ children }) {
 
 export function FreeRun() {
   const { active, connected, defaults, edit, editSettings, error, form, loadFailed, pending,
-    recording, retryLoad, showError, start, state } = useCapture();
+    readOnly, recording, retryLoad, showError, start, state } = useCapture();
 
   return html`<section class="panel run-panel" aria-label="Run">
     <h2>Run</h2>
@@ -192,7 +200,8 @@ export function FreeRun() {
           <label>Label (optional) <input type="text" maxLength="80" value=${form.label}
             onInput=${(event) => edit("label", event.currentTarget.value)} /></label>
         </fieldset>
-        <button class="primary" disabled=${!connected || pending || active}>Start</button>
+        ${readOnly && html`<p class="field-hint" role="status">This project is read-only: it was ${readOnly}.</p>`}
+        <button class="primary" disabled=${!connected || pending || active || Boolean(readOnly)}>Start</button>
       </form>
     </div>`}
   </section>`;

@@ -94,7 +94,32 @@ def _load_profiles(refs, project_dir: Path | None, data_dir: Path | None) -> tup
         return [], error
 
 
-def _measure_keyup(det, keyup, iq, chosen, staging, profile_list, profile_error, step) -> dict[str, dict]:
+def _project_settings(record: dict) -> tuple[tuple[str, ...], Path | None, dict]:
+    """What the run's own project snapshot says about analysis: its decode profiles, where its folder is (for
+    project-local profiles) and the options for the built-in `levels` analyser (`silent_rms_hz`, and the channel
+    width from `bandwidth_hz`, else from the run's frequency). A run with no snapshot gets the defaults."""
+    snap = record.get("project_snapshot")
+    if not isinstance(snap, dict) or not isinstance(snap.get("manifest"), dict):
+        return DEFAULT_PROFILES, None, {}
+    manifest = snap["manifest"]
+    profiles = tuple(manifest.get("decode_profiles") or DEFAULT_PROFILES)
+    folder = Path(snap["path"]) if isinstance(snap.get("path"), str) else None
+    options: dict = {}
+    frequencies = manifest.get("frequencies") or []
+    wanted = record.get("frequency_hz")
+    match = next((item for item in frequencies if item.get("hz") == wanted), frequencies[0] if frequencies else None)
+    if match and match.get("bandwidth_hz"):
+        options["bandwidth_hz"] = float(match["bandwidth_hz"])
+    given = (manifest.get("analysers") or {}).get("levels", {}).get("options", {})
+    for name in ("silent_rms_hz", "bandwidth_hz"):
+        if isinstance(given.get(name), int | float) and not isinstance(given.get(name), bool):
+            options[name] = float(given[name])
+    return profiles, folder if folder is not None and folder.is_dir() else None, options
+
+
+def _measure_keyup(
+    det, keyup, iq, chosen, staging, profile_list, profile_error, step, levels_options=None
+) -> dict[str, dict]:
     """Run the chosen per-key-up analysers on one key-up. An analyser that raises gets an error result."""
     made: dict[str, dict] = {}
 
@@ -106,7 +131,12 @@ def _measure_keyup(det, keyup, iq, chosen, staging, profile_list, profile_error,
 
     step("levels" if "levels" in chosen else "spectra", 0.0)
     if "levels" in chosen:
-        attempt("levels", lambda: levels.run(det, keyup, iq, progress=lambda frac: step("levels", 0.7 * frac)))
+        attempt(
+            "levels",
+            lambda: levels.run(
+                det, keyup, iq, progress=lambda frac: step("levels", 0.7 * frac), **(levels_options or {})
+            ),
+        )
     wanted = [name for name in _AUDIO_BASED if name in chosen]
     if not wanted:
         return made
@@ -135,12 +165,15 @@ def analyse_run(
     upto_bytes: int | None = None,
     threshold_db: float = 10.0,
     point: bool = True,
-    profiles: tuple[str, ...] = DEFAULT_PROFILES,
+    profiles: tuple[str, ...] | None = None,
     project_dir: Path | None = None,
     data_dir: Path | None = None,
     export: bool = True,
 ) -> dict:
     record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    project_profiles, project_folder, levels_options = _project_settings(record)
+    profiles = tuple(profiles) if profiles else project_profiles
+    project_dir = project_dir if project_dir is not None else project_folder
     rate = int(record["dongle"]["sample_rate"])
     offset_hz = float(record["dongle"].get("offset_hz") or 0.0)
     try:
@@ -182,7 +215,7 @@ def analyse_run(
             def step(name: str, part: float, index: int = index) -> None:
                 emit(name, _DETECT_SHARE + (1 - _DETECT_SHARE) * (index + part) / total)
 
-            made = _measure_keyup(det, keyup, iq, chosen, staging, profile_list, profile_error, step)
+            made = _measure_keyup(det, keyup, iq, chosen, staging, profile_list, profile_error, step, levels_options)
             for name, result in made.items():
                 if name == "spectra":
                     result = _offload_series(result, staging, keyup.n)
@@ -268,8 +301,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("run_dir", type=Path)
     parser.add_argument("--rev", type=int, required=True)
     parser.add_argument("--only", choices=ANALYSERS)
-    parser.add_argument("--profile", action="append", help="decode profile name@version (default bk4819-2fsk@1)")
-    parser.add_argument("--project-dir", type=Path, help="a project folder searched first for decode profiles")
+    parser.add_argument(
+        "--profile",
+        action="append",
+        help="decode profile name@version (default: the run's project, else bk4819-2fsk@1)",
+    )
+    parser.add_argument(
+        "--project-dir", type=Path, help="a project folder searched first for decode profiles (default: the run's)"
+    )
     parser.add_argument("--data-dir", type=Path, help="the data folder whose decode-profiles/ is searched next")
     parser.add_argument("--no-export", action="store_true", help="leave the export/ folder alone")
     parser.add_argument("--upto-bytes", type=int)
@@ -286,7 +325,7 @@ def main(argv: list[str] | None = None) -> int:
             upto_bytes=args.upto_bytes,
             threshold_db=args.threshold_db,
             point=not args.no_point,
-            profiles=tuple(args.profile or DEFAULT_PROFILES),
+            profiles=tuple(args.profile) if args.profile else None,
             project_dir=args.project_dir,
             data_dir=args.data_dir,
             export=not args.no_export,
