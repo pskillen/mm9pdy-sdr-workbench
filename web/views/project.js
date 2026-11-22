@@ -147,6 +147,24 @@ function Fold({ summary, children }) {
     <summary>${summary}</summary>${open && children}</details>`;
 }
 
+const SELFTEST_WORDS = { pass: "passed", fail: "failed", timeout: "timed out", none: "has no test" };
+
+// The analyser's last `sdr-workbench selftest`: pass or fail, when, and the end of the output on a failure; or how to run it.
+function SelfTest({ item, project }) {
+  const test = item.selftest;
+  if (!test) {
+    return html`<p class="muted small selftest selftest-none" data-selftest="none">Self-test not run: <code>sdr-workbench selftest ${project}</code></p>`;
+  }
+  const ok = test.status === "pass";
+  const when = test.ran_at ? new Date(test.ran_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "";
+  return html`<div class=${"selftest selftest-" + test.status} data-selftest=${test.status}>
+    <p class="small"><span class=${"badge " + (ok ? "badge-on" : test.status === "none" ? "badge-inferred" : "badge-silent")}>self-test ${SELFTEST_WORDS[test.status]}</span>
+      ${when && html` <span class="muted">${when}${test.version ? ` · v${test.version}` : ""}</span>`}
+      ${test.outdated && html` <span class="badge badge-stale" title="The file or its VERSION changed after this test ran">out of date: run it again</span>`}</p>
+    ${!ok && test.output_tail && html`<pre class="acard-tail" tabindex="0">${test.output_tail}</pre>`}
+  </div>`;
+}
+
 function Analysers({ detail }) {
   const settings = detail.manifest.analysers ?? {};
   return html`
@@ -166,10 +184,10 @@ function Analysers({ detail }) {
           <span class="muted">${item.version ? "v" + item.version : "no VERSION"}</span>
           <span class=${"badge " + (own.enabled === false ? "badge-silent" : "badge-on")}>${own.enabled === false ? "disabled" : "enabled"}</span>
           ${own.timeout_s && html`<span class="muted">timeout ${own.timeout_s} s</span>`}
-          <span class="badge badge-inferred" title="The self-test runs without a dongle">self-test: not run</span>
         </div>
         ${options.length > 0 && html`<p class="muted">Options: ${options.map(([k, v]) => html`<code key=${k}>${k} = ${JSON.stringify(v)}</code> `)}</p>`}
         <p class="muted small"><code>${item.file}</code>${item.has_test ? "" : " · no _test.py yet"}</p>
+        <${SelfTest} item=${item} project=${detail.id} />
         ${item.sidecar
           ? html`<${Doc} project=${detail.id} path=${item.sidecar} />`
           : html`<p class="muted">No <code>${item.name}.md</code> beside it: write one so people know what it measures.</p>`}

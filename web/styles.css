@@ -715,6 +715,7 @@ dialog form { margin: 0; }
 .lane-af canvas { height: 72px; }
 .lane-deviation canvas { height: 84px; }
 .lane-snr canvas { height: 48px; }
+.lane-custom canvas { height: 56px; }
 .lane-clip canvas { height: 30px; }
 .lane-axis canvas { height: 22px; border-bottom: 0; }
 .lane-label {
@@ -781,10 +782,8 @@ dialog form { margin: 0; }
 .decode-notes { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 12px; }
 
 /* Eye card (fsk4): three density eyes, the figures, the symbol histogram, H(f) and the M17 decode. */
-.eye-panel { display: grid; gap: 8px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-alt); min-width: 0; }
-.eye-panel > * { margin: 0; min-width: 0; }
 .eye-panel { scroll-margin-top: 8px; container-type: inline-size; }
-.eye-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font: 750 13px var(--mono); }
+.eye-panel .acard-body > * { margin: 0; min-width: 0; }
 .eye-mode { color: var(--muted); font-weight: 500; }
 .badge-builtin { font-size: 9.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .eye-headline { font: 700 14px var(--mono); }
@@ -857,6 +856,7 @@ dialog form { margin: 0; }
   .lane-af canvas { height: 62px; }
   .lane-deviation canvas { height: 76px; }
   .lane-snr canvas { height: 44px; }
+  .lane-custom canvas { height: 48px; }
   .lane-clip canvas { height: 28px; }
   /* Always in reach: pinned above the tab bar while the lanes and decode scroll underneath. */
   .player {
@@ -1112,4 +1112,61 @@ table.grid .num { text-align: right; padding-right: 14px; font-variant-numeric: 
   .pbody { padding: 10px; }
   .facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .facts dd { margin-bottom: 6px; }
+}
+
+/* Analyser cards: one shape for every result, built-in or the project's own. */
+.analysers { display: grid; gap: 8px; min-width: 0; }
+.acard { display: grid; gap: 8px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-alt); min-width: 0; }
+.acard[data-status="error"], .acard[data-status="timeout"] { border-color: var(--danger); background: var(--error-panel); }
+.acard[data-status="stale"] { border-color: var(--warn-line); }
+.acard-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.acard-name { margin: 0; font: 750 13px var(--mono); }
+.acard-version { color: var(--muted); font: 500 12px var(--mono); }
+.acard-reason { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.acard-body { display: grid; gap: 8px; min-width: 0; }
+.acard-body > * { margin: 0; min-width: 0; }
+.acard-compact { gap: 0; padding: 4px 11px; }
+.acard-compact > summary { display: flex; border: 0; background: none; padding: 0; cursor: pointer; min-height: 28px; font-weight: 500; }
+.acard-compact[open] > summary { margin-bottom: 6px; }
+.badge-custom { font-size: 9.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); border-color: var(--accent); }
+.badge-stale { color: var(--warn); border-color: var(--warn-line); background: var(--warn-bg); letter-spacing: 0.06em; }
+.acard-verdict-pass { color: var(--connected); border-color: var(--connected); background: transparent; }
+.acard-verdict-warn { color: var(--warn); border-color: var(--warn-line); background: var(--warn-bg); }
+.acard-verdict-fail { color: var(--danger); border-color: var(--danger); background: var(--error-panel); }
+.acard-verdict-unrated { color: var(--muted); border-style: dashed; }
+.acard-values th { width: 40%; }
+.acard-values .unit { color: var(--muted); font-size: 11px; }
+.chip-on { color: var(--connected); border-color: var(--connected); background: transparent; }
+.chip-off { color: var(--muted); }
+.acard-stale, .acard-error { padding: 6px 9px; border-radius: 6px; font-size: 12.5px; }
+.acard-stale { border: 1px solid var(--warn-line); background: var(--warn-bg); }
+.acard-stale b { color: var(--warn); letter-spacing: 0.06em; }
+.acard-error p, .acard-stale p { margin: 0; overflow-wrap: anywhere; }
+.acard-error p { color: var(--danger); font-weight: 650; }
+.acard-error details { margin-top: 6px; }
+.acard-error summary { border: 0; background: none; padding: 0; min-height: 0; cursor: pointer; color: var(--muted); font-size: 12px; font-weight: 500; }
+.acard-tail { max-height: 14em; overflow: auto; margin: 4px 0 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.acard-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.acard-progress { color: var(--muted); font-size: 12px; }
+.acard-plots { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+.acard-plot { margin: 0; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); min-width: 0; }
+.acard-plot canvas { display: block; width: 100%; aspect-ratio: 16 / 9; }
+.acard-density canvas { aspect-ratio: 8 / 7; background: var(--wf-floor); }
+.acard-images { display: flex; flex-wrap: wrap; gap: 8px; }
+.acard-image { margin: 0; max-width: 220px; font-size: 11.5px; color: var(--muted); }
+.acard-image.is-large { max-width: 100%; flex: 1 1 100%; }
+.acard-zoom { display: block; width: 100%; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: zoom-in; overflow: hidden; }
+.acard-image.is-large .acard-zoom { cursor: zoom-out; }
+.acard-zoom img { display: block; width: 100%; height: auto; }
+.acard-table { overflow-x: auto; }
+.acard-notes { display: grid; gap: 4px; justify-items: start; }
+.acard-lanes { font-size: 12px; }
+.run-cards { margin-bottom: 10px; }
+.run-cards-title { margin: 0; font: 750 12px var(--font); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.selftest { display: grid; gap: 4px; margin: 4px 0; }
+.selftest p { margin: 0; }
+@media (max-width: 700px) {
+  .acard { padding: 8px; }
+  .acard-plots { grid-template-columns: minmax(0, 1fr); }
+  .acard-rerun { min-height: 44px; }
 }

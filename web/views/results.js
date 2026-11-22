@@ -7,6 +7,7 @@ import { analysisJob, selectedKeyup, shownResults } from "../state.js";
 import { phoneWidth } from "../ws.js";
 import { useCapture } from "./freerun.js";
 import { Inspector } from "./inspector.js";
+import { RunCards } from "./run-cards.js";
 import { ResultsList } from "./results-list.js";
 
 const html = htm.bind(h);
@@ -112,6 +113,7 @@ export function ReviewPanels({ wanted, phone, idle }) {
     <section class="panel results-panel" aria-label="Results" hidden=${inspecting}>
       <h2>Results</h2>
       <div class="results-body">
+        ${ready && html`<${RunCards} summary=${summary} run=${wanted.run} />`}
         ${ready && html`<${ResultsList} summary=${summary} run=${wanted.run} selected=${selected?.n ?? null} onSelect=${select} />`}
         ${failed && html`<p class="live-muted" role="alert">Could not load these results. Try Re-analyse.</p>`}
         ${!ready && !failed && html`<p class="live-muted">${idle}</p>`}

@@ -62,6 +62,9 @@ def test_the_burst_shows_three_drawn_eyes_the_figures_and_the_m17_decode(browser
         wait_for_eyes(page, 5)
         assert page.evaluate(f"({EYES_DRAWN_JS})()") == [True] * 5
         assert page.locator(".inspector .eye-panel .eye-view canvas").count() == 3
+        # The eye card is the common card shape: name and built-in badge in its header, the eyes as its body.
+        expect(card(page).locator(".acard-head .acard-name")).to_have_text("fsk4")
+        expect(card(page).locator(".acard-head .badge-builtin")).to_have_text("built-in")
         assert abs(figure(page, "outer_hz") - 2402) <= 20
         assert abs(figure(page, "inner_hz") - 803) <= 20
         assert abs(figure(page, "eye_open") - 0.98) <= 0.03

@@ -344,13 +344,13 @@ def wait_for_lanes(page: Page, count: int = 6) -> None:
     )
 
 
-def inspect_keyup(page: Page, results, row) -> None:
+def inspect_keyup(page: Page, results, row, lanes: int = 6) -> None:
     """Click a results row and wait for the inspector to fill. `results` is the Results region."""
     row.click()
     inspector = page.get_by_role("region", name="Inspector", exact=True)
     expect(inspector.locator(".inspector")).to_be_visible()
     expect(inspector.locator(".lanes")).to_be_visible(timeout=10_000)
-    wait_for_lanes(page)
+    wait_for_lanes(page, lanes)
     page.evaluate("document.fonts.ready.then(() => true)")
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
@@ -615,21 +615,83 @@ def project_mismatch_scene(page: Page, server: DemoServer) -> None:
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
-def plugin_values_scene(page: Page, server: DemoServer) -> None:
-    """The UV-5R project is current and holds two of its own analysers: the preamble timer, which works, and a lab
-    check that fails because its table is missing. Record the demo source (a voice burst, then a 1200 bit/s frame),
-    open the frame's key-up and read the "Custom analysers" section: one ok, one error, the rest of the inspector
-    untouched."""
+# Scene project folders by scene name, filled in by `_scene_projects` (a scene that edits a file reads its folder here).
+_SCENE_FOLDERS: dict[str, Path] = {}
+_PLUGIN_FIXTURES = _ROOT / "tests" / "fixtures" / "plugins"
+
+
+def frame_row(results):
+    """The results row of the FSK frame (the one whose decode is ok)."""
+    return results.locator("tbody tr").filter(has=results.page.locator("td.decode-ok")).first
+
+
+def cards_drawn(page: Page) -> None:
+    """Wait for the cards' x-y plots to hold marks and their images to have loaded."""
+    page.wait_for_function(
+        """() => {
+          const plots = [...document.querySelectorAll(".inspector .acard-plot canvas")];
+          const marked = (c) => c.width > 4 && c.getContext("2d").getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 0);
+          const images = [...document.querySelectorAll(".inspector .acard-image img")];
+          return plots.length > 0 && plots.every(marked) && images.every((img) => img.complete && img.naturalWidth > 0);
+        }""",
+        timeout=10_000,
+    )
+
+
+def open_cards_keyup(page: Page, server: DemoServer, lanes: int = 7):
+    """Record the demo source (a voice burst, then a 1200 bit/s frame), show the results and open the frame's key-up.
+    The project's `card_demo` draws one lane of its own, hence one more lane canvas than the usual six."""
     server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
     results = record_and_show(page, server, 12)
-    inspect_keyup(page, results, results.locator("tbody tr").filter(has=page.locator("td.decode-ok")).first)
-    section = page.get_by_role("region", name="Custom analysers")
-    expect(section).to_be_visible(timeout=10_000)
-    expect(section.locator('[data-analyser="fsk_frame_timing"]')).to_contain_text("preamble_bits")
-    expect(section.locator('[data-analyser="lab_check"] .badge-silent')).to_have_text("error")
-    expect(section.locator('[data-analyser="lab_check"] pre')).to_contain_text("lab-table.json")
-    expect(page.get_by_role("region", name="Decode")).to_contain_text("MM9PDY TEST")
-    section.scroll_into_view_if_needed()
+    return results, lanes
+
+
+def cards_scene(page: Page, server: DemoServer) -> None:
+    """The UV-5R project with the preamble timer and `card_demo` (a lane of its own, an x-y plot, two images, a table,
+    notes and a verdict): the frame's key-up shows both cards under the lanes, beside the built-ins' one-line cards."""
+    results, lanes = open_cards_keyup(page, server)
+    inspect_keyup(page, results, frame_row(results), lanes)
+    cards = page.get_by_role("region", name="Analysers")
+    expect(cards.locator('[data-analyser="fsk_frame_timing"]')).to_contain_text("preamble_bits")
+    expect(cards.locator('[data-analyser="card_demo"] .acard-verdict')).to_have_text("warn")
+    cards_drawn(page)
+    cards.locator('[data-analyser="card_demo"]').scroll_into_view_if_needed()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def card_error_scene(page: Page, server: DemoServer) -> None:
+    """The same project with `lab_check` added, which fails because its table is missing: its card shows the error in
+    place with the end of its log and Re-run, beside the working cards, and the lanes still draw."""
+    results, lanes = open_cards_keyup(page, server)
+    inspect_keyup(page, results, frame_row(results), lanes)
+    card = page.locator('.inspector [data-analyser="lab_check"]')
+    expect(card.locator(".acard-error")).to_contain_text("lab-table.json")
+    expect(card.get_by_role("button", name="Re-run")).to_be_visible()
+    expect(page.locator('.inspector [data-analyser="fsk_frame_timing"]')).to_have_attribute("data-status", "ok")
+    cards_drawn(page)
+    card.scroll_into_view_if_needed()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def edit_analyser(folder: Path, name: str, extra: str = "\n# edited\n") -> None:
+    """Change an analyser's file without touching its VERSION."""
+    path = folder / "analysers" / f"{name}.py"
+    path.write_text(path.read_text(encoding="utf-8") + extra, encoding="utf-8")
+
+
+def card_stale_scene(page: Page, server: DemoServer, folder: Path | None = None) -> None:
+    """`card_demo`'s file is edited after the run was analysed, its VERSION left alone: its card shows STALE with the
+    reason and Re-run, still readable; the others are untouched."""
+    results, lanes = open_cards_keyup(page, server)
+    edit_analyser(folder or _SCENE_FOLDERS["card-stale"], "card_demo")
+    inspect_keyup(page, results, frame_row(results), lanes)
+    card = page.locator('.inspector [data-analyser="card_demo"]')
+    expect(card).to_have_attribute("data-status", "stale")
+    expect(card.locator(".acard-stale")).to_contain_text("file changed but VERSION was not bumped")
+    expect(card.get_by_role("button", name="Re-run")).to_be_visible()
+    expect(page.locator('.inspector [data-analyser="fsk_frame_timing"]')).to_have_attribute("data-status", "ok")
+    cards_drawn(page)
+    card.scroll_into_view_if_needed()
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
@@ -667,7 +729,9 @@ PROJECT_SCENES = {
     "project-chip": project_chip_scene,
     "project-view": project_view_scene,
     "project-mismatch": project_mismatch_scene,
-    "plugin-values": plugin_values_scene,
+    "cards": cards_scene,
+    "card-error": card_error_scene,
+    "card-stale": card_stale_scene,
 }  # on the demo source with the example projects registered
 EYE_SCENES = {
     "eye-take3": eye_take3_scene,
@@ -701,16 +765,23 @@ def _scene_projects(scene: str, scratch: Path) -> tuple[Path, ...]:
         manifest["workbench"] = ">=9,<10"
         (folder / "project.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         return (folder,)
-    if scene == "plugin-values":  # the UV-5R project plus an analyser of its own that fails
+    if scene in ("cards", "card-error", "card-stale"):  # the UV-5R project plus card_demo (and lab_check, which fails)
         folder = scratch / "uv5r-mini-messaging"
         shutil.copytree(_EXAMPLE_PROJECTS[0], folder, ignore=shutil.ignore_patterns("__pycache__"))
-        (folder / "analysers" / "lab_check.py").write_text(_LAB_CHECK, encoding="utf-8")
-        (folder / "analysers" / "lab_check.md").write_text(
-            "# lab_check\n\nCompares the decoded frame with the lab table.\n", encoding="utf-8"
-        )
+        names = ["card_demo"]
+        for name in names:
+            for suffix in (".py", ".md"):
+                shutil.copyfile(_PLUGIN_FIXTURES / f"{name}{suffix}", folder / "analysers" / f"{name}{suffix}")
         manifest = json.loads((folder / "project.json").read_text(encoding="utf-8"))
-        manifest["analysers"]["lab_check"] = {}
+        manifest["analysers"]["card_demo"] = {}
+        if scene == "card-error":
+            (folder / "analysers" / "lab_check.py").write_text(_LAB_CHECK, encoding="utf-8")
+            (folder / "analysers" / "lab_check.md").write_text(
+                "# lab_check\n\nCompares the decoded frame.\n", encoding="utf-8"
+            )
+            manifest["analysers"]["lab_check"] = {}
         (folder / "project.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        _SCENE_FOLDERS[scene] = folder
         return (folder,)
     return _EXAMPLE_PROJECTS if scene in PROJECT_SCENES else ()
 

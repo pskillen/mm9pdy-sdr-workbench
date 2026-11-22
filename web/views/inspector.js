@@ -7,7 +7,7 @@ import { axisLane, clipLane, spectrogramLane, traceLane, traceScale } from "../p
 import { clipUrl, loadCapture, loadKeyup } from "../results-cache.js";
 import { DecodePanel } from "./decode-panel.js";
 import { EyePanel } from "./eye-panel.js";
-import { PluginValues } from "./plugin-values.js";
+import { AnalyserCard, rerunAnalyser } from "./analyser-card.js";
 import { captureTime } from "./keyup-strip.js";
 
 const html = htm.bind(h);
@@ -15,6 +15,7 @@ const MARGIN_S = 0.2;
 const CLIP_WARNING = 0.01;
 // The server keeps the two newest revisions; an older one on screen can lose its files.
 export const REPLACED = "These results were replaced by a newer analysis. Press Show on the \"Results updated\" notice to see them.";
+const BUILTIN_CARDS = ["levels", "spectra", "audio", "fsk2"];
 const SKIPS_INPUT = new Set(["INPUT", "TEXTAREA", "SELECT", "BUTTON", "SUMMARY", "A"]);
 
 function number(value, digits = 1) {
@@ -54,6 +55,7 @@ export function Inspector({ revision, n, run, onBack, onStep }) {
   const audio = useRef(null);
   const plots = useRef(null);
   const canvases = { rf: useRef(null), af: useRef(null), deviation: useRef(null), snr: useRef(null), clip: useRef(null), axis: useRef(null) };
+  const extraCanvases = useRef({});
   const playhead = useRef(null);
   const toggleRef = useRef(null);
 
@@ -83,6 +85,12 @@ export function Inspector({ revision, n, run, onBack, onStep }) {
   const clip = series(capture, "clip_frac");
   const clipStart = results?.audio?.values?.start_s ?? row?.t0 - MARGIN_S;
   const hasClip = Boolean(results?.audio?.values?.clip);
+  // The project's own results, alphabetically; the series each names in its LANES (the summary row) get a lane.
+  const own = Object.values(results ?? {}).filter((result) => result?.source === "plugin").sort((a, b) => a.name.localeCompare(b.name));
+  const laneNames = (result) => revision.plugins?.[result.name]?.lanes ?? result.lanes ?? [];
+  const extraLanes = own.flatMap((result) => laneNames(result).map((name) => ({ key: `${result.name}/${name}`, analyser: result.name, series: series(result, name) }))
+    .filter((lane) => lane.series && typeof lane.series.t0 === "number" && lane.series.y));
+  const rerun = (name) => rerunAnalyser(run, name);
 
   // Lanes: draw once the data is here, redraw on axis changes only.
   useEffect(() => {
@@ -94,6 +102,9 @@ export function Inspector({ revision, n, run, onBack, onStep }) {
     if (deviation) add(traceLane(canvases.deviation.current, axis, deviation, { scale: traceScale(deviation, { symmetric: true }), unit: deviation.unit }));
     if (snr) add(traceLane(canvases.snr.current, axis, snr, { unit: snr.unit }));
     if (clip) add(clipLane(canvases.clip.current, axis, clip));
+    for (const lane of extraLanes) {
+      add(traceLane(extraCanvases.current[lane.key], axis, lane.series, { scale: traceScale(lane.series), unit: lane.series.unit }));
+    }
     add(axisLane(canvases.axis.current, axis, row.t0));
     const refresh = () => lanes.forEach((lane) => lane.redraw());
     const scheme = matchMedia("(prefers-color-scheme: dark)");
@@ -210,12 +221,17 @@ export function Inspector({ revision, n, run, onBack, onStep }) {
         ${deviation && html`<${Lane} kind="deviation" name="Deviation" sub=${`±${traceScale(deviation, { symmetric: true }).hi} Hz · red = dead carrier`} canvasRef=${canvases.deviation} />`}
         ${snr && html`<${Lane} kind="snr" name="SNR" sub=${`0 … ${traceScale(snr).hi} dB`} canvasRef=${canvases.snr} />`}
         ${clip && html`<${Lane} kind="clip" name="Clip" sub="over 1 %" canvasRef=${canvases.clip} />`}
+        ${extraLanes.map((lane) => html`<${Lane} key=${lane.key} kind="custom" name=${lane.analyser} sub=${`${lane.series.name}${lane.series.unit ? " · " + lane.series.unit : ""}`}
+          canvasRef=${(element) => { extraCanvases.current[lane.key] = element; }} />`)}
         <div class="lane lane-axis"><div class="lane-label"><span>s from start</span></div><canvas ref=${canvases.axis} aria-label="Time axis"></canvas></div>
         <div class="playhead-layer" aria-hidden="true"><div class="playhead" ref=${playhead} hidden></div></div>
       </div>
       <${DecodePanel} result=${results.fsk2} />
-      ${results.fsk4 && html`<${EyePanel} result=${results.fsk4} />`}
-      <${PluginValues} results=${results} />
+      ${results.fsk4 && html`<${EyePanel} result=${results.fsk4} run=${run} rev=${rev} onRerun=${rerun} />`}
+      <section class="analysers" aria-label="Analysers">
+        ${BUILTIN_CARDS.filter((name) => results[name]).map((name) => html`<${AnalyserCard} key=${name} result=${results[name]} builtin compact run=${run} rev=${rev} onRerun=${rerun} />`)}
+        ${own.map((result) => html`<${AnalyserCard} key=${result.name} result=${result} run=${run} rev=${rev} lanes=${laneNames(result)} onRerun=${rerun} />`)}
+      </section>
     `}
   </div>`;
 }

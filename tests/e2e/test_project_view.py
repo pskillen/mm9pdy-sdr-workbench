@@ -23,7 +23,7 @@ UV5R_SECTIONS = {
     "overview": ["Validates with no problems", "UV-5R Mini FSK messaging", "Radio A sends"],
     "frequencies": ["433.400 MHz", "12.5 kHz", "No dongle settings"],
     "tags": ["radio", "A, B", "Armed send", "kind=data"],
-    "analysers": ["levels", "built-in", "fsk_frame_timing", "self-test: not run", "min_preamble_bits"],
+    "analysers": ["levels", "built-in", "fsk_frame_timing", "Self-test not run", "min_preamble_bits"],
     "tests": ["voice-has-audio", "levels.rms_dev_audio_hz >= 20", "seq-increments", "applies to tags kind=data"],
     "decode": ["bk4819-2fsk@2", "this project"],
     "timelines": ["Bench 2: Radio A, then Radio B", "A · voice", "expects 1 key-up"],
