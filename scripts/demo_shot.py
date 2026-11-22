@@ -244,6 +244,60 @@ def decoded_scene(page: Page, server: DemoServer) -> None:
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
+# For each lane canvas of the open inspector: whether anything but one flat colour has been drawn on it.
+LANES_DRAWN_JS = """() => [...document.querySelectorAll(".inspector .lanes canvas")].map((canvas) => {
+  const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+  for (let i = 4; i < data.length; i += 4) {
+    if (data[i] !== data[0] || data[i + 1] !== data[1] || data[i + 2] !== data[2] || data[i + 3] !== data[3]) return true;
+  }
+  return false;
+})"""
+
+
+def wait_for_lanes(page: Page, count: int = 6) -> None:
+    """Wait until the inspector has all its lane canvases (RF, audio, deviation, SNR, clip, axis) and each shows something."""
+    page.wait_for_function(
+        f"count => {{ const drawn = ({LANES_DRAWN_JS})(); return drawn.length === count && drawn.every(Boolean); }}",
+        arg=count,
+        timeout=10_000,
+    )
+
+
+def inspect_keyup(page: Page, results, row) -> None:
+    """Click a results row and wait for the inspector to fill. `results` is the Results region."""
+    row.click()
+    inspector = page.get_by_role("region", name="Inspector", exact=True)
+    expect(inspector.locator(".inspector")).to_be_visible()
+    expect(inspector.locator(".lanes")).to_be_visible(timeout=10_000)
+    wait_for_lanes(page)
+    page.evaluate("document.fonts.ready.then(() => true)")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def inspector_voice_scene(page: Page, server: DemoServer) -> None:
+    """The fixture capture (a quiet voice key-up, then a dead carrier): open key-up 1, the voice."""
+    results = record_and_show(page, server, 13)
+    rows = results.locator("tbody tr")
+    expect(rows).to_have_count(2)
+    inspect_keyup(page, results, rows.nth(0))
+
+
+def inspector_dead_scene(page: Page, server: DemoServer) -> None:
+    """The fixture capture: open key-up 2, the dead carrier, whose deviation stays inside the shaded zone."""
+    results = record_and_show(page, server, 13)
+    rows = results.locator("tbody tr")
+    expect(rows).to_have_count(2)
+    inspect_keyup(page, results, rows.nth(1))
+    expect(page.get_by_role("region", name="Inspector", exact=True).locator(".badge-silent")).to_be_visible()
+
+
+def inspector_fsk_scene(page: Page, server: DemoServer) -> None:
+    """The default demo source: open the FSK key-up and read its decode."""
+    results = record_and_show(page, server, 12)
+    inspect_keyup(page, results, results.locator("tbody tr").filter(has=page.locator("td.decode-ok")).first)
+    expect(page.get_by_role("region", name="Decode")).to_contain_text("MM9PDY TEST")
+
+
 _RUN_WITH_GAPS = {
     "id": "demo-with-gaps",
     "state": "stopped",
@@ -266,8 +320,15 @@ LIVE_SCENES = {
     "live-listening": lambda page, server: live_scene(page, server, on_air=False),
     "live-on-air": lambda page, server: live_scene(page, server, on_air=True),
 }
-FIXTURE_SCENES = {"analysed": analysed_scene}
-DEMO_SCENES = {"decoded": decoded_scene}  # run on the built-in demo source, not the fixture capture
+FIXTURE_SCENES = {
+    "analysed": analysed_scene,
+    "inspector-voice": inspector_voice_scene,
+    "inspector-dead": inspector_dead_scene,
+}
+DEMO_SCENES = {
+    "decoded": decoded_scene,
+    "inspector-fsk": inspector_fsk_scene,
+}  # run on the built-in demo source, not the fixture capture
 _FIXTURE_IQ = _ROOT / "tests" / "fixtures" / "iq" / "uv5r-131941.u8"
 _LAYOUTS = (
     ("desktop-light.png", 1440, 900, "light"),
