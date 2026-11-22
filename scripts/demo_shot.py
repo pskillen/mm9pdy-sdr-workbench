@@ -203,6 +203,25 @@ def live_shot_is_valid(page: Page, *, on_air: bool) -> bool:
     return not on_air or all(signal_rows(page)[:4])
 
 
+def analysed_scene(page: Page, server: DemoServer) -> None:
+    """Record the fixture capture for about 14 s, stop, wait for the toast and show the analysed results."""
+    phone = page.viewport_size["width"] <= 700
+    band = page.get_by_role("region", name="Recording status")
+    server.start_run()
+    expect(band.get_by_role("button", name="Stop", exact=True)).to_be_enabled(timeout=10_000)
+    page.wait_for_timeout(13_000)
+    server.stop_run()
+    toast = page.get_by_role("status").filter(has_text="Results updated")
+    expect(toast).to_be_visible(timeout=30_000)
+    toast.get_by_role("button", name="Show").click()
+    if phone:
+        page.get_by_role("navigation", name="Views").get_by_role("link", name="Results", exact=True).click()
+    results = page.get_by_role("region", name="Results", exact=True)
+    expect(results.locator("tbody tr")).to_have_count(2)
+    expect(results.locator(".badge-silent")).to_have_count(1)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 _RUN_WITH_GAPS = {
     "id": "demo-with-gaps",
     "state": "stopped",
@@ -225,6 +244,8 @@ LIVE_SCENES = {
     "live-listening": lambda page, server: live_scene(page, server, on_air=False),
     "live-on-air": lambda page, server: live_scene(page, server, on_air=True),
 }
+FIXTURE_SCENES = {"analysed": analysed_scene}
+_FIXTURE_IQ = _ROOT / "tests" / "fixtures" / "iq" / "uv5r-131941.u8"
 _LAYOUTS = (
     ("desktop-light.png", 1440, 900, "light"),
     ("desktop-dark.png", 1440, 900, "dark"),
@@ -234,13 +255,18 @@ _LAYOUTS = (
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("scene", choices=[*SCENES, *LIVE_SCENES])
+    parser.add_argument("scene", choices=[*SCENES, *LIVE_SCENES, *FIXTURE_SCENES])
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
 
     args.out.mkdir(parents=True, exist_ok=True)
     busy = args.scene == "dongle-busy"
-    with start_server(demo_fail="busy" if busy else None) as server, sync_playwright() as playwright:
+    with (
+        start_server(
+            demo_fail="busy" if busy else None, demo_iq=_FIXTURE_IQ if args.scene in FIXTURE_SCENES else None
+        ) as server,
+        sync_playwright() as playwright,
+    ):
         if args.scene == "recording" or busy:
             server.start_run()
         if args.scene == "recording":
@@ -269,6 +295,9 @@ def main() -> None:
                                 break
                         else:
                             raise RuntimeError(f"{name}: the burst ended before the screenshot, three times")
+                    elif args.scene in FIXTURE_SCENES:
+                        FIXTURE_SCENES[args.scene](page, server)
+                        page.screenshot(path=args.out / name)
                     else:
                         SCENES[args.scene](page)
                         page.screenshot(path=args.out / name)

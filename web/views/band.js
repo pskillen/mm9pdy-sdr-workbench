@@ -1,6 +1,6 @@
 import htm from "htm";
 import { h } from "preact";
-import { onAir } from "../state.js";
+import { analysisJob, onAir, shownResults } from "../state.js";
 import { recorderSource, sampleRate, tuningOffset, useCapture } from "./freerun.js";
 import { WaterfallStrip } from "./live.js";
 
@@ -24,8 +24,9 @@ function mhz(hz) {
 }
 
 export function Band({ phone }) {
-  const { active, attempt, connected, current, defaults, error, issue, pending, recorder, recording,
+  const { active, analyse, attempt, connected, current, defaults, error, issue, pending, recorder, recording,
     showError, state, stop } = useCapture();
+  const job = analysisJob.value;
   const failed = state === "error";
   const stopped = state === "idle" && current?.state === "stopped";
   const transmitting = active && connected && onAir.value && state !== "stopping";
@@ -44,6 +45,9 @@ export function Band({ phone }) {
     ok: false, missing_s: current.gaps.reduce((sum, item) => sum + item.missing_samples, 0) / current.dongle.sample_rate,
     at_s: current.gaps.at(-1).at_s, count: current.gaps.length,
   } : recorder?.gapless;
+  const runKey = run && `${run.project}/${run.id}`;
+  const analysing = job && job.run === runKey && ["queued", "running"].includes(job.status);
+  const analysisFailed = job && job.run === runKey && job.status === "error";
   const name = run?.label || run?.id || recording?.run?.id || (failed && attempt?.label);
 
   return html`<div class=${phone && active ? "band-stack with-waterfall" : "band-stack"}>
@@ -69,12 +73,21 @@ export function Band({ phone }) {
       <div class="band-stats">
         ${name && html`<span class="band-name">${name}</span>`}
         ${source && html`<span class="band-chip">${recorderSource(source)}</span>`}
+        ${analysing && html`<span class="band-chip" aria-live="polite">${job.status === "queued" ? "Analysis queued"
+          : "Analysing" + (job.frac ? " " + Math.round(job.frac * 100) + " %" : "…")}</span>`}
+        ${analysisFailed && html`<strong>The analysis stopped unexpectedly. Try Re-analyse.</strong>`}
         ${active && recorder?.warnings.filter((warning) => !warning.startsWith("rtl_sdr does not support"))
           .map((warning) => html`<span key=${warning}>${warning}</span>`)}
       </div>
     </div>
     <div class="band-controls">
       <time class="capture-clock" aria-label="Capture clock">${clock(elapsed)}</time>
+      ${state === "recording" && html`<button type="button" disabled=${!connected || pending || !recording?.bytes}
+        onClick=${() => analyse(true)}>Analyse now</button>`}
+      ${stopped && current.bytes > 0 && html`<button type="button" disabled=${!connected || pending || analysing}
+        onClick=${() => analyse(false)}>Re-analyse</button>`}
+      ${stopped && !phone && shownResults.value?.run === runKey && html`<button type="button" class="primary"
+        onClick=${() => { shownResults.value = null; }}>New run</button>`}
       ${active && html`<button type="button" disabled=${!connected || pending || state === "stopping"}
         onClick=${stop}>${state === "stopping" ? "Stopping…" : "Stop"}</button>`}
     </div>

@@ -11,3 +11,8 @@ export const liveRun = signal(null);
 export const onAir = signal(false);
 export const waterfallFrames = signal([]);
 export const liveKeyups = signal([]);
+// The newest "results" message and the revision the Results region shows. A notice never changes what is shown:
+// the toast's Show button copies it to `shownResults`.
+export const resultsNotice = signal(null);
+export const shownResults = signal(null);
+export const analysisJob = computed(() => serverState.value.jobs?.value.analysis ?? null);

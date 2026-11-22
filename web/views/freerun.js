@@ -139,6 +139,7 @@ export function CaptureControls({ children }) {
     edit: (name, value) => setEdits((previous) => ({ ...previous, [name]: value })),
     start,
     stop: () => post("/api/runs/current/stop", "Could not stop the recording. Try again."),
+    analyse: (now) => post("/api/runs/current/analyse", "Could not start the analysis. Try again.", { now }),
     showError: state === "error" && error && editingError !== parts.error.rev,
     editSettings: () => { setEditingError(parts.error.rev); setIssue(""); },
   };

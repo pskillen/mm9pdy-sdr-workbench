@@ -1,10 +1,12 @@
 import htm from "htm";
 import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { browserId, conn, presence, serverState } from "../state.js";
+import { browserId, conn, presence, serverState, shownResults } from "../state.js";
 import { Band, DonglePanel } from "./band.js";
-import { CaptureControls, FreeRun } from "./freerun.js";
+import { CaptureControls, FreeRun, useCapture } from "./freerun.js";
 import { Live } from "./live.js";
+import { Results } from "./results.js";
+import { ResultsToast } from "./toast.js";
 
 const html = htm.bind(h);
 
@@ -155,14 +157,19 @@ export function Panel({ title }) {
 }
 
 export function Bench({ route, phone }) {
-  return html`<div class="bench-grid">
+  const { active, current } = useCapture();
+  const shown = shownResults.value;
+  // Review: once results of the stopped run are on screen they take the desktop's left column and the live
+  // column steps aside. The same elements stay mounted, so nothing re-renders when the layout flips.
+  const review = !phone && !active && Boolean(shown && current && shown.run === `${current.project}/${current.id}`);
+  return html`<div class=${review ? "bench-grid review" : "bench-grid"}>
     ${(!phone || route === "bench") && html`
-      <div class="bench-column"><${FreeRun} />${phone && html`<${DonglePanel} />`}</div>
+      <div class="bench-column" hidden=${review}><${FreeRun} />${phone && html`<${DonglePanel} />`}</div>
     `}
     ${(!phone || route === "live") && html`
-      <div class="bench-column"><${Live} phone=${phone} />${!phone && html`<${DonglePanel} />`}</div>
+      <div class="bench-column" hidden=${review}><${Live} phone=${phone} />${!phone && html`<${DonglePanel} />`}</div>
     `}
-    ${(!phone || route === "results") && html`<${Panel} title="Results" /><${Panel} title="Inspector" />`}
+    ${(!phone || route === "results") && html`<${Results} /><${Panel} title="Inspector" />`}
   </div>`;
 }
 
@@ -173,6 +180,7 @@ export function Shell({ tabs, active, phone, children }) {
     <main>
       <${CaptureControls}>
         <${Band} phone=${phone} />
+        <${ResultsToast} />
         ${children}
       <//>
     </main>
