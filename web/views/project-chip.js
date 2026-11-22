@@ -115,7 +115,7 @@ export function ProjectChip() {
           </button>
         </li>`)}
       </ul>
-      <p class="project-add">Add a project: <code>sdr-workbench projects add &lt;path&gt;</code>
+      <p class="project-add">Add a project: <code>${"sdr-workbench projects add <path>"}</code>
         <br /><a href="#/project" onClick=${() => setOpen(false)}>Open the Project view</a></p>
       ${issue && html`<p role="alert" class="project-issue">${issue}</p>`}
     </div>`}
@@ -137,6 +137,6 @@ export function ProjectSelect() {
       </select></label>`}
     ${locked && html`<p class="field-hint">Stop the run to switch project.</p>`}
     ${issue && html`<p role="alert" class="project-issue">${issue}</p>`}
-    <p class="field-hint">Add a project: <code>sdr-workbench projects add &lt;path&gt;</code></p>
+    <p class="field-hint">Add a project: <code>${"sdr-workbench projects add <path>"}</code></p>
   </div>`;
 }
