@@ -11,7 +11,7 @@ created before starting the recorder. A start that saves no samples is discarded
 | `rec.json` | The recorder child's latest counter snapshot. It may be absent before the first buffer or stale after a crash. |
 | `rtl.log` | Recorder stderr. |
 | `results/` | Directory reserved for later phases (timeline test results). |
-| `analysis/rev-N/` | Immutable analysis revisions (the newest two); `run.json` `analysis.current_rev` names the current one. A revision holds the analyser JSON files, `clips/k<nn>.wav`, one WAV per key-up, and, when the project has its own analysers, `plugins/` (their results and images) and `logs/<name>.log`. See [analysis](../features/analysis/README.md). |
+| `analysis/rev-N/` | Immutable analysis revisions (the newest two); `run.json` `analysis.current_rev` names the current one. A revision holds the analyser JSON files, `clips/k<nn>.wav`, one WAV per key-up, `tests.json` (every vote and the computed run verdict), and, when the project has its own analysers, `plugins/` (their results and images) and `logs/<name>.log`. See [analysis](../features/analysis/README.md). |
 | `export/` | `results.json`, `keyups.csv` and `power_snr.csv`, rewritten after every analysis revision. See [export](export.md). |
 
 ## run.json
@@ -52,7 +52,7 @@ them as the run goes; the analysis worker reads them to bind each final key-up. 
 | `inputs` | `[{step_uid, bind, t, values, at, device}]`. `bind` is `keyup` (`t` is the midpoint of the key-up it belongs to, seconds) or `run` (`t` is null); `at` is ISO 8601 UTC. |
 | `superseded` | `[{attempt_uid, t_from, t_to}]`: capture-clock spans of attempts a redo ended. A key-up that started inside one is superseded. |
 | `restored` | Start times (`t0`) of superseded key-ups the owner put back. |
-| `verdict` | `{aborted: <reason>}` when the run was aborted. The tests phase adds `computed` and `override` beside it; the engine never overwrites them. |
+| `verdict` | `{aborted?, computed?, override?}`. `aborted` is the engine's (`<reason>` when the run was aborted); `computed` is the analysis lane's copy of the newest revision's computed verdict (`{status, source, reason, keyup, sources}`); `override` is the owner's (`{status: pass \| warn \| fail, note, at, device}`). Each writer touches only its own key. See [tests and verdicts](../features/tests-and-verdicts/README.md). |
 
 Key-ups in `analysis/rev-N/summary.json` gain `tags`, `step` (the uid active when the key-up started), `marker`,
 `superseded` (bool) and `input` (the typed values bound to it, `{}` when none). A free run's key-ups get empty tags,

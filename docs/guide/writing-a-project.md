@@ -124,10 +124,60 @@ and waits for the owner: nothing moves on by itself, so write each step as one t
 
 The built-in **Demo project** is a small working example.
 
+## Tests
+
+A project's `tests` say what a good key-up looks like. Every key-up gets a verdict (`pass`, `warn`, `fail`, or
+`unrated` when nothing could judge it) from the worst test that applied, with the test's name and reason beside it,
+and the run gets one too, which you can override with a note. See
+[tests and verdicts](../features/tests-and-verdicts/README.md).
+
+A **threshold test** is one line, in a tiny expression language (no code runs):
+
+```json
+{"id": "voice-has-audio", "kind": "threshold", "applies": {"tags": {"kind": "voice"}},
+ "pass": "levels.rms_dev_audio_hz >= 20 and levels.peak_dev_hz >= 100",
+ "warn": "levels.rms_dev_audio_hz >= 10",
+ "why": "Under 10 Hz RMS in 300 Hz–3 kHz is a dead carrier (fail); under 20 Hz is a quiet voice (warn)"}
+```
+
+If `pass` holds, the key-up passes; else if `warn` holds it warns; else it fails. A value that is not there makes the
+test `unrated` with the reason, never a fail. Names read an analyser's values (`levels.rms_dev_audio_hz`,
+`fsk2.fields.seq`), the tags (`tags.rate`) or typed answers (`input.rx`). See [expressions](../reference/expressions.md).
+
+A **python test** is for a check that needs another key-up: `tests/<name>.py` with a sidecar `.md`, and a `check`
+function that gets the key-up and a `run` helper.
+
+```python
+from workbench.sdk import verdict
+
+VERSION = "1.0.0"
+NEEDS = ["fsk2"]
+
+
+def check(keyup, run):
+    prev = run.previous(keyup, tags={"radio": keyup.tags["radio"], "kind": "data"}, decoded="fsk2")
+    if prev is None:
+        return verdict("unrated", "first decoded send from this radio")
+    want = prev.values["fsk2"]["fields"]["seq"] + 1
+    got = keyup.values["fsk2"]["fields"]["seq"]
+    if got == want:
+        return verdict("pass", f"seq {got} = {want - 1} + 1", refs=[prev.n])
+    if got < want - 1:
+        if run.between(prev, keyup, marker="Power cycled"):
+            return verdict("pass", f"seq restarted at {got} after a power cycle", refs=[prev.n])
+        return verdict("warn", f"seq went back to {got} from {want - 1}: power cycle not marked?", refs=[prev.n])
+    return verdict("fail", f"seq {got}, expected {want}", refs=[prev.n])
+```
+
+See [python tests](../reference/python-tests.md). `applies` limits a test to key-ups with certain tags, steps or
+markers; a test that does not apply casts no vote. A free run has no tags, so a test limited to `kind: voice` applies
+only on a timeline run that sets that tag.
+
 ## What runs today
 
 Free runs under the project (its frequency, dongle settings and markers), its decode profiles in the analysis of
 every run, and the options for the built-in `levels` analyser. Your own analysers run on every key-up. Timelines of
 prompts, timers, inputs, set-tags and analyse steps run (see [timelines](../features/timelines/README.md));
-`check` and `action` steps, and project tests, are read and validated but do not run yet, so a project can be
-written ahead of them.
+`check` and `action` steps are read and validated but do not run yet, so a project can be written ahead of them.
+Project tests run after every analysis, and the Results list, the Inspector, the Runs list and the export show their
+verdicts.

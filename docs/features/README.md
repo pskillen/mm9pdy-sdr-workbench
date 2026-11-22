@@ -9,5 +9,6 @@
 | [results-review](results-review/README.md) | Results list, capture overview, the inspector, the runs library and compare | In progress |
 | [timelines](timelines/README.md) | A project's timeline driving a run: steps, tags, the recording window, skip, redo, abort and typed input | In progress |
 | [projects](projects/README.md) | Project folders: `project.json` format, registration, validate, the current project and run snapshots | In progress |
+| [tests-and-verdicts](tests-and-verdicts/README.md) | A project's tests (one-line thresholds and Python tests), the verdict of every key-up and run, and your override | In progress |
 | [plugins](plugins/README.md) | A project's own analysers: the SDK, the isolated harness, stale results and self-tests | In progress |
 | [analysis](analysis/README.md) | Streaming analysis worker, key-up detection, levels, spectra, clips, FSK decode, export and revisions | In progress |

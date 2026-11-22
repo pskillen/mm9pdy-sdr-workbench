@@ -88,12 +88,18 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   answers, tags, analyse) from any paired browser. Recording follows the timeline's window, each key-up carries the
   tags in force when it started, and Skip, Redo and Abort (with a reason) work from any browser without
   double-advancing. The built-in Demo project has a short timeline to try. See [timelines](docs/features/timelines/README.md).
+- Test what a run showed: a project's `tests` are one-line threshold tests (`levels.rms_dev_audio_hz >= 20`,
+  parsed by a tiny expression language, never `eval`) and Python tests that can compare key-ups ("seq is the
+  previous send's plus one, unless the radio was power-cycled"). Every key-up gets a verdict with its source
+  ("fail: voice-has-audio: ...") in the list and the Inspector, the run gets a computed verdict you can override
+  with a note (shown as "set by you"), errors are counted apart, and the verdicts reach the export and the Runs
+  list. See [tests and verdicts](docs/features/tests-and-verdicts/README.md).
 - Try the recorder without hardware with `sdr-workbench serve --demo`. The demo source writes synthetic I/Q
   at the selected sample rate.
 
 ## Planned features
 
-- Checks and allow-listed actions in timelines, project tests, and analyser cards with images and plots on the page.
+- Checks and allow-listed actions in timelines.
 
 ## Hardware
 

@@ -5,6 +5,7 @@ import { formatBytes, formatFrequency, formatLength, gaugeShares } from "../form
 import { fetchDisk, fetchRuns, send } from "../library.js";
 import { analysisJob, conn, libraryNotice, resultsNotice, serverState } from "../state.js";
 import { ReviewPanels } from "./results.js";
+import { VerdictChip } from "./verdicts.js";
 
 const html = htm.bind(h);
 const CLEAR_PHRASE = "delete all";
@@ -40,6 +41,14 @@ function State({ row }) {
       ? html`<span class="minor-text">not analysed</span>`
       : html`<span>rev ${row.current_rev}</span>${row.provisional && html` <span class="badge badge-provisional">provisional</span>`}`}
   </span>`;
+}
+
+// The run's verdict as a chip: the owner's own when they set one ("set by you"), else the tests' computed one.
+function Verdict({ row }) {
+  const verdict = row.verdict;
+  if (!verdict) return html`<span class="minor-text">${row.current_rev == null ? "" : "—"}</span>`;
+  const title = verdict.set_by_you ? `Set by you${verdict.reason ? `: ${verdict.reason}` : ""}` : `${verdict.source ?? "no test"}: ${verdict.reason ?? ""}`;
+  return html`<span class="run-verdict-cell"><${VerdictChip} status=${verdict.status} title=${title} />${verdict.set_by_you && html` <span class="badge rv-you">you</span>`}</span>`;
 }
 
 // Progress of the analysis the server is running, when it is this run's. Read from the `jobs` state part, which
@@ -230,7 +239,7 @@ function RunRow({ row, phone, expanded, onToggle, onOpen, onSave, onReanalyse, o
   const frequency = formatFrequency(row.frequency_hz);
   if (phone) {
     return html`<article class="run-card" data-run=${run}>
-      <div class="run-card-head"><${LabelEdit} row=${row} onSave=${onSave} /><${State} row=${row} /></div>
+      <div class="run-card-head"><${LabelEdit} row=${row} onSave=${onSave} /><${State} row=${row} /><${Verdict} row=${row} /></div>
       <p class="run-card-meta">${when(row.started)} · ${formatLength(row.seconds)} · ${row.keyups ?? "—"} ${row.keyups === 1 ? "key-up" : "key-ups"} · ${formatBytes(row.disk_bytes)}${frequency && ` · ${frequency}`}</p>
       ${row.notes && !expanded && html`<p class="run-notes">${row.notes}</p>`}
       <${Progress} run=${run} />
@@ -247,9 +256,10 @@ function RunRow({ row, phone, expanded, onToggle, onOpen, onSave, onReanalyse, o
       <td class="num">${row.keyups ?? "—"}</td>
       <td class="num">${formatBytes(row.disk_bytes)}</td>
       <td><${State} row=${row} /></td>
+      <td><${Verdict} row=${row} /></td>
       <td>${actions}</td>
     </tr>
-    ${expanded && html`<tr class="run-details-row"><td colspan="7">${details}</td></tr>`}`;
+    ${expanded && html`<tr class="run-details-row"><td colspan="8">${details}</td></tr>`}`;
 }
 
 function Library({ phone }) {
@@ -324,7 +334,7 @@ function Library({ phone }) {
       ${empty && html`<p class="live-muted">${q ? "No run matches that search." : "No runs yet. Record one from the Bench."}</p>`}
       ${rows?.length > 0 && !phone && html`<div class="runs-scroll"><table class="runs-table">
         <thead><tr><th scope="col">Started</th><th scope="col">Label</th><th scope="col" class="num">Length</th>
-          <th scope="col" class="num">Key-ups</th><th scope="col" class="num">Size</th><th scope="col">Results</th><th scope="col">Actions</th></tr></thead>
+          <th scope="col" class="num">Key-ups</th><th scope="col" class="num">Size</th><th scope="col">Results</th><th scope="col">Verdict</th><th scope="col">Actions</th></tr></thead>
         <tbody>${rows.map((row) => html`<${RunRow} key=${runKey(row)} ...${common(row)} />`)}</tbody>
       </table></div>`}
       ${rows?.length > 0 && phone && html`<div class="run-cards">${rows.map((row) => html`<${RunRow} key=${runKey(row)} ...${common(row)} />`)}</div>`}

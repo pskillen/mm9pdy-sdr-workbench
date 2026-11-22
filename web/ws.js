@@ -4,6 +4,11 @@ import {
 } from "./state.js";
 
 export const phoneWidth = matchMedia("(max-width: 700px)");
+
+// What this browser calls itself to the server ("Desktop" or "Phone"), also kept with an override of a verdict.
+export function deviceLabel() {
+  return phoneWidth.matches || /Mobi|Android/i.test(navigator.userAgent) ? "Phone" : "Desktop";
+}
 const HISTORY_ROWS = 400;
 
 function decodeWaterfall(buffer) {
@@ -100,8 +105,7 @@ export function connect() {
     socket.addEventListener("open", () => {
       subscribe();
       if (seq) socket.send(JSON.stringify({ type: "resume", seq }));
-      const device = phoneWidth.matches || /Mobi|Android/i.test(navigator.userAgent) ? "Phone" : "Desktop";
-      socket.send(JSON.stringify({ type: "hi", device }));
+      socket.send(JSON.stringify({ type: "hi", device: deviceLabel() }));
     });
 
     socket.addEventListener("message", ({ data }) => {

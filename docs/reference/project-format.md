@@ -38,7 +38,7 @@ takes `VERSION` from the source with `ast` and nothing else.
 | `markers?` | `[{key: "1".."9", label, tags?: {name: value}}]` | Keys unique; marker tags must be declared. |
 | `decode_profiles?` | `["name@version"]` | Default `["bk4819-2fsk@1"]`. Resolved project, then shared, then built in. |
 | `analysers?` | `{name: {enabled?, options?, timeout_s?, references?}}` | `name` is a built-in (`detector`, `levels`, `spectra`, `audio`, `fsk2`, `fsk4`) or a file in `analysers/`. Built-ins always run; `enabled: false` is a warning there. `timeout_s` 1 to 600. |
-| `tests?` | list | `{id, kind: "threshold", applies?, pass, warn?, why?}` or `{id, kind: "python", file, applies?}`. Expressions are stored as text; they are not evaluated yet. |
+| `tests?` | list | `{id, kind: "threshold", applies?, pass, warn?, why?}` or `{id, kind: "python", file, applies?}`. Expressions are parsed and evaluated: see [expressions](expressions.md) and [python tests](python-tests.md). |
 | `results_table?` | `{group_by: [tag...], columns: [...]}` | Columns: `sent`, `on_air`, `decoded`, `verdict`, or `{id, label, count}` where `count` is an expression counting matching key-ups. |
 | `timelines?` | `{id: "timelines/x.json"}` | Paths stay inside the project folder. |
 | `actions?` | `{id: {kind, argv, cwd?, env?, timeout_s?, results?}}` | The allow-list; see below. |
@@ -132,6 +132,9 @@ Errors:
 - a timeline `frequency` or `recording.from`/`to` that does not exist; a `check` step pointing at an `action` action
   or the other way round; an unknown action, analyser or test in a step;
 - a missing `.md` sidecar for an analyser or python test, a missing python test file, a path outside the folder;
+- a threshold expression that does not parse (shown with a caret), or reads an unknown analyser, an undeclared tag or
+  an `input` field no timeline asks for; a python test with no `check`, no `VERSION`, a `SCOPE` other than `keyup` or
+  `run`, or `NEEDS` naming an analyser the project does not have;
 - a decode profile that does not resolve, or a project-local profile that does not parse;
 - an unknown placeholder; `argv[0]` that is not an executable file (a `~` or relative path is resolved against
   `cwd`, itself relative to the project folder) or not a bare name on `PATH`; a `cwd` that is not a folder;

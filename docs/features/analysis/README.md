@@ -117,7 +117,7 @@ hidden on a provisional list) while the run is still recording.
 
 ## Known gaps
 
-- Project tests come later. A run's own project supplies its decode profiles (project folder first), the `levels`
+- Project tests run after the analysers (see [tests and verdicts](../tests-and-verdicts/README.md)). A run's own project supplies its decode profiles (project folder first), the `levels`
   options and its own analysers, which run after the built-ins in their own processes; see [plugins](../plugins/README.md)
   and [projects](../projects/README.md).
 - `spectra` packs 160 columns by merging whole groups of bins, so the RF spectrogram ends near +9.9 kHz, not +12.5 kHz

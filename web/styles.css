@@ -837,12 +837,13 @@ dialog form { margin: 0; }
   .overview .overview-span { min-width: 16px; }
   .inspector-body { padding: 8px 8px calc(12px + env(safe-area-inset-bottom)); }
   .inspector-head h3 { font-size: 20px; }
-  /* One row: the time text gives way (shortens) before the buttons wrap. */
-  .inspector-head { flex-wrap: nowrap; gap: 4px; }
+  /* One row where it fits: the time text gives way (shortens) first. A badge or two (silent, a marker) can make the
+     buttons wrap to a second row; that is better than a clipped Next button. */
+  .inspector-head { flex-wrap: wrap; gap: 4px; }
   .inspector-head > * { flex: none; }
   .inspector-head .inspector-when { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
   .inspector-head .back, .inspector-head .button-link { padding-inline: 8px; }
-  .inspector-step { margin-left: 0; }
+  .inspector-step { margin-left: auto; }
   .inspector-step button { min-width: 38px; padding-inline: 6px; }
   .inspector-head .back, .inspector-step button, .player button { min-height: 44px; }
   .tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
@@ -1130,10 +1131,12 @@ table.grid .num { text-align: right; padding-right: 14px; font-variant-numeric: 
 .acard-compact[open] > summary { margin-bottom: 6px; }
 .badge-custom { font-size: 9.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); border-color: var(--accent); }
 .badge-stale { color: var(--warn); border-color: var(--warn-line); background: var(--warn-bg); letter-spacing: 0.06em; }
-.acard-verdict-pass { color: var(--connected); border-color: var(--connected); background: transparent; }
-.acard-verdict-warn { color: var(--warn); border-color: var(--warn-line); background: var(--warn-bg); }
-.acard-verdict-fail { color: var(--danger); border-color: var(--danger); background: var(--error-panel); }
-.acard-verdict-unrated { color: var(--muted); border-style: dashed; }
+.acard-verdict-pass, .verdict-pass { color: var(--connected); border-color: var(--connected); background: transparent; }
+.acard-verdict-warn, .verdict-warn { color: var(--warn); border-color: var(--warn-line); background: var(--warn-bg); }
+.acard-verdict-fail, .verdict-fail { color: var(--danger); border-color: var(--danger); background: var(--error-panel); }
+.acard-verdict-unrated, .verdict-unrated, .verdict-none { color: var(--muted); border-style: dashed; }
+.verdict-error { color: var(--muted); border-color: var(--warn-line); border-style: dotted; }
+.verdict-aborted { color: var(--danger); border-color: var(--danger); border-style: dashed; background: transparent; }
 .acard-values th { width: 40%; }
 .acard-values .unit { color: var(--muted); font-size: 11px; }
 .chip-on { color: var(--connected); border-color: var(--connected); background: transparent; }
@@ -1200,3 +1203,50 @@ table.grid .num { text-align: right; padding-right: 14px; font-variant-numeric: 
   .rstep-text { font-size: 18px; }
 }
 .run-content label.run-timeline { grid-column: 1 / -1; }
+
+/* Verdicts: the key-up block at the top of the inspector, its votes, and the run verdict card. */
+.verdict { font-weight: 700; letter-spacing: 0.02em; }
+.verdict-large { font-size: 15px; padding: 3px 12px; text-transform: uppercase; }
+.verdict-cell { white-space: nowrap; }
+.keyup-verdict { border: 1px solid var(--line); border-left-width: 4px; border-radius: 6px; padding: 8px 10px; margin: 8px 0; background: var(--panel); }
+.keyup-verdict-fail { border-left-color: var(--danger); }
+.keyup-verdict-warn { border-left-color: var(--warn-line); }
+.keyup-verdict-pass { border-left-color: var(--connected); }
+.keyup-verdict-unrated { border-left-style: dashed; }
+.verdict-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin: 0; }
+.verdict-word { font-size: 16px; text-transform: capitalize; }
+.votes { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.vote { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; line-height: 1.35; }
+.vote > .badge { flex: none; min-width: 52px; text-align: center; }
+.vote-line { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.vote-source { font-weight: 700; }
+.vote-reads, .vote-why { font-size: 12px; color: var(--muted); flex-basis: 100%; padding-left: 60px; }
+.vote-why { font-style: italic; }
+.vote .link-button, .run-verdict .link-button { font: inherit; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.acard-flash { animation: acard-flash 1.4s ease-out; }
+@keyframes acard-flash { from { box-shadow: 0 0 0 3px var(--accent); } to { box-shadow: 0 0 0 3px transparent; } }
+@media (prefers-reduced-motion: reduce) { .acard-flash { animation: none; outline: 2px solid var(--accent); } }
+.run-verdict { border: 1px solid var(--line); border-left-width: 5px; border-radius: 8px; padding: 10px 12px; margin: 0 0 10px; background: var(--panel); }
+.run-verdict-fail { border-left-color: var(--danger); }
+.run-verdict-warn { border-left-color: var(--warn-line); }
+.run-verdict-pass { border-left-color: var(--connected); }
+.run-verdict-aborted { border-left-color: var(--danger); border-left-style: dashed; }
+.rv-main { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.rv-title { margin: 0; font-size: 13px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.rv-you { color: var(--accent); border-color: var(--accent); }
+.rv-computed { font-size: 12.5px; }
+.rv-override { margin: 6px 0 0; }
+.rv-reason { margin: 6px 0 0; overflow-wrap: anywhere; }
+.rv-counts { margin: 4px 0 0; font: 12.5px/1.3 var(--mono); color: var(--muted); }
+.rv-actions { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.rv-actions .export-menu { margin-left: auto; }
+.rv-form { display: grid; gap: 8px; margin-top: 8px; }
+.rv-form label { display: grid; gap: 3px; font-size: 12.5px; color: var(--muted); }
+.rv-form select, .rv-form textarea { font: inherit; color: var(--ink); }
+.rv-form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rv-message { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); }
+.run-verdict-cell { white-space: nowrap; }
+@media (max-width: 700px) {
+  .rv-actions button, .rv-actions .button-link, .rv-form-actions button, .rv-form select { min-height: 44px; }
+  .vote-reads, .vote-why { padding-left: 0; }
+}

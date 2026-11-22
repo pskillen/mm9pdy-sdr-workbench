@@ -21,8 +21,14 @@ The same names (and `iq.u8`, the capture, and `run.json`) are served as download
          "frequency_hz": 433400000, "dongle": {"sample_rate": 240000, "offset_hz": 50000},
          "workbench": {"version": "0.1.0", "git_sha": "abc1234"}},
  "rev": 2, "provisional": false,
+ "verdict": {"status": "pass", "set_by_you": true, "computed": {"status": "fail", "source": "voice-has-audio",
+              "reason": "needs levels.rms_dev_audio_hz >= 10; got ...", "keyup": 2},
+             "override": {"status": "pass", "note": "Mic muted on purpose", "at": "2026-11-22T12:05:00+00:00", "device": "Phone"},
+             "counts": {"pass": 1, "warn": 0, "fail": 1, "unrated": 0}, "errors": {"analysers": 0, "tests": 0, "items": []}},
  "keyups": [{"n": 2, "t0": 1.7, "t1": 2.14, "length_s": 0.44, "tags": {}, "marker": "Voice (marker)",
              "after_gap": false, "near_gap": false,
+             "verdict": {"status": "fail", "source": "voice-has-audio", "reason": "needs levels.rms_dev_audio_hz >= 10; got ..."},
+             "votes": [{"source": "voice-has-audio", "kind": "test", "status": "ok", "verdict": "fail", "reason": "...", "refs": []}],
              "values": {"levels": {"values": {"level_db": 37.7}, "status": "ok"},
                         "fsk2": {"values": {"crc_ok": true, "fields": {"seq": 3}}, "status": "ok"}}}],
  "analysers": [{"name": "detector", "version": "1.2.0", "sha256": "...", "status": "ok"}]}
@@ -37,12 +43,14 @@ The same names (and `iq.u8`, the capture, and `run.json`) are served as download
   `spectra`, `audio`, `fsk2`, and `fsk4` for a key-up that looks like 4800 Bd 4FSK) holding that analyser's scalar
   `values` and its `status`. Series (the deviation trace,
   the spectrograms) are not exported; read them from the revision API.
+- `verdict`: the run's verdict. `computed` is the worst key-up verdict or run-scope vote with its `source` and the `keyup` it came from (`aborted: <reason>` for an aborted run); `override` is yours (`status`, `note`, `at`, `device`) when you set one, and `status` is the one the page shows (`set_by_you` says which). `counts` are the key-up verdicts, `errors` the analyser and test errors counted apart; they are never verdicts. Rewritten when you set or clear an override.
+- A key-up's `verdict` is `{status, source, reason}` (the worst vote; `unrated` with no source when no test applies, null for a superseded key-up) and `votes[]` every vote: `{source, kind: test | analyser, status: ok | error | timeout, verdict, reason, refs, reads?, why?}`. `refs` are key-up numbers; an error vote has `verdict: null`. See [tests and verdicts](../features/tests-and-verdicts/README.md).
 - `analysers[]`: each analyser's name, version, source SHA-256 and status (`error` if it failed for any key-up).
 - A project's own analysers (see [plugins](../features/plugins/README.md)) appear in `values` and `analysers[]` too, by their name, and their `values` entry also carries their `verdict` (`{status, reason, refs?}` or null). `keyups.csv` has no columns for them. Built-in analysers cast no verdict.
 
 ## keyups.csv
 
-Header: `n,t0_s,length_s,marker,level_db,snr_db,offset_hz,peak_dev_hz,rms_dev_audio_hz,silent,clip_frac,fsk_crc_ok,fsk_text`.
+Header: `n,t0_s,length_s,marker,level_db,snr_db,offset_hz,peak_dev_hz,rms_dev_audio_hz,silent,clip_frac,fsk_crc_ok,fsk_text,verdict,verdict_reason`.
 One row per key-up. Empty cells are unknown. If any key-up carries a step or is superseded, `step,superseded`
 columns follow (after the fsk4 columns, if any). If any key-up carries tags, a `tag_<name>` column follows for each tag
 name, then an `input_<name>` column for each typed field bound to a key-up. A marker or decoded text that starts with `=`, `+`, `-` or `@` is written with a leading `'` so a
@@ -65,6 +73,7 @@ header above exactly. Key-ups without an `fsk4` result leave these cells empty.
 | `clip_frac` | Fraction of samples at 0 or 255 |
 | `fsk_crc_ok` | `true` when `fsk2` decoded a frame whose CRC passed; `false` otherwise; empty if `fsk2` did not run |
 | `fsk_text` | The frame's text with trailing spaces removed, when a sync word was found |
+| `verdict`, `verdict_reason` | The key-up's verdict (`pass`, `warn`, `fail`, `unrated`) and the worst vote's `source: reason`'s reason; empty for a superseded key-up |
 | `fsk4_mode` | `4fsk` (random 4-level data) or `preamble` (a steady 2400 Hz tone: the M17 preamble, or any such tone) |
 | `fsk4_outer_hz`, `fsk4_inner_hz`, `fsk4_ratio` | Outer and inner deviation read through the matched RRC filter, and inner over outer (0.333 for an ideal M17 signal). In `preamble` mode `fsk4_outer_hz` is the matched level and the other two are empty |
 | `fsk4_eye_open`, `fsk4_eye_snr_db` | How open the matched eye is (1 is fully open, 0 or below closed) and its SNR |

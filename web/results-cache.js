@@ -46,6 +46,12 @@ export function loadPlugin(run, rev, name) {
   return load(`${revisionPath(run, rev)}/plugins/${name}`, "Could not load this analyser's results");
 }
 
+// Every vote of one revision: `{keyups: {n: {verdict, votes}}, run: {computed, votes, counts, errors}}`. A revision
+// made before tests existed has none (a 404).
+export function loadTests(run, rev) {
+  return load(`${revisionPath(run, rev)}/tests`, "Could not load the verdicts");
+}
+
 export function clipUrl(run, rev, n) {
   return `${revisionPath(run, rev)}/clips/${n}.wav`;
 }

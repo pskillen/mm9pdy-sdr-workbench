@@ -759,6 +759,50 @@ def card_stale_scene(page: Page, server: DemoServer, folder: Path | None = None)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
+def verdict_run(page: Page, server: DemoServer):
+    """The UV-5R project (its `voice-has-audio` applied to a free run, which has no tags) on the fixture capture: record
+    about 13 s, stop and show the results. Returns the Results region."""
+    server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
+    return record_and_show(page, server, 13)
+
+
+def verdicts_scene(page: Page, server: DemoServer) -> None:
+    """The fixture capture (a quiet voice, then a dead carrier) under the UV-5R project's tests: the dead key-up is
+    open and its verdict block says "fail: voice-has-audio" with the RMS value, and which analyser it read."""
+    results = verdict_run(page, server)
+    rows = results.locator("tbody tr")
+    expect(rows).to_have_count(2)
+    expect(rows.nth(0).locator(".verdict-cell .verdict-pass")).to_be_visible()
+    expect(rows.nth(1).locator(".verdict-cell .verdict-fail")).to_be_visible()
+    inspect_keyup(page, results, rows.nth(1))
+    block = page.get_by_role("region", name="Inspector", exact=True).get_by_label("Verdict", exact=True)
+    expect(block.locator(".vote-text").first).to_contain_text("fail: voice-has-audio")
+    expect(block).to_contain_text("rms_dev_audio_hz = 2.23")
+    expect(block.locator("[data-reads=levels]").first).to_be_visible()
+    dismiss_toast(page)
+    page.evaluate("document.querySelector('.inspector-body').scrollTo(0, 0); window.scrollTo(0, 0)")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def run_verdict_override_scene(page: Page, server: DemoServer) -> None:
+    """The same run: the run verdict card at the top of the results says fail, then you override it with a note and
+    the card shows your pass "set by you" beside the computed fail."""
+    results = verdict_run(page, server)
+    card = results.get_by_label("Run verdict", exact=True)
+    expect(card).to_have_attribute("data-verdict", "fail")
+    expect(card).to_contain_text("1 pass · 0 warn · 1 fail · 0 unrated")
+    card.get_by_role("button", name="Override…").click()
+    card.get_by_label("Your verdict").select_option("pass")
+    card.get_by_label("Why").fill("Key-up 2 was me testing PTT with the mic muted, on purpose")
+    card.get_by_role("button", name="Set verdict").click()
+    expect(card).to_have_attribute("data-set-by-you", "true")
+    expect(card).to_contain_text("set by you")
+    expect(card.locator(".rv-computed")).to_contain_text("fail")
+    dismiss_toast(page)
+    page.evaluate("document.fonts.ready.then(() => true)")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 _RUN_WITH_GAPS = {
     "id": "demo-with-gaps",
     "state": "stopped",
@@ -802,6 +846,10 @@ EYE_SCENES = {
     "eye-preamble": eye_preamble_scene,
     "eye-real": eye_real_scene,
 }  # each on its own capture: the synthetic take-3, or the real M17 ECHO burst
+VERDICT_SCENES = {
+    "verdicts": verdicts_scene,
+    "run-verdict-override": run_verdict_override_scene,
+}  # the fixture capture under a copy of the UV-5R project whose voice test applies to a free run
 DEMO_SCENES = {
     "decoded": decoded_scene,
     "inspector-fsk": inspector_fsk_scene,
@@ -816,7 +864,7 @@ _EXAMPLE_PROJECTS = tuple(
 
 
 def _scene_iq(scene: str, scratch: Path) -> Path | None:
-    if scene in FIXTURE_SCENES:
+    if scene in FIXTURE_SCENES or scene in VERDICT_SCENES:
         return _FIXTURE_IQ
     if scene == "eye-real":
         return _ECHO_IQ
@@ -849,6 +897,13 @@ def _scene_projects(scene: str, scratch: Path) -> tuple[Path, ...]:
         (folder / "project.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         _SCENE_FOLDERS[scene] = folder
         return (folder,)
+    if scene in VERDICT_SCENES:  # the UV-5R project, its voice test without the `kind: voice` tag a free run lacks
+        folder = scratch / "uv5r-mini-messaging"
+        shutil.copytree(_EXAMPLE_PROJECTS[0], folder, ignore=shutil.ignore_patterns("__pycache__"))
+        manifest = json.loads((folder / "project.json").read_text(encoding="utf-8"))
+        next(test for test in manifest["tests"] if test["id"] == "voice-has-audio").pop("applies")
+        (folder / "project.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        return (folder,)
     return _EXAMPLE_PROJECTS if scene in PROJECT_SCENES else ()
 
 
@@ -872,7 +927,8 @@ _LAYOUTS = (
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "scene", choices=[*SCENES, *LIVE_SCENES, *FIXTURE_SCENES, *EYE_SCENES, *DEMO_SCENES, *PROJECT_SCENES]
+        "scene",
+        choices=[*SCENES, *LIVE_SCENES, *FIXTURE_SCENES, *EYE_SCENES, *DEMO_SCENES, *PROJECT_SCENES, *VERDICT_SCENES],
     )
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
@@ -916,8 +972,10 @@ def main() -> None:
                                 break
                         else:
                             raise RuntimeError(f"{name}: the burst ended before the screenshot, three times")
-                    elif args.scene in {**FIXTURE_SCENES, **EYE_SCENES, **DEMO_SCENES, **PROJECT_SCENES}:
-                        {**FIXTURE_SCENES, **EYE_SCENES, **DEMO_SCENES, **PROJECT_SCENES}[args.scene](page, server)
+                    elif args.scene in (
+                        every := {**FIXTURE_SCENES, **EYE_SCENES, **DEMO_SCENES, **PROJECT_SCENES, **VERDICT_SCENES}
+                    ):
+                        every[args.scene](page, server)
                         page.screenshot(path=args.out / name)
                     else:
                         SCENES[args.scene](page)

@@ -2,13 +2,14 @@ import htm from "htm";
 import { h } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { matchKeyup } from "../match.js";
-import { loadSummary } from "../results-cache.js";
+import { loadSummary, loadTests } from "../results-cache.js";
 import { analysisJob, selectedKeyup, shownResults } from "../state.js";
 import { phoneWidth } from "../ws.js";
 import { useCapture } from "./freerun.js";
 import { Inspector } from "./inspector.js";
 import { RunCards } from "./run-cards.js";
 import { ResultsList } from "./results-list.js";
+import { RunVerdict } from "./run-verdict.js";
 
 const html = htm.bind(h);
 // Runs this page saw recording: their results arrive by toast. Other runs show their current revision on load.
@@ -63,6 +64,16 @@ export function ReviewPanels({ wanted, phone, idle }) {
 
   const ready = wanted && loaded && loaded.key === wanted.run && loaded.summary?.rev === wanted.rev;
   const summary = ready ? loaded.summary : null;
+  // The revision's votes: a revision made before tests existed has none, and its list keeps its own Export menu.
+  const [votes, setVotes] = useState(null);
+  useEffect(() => {
+    setVotes(null);
+    if (!summary) return undefined;
+    let live = true;
+    loadTests(wanted.run, summary.rev).then((tests) => live && setVotes({ key: `${wanted.run}/${summary.rev}`, tests }), () => live && setVotes({ key: `${wanted.run}/${summary.rev}`, tests: false }));
+    return () => { live = false; };
+  }, [summary]);
+  const tests = summary && votes?.key === `${wanted.run}/${summary.rev}` ? votes.tests : null;
   const summaryRef = useRef(null);
   summaryRef.current = summary;
   const wantedRef = useRef(null);
@@ -113,8 +124,9 @@ export function ReviewPanels({ wanted, phone, idle }) {
     <section class="panel results-panel" aria-label="Results" hidden=${inspecting}>
       <h2>Results</h2>
       <div class="results-body">
+        ${ready && tests && html`<${RunVerdict} summary=${summary} run=${wanted.run} tests=${tests} onSelect=${select} />`}
         ${ready && html`<${RunCards} summary=${summary} run=${wanted.run} />`}
-        ${ready && html`<${ResultsList} summary=${summary} run=${wanted.run} selected=${selected?.n ?? null} onSelect=${select} />`}
+        ${ready && html`<${ResultsList} summary=${summary} run=${wanted.run} selected=${selected?.n ?? null} onSelect=${select} showExport=${tests === false} />`}
         ${failed && html`<p class="live-muted" role="alert">Could not load these results. Try Re-analyse.</p>`}
         ${!ready && !failed && html`<p class="live-muted">${idle}</p>`}
       </div>
@@ -123,7 +135,7 @@ export function ReviewPanels({ wanted, phone, idle }) {
       <h2>Inspector <small>one time axis · dashed = key-up</small></h2>
       <div class="inspector-body">
         ${selected
-          ? html`<${Inspector} revision=${summary} run=${wanted.run} n=${selected.n} onBack=${phone ? back : null} onStep=${step} />`
+          ? html`<${Inspector} revision=${summary} run=${wanted.run} n=${selected.n} onBack=${phone ? back : null} onStep=${step} onSelect=${select} />`
           : html`<p class="live-muted">${ready ? "Choose a key-up in the list to inspect it." : "Results appear here once they are shown."}</p>`}
       </div>
     </section>`}

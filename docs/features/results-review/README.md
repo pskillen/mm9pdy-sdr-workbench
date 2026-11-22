@@ -11,6 +11,7 @@ the page only reads them.
 | --- | --- |
 | This page | Results list, overview, Inspector, lanes, decode panel, the stay-put rules |
 | [library.md](library.md) | **Runs**: every run in one list, search, labels and notes, open a past run, re-analyse, downloads, delete |
+| [Tests and verdicts](../tests-and-verdicts/README.md) | The verdict chip per key-up, the verdict block at the top of the Inspector, the run verdict card and your override |
 | [Analyser cards](../plugins/cards.md) | The card every analyser result is shown as, error in place, the stale badge, Re-run, plug-in lanes |
 | [eye-panel.md](eye-panel.md) | The **Eye** card for 4-level FSK key-ups: three eyes, levels, histogram, H(f), the M17 decode and the preamble reading rule |
 | [compare.md](compare.md) | **Compare**: two key-ups from any runs on the same scales, with a B minus A column |
@@ -25,9 +26,19 @@ the page only reads them.
   width with a **Back** button; the browser's Back button does the same and stays on the Results tab. The player is pinned above the tab bar so Play stays in reach while the lanes and
   the decode scroll.
 
+## Run verdict card
+
+At the top of the left column, above the list, the **Run verdict** card shows the computed verdict with its source
+("fail: voice-has-audio: ... (key-up 2)", the key-up a link), the counts ("1 pass · 0 warn · 1 fail · 0 unrated · 2 analyser
+errors"), **Override…** (a verdict and a note; it is then shown "set by you" beside the computed one, and **Clear override**
+takes it away), **Test again**, **Compare…** and **Export**. A revision made before tests existed shows no card and keeps
+the list's own Export menu. The **Inspector** opens with the key-up's verdict block: the worst vote and every vote as
+"fail: seq-increments: seq 14, expected 13 (key-up 7)"; a key-up number selects that key-up and "reads levels" scrolls to
+that analyser's card.
+
 ## Results list
 
-One row per key-up: number, capture time, length, level, SNR, offset, peak and RMS deviation, an **Eye** figure (desktop), the decode
+One row per key-up: number, capture time, length, a **Verdict** chip (the worst vote of the project's tests; hover for its source and reason), level, SNR, offset, peak and RMS deviation, an **Eye** figure (desktop), the decode
 text and flags (`silent`, `clipped`, `after gap`, `near gap`). A click selects a row; with the list focused, **Up** and
 **Down** move the selection. The selected row is highlighted and scrolled into view. Rows are keyed by key-up
 number and a row renders again only when its object or its selected state changes.

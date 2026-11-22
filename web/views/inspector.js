@@ -9,6 +9,7 @@ import { DecodePanel } from "./decode-panel.js";
 import { EyePanel } from "./eye-panel.js";
 import { AnalyserCard, rerunAnalyser } from "./analyser-card.js";
 import { captureTime } from "./keyup-strip.js";
+import { KeyupVerdict } from "./verdicts.js";
 
 const html = htm.bind(h);
 const MARGIN_S = 0.2;
@@ -42,7 +43,7 @@ export function Lane({ name, sub, canvasRef, kind }) {
 // One key-up of one analysis revision: lanes on a single time axis, the audio clip with a playhead across all
 // of them, the numbers and the decode. Takes the revision summary, the key-up number and the run ("project/id")
 // as props and reads no live signal, so a new revision elsewhere cannot change what is on screen.
-export function Inspector({ revision, n, run, onBack, onStep }) {
+export function Inspector({ revision, n, run, onBack, onStep, onSelect }) {
   const row = revision.keyups.find((keyup) => keyup.n === n);
   const rev = revision.rev;
   const key = `${run}/${rev}/${n}`;
@@ -195,6 +196,7 @@ export function Inspector({ revision, n, run, onBack, onStep }) {
         <button type="button" aria-label="Next key-up" disabled=${n === revision.keyups.at(-1)?.n} onClick=${() => onStep(1)}>▶</button>
       </span>`}
     </header>
+    <${KeyupVerdict} run=${run} rev=${rev} n=${n} onSelect=${onSelect} />
     <div class="tiles">
       <${Tile} label="Level" value=${number(v.level_db)} unit="dB" />
       <${Tile} label="SNR" value=${number(v.snr_db)} unit="dB" />
