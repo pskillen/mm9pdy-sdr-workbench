@@ -63,6 +63,15 @@ function Pins({ project }) {
   `;
 }
 
+// The small status line under a project in the list: valid, or what is off about it.
+function RowMarks({ row }) {
+  const warnings = row.warnings?.length ?? 0;
+  const errors = row.errors?.length ?? 0;
+  if (errors) return html`<small class="project-menu-warn">${errors} problem${errors === 1 ? "" : "s"}: opens, but validate it</small>`;
+  if (warnings) return html`<small class="project-menu-warn">valid, ${warnings} warning${warnings === 1 ? "" : "s"}</small>`;
+  return html`<small class="project-menu-ok">valid</small>`;
+}
+
 // Desktop: the project name in the header; a click opens the list of registered projects.
 export function ProjectChip() {
   const [open, setOpen] = useState(false);
@@ -102,9 +111,12 @@ export function ProjectChip() {
             <small>${row.builtin ? "built in" : row.path}</small>
             ${!row.selectable && html`<small class="project-menu-problem">${row.reason ?? "Cannot be opened"}</small>`}
             ${row.selectable && row.read_only && html`<small class="project-menu-problem">read-only: ${row.reason}</small>`}
+            ${row.selectable && !row.read_only && html`<${RowMarks} row=${row} />`}
           </button>
         </li>`)}
       </ul>
+      <p class="project-add">Add a project: <code>sdr-workbench projects add &lt;path&gt;</code>
+        <br /><a href="#/project" onClick=${() => setOpen(false)}>Open the Project view</a></p>
       ${issue && html`<p role="alert" class="project-issue">${issue}</p>`}
     </div>`}
   </details>`;
@@ -120,9 +132,11 @@ export function ProjectSelect() {
     ${list && list.length > 1 && html`<label>Switch project
       <select aria-label="Switch project" value=${current.id} disabled=${locked || pending}
         onChange=${(event) => choose(event.currentTarget.value)}>
-        ${list.map((row) => html`<option key=${row.id} value=${row.id} disabled=${!row.selectable}>${row.name}</option>`)}
+        ${list.map((row) => html`<option key=${row.id} value=${row.id} disabled=${!row.selectable}>${row.name}${
+          !row.selectable ? " (cannot be opened)" : row.read_only ? " (read-only)" : row.warnings?.length ? " (warnings)" : ""}</option>`)}
       </select></label>`}
     ${locked && html`<p class="field-hint">Stop the run to switch project.</p>`}
     ${issue && html`<p role="alert" class="project-issue">${issue}</p>`}
+    <p class="field-hint">Add a project: <code>sdr-workbench projects add &lt;path&gt;</code></p>
   </div>`;
 }

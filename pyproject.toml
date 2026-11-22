@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "sdr-workbench"
 version = "0.1.0.dev0"
 requires-python = ">=3.12"
-dependencies = ["fastapi", "uvicorn[standard]", "numpy", "scipy", "segno", "pydantic", "packaging"]
+dependencies = ["fastapi", "uvicorn[standard]", "numpy", "scipy", "segno", "pydantic", "packaging", "markdown-it-py"]
 
 [project.optional-dependencies]
 dev = ["pytest", "httpx", "ruff", "playwright"]

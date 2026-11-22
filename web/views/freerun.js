@@ -1,6 +1,7 @@
 import htm from "htm";
 import { createContext, h } from "preact";
-import { useContext, useEffect, useState } from "preact/hooks";
+import { useContext, useEffect, useRef, useState } from "preact/hooks";
+import { formatFrequency } from "../format.js";
 import { conn, serverState } from "../state.js";
 import { RecorderError } from "./errors.js";
 
@@ -155,9 +156,34 @@ export function CaptureControls({ children }) {
   return html`<${Capture.Provider} value=${capture}>${children}<//>`;
 }
 
+// "433.4M": how the Frequency field spells a project frequency.
+const spell = (hz) => `${hz / 1e6}M`;
+
+// The project's frequencies as a select, with "Other…" for anything else. The Frequency field stays the value that
+// is sent, so typing still works and a choice here only fills it.
+function Channel({ frequencies, form, edit, input }) {
+  const [other, setOther] = useState(false);
+  const project = serverState.value.project?.value.id;
+  useEffect(() => setOther(false), [project]);
+  const match = frequencies.find((item) => spell(item.hz) === form.frequency.trim());
+  const value = !other && match ? match.id : "other";
+  function choose(event) {
+    const item = frequencies.find((entry) => entry.id === event.currentTarget.value);
+    setOther(!item);
+    if (item) edit("frequency", spell(item.hz));
+    else input.current?.focus();
+  }
+  return html`<label>Channel <select aria-label="Channel" value=${value} onChange=${choose}>
+    ${frequencies.map((item) => html`<option key=${item.id} value=${item.id}>${item.label} · ${formatFrequency(item.hz)}</option>`)}
+    <option value="other">Other…</option>
+  </select></label>`;
+}
+
 export function FreeRun() {
   const { active, connected, defaults, edit, editSettings, error, form, loadFailed, pending,
     readOnly, recording, retryLoad, showError, start, state } = useCapture();
+  const frequencyInput = useRef(null);
+  const frequencies = serverState.value.project?.value.frequencies ?? [];
 
   return html`<section class="panel run-panel" aria-label="Run">
     <h2>Run</h2>
@@ -171,7 +197,8 @@ export function FreeRun() {
       <h3>Free run</h3>
       <form onSubmit=${(event) => { event.preventDefault(); start(); }}>
         <fieldset disabled=${active || pending}>
-          <label>Frequency <input type="text" spellcheck="false" required value=${form.frequency}
+          ${frequencies.length > 0 && html`<${Channel} frequencies=${frequencies} form=${form} edit=${edit} input=${frequencyInput} />`}
+          <label>Frequency <input ref=${frequencyInput} type="text" spellcheck="false" required value=${form.frequency}
             onInput=${(event) => edit("frequency", event.currentTarget.value)} /></label>
           <label>Gain <select aria-label="Gain" value=${form.gain_mode}
             onChange=${(event) => edit("gain_mode", event.currentTarget.value)}>

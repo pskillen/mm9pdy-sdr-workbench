@@ -27,6 +27,7 @@ from workbench.project import (
     read_text_limited,
 )
 from workbench.project.validate import Report
+from workbench.server import project_view
 from workbench.server.ws import Hub
 from workbench.store.runs import SLUG, write_json
 
@@ -201,6 +202,7 @@ class ProjectManager:
             "name": project.name,
             "read_only": compatibility(manifest) is not None,
             "reason": compatibility(manifest),
+            "workbench": manifest.workbench,
             "firmware": manifest.firmware.model_dump(exclude_none=True) if manifest.firmware else None,
             "frequencies": [item.model_dump(exclude_none=True) for item in manifest.frequencies],
             "markers": [item.model_dump(exclude_none=True) for item in manifest.markers],
@@ -260,6 +262,12 @@ class ProjectManager:
             body["changed_on_disk"] = self._changed if is_current else False
         if project is None:
             return {**body, "manifest": None, "timelines": {}, "analysers": [], "tests": [], "actions": {}}
+        extras = {
+            "builtin_analysers": project_view.builtin_analysers(),
+            "decode_profile_rows": project_view.decode_profile_rows(project, self.cfg.data_dir),
+            "env_set": project_view.env_status(project),
+            "files": project_view.file_listing(project),
+        }
         manifest = project.manifest.model_dump(mode="json", exclude_none=True)
         tests = []
         for test in manifest["tests"]:
@@ -287,7 +295,21 @@ class ProjectManager:
             "decode_profiles": project.decode_profile_files,
             "readme": project.readme,
             "content_hash": project.content_hash,
+            **extras,
         }
+
+    def doc(self, project_id: str, path: str | None, builtin: str | None) -> str:
+        """Rendered Markdown: a built-in analyser's sidecar (`builtin`) or a `.md` inside the project (`path`)."""
+        if builtin is not None:
+            html = project_view.render_builtin(builtin)
+        else:
+            entry = self._find(project_id)
+            if entry.project is None:
+                raise ProjectError("That project cannot be read", 404)
+            html = project_view.render_project_doc(entry.project, path or "")
+        if html is None:
+            raise ProjectError("There is no such Markdown file in the project", 404)
+        return html
 
     def select(self, project_id: str) -> dict:
         # Callers that must not switch during a run (RecordingController.select_project) hold the recording lock

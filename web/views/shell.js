@@ -5,6 +5,7 @@ import { browserId, conn, presence, serverState, shownResults } from "../state.j
 import { Band, DonglePanel } from "./band.js";
 import { CaptureControls, FreeRun, useCapture } from "./freerun.js";
 import { Live } from "./live.js";
+import { Pins } from "./pins.js";
 import { ProjectChip, ProjectSelect } from "./project-chip.js";
 import { Results } from "./results.js";
 import { ResultsToast } from "./toast.js";
@@ -180,6 +181,7 @@ export function Shell({ tabs, active, phone, children }) {
     <main>
       <${CaptureControls}>
         <${Band} phone=${phone} />
+        ${["bench", "live", "results"].includes(active) && html`<${Pins} phone=${phone} />`}
         <${ResultsToast} />
         ${children}
       <//>
