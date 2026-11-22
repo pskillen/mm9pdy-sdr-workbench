@@ -30,7 +30,7 @@ the page only reads them.
 
 At the top of the left column, above the list, the **Run verdict** card shows the computed verdict with its source
 ("fail: voice-has-audio: ... (key-up 2)", the key-up a link), the counts ("1 pass · 0 warn · 1 fail · 0 unrated · 2 analyser
-errors"), **Override…** (a verdict and a note; it is then shown "set by you" beside the computed one, and **Clear override**
+errors"; a clip line, "3 key-ups clipped", appears when any key-up's clipped share is over 1 %), **Override…** (a verdict and a note; it is then shown "set by you" beside the computed one, and **Clear override**
 takes it away), **Test again**, **Compare…** and **Export**. A revision made before tests existed shows no card and keeps
 the list's own Export menu. The **Inspector** opens with the key-up's verdict block: the worst vote and every vote as
 "fail: seq-increments: seq 14, expected 13 (key-up 7)"; a key-up number selects that key-up and "reads levels" scrolls to
@@ -39,7 +39,7 @@ that analyser's card.
 ## Results list
 
 One row per key-up: number, capture time, length, a **Verdict** chip (the worst vote of the project's tests; hover for its source and reason), level, SNR, offset, peak and RMS deviation, an **Eye** figure (desktop), the decode
-text and flags (`silent`, `clipped`, `after gap`, `near gap`). A click selects a row; with the list focused, **Up** and
+text and flags (`silent`, a `clip 5.2 %` badge for a key-up whose clipped share is over 1 %, `after gap`, `near gap`). A click selects a row; with the list focused, **Up** and
 **Down** move the selection. The selected row is highlighted and scrolled into view. Rows are keyed by key-up
 number and a row renders again only when its object or its selected state changes.
 
@@ -54,7 +54,7 @@ reads the detector's `snr`/`clip_frac` series from `GET .../revs/{rev}/capture` 
 
 ## Inspector
 
-Header: key-up number, `silent`, `clipped` and `after gap` badges, capture time and length, and previous/next
+Header: key-up number, `silent`, `clip 5.2 %` and `after gap` badges, capture time and length, and previous/next
 buttons. Then six tiles (level, SNR, offset, peak deviation, RMS deviation, clip share; the offset tile's tooltip
 gives `offset_demod_hz`), the audio player, the lanes and the decode panel. A key-up with an `fsk4` result also gets
 the [Eye card](eye-panel.md) under the decode panel. Under those come the [analyser cards](../plugins/cards.md):

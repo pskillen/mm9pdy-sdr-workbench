@@ -28,8 +28,9 @@ before the first frame or live event of that run.
 ## State and events
 
 - `state.project.value` provides the project ID, name and marker definitions.
-- `state.live.value` reports the current and peak SNR, in-channel power, frequency bounds in Hz relative
-  to channel centre, and the completed key-up count.
+- `state.live.value` reports the current and peak SNR (`snr_db`, `peak_snr_db`), the in-channel power (`power_db`,
+  relative), the channel level against full scale (`level_dbfs`, from the same window; a full-scale complex tone reads
+  0), frequency bounds in Hz relative to channel centre, and the completed key-up count.
 - `onair` events and `state.onair.value` carry `{on, t}` for transitions and snapshot recovery.
 - `keyup` events carry `{live_id, t0, t1, tags, step, marker}` plus the event envelope. IDs start at 1
   per run. `tags` is currently an empty object and `step` is null.

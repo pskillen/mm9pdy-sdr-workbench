@@ -29,6 +29,13 @@ to switch; the Project tab shows everything in it ([Project view](project-view.m
 `<data>/current-project.json`. A project that does not load cannot be picked; its row says why. Switching is refused
 while a run is recording.
 
+**Refresh projects** (in the header's project menu, the phone's device menu and the Project view) makes the server read
+`config.json` and every project folder again, so a project registered with `projects add` (or edited, or removed)
+shows up without a restart (`POST /api/projects/rescan` returns the new list). The current project stays current; a
+project whose folder no longer loads stays in the list with its errors instead of vanishing. While a run is
+recording, a refresh that would drop the running project from the registry is refused ("Stop the current run
+first"); adding projects is always allowed. `projects add` and `projects remove` say so when a server is running.
+
 ## What a project changes
 
 - **Where runs go.** Runs start under the current project and live in `<data>/runs/<project id>/<run id>/`, always in

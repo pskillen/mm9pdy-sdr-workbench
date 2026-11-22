@@ -16,7 +16,7 @@ clipped at the capture start and at a recorder gap.
 | `peak_dev_hz` | 99th percentile of the absolute demodulated frequency minus `offset_demod_hz` over the key-up. No band-pass, no trim |
 | `rms_dev_audio_hz` | RMS of the demodulated frequency minus `offset_demod_hz`, band-passed 300 Hz – 3 kHz, over the key-up trimmed 200 ms at each end |
 | `silent` | `rms_dev_audio_hz` below 10 Hz |
-| `clip_frac` | Share of raw u8 values at 0 or 255 over the key-up; above 1 % a note advises lowering the gain |
+| `clip_frac` | Share of raw u8 values at 0 or 255 over the key-up; above 1 % a note advises lowering the gain, and the list, the Inspector, Compare and the run verdict card flag the key-up ("clip 5.2 %", "3 key-ups clipped"). Set the gain on the Live clip readout; a project's `gain_db` is only a starting point. The export's `clip_frac` column carries the same figure |
 
 Choices behind the numbers:
 

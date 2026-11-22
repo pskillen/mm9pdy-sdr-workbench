@@ -70,7 +70,7 @@ header above exactly. Key-ups without an `fsk4` result leave these cells empty.
 | `level_db`, `snr_db` | Mean power over the key-up against the noise floor, and the median SNR (see [levels](../features/analysis/levels.md)) |
 | `offset_hz`, `peak_dev_hz`, `rms_dev_audio_hz` | Carrier offset (centroid), peak deviation, and RMS deviation 300 Hz to 3 kHz |
 | `silent` | `true` or `false`: RMS deviation below 10 Hz |
-| `clip_frac` | Fraction of samples at 0 or 255 |
+| `clip_frac` | Fraction of samples at 0 or 255 (the page flags a key-up above 0.01) |
 | `fsk_crc_ok` | `true` when `fsk2` decoded a frame whose CRC passed; `false` otherwise; empty if `fsk2` did not run |
 | `fsk_text` | The frame's text with trailing spaces removed, when a sync word was found |
 | `verdict`, `verdict_reason` | The key-up's verdict (`pass`, `warn`, `fail`, `unrated`) and the worst vote's `source: reason`'s reason; empty for a superseded key-up |

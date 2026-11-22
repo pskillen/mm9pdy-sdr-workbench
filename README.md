@@ -44,11 +44,12 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
 
 - Start and stop a free run from a desktop or phone. The band shows the capture clock, file size, remaining room,
   clipping and a summary of sample gaps. Each run saves I/Q and capture metadata together.
-- Follow the live FFT, waterfall, SNR and **ON AIR** band while recording. Stamp numbered or free-text markers
-  and see completed key-ups as they arrive. The phone has a dedicated **Live** tab.
+- Follow the live FFT, waterfall, SNR and **ON AIR** band while recording, with large **RX level** (dBFS), **SNR**
+  and **Clip 1 s** readouts to set the gain by (a project's `gain_db` is only a starting point). Stamp numbered or
+  free-text markers and see completed key-ups as they arrive. The phone has a dedicated **Live** tab.
 - Stop a run and get a key-up results list: time, length, level, SNR, offset, peak and RMS deviation, with a
-  `silent` flag on a carrier that carries no audio (a dead microphone or a faulty modulator) and a warning
-  when samples clipped. **Analyse now** gives a provisional list while still recording.
+  `silent` flag on a carrier that carries no audio (a dead microphone or a faulty modulator) and a
+  "clip 5.2 %" flag on any key-up where more than 1 % of the samples clipped. **Analyse now** gives a provisional list while still recording.
 - Read a data burst: each key-up is tried against a decode profile (the built-in `bk4819-2fsk@1`, a 2-FSK frame
   with sync word, length and CRC) and the list shows "FSK 1200 · CRC ok · seq 3" or "no sync", marked **inferred**
   until a profile is verified.

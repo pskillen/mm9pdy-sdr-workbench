@@ -29,7 +29,7 @@ source .venv/bin/activate
 ```
 
 Try it without hardware first: `sdr-workbench serve --demo` plays a synthetic voice burst and a data burst. Stop it
-with Ctrl+C when you have seen the page.
+with Ctrl+C when you have seen the page (it prints "Workbench stopped." and exits, after stopping any recording).
 
 For the real thing start the server (use your computer's LAN address if you want the phone):
 

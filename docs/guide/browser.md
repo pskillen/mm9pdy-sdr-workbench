@@ -17,7 +17,9 @@ list shows each project's folder and why one cannot be opened. On a phone, open 
 **Switch project**. Every browser follows the choice, and it is kept when the server restarts. You cannot switch
 while a run is recording. A project that needs another workbench version is marked **read-only** and cannot start
 a run; **changed on disk** means the project's files were edited since it was loaded, and the next run uses the
-edit. To write and register a project, see [writing a project](writing-a-project.md).
+edit. A project you registered after starting the workbench (`sdr-workbench projects add`) appears after you choose
+**Refresh projects** in the same menu (or in the Project tab); you do not need to restart. To write and register a
+project, see [writing a project](writing-a-project.md).
 
 On a phone, the header shows **Connected** when the page is ready.
 
@@ -29,7 +31,10 @@ On a phone, the header shows **Connected** when the page is ready.
 3. Set the PPM correction, sample rate and maximum length in seconds. The estimate below the sample rate shows
    how much time will fit on disk at that rate. Add a label if you want the band to show a name for the run.
 4. Choose **Start**. The band shows **LISTENING**, **REC** and the capture clock as samples arrive. The band
-   changes to **ON AIR** during a detected transmission. **CLIP**
+   changes to **ON AIR** during a detected transmission. The **Live** panel shows three large readouts while
+   recording: **RX level** in dBFS (the channel's level against full scale), **SNR** in dB and **Clip 1 s**, the
+   share of I/Q bytes clipped in the last second (red above 1%). Set the gain on the clip readout: a project's
+   `gain_db` is a starting point, not a promise. **CLIP**
    appears when more than 1% of I/Q bytes clip in the latest counter window. When the recorder detects gaps,
    the band shows the total missing time, how many gaps it detected and when the latest gap appeared on the capture clock.
 5. Choose **Stop** in the band. The controls return to **IDLE**. **STOPPED** accompanies the saved totals.
@@ -64,8 +69,9 @@ the last marker set before it started. The live timing is provisional.
 
 Stopping a run starts an analysis. When it finishes a toast says "Results updated (rev N)". Choose **Show** to
 list the run's key-ups: time, length, level, SNR, offset, peak and RMS deviation. A **silent** badge marks a
-carrier whose audio deviation is under 10 Hz RMS (a transmitter sending no voice), and **clipped** warns that the
-receiver saturated: lower the gain. **after gap** and **near gap** mark key-ups next to a stretch of lost samples; a near-gap key-up may have a glitch at its end. **Analyse now** during a recording gives a provisional list from the samples so
+carrier whose audio deviation is under 10 Hz RMS (a transmitter sending no voice), and a **clip 5.2 %** badge
+marks a key-up where more than 1% of the samples clipped: lower the gain. The run's verdict card adds "3 key-ups
+clipped" when any did. **after gap** and **near gap** mark key-ups next to a stretch of lost samples; a near-gap key-up may have a glitch at its end. **Analyse now** during a recording gives a provisional list from the samples so
 far, and **Re-analyse** repeats the analysis of a stopped run. The list only changes when you press **Show** on a
 newer revision. On the desktop the list takes over the left column; **New run** brings the controls back. On a
 phone the list is on the **Results** tab, which shows fewer columns.

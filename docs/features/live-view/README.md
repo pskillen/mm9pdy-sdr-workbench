@@ -6,8 +6,11 @@ The desktop Bench shows Live beside the Run card. On a phone, the **Live** tab h
 a thin waterfall stays under the sticky recording band during capture. The FFT trace shows the latest
 normalized spectrum with a dashed, decaying peak. The waterfall covers approximately ±25 kHz around the
 channel and puts the newest row at the top. Older rows move down. Green marks in the left gutter cover
-completed key-ups. The SNR meter holds its highest reading for the run. **Automatic gain** and **Clip**
-show the recorder's gain mode and clipping above 1% in the latest counter window.
+completed key-ups. While a run is recording, three large readouts sit at the top of the panel: **RX level**
+(dBFS, the channel's level against full scale from the same 4096-sample window as the SNR), **SNR** (dB) and
+**Clip 1 s** (the share of I/Q bytes clipped in the last second, red above 1%). The numerals scale with the panel
+for a 4K screen or a phone. There is no level readout while idle (there is no Monitor mode). The SNR meter under the
+plots holds its highest reading for the run. **Automatic gain** shows the recorder's gain mode.
 
 The detector checks each 20 ms hop against an estimate of the noise floor from the adjacent band.
 **ON AIR** starts at 10 dB above the floor and clears at 7 dB. Bursts under 50 ms are dropped and gaps

@@ -59,7 +59,8 @@ edit. Then pick the project in the header's project chip (or the device menu on 
   environment's interpreter as `argv[0]`, and let it write a results file under `{run_dir}`.
 - **Declare tags before using them.** A tag's values are listed once under `tags`; every marker, step and test that
   names a value is checked against that list. `bandwidth` is reserved and takes numbers in hertz only.
-- **Gain `0` means automatic gain**, not 0 dB. Write `"auto"`, or a manual gain above 0.
+- **Gain `0` means automatic gain**, not 0 dB. Write `"auto"`, or a manual gain above 0. A project's `gain_db` is a
+  starting point: set the gain on the Live **Clip 1 s** readout, and keep it under 1 %.
 - **Pin the firmware** you test with `firmware: {name, expects}`. The page shows it and every run records it. It is
   not checked unless the project has a step that checks it.
 - **A run snapshots the project** when it starts. Edit the folder while recording and nothing changes for that run;
