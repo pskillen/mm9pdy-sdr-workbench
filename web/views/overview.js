@@ -1,6 +1,7 @@
 import htm from "htm";
 import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { columnMaxima, maxOf } from "../plots/envelope.js";
 import { loadCapture } from "../results-cache.js";
 
 const html = htm.bind(h);
@@ -31,21 +32,27 @@ function paint(canvas, capture, keyups, selected) {
   ctx.globalAlpha = 1;
   const snr = capture.series.find((s) => s.name === "snr");
   if (snr) {
-    const top = Math.max(10, ...snr.y.filter((v) => v != null));
+    const top = maxOf(snr.y, 10);
     ctx.fillStyle = token(style, "--accent");
-    snr.y.forEach((v, i) => {
+    // One bar per pixel column (the largest SNR in it), however long the capture.
+    const first = x(snr.t0);
+    const span = x(snr.t0 + snr.y.length * snr.dt) - first;
+    const columns = Math.max(1, Math.min(Math.ceil(span), Math.ceil(width)));
+    columnMaxima(snr.y, columns).forEach((v, c) => {
       if (v == null || v <= 0) return;
-      const left = x(snr.t0 + i * snr.dt);
       const bar = Math.min(1, v / top) * (height - 2);
-      ctx.fillRect(left, height - bar, Math.max(1, x(snr.dt)), bar);
+      ctx.fillRect(first + (c / columns) * span, height - bar, Math.max(1, span / columns), bar);
     });
   }
   const clip = capture.series.find((s) => s.name === "clip_frac");
   if (clip) {
     ctx.fillStyle = token(style, "--band-on-air");
-    clip.y.forEach((v, i) => {
+    const first = x(clip.t0);
+    const span = x(clip.t0 + clip.y.length * clip.dt) - first;
+    const columns = Math.max(1, Math.min(Math.ceil(span), Math.ceil(width)));
+    columnMaxima(clip.y, columns).forEach((v, c) => {
       if (v == null || v <= 0.01) return;
-      ctx.fillRect(x(clip.t0 + i * clip.dt), 0, Math.max(1.5, x(clip.dt)), Math.max(4, Math.min(1, v / CLIP_FULL) * height * 0.5));
+      ctx.fillRect(first + (c / columns) * span, 0, Math.max(1.5, span / columns), Math.max(4, Math.min(1, v / CLIP_FULL) * height * 0.5));
     });
   }
 }

@@ -35,18 +35,18 @@ class ResultRow extends Component {
 
   render({ row: { n, t0, length_s, after_gap, near_gap, values, decode }, selected, onSelect }) {
     return html`<tr data-keyup=${n} class=${(values.silent ? "is-silent" : "") + (selected ? " is-selected" : "")}
-      aria-selected=${selected} onClick=${() => onSelect(n)}>
+      data-selected=${selected} onClick=${() => onSelect(n)}>
       <td>${n}</td><td>${captureTime(t0)}</td><td>${length_s.toFixed(2)}</td>
       <td class="minor">${number(values.level_db)}</td><td class="minor">${number(values.snr_db)}</td>
       <td class="minor">${number(values.offset_hz, 0)}</td><td>${number(values.peak_dev_hz, 0)}</td>
       <td class="minor">${number(values.rms_dev_audio_hz)}</td>
       <${Decode} decode=${decode} />
-      <td class="result-flags">
+      <td><div class="result-flags">
         ${values.silent && html`<span class="badge badge-silent">silent</span>`}
         ${values.clip_frac > CLIP_WARNING && html`<span class="badge badge-clip">clipped ${(values.clip_frac * 100).toFixed(0)} %</span>`}
         ${after_gap && html`<span class="badge">after gap</span>`}
         ${near_gap && html`<span class="badge" title="Samples went missing within a second after this key-up">near gap</span>`}
-      </td>
+      </div></td>
     </tr>`;
   }
 }

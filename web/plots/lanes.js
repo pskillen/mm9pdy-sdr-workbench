@@ -28,7 +28,8 @@ function mount(canvas, axis, paint) {
 
   function draw() {
     frame = 0;
-    if (dead) return;
+    // A draw queued before the canvas left the page would read an empty computed style.
+    if (dead || !canvas.isConnected) return;
     const ratio = window.devicePixelRatio || 1;
     const box = canvas.getBoundingClientRect();
     const width = Math.max(1, Math.round(box.width * ratio));
@@ -134,8 +135,12 @@ export function spectrogramLane(canvas, axis, series, { ticks = [], unit = 1000,
       ctx.stroke();
     });
     ctx.restore();
+    let lastY = Infinity;
     ticks.forEach((f) => {
       const y = height * (1 - (f - f0) / (f1 - f0));
+      // Skip a label that would sit on its neighbour (the phone's short audio lane).
+      if (Math.abs(lastY - y) < 18) return;
+      lastY = y;
       const text = `${f > 0 && f0 < 0 ? "+" : f < 0 ? "−" : ""}${Math.abs(f / unit)} ${suffix}`;
       label(ctx, text, 3, Math.min(Math.max(y - 7, 1), height - 15), style);
     });
@@ -180,14 +185,18 @@ export function traceLane(canvas, axis, series, { scale = traceScale(series), un
     zones.forEach((zone) => {
       ctx.globalAlpha = 0.16;
       ctx.fillStyle = token(style, "--danger");
-      ctx.fillRect(0, yOf(zone.hi), width, yOf(zone.lo) - yOf(zone.hi));
+      // At a wide scale a +/-100 Hz zone is a hairline: keep it at least 6 px tall so it reads as a band.
+      const mid = (yOf(zone.hi) + yOf(zone.lo)) / 2;
+      const half = Math.max(3, (yOf(zone.lo) - yOf(zone.hi)) / 2);
+      ctx.fillRect(0, mid - half, width, half * 2);
       ctx.globalAlpha = 0.7;
       ctx.strokeStyle = token(style, "--danger");
       ctx.setLineDash([4, 3]);
       [zone.lo, zone.hi].forEach((edge) => {
         ctx.beginPath();
-        ctx.moveTo(0, Math.round(yOf(edge)) + 0.5);
-        ctx.lineTo(width, Math.round(yOf(edge)) + 0.5);
+        const edgeY = edge === zone.hi ? mid - half : mid + half;
+        ctx.moveTo(0, Math.round(edgeY) + 0.5);
+        ctx.lineTo(width, Math.round(edgeY) + 0.5);
         ctx.stroke();
       });
       ctx.setLineDash([]);

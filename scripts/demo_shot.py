@@ -244,14 +244,57 @@ def decoded_scene(page: Page, server: DemoServer) -> None:
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
-# For each lane canvas of the open inspector: whether anything but one flat colour has been drawn on it.
+# For each lane canvas of the open inspector: whether real data has been drawn on it. The dashed key-up marks and
+# the zone fill do not count: spectrogram lanes need many distinct colours in the middle of the lane, trace lanes
+# pixels of the trace colour, and the clip and time-axis lanes (text only) anything but one flat colour.
 LANES_DRAWN_JS = """() => [...document.querySelectorAll(".inspector .lanes canvas")].map((canvas) => {
-  const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+  const kind = canvas.closest(".lane").className;
+  const { width, height } = canvas;
+  const data = canvas.getContext("2d").getImageData(0, 0, width, height).data;
+  const x0 = Math.floor(width * 0.3), x1 = Math.floor(width * 0.7);
+  if (/lane-(rf|af)/.test(kind)) {
+    const colours = new Set();
+    for (let y = 0; y < height; y++) for (let x = x0; x < x1; x++) { const i = (y * width + x) * 4; colours.add(data[i] << 16 | data[i + 1] << 8 | data[i + 2]); }
+    return colours.size > 12;
+  }
+  if (/lane-(deviation|snr)/.test(kind)) {
+    const probe = document.createElement("canvas").getContext("2d");
+    probe.fillStyle = getComputedStyle(canvas).getPropertyValue("--accent").trim();
+    probe.fillRect(0, 0, 1, 1);
+    const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
+    let hits = 0;
+    for (let y = 0; y < height; y++) for (let x = x0; x < x1; x++) {
+      const i = (y * width + x) * 4;
+      if (Math.abs(data[i] - r) + Math.abs(data[i + 1] - g) + Math.abs(data[i + 2] - b) < 150) hits++;
+    }
+    return hits > 20;
+  }
   for (let i = 4; i < data.length; i += 4) {
     if (data[i] !== data[0] || data[i + 1] !== data[1] || data[i + 2] !== data[2] || data[i + 3] !== data[3]) return true;
   }
   return false;
 })"""
+
+# Trace-coloured pixels of the deviation lane that lie outside the dead-carrier band (middle 60 % of the lane).
+DEVIATION_OUTSIDE_ZONE_JS = """() => {
+  const lane = document.querySelector(".inspector .lane-deviation");
+  const canvas = lane.querySelector("canvas");
+  const reach = Number(/±(\\d+)/.exec(lane.querySelector(".lane-label span").textContent)[1]);
+  const { width, height } = canvas;
+  const data = canvas.getContext("2d").getImageData(0, 0, width, height).data;
+  const probe = document.createElement("canvas").getContext("2d");
+  probe.fillStyle = getComputedStyle(canvas).getPropertyValue("--accent").trim();
+  probe.fillRect(0, 0, 1, 1);
+  const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
+  const half = Math.max(3, (100 / reach) * height / 2) + 2;
+  let inside = 0, outside = 0;
+  for (let y = 0; y < height; y++) for (let x = Math.floor(width * 0.2); x < Math.floor(width * 0.8); x++) {
+    const i = (y * width + x) * 4;
+    if (Math.abs(data[i] - r) + Math.abs(data[i + 1] - g) + Math.abs(data[i + 2] - b) >= 150) continue;
+    if (Math.abs(y - height / 2) <= half) inside++; else outside++;
+  }
+  return { inside, outside };
+}"""
 
 
 def wait_for_lanes(page: Page, count: int = 6) -> None:

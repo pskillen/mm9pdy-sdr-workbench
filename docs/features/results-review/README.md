@@ -14,7 +14,7 @@ the page only reads them.
 - **While recording.** Results and Inspector sit below the live columns. Choosing **Analyse now** gives a
   provisional revision, and a click on a row opens the inspector there.
 - **Phone.** The **Results** tab shows the overview strip and the list. Tapping a row opens the inspector full
-  width with a **Back** button. The player is pinned above the tab bar so Play stays in reach while the lanes and
+  width with a **Back** button; the browser's Back button does the same and stays on the Results tab. The player is pinned above the tab bar so Play stays in reach while the lanes and
   the decode scroll.
 
 ## Results list
@@ -26,7 +26,8 @@ number and a row renders again only when its object or its selected state change
 
 Above the list the **capture overview** draws the whole run: SNR as teal bars, clipped share as orange ticks along
 the top, and every key-up's span shaded. Each span is a button (**Key-up 2**) that selects that key-up. The strip
-reads the detector's `power`/`snr`/`clip_frac` series from `GET .../revs/{rev}/capture`.
+reads the detector's `snr`/`clip_frac` series from `GET .../revs/{rev}/capture` and draws one bar per pixel
+(the largest value in it), so a capture of any length draws in the same time.
 
 ## Inspector
 
@@ -75,8 +76,10 @@ The list, the overview and the inspector take an immutable revision object as pr
   the open key-up, its lanes, the zoom and a **playing clip** stay exactly as they are.
 - **Show** swaps the list and the inspector to the new revision. The same transmission stays selected, matched by
   overlap in capture time (key-up numbers can change between revisions); if nothing overlaps, the selection clears.
-- Clip URLs include the revision. Old revisions' clips stay on disk until two newer revisions exist, so playback is
-  never cut off.
+- Clip URLs include the revision. The server keeps the two newest revisions, so a clip that is playing is safe
+  until two newer revisions exist. After that the older revision's files are gone: the inspector then says "These
+  results were replaced by a newer analysis" (opening another key-up of it, or playing its clip), and the **Results
+  updated** notice stays on screen until you press **Show**.
 
 ## Keyboard
 
@@ -84,6 +87,7 @@ The list, the overview and the inspector take an immutable revision object as pr
 | --- | --- |
 | Up / Down (list focused) | Select the previous / next key-up |
 | Space | Play or pause the clip |
+| Browser Back (phone) | Close the inspector and return to the list |
 | Wheel, pinch, drag, double-click | Zoom, pan, reset on the lanes |
 
 ## Code
@@ -100,4 +104,9 @@ Browser checks: `tests/e2e/test_inspector.py`; screenshots with `scripts/demo_sh
 - The overview does not mark the zoomed window of the inspector.
 - Playback does not follow the playhead past a zoomed view, and there is no loop or speed control.
 - The clip has no deviation or level meter; use the lanes.
+- Zoom, pan and seek on the lanes are pointer-only; the player and the list have keyboard controls, the lanes do not.
+- After a click on a lane the up and down arrows stop moving the selection until the list is focused again.
+- Each overview span is a tab stop, and spans of short key-ups in a very long capture overlap.
+- The deviation series is referenced to the median, so a one-sided FSK burst (0 to +4.4 kHz) sits above the lane's
+  centre; the analysis may want a different reference for FSK.
 - Runs library, labels and notes, compare, analyser cards and tags are separate features not built yet.

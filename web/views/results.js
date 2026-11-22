@@ -1,8 +1,10 @@
 import htm from "htm";
 import { h } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { matchKeyup } from "../match.js";
 import { loadSummary } from "../results-cache.js";
 import { analysisJob, selectedKeyup, shownResults } from "../state.js";
+import { phoneWidth } from "../ws.js";
 import { useCapture } from "./freerun.js";
 import { Inspector } from "./inspector.js";
 import { ResultsList } from "./results-list.js";
@@ -11,21 +13,6 @@ const html = htm.bind(h);
 // Runs this page saw recording: their results arrive by toast. Other runs show their current revision on load.
 const recordedHere = new Set();
 const autoloaded = new Set();
-
-// After Show, keep looking at the same transmission: the key-up of the new revision that overlaps the old one most
-// in capture time (numbers can shift between revisions). Null when nothing overlaps.
-export function matchKeyup(selection, summary) {
-  let best = null;
-  let bestOverlap = 0;
-  for (const row of summary.keyups) {
-    const overlap = Math.min(row.t1, selection.t1) - Math.max(row.t0, selection.t0);
-    if (overlap > bestOverlap) {
-      best = row;
-      bestOverlap = overlap;
-    }
-  }
-  return best;
-}
 
 export function Results({ phone }) {
   const { current, recording } = useCapture();
@@ -85,6 +72,8 @@ export function Results({ phone }) {
     const current = summaryRef.current;
     const row = current?.keyups.find((keyup) => keyup.n === n);
     if (!row) return;
+    // On a phone the open inspector is a step of its own: the browser's Back button returns to the list.
+    if (phoneWidth.matches && !selectedKeyup.peek()?.open) history.pushState({ inspector: true }, "");
     selectedKeyup.value = { run: shownResults.peek().run, rev: current.rev, n, t0: row.t0, t1: row.t1, open: true };
   }, []);
   const step = useCallback((delta) => {
@@ -93,10 +82,18 @@ export function Results({ phone }) {
     const next = keyups[at + delta];
     if (next) select(next.n);
   }, [select]);
-  const back = useCallback(() => {
+  const close = useCallback(() => {
     const now = selectedKeyup.peek();
     if (now) selectedKeyup.value = { ...now, open: false };
   }, []);
+  const back = useCallback(() => {
+    if (history.state?.inspector) history.back();
+    else close();
+  }, [close]);
+  useEffect(() => {
+    addEventListener("popstate", close);
+    return () => removeEventListener("popstate", close);
+  }, [close]);
   const inspecting = Boolean(phone && selected?.open);
   const failed = wanted && loaded?.key === wanted.run && loaded.error;
   const busy = job && job.run === key && ["queued", "running"].includes(job.status);

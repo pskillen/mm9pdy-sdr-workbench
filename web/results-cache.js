@@ -14,7 +14,7 @@ function freeze(value) {
 function load(path, failure) {
   if (!cache.has(path)) {
     const request = fetch(path).then((response) => {
-      if (!response.ok) throw new Error(failure);
+      if (!response.ok) throw Object.assign(new Error(failure), { status: response.status });
       return response.json();
     }).then(freeze);
     cache.set(path, request);

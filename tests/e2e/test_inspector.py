@@ -43,7 +43,7 @@ def test_selecting_a_row_fills_the_inspector_and_every_lane_is_drawn(browser, fi
         results, rows = open_voice_keyup(page, fixture_server)
         panel = inspector(page)
         expect(panel.locator("h3").first).to_have_text("#1")
-        expect(rows.nth(0)).to_have_attribute("aria-selected", "true")
+        expect(rows.nth(0)).to_have_attribute("data-selected", "true")
         expect(panel.locator(".tile")).to_have_count(6)
         expect(panel.locator(".lanes canvas")).to_have_count(6)
         wait_for_lanes(page)
@@ -54,7 +54,7 @@ def test_selecting_a_row_fills_the_inspector_and_every_lane_is_drawn(browser, fi
         page.keyboard.press("ArrowDown")
         expect(panel.locator("h3").first).to_have_text("#2")
         expect(panel.locator(".badge-silent")).to_be_visible()
-        expect(rows.nth(1)).to_have_attribute("aria-selected", "true")
+        expect(rows.nth(1)).to_have_attribute("data-selected", "true")
         wait_for_lanes(page)
 
         # A key-up span on the overview strip selects too.
@@ -142,14 +142,14 @@ def test_a_new_revision_changes_nothing_until_show_and_a_playing_clip_keeps_play
             .evaluate("(element, original) => element === original", audio)
         )
         assert results.locator(".results-head").inner_text().startswith("Rev 1")
-        expect(rows.nth(0)).to_have_attribute("aria-selected", "true")
+        expect(rows.nth(0)).to_have_attribute("data-selected", "true")
 
         # Show swaps the list and the inspector to rev 2 and keeps the same transmission selected.
         toast.get_by_role("button", name="Show").click()
         expect(results.locator(".results-head")).to_contain_text("Rev 2")
         expect(panel.locator(".inspector")).to_have_attribute("data-rev", "2")
         expect(panel.locator("h3").first).to_have_text("#1")
-        expect(rows.nth(0)).to_have_attribute("aria-selected", "true")
+        expect(rows.nth(0)).to_have_attribute("data-selected", "true")
         wait_for_lanes(page)
         assert not errors, errors
     finally:
@@ -177,7 +177,7 @@ def test_phone_opens_the_inspector_full_width_and_back_returns_to_the_list(brows
         panel.get_by_role("button", name="← Back").tap()
         expect(results).to_be_visible()
         expect(inspector(page)).to_have_count(0)
-        expect(rows.nth(1)).to_have_attribute("aria-selected", "true")
+        expect(rows.nth(1)).to_have_attribute("data-selected", "true")
         assert not errors, errors
     finally:
         page.close()

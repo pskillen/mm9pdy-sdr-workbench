@@ -10,6 +10,8 @@ import { captureTime } from "./keyup-strip.js";
 const html = htm.bind(h);
 const MARGIN_S = 0.2;
 const CLIP_WARNING = 0.01;
+// The server keeps the two newest revisions; an older one on screen can lose its files.
+const REPLACED = "These results were replaced by a newer analysis. Press Show on the \"Results updated\" notice to see them.";
 const SKIPS_INPUT = new Set(["INPUT", "TEXTAREA", "SELECT", "BUTTON", "SUMMARY", "A"]);
 
 function number(value, digits = 1) {
@@ -61,7 +63,7 @@ export function Inspector({ revision, n, run, onBack, onStep }) {
     setTime(0);
     loadKeyup(run, rev, n).then(
       (data) => live && setLoaded({ key, data }),
-      () => live && setLoaded({ key, error: true }),
+      (failure) => live && setLoaded({ key, error: true, status: failure?.status }),
     );
     loadCapture(run, rev).then((data) => live && setCapture(data), () => live && setCapture({ series: [] }));
     return () => { live = false; };
@@ -164,7 +166,6 @@ export function Inspector({ revision, n, run, onBack, onStep }) {
 
   if (!row) return html`<p class="live-muted">That key-up is not in this revision.</p>`;
   const v = results?.levels?.values ?? row.values;
-  const duration = results?.audio?.values?.duration_s;
   return html`<div class="inspector" data-keyup=${n} data-rev=${rev}>
     <header class="inspector-head">
       ${onBack && html`<button type="button" class="back" onClick=${onBack}>← Back</button>`}
@@ -175,8 +176,8 @@ export function Inspector({ revision, n, run, onBack, onStep }) {
       ${row.marker && html`<span class="badge">${row.marker}</span>`}
       <span class="inspector-when">${captureTime(row.t0)} · ${row.length_s.toFixed(2)} s</span>
       ${onStep && html`<span class="inspector-step">
-        <button type="button" aria-label="Previous key-up" onClick=${() => onStep(-1)}>◀</button>
-        <button type="button" aria-label="Next key-up" onClick=${() => onStep(1)}>▶</button>
+        <button type="button" aria-label="Previous key-up" disabled=${n === revision.keyups[0]?.n} onClick=${() => onStep(-1)}>◀</button>
+        <button type="button" aria-label="Next key-up" disabled=${n === revision.keyups.at(-1)?.n} onClick=${() => onStep(1)}>▶</button>
       </span>`}
     </header>
     <div class="tiles">
@@ -187,17 +188,17 @@ export function Inspector({ revision, n, run, onBack, onStep }) {
       <${Tile} label="RMS" value=${number(v.rms_dev_audio_hz)} unit="Hz dev" />
       <${Tile} label="Clip" value=${number(v.clip_frac * 100)} unit="%" />
     </div>
-    ${loaded?.key === key && loaded.error && html`<p class="live-muted" role="alert">Could not load this key-up. Try Re-analyse.</p>`}
+    ${loaded?.key === key && loaded.error && html`<p class="live-muted" role="alert">${loaded.status === 404 ? REPLACED : "Could not load this key-up. Try Re-analyse."}</p>`}
     ${!ready && !(loaded?.key === key && loaded.error) && html`<p class="live-muted">Loading key-up…</p>`}
     ${ready && html`
       <div class="player" role="group" aria-label="Audio player">
         <button type="button" class="primary" disabled=${!hasClip} aria-label=${playing ? "Pause" : "Play"} onClick=${toggle}>${playing ? "❚❚ Pause" : "▶ Play"}</button>
-        <span class="player-time" aria-label="Playback position">${time.toFixed(2)} / ${duration == null ? "—" : duration.toFixed(2)} s</span>
+        <span class="player-time" aria-label="Playback position">${Math.min(row.length_s, Math.max(0, time - (row.t0 - clipStart))).toFixed(2)} / ${row.length_s.toFixed(2)} s</span>
         <span class="player-hint">${hasClip ? "Space plays and pauses. Click a lane to seek." : "No audio clip for this key-up."}</span>
         ${zoomed && html`<button type="button" onClick=${() => axis.reset()}>Reset zoom</button>`}
         ${playError && html`<span class="badge badge-silent" role="alert">${playError}</span>`}
         ${hasClip && html`<audio ref=${audio} src=${clipUrl(run, rev, n)} preload="auto"
-          onPlay=${() => setPlaying(true)} onPause=${() => setPlaying(false)} onEnded=${() => setPlaying(false)}></audio>`}
+          onError=${() => setPlayError(REPLACED)} onPlay=${() => setPlaying(true)} onPause=${() => setPlaying(false)} onEnded=${() => setPlaying(false)}></audio>`}
       </div>
       <div class="lanes" ref=${plots} aria-label="Lanes on one time axis. Scroll to zoom, drag to pan.">
         ${rf && html`<${Lane} kind="rf" name="RF" sub=${range(rf)} canvasRef=${canvases.rf} />`}
