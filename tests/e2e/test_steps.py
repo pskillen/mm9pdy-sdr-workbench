@@ -90,7 +90,9 @@ def test_aborting_from_the_phone_shows_on_the_desktop(pair):
     _start(desktop)
     for page in (desktop, phone):
         expect(_card(page).get_by_text("Radio A is the transmitter", exact=True)).to_be_visible(timeout=10_000)
-    _card(phone).get_by_role("button", name="Stop", exact=True).click()  # the phone's dock button opens the reason dialog
+    _card(phone).get_by_role(
+        "button", name="Stop", exact=True
+    ).click()  # the phone's dock button opens the reason dialog
     reason = phone.get_by_label("Why are you stopping?")
     expect(phone.get_by_role("button", name="Abort run", exact=True)).to_be_disabled()  # a reason is needed
     phone.get_by_role("button", name="Radio crashed", exact=True).click()  # a quick pick fills it in
