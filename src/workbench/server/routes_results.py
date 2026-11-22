@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Request
 from fastapi import Path as PathParam
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from starlette.responses import FileResponse, JSONResponse
 
 from workbench.analysis import plugins, revs
@@ -32,7 +32,7 @@ class VerdictOverride(BaseModel):
     """The owner's own verdict for a run, with the reason they give for it."""
 
     status: Literal["pass", "warn", "fail"]
-    note: Annotated[str, Field(max_length=2000)] = ""
+    note: Annotated[str, Field(min_length=1, max_length=2000)]
     device: Annotated[str, Field(max_length=40)] = ""
 
 
@@ -321,12 +321,21 @@ def verdict(request: Request, project: str = "current", run: str | None = None):
 
 @router.post("/api/runs/current/verdict")
 @router.post("/api/runs/{project}/{run}/verdict")
-def set_verdict(request: Request, body: VerdictOverride, project: str = "current", run: str | None = None):
+def set_verdict(request: Request, body: dict, project: str = "current", run: str | None = None):
     """Set the run's verdict yourself. It is kept beside the computed one, with the time, the device and your note, and
     survives every later analysis. The computed verdict is never changed by it."""
     ref = _resolve(request, project, run)
     if isinstance(ref, JSONResponse):
         return ref
+    note = body.get("note") if isinstance(body, dict) else None
+    if not isinstance(note, str) or not note.strip():
+        return _error("Say why: an override needs a note", 422)
+    try:
+        body = VerdictOverride.model_validate({**body, "note": note.strip()})
+    except ValidationError:
+        return _error(
+            "That verdict is not allowed: choose pass, warn or fail, with a note of at most 2000 characters", 422
+        )
     store = request.app.state.wb.recording.store
     override = {
         "status": body.status,

@@ -91,7 +91,15 @@ def test_the_computed_verdict_comes_from_the_worst_keyup_and_reaches_the_library
 def test_an_override_is_kept_beside_the_computed_verdict_and_survives_a_new_analysis(analysed):
     client, ref = analysed
     base = f"/api/runs/default/{ref.id}"
-    for bad in ({"status": "great"}, {"status": "pass", "note": "x" * 3000}, {}, {"status": "unrated"}):
+    for bad in (
+        {"status": "great"},
+        {"status": "pass", "note": "x" * 3000},
+        {},
+        {"status": "unrated"},
+        {"status": "pass"},
+        {"status": "pass", "note": ""},
+        {"status": "pass", "note": "   "},
+    ):
         assert client.post(f"{base}/verdict", json=bad).status_code == 422, bad
     set_ = client.post(f"{base}/verdict", json={"status": "pass", "note": "Antenna was unplugged", "device": "Phone"})
     assert set_.status_code == 200
@@ -187,3 +195,22 @@ def test_the_lane_never_lets_a_tests_only_request_replace_a_waiting_full_analysi
         assert first.tests_only is True and first.provisional is False and first.upto_bytes is None
         replaced = lane.request(ref)  # a full request replaces a waiting retest
         assert [job.tests_only for job in lane._queue] == [False] and replaced is lane._queue[0]
+
+
+def test_a_missing_or_blank_note_is_refused_in_plain_words(analysed):
+    client, ref = analysed
+    for note in ("", "   \n"):
+        found = client.post(f"/api/runs/default/{ref.id}/verdict", json={"status": "pass", "note": note})
+        assert found.status_code == 422 and found.json() == {"error": "Say why: an override needs a note"}
+    assert client.get(f"/api/runs/default/{ref.id}/verdict").json()["override"] is None
+
+
+def test_an_override_survives_a_tests_only_pass(analysed):
+    client, ref = analysed
+    base = f"/api/runs/default/{ref.id}"
+    client.post(f"{base}/verdict", json={"status": "warn", "note": "By ear"})
+    assert client.post(f"{base}/retest").status_code == 202
+    wait_for_rev(client, ref, 2)
+    found = client.get(f"{base}/verdict").json()
+    assert found["status"] == "warn" and found["set_by_you"] is True and found["computed"]["status"] == "fail"
+    assert json.loads((ref.dir / "export" / "results.json").read_text())["verdict"]["override"]["note"] == "By ear"

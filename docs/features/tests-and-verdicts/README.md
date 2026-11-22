@@ -46,7 +46,7 @@ that needs them is `unrated` ("needs input.rx; nothing was typed for it") and on
 - **Run (computed):** the worst key-up verdict, or a run-scope Python test's, with its source and the key-up it came
   from. A key-up a redo set aside (superseded) casts no vote and is invisible to the run helpers. If the run was aborted
   (`run.json` `verdict.aborted`) the computed verdict reads `aborted: <reason>`.
-- **Run (override):** `POST /api/runs/{project}/{id}/verdict {status, note}` records your own verdict with the time and
+- **Run (override):** `POST /api/runs/{project}/{id}/verdict {status, note}` (the note is required) records your own verdict with the time and
   the device label. It is shown as "set by you" beside the computed one, which is never changed, and it survives every
   later analysis. `DELETE` clears it.
 
@@ -90,10 +90,12 @@ tests again. The run engine asks for one after a typed input once the run has a 
 
 ## Known gaps
 
-- Aborted runs and step-bound votes come with timelines; until a timeline binds steps a free run's key-ups carry none.
+- Restoring a superseded key-up re-analyses in full; a tests-only pass would be enough.
+- Another browser sees your override only after it reloads or re-opens the run.
+- Python test results are not cached across tests-only passes: each pass runs them all again.
 - Typed input forms (`input.*`) are bound by the run engine; a free run has none, so tests that read them are
   `unrated`.
 - Action `checks` do not vote yet.
-- `applies.scope: "run"` is meaningful for Python tests only; on a threshold test it simply stops it voting.
+- `applies.scope: "run"` is meaningful for Python tests only; on a threshold test it stops it voting today (run-level thresholds are accepted ahead of use, as the DM32 example project has them).
 - A key-up's vote links scroll to a card only when that analyser has one on the page (the built-ins and the project's
   own do; `detector` has none).

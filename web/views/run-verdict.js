@@ -36,11 +36,11 @@ function Override({ initial, onSave, onCancel }) {
       </select>
     </label>
     <label class="rv-note-field">Why
-      <textarea rows="2" maxlength="2000" value=${note} placeholder="For example: antenna was unplugged for this run"
+      <textarea rows="2" maxlength="2000" required value=${note} placeholder="For example: antenna was unplugged for this run"
         onInput=${(event) => setNote(event.target.value)}></textarea>
     </label>
     <div class="rv-form-actions">
-      <button type="submit" class="primary" disabled=${working}>Set verdict</button>
+      <button type="submit" class="primary" disabled=${working || !note.trim()}>Set verdict</button>
       <button type="button" onClick=${onCancel}>Cancel</button>
       ${error && html`<span class="field-error" role="alert">${error}</span>`}
     </div>
@@ -100,7 +100,7 @@ export function RunVerdict({ summary, run, tests, onSelect }) {
           <span class="rv-computed">computed: <${VerdictChip} status=${shown.status} /></span>`
         : html`<span class="muted rv-computed">computed</span>`}
     </div>
-    ${override && html`<p class="rv-override">${override.note ? html`“${override.note}”` : html`<span class="muted">No reason given.</span>`}
+    ${override && html`<p class="rv-override">“${override.note}”
       <span class="muted"> ${when(override.at)}${override.device ? ` · ${override.device}` : ""}</span></p>`}
     <p class="rv-reason" data-computed=${shown.status}>
       ${shown.status === "aborted"

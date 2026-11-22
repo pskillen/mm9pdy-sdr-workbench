@@ -59,13 +59,14 @@ def roll_up(votes: list[Vote] | list[dict]) -> dict:
         deciding = [row for row in rows if row.get("status") == "ok" and row.get("verdict") == "unrated"]
         if not deciding:
             reason = "could not judge: every vote was an error" if rows else "no tests apply"
-            return {"verdict": "unrated", "source": None, "reason": reason, "sources": []}
+            return {"verdict": "unrated", "source": None, "reason": reason, "sources": [], "refs": []}
     first = deciding[0]
     return {
         "verdict": first["verdict"],
         "source": first["source"],
         "reason": first.get("reason", ""),
         "sources": [row["source"] for row in deciding],
+        "refs": list(first.get("refs") or []),
     }
 
 

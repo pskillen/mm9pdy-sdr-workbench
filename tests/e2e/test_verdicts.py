@@ -144,3 +144,27 @@ def test_an_override_persists_shows_set_by_you_survives_reanalysis_and_reaches_t
         assert not errors, errors
     finally:
         page.close()
+
+
+def test_an_override_note_is_shown_as_text_and_cannot_be_blank(browser, seeded):
+    server, ref = seeded
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    try:
+        errors = watch_errors(page)
+        results = open_run(page, server, ref)
+        card = results.get_by_label("Run verdict", exact=True)
+        card.get_by_role("button", name="Override…").click()
+        save = card.get_by_role("button", name="Set verdict")
+        expect(save).to_be_disabled()
+        card.get_by_label("Why").fill("   ")
+        expect(save).to_be_disabled()
+        hostile = '<img src=x onerror="window.pwned=1">'
+        card.get_by_label("Why").fill(hostile)
+        save.click()
+        expect(card).to_have_attribute("data-set-by-you", "true")
+        expect(card.locator(".rv-override")).to_contain_text(hostile)
+        assert card.locator(".rv-override img").count() == 0
+        assert page.evaluate("window.pwned === undefined")
+        assert not errors, errors
+    finally:
+        page.close()

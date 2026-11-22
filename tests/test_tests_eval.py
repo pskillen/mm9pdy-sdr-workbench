@@ -130,7 +130,13 @@ def test_roll_up_takes_the_worst_rated_vote_with_its_source():
         Vote("d", "test", verdict="fail", reason="second"),
     ]
     found = roll_up(votes)
-    assert found == {"verdict": "fail", "source": "b", "reason": "seq 14, expected 13", "sources": ["b", "d"]}
+    assert found == {
+        "verdict": "fail",
+        "source": "b",
+        "reason": "seq 14, expected 13",
+        "sources": ["b", "d"],
+        "refs": [6],
+    }
 
 
 def test_unrated_never_counts_as_a_pass_and_never_hides_a_rated_vote():
@@ -140,7 +146,7 @@ def test_unrated_never_counts_as_a_pass_and_never_hides_a_rated_vote():
 
 
 def test_nothing_voted_is_unrated_and_errors_are_not_verdicts():
-    assert roll_up([]) == {"verdict": "unrated", "source": None, "reason": "no tests apply", "sources": []}
+    assert roll_up([]) == {"verdict": "unrated", "source": None, "reason": "no tests apply", "sources": [], "refs": []}
     only_error = roll_up([Vote("a", "test", status="error", reason="boom")])
     assert only_error["verdict"] == "unrated" and "error" in only_error["reason"]
     mixed = roll_up([Vote("a", "test", status="error", reason="boom"), Vote("b", "test", verdict="pass")])
@@ -268,6 +274,7 @@ def test_seq_increments_passes_then_warns_when_the_seq_goes_back_with_no_marker(
         "reason": third["reason"],
         "keyup": 3,
         "sources": ["seq-increments"],
+        "refs": [2],
     }
     assert body["run"]["counts"] == {"pass": 2, "warn": 1, "fail": 0, "unrated": 0}
 
@@ -515,7 +522,18 @@ def test_on_the_uv5r_capture_the_voice_passes_and_the_dead_keyup_fails_with_its_
         "source": "voice-has-audio",
         "reason": dead["reason"],
         "sources": ["voice-has-audio"],
+        "refs": [],
     }
     assert [row["verdict"]["status"] for row in summary["keyups"]] == ["pass", "fail"]
     assert body["run"]["computed"]["status"] == "fail" and body["run"]["computed"]["keyup"] == 2
     assert body["run"]["counts"] == {"pass": 1, "warn": 0, "fail": 1, "unrated": 0}
+
+
+def test_the_worst_votes_refs_reach_the_keyup_and_run_verdicts(tmp_path, analyse):
+    folder, _ = make_data_run(tmp_path)
+    analyse(folder)
+    body = read_tests(folder)
+    assert body["keyups"]["3"]["verdict"]["refs"] == [2]
+    assert body["run"]["computed"]["refs"] == [2]
+    assert roll_up([Vote("a", "test", verdict="pass")])["refs"] == []
+    assert roll_up([])["refs"] == []

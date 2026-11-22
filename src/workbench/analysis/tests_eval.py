@@ -451,5 +451,6 @@ def _run_verdict(keyups: dict, run_votes: list[Vote]) -> dict:
         "reason": best["reason"],
         "keyup": best["keyup"],
         "sources": best["sources"],
+        "refs": best.get("refs", []),
     }
     return {"computed": computed, "votes": [vote.as_dict() for vote in run_votes], "counts": counts}
