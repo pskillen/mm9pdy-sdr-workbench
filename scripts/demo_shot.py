@@ -16,6 +16,7 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 from urllib.parse import parse_qsl, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
+import numpy as np
 from playwright.sync_api import Page, Response, expect, sync_playwright
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -490,6 +491,81 @@ def inspector_fsk_scene(page: Page, server: DemoServer) -> None:
     expect(page.get_by_role("region", name="Decode")).to_contain_text("MM9PDY TEST")
 
 
+# For each canvas of the open eye card that is on screen: whether real data has been drawn on it. Eyes sit on the
+# deep-navy floor, so a drawn one has many distinct colours in its middle third; the histogram and H(f) sit on the
+# card, so a drawn one has marks (non-transparent pixels) beyond its frame.
+EYES_DRAWN_JS = """() => [...document.querySelectorAll(".inspector .eye-panel canvas")].filter((canvas) => canvas.offsetParent !== null).map((canvas) => {
+  const { width, height } = canvas;
+  if (width < 4 || height < 4) return false;
+  const data = canvas.getContext("2d").getImageData(0, 0, width, height).data;
+  const colours = new Set();
+  const eye = !!canvas.closest(".eye-view");
+  const x0 = eye ? Math.floor(width / 3) : 0, x1 = eye ? Math.floor(width * 2 / 3) : width;
+  for (let y = 0; y < height; y++) for (let x = x0; x < x1; x++) {
+    const i = (y * width + x) * 4;
+    if (data[i + 3] > 0) colours.add(data[i] << 16 | data[i + 1] << 8 | data[i + 2]);
+  }
+  return colours.size > (eye ? 40 : 6);
+})"""
+
+
+def wait_for_eyes(page: Page, count: int) -> None:
+    """Wait until the eye card shows `count` canvases and each has been drawn."""
+    page.wait_for_function(
+        f"count => {{ const drawn = ({EYES_DRAWN_JS})(); return drawn.length === count && drawn.every(Boolean); }}",
+        arg=count,
+        timeout=10_000,
+    )
+
+
+def take3_iq(path: Path, *, lossy: bool = False) -> Path:
+    """Write the synthetic D890 take-3 (0.5 s noise, an M17 burst, 0.5 s noise, one second of preamble, noise) as a
+    u8 IQ file at `path` and return it. The demo recorder loops it, so record a little over one pass (4.8 s)."""
+    from workbench.sdk import synthetic
+
+    tables = np.load(_ROOT / "tests" / "fixtures" / "m17" / "lab-burst.npz")
+    iq = synthetic.m17_lab_capture(
+        tables["burst"] / 16384, tables["preamble"] / 16384, path="lossy" if lossy else "ideal"
+    )
+    iq.tofile(path)
+    return path
+
+
+def open_eye_keyup(page: Page, server: DemoServer, index: int, *, seconds: float = 4.8, canvases: int) -> None:
+    """Record, show the results, open row `index` and wait for the eye card with `canvases` drawn canvases."""
+    results = record_and_show(page, server, seconds)
+    rows = results.locator("tbody tr")
+    expect(rows.first).to_be_visible(timeout=10_000)
+    inspect_keyup(page, results, rows.nth(index))
+    card = page.get_by_role("region", name="Eye diagram")
+    card.scroll_into_view_if_needed()
+    expect(card).to_be_visible(timeout=10_000)
+    wait_for_eyes(page, canvases)
+    dismiss_toast(page)
+    card.evaluate("element => element.scrollIntoView({ block: 'start' })")
+    page.evaluate("document.fonts.ready.then(() => true)")
+    page.wait_for_timeout(300)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def eye_take3_scene(page: Page, server: DemoServer) -> None:
+    """The synthetic take-3: key-up 1 is the ideal M17 burst. Three open eyes, ±2402 / ±803, MM9PDY → @ALL."""
+    open_eye_keyup(page, server, 0, canvases=5 if page.viewport_size["width"] > 700 else 3)
+    expect(page.get_by_role("region", name="Eye diagram")).to_contain_text("MM9PDY → @ALL")
+
+
+def eye_preamble_scene(page: Page, server: DemoServer) -> None:
+    """The same capture, key-up 2: the preamble alone, with the T5 reading rule."""
+    open_eye_keyup(page, server, 1, canvases=1)
+    expect(page.get_by_role("region", name="Eye diagram")).to_contain_text("RMS or Matched")
+
+
+def eye_real_scene(page: Page, server: DemoServer) -> None:
+    """The real M17 ECHO burst (an M17 radio): the raw eye opens wider than the matched one, and the card says so."""
+    open_eye_keyup(page, server, 0, canvases=5 if page.viewport_size["width"] > 700 else 3)
+    expect(page.get_by_role("region", name="Eye diagram")).to_contain_text("shape its symbols")
+
+
 def project_chip_scene(page: Page, server: DemoServer) -> None:
     """Three projects are registered (two good, one that does not load). Pick the UV-5R one and leave the switcher
     open: the header chip with its firmware pin, the list, and the Run form on the project's frequency."""
@@ -572,14 +648,28 @@ PROJECT_SCENES = {
     "project-view": project_view_scene,
     "project-mismatch": project_mismatch_scene,
 }  # on the demo source with the example projects registered
+EYE_SCENES = {
+    "eye-take3": eye_take3_scene,
+    "eye-preamble": eye_preamble_scene,
+    "eye-real": eye_real_scene,
+}  # each on its own capture: the synthetic take-3, or the real M17 ECHO burst
 DEMO_SCENES = {
     "decoded": decoded_scene,
     "inspector-fsk": inspector_fsk_scene,
 }  # run on the built-in demo source, not the fixture capture
 _FIXTURE_IQ = _ROOT / "tests" / "fixtures" / "iq" / "uv5r-131941.u8"
+_ECHO_IQ = _ROOT / "tests" / "fixtures" / "iq" / "m17-155000.u8"
 _EXAMPLE_PROJECTS = tuple(
     _ROOT / "tests" / "fixtures" / "projects" / name for name in ("uv5r-mini-messaging", "dm32-m17-rx", "broken")
 )
+
+
+def _scene_iq(scene: str, scratch: Path) -> Path | None:
+    if scene in FIXTURE_SCENES:
+        return _FIXTURE_IQ
+    if scene == "eye-real":
+        return _ECHO_IQ
+    return take3_iq(scratch / "take3.u8") if scene in EYE_SCENES else None
 
 
 def _scene_projects(scene: str, scratch: Path) -> tuple[Path, ...]:
@@ -602,7 +692,9 @@ _LAYOUTS = (
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("scene", choices=[*SCENES, *LIVE_SCENES, *FIXTURE_SCENES, *DEMO_SCENES, *PROJECT_SCENES])
+    parser.add_argument(
+        "scene", choices=[*SCENES, *LIVE_SCENES, *FIXTURE_SCENES, *EYE_SCENES, *DEMO_SCENES, *PROJECT_SCENES]
+    )
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
 
@@ -612,7 +704,7 @@ def main() -> None:
         TemporaryDirectory(prefix="sdr-workbench-projects-") as scratch,
         start_server(
             demo_fail="busy" if busy else None,
-            demo_iq=_FIXTURE_IQ if args.scene in FIXTURE_SCENES else None,
+            demo_iq=_scene_iq(args.scene, Path(scratch)),
             projects=_scene_projects(args.scene, Path(scratch)),
         ) as server,
         sync_playwright() as playwright,
@@ -645,8 +737,8 @@ def main() -> None:
                                 break
                         else:
                             raise RuntimeError(f"{name}: the burst ended before the screenshot, three times")
-                    elif args.scene in FIXTURE_SCENES or args.scene in DEMO_SCENES or args.scene in PROJECT_SCENES:
-                        {**FIXTURE_SCENES, **DEMO_SCENES, **PROJECT_SCENES}[args.scene](page, server)
+                    elif args.scene in {**FIXTURE_SCENES, **EYE_SCENES, **DEMO_SCENES, **PROJECT_SCENES}:
+                        {**FIXTURE_SCENES, **EYE_SCENES, **DEMO_SCENES, **PROJECT_SCENES}[args.scene](page, server)
                         page.screenshot(path=args.out / name)
                     else:
                         SCENES[args.scene](page)

@@ -780,6 +780,48 @@ dialog form { margin: 0; }
 }
 .decode-notes { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 12px; }
 
+/* Eye card (fsk4): three density eyes, the figures, the symbol histogram, H(f) and the M17 decode. */
+.eye-panel { display: grid; gap: 8px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-alt); min-width: 0; }
+.eye-panel > * { margin: 0; min-width: 0; }
+.eye-panel { scroll-margin-top: 8px; }
+.eye-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font: 750 13px var(--mono); }
+.eye-mode { color: var(--muted); font-weight: 500; }
+.badge-builtin { font-size: 9.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.eye-headline { font: 700 14px var(--mono); }
+.eye-views { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.eye-view { margin: 0; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); min-width: 0; }
+.eye-view.is-matched { border-color: var(--accent); }
+.eye-view canvas, .eye-plot canvas { display: block; width: 100%; border-radius: 4px; }
+.eye-view canvas { aspect-ratio: 8 / 7; background: var(--wf-floor); }
+.eye-plot canvas { aspect-ratio: 4 / 3; }
+.eye-title { font: 650 11px var(--mono); color: var(--muted); padding: 0 0 3px; }
+.eye-caption { padding-top: 3px; font: 11px var(--mono); color: var(--muted); }
+.eye-switch { display: none; }
+.eye-figures { width: 100%; border-spacing: 0; font: 12px var(--mono); }
+.eye-figures th, .eye-figures td { padding: 3px 6px; border-top: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.eye-figures th:first-child { text-align: left; font-weight: 500; color: var(--muted); }
+.eye-figures thead th { color: var(--muted); font-weight: 600; border-top: 0; }
+.eye-figures .is-matched { font-weight: 750; color: var(--ink); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.eye-figures .unit { font-size: 10px; }
+.eye-vs { font: 12px var(--mono); }
+.eye-help, .eye-response, .eye-carrier, .eye-notes { color: var(--muted); font-size: 12px; }
+.eye-carrier, .eye-response { font-family: var(--mono); font-size: 11.5px; }
+.eye-plots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.eye-plot { margin: 0; min-width: 0; }
+.eye-plot .eye-title { display: block; }
+.eye-m17 { display: grid; gap: 2px; padding-top: 6px; border-top: 1px solid var(--line); font: 12px var(--mono); }
+.eye-m17 p { margin: 0; }
+.eye-m17-head { font-weight: 700; }
+.eye-ber { color: var(--muted); }
+.eye-notes { margin: 0; padding-left: 18px; }
+.eye-notes code { font: 11.5px var(--mono); overflow-wrap: anywhere; }
+.eye-preamble-figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.eye-preamble-figures div { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.eye-preamble-figures .is-matched { border-color: var(--accent); }
+.eye-preamble-figures dt { color: var(--muted); font: 10.5px var(--mono); }
+.eye-preamble-figures dd { margin: 0; font: 700 15px var(--mono); }
+.eye-rule { margin: 8px 0 0; padding: 7px 9px; border-left: 3px solid var(--accent); background: var(--panel); font-size: 12.5px; }
+
 @media (max-width: 700px) {
   .results-scroll { max-height: none; }
   .overview { height: 56px; }
@@ -821,6 +863,17 @@ dialog form { margin: 0; }
   }
   .inspector { padding-bottom: 64px; }
   .player-hint { display: none; }
+  .eye-panel { padding: 8px; scroll-margin-top: 112px; }
+  .eye-switch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .eye-switch button { min-height: 44px; font: 650 13px var(--mono); }
+  .eye-switch button.is-on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+  .eye-views { grid-template-columns: minmax(0, 1fr); }
+  .eye-view[data-active="false"] { display: none; }
+  .eye-figures { font-size: 12px; }
+  .eye-plots { grid-template-columns: minmax(0, 1fr); }
+  .eye-preamble-figures { gap: 4px; }
+  .eye-preamble-figures div { padding: 5px 5px; }
+  .eye-preamble-figures dd { font-size: 12.5px; }
 }
 
 /* Runs library. */

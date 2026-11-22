@@ -5,11 +5,11 @@ const PALETTE_STOPS = [0, 0.22, 0.48, 0.78, 1];
 const PALETTE_TOKENS = ["--wf-floor", "--wf-noise", "--wf-signal", "--wf-hot", "--wf-peak"];
 const CLIP_FULL = 0.2;
 
-function token(style, name) {
+export function token(style, name) {
   return style.getPropertyValue(name).trim();
 }
 
-function buildPalette(style) {
+export function buildPalette(style) {
   const ramp = document.createElement("canvas");
   ramp.width = 256;
   ramp.height = 1;

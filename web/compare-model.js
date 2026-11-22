@@ -1,5 +1,6 @@
 // The pure parts of Compare: the address of a comparison, the shared scales and the numbers table. No DOM, so Node
 // can test them.
+import { eyeMetrics } from "./eye-model.js";
 
 const SLUG = /^[a-z0-9][a-z0-9_-]*$/;
 
@@ -39,11 +40,13 @@ function measure(row, key) {
 }
 
 export function metricRows(rowA, rowB) {
-  return METRICS.map(({ key, label, unit, digits }) => {
+  const rows = METRICS.map(({ key, label, unit, digits }) => {
     const a = measure(rowA, key);
     const b = measure(rowB, key);
     return { key, label, unit, digits, a, b, delta: a == null || b == null ? null : b - a };
   });
+  // The eye figures, only when either side has an fsk4 result: a voice pair keeps exactly the rows above.
+  return rowA?.eye || rowB?.eye ? [...rows, ...eyeMetrics(rowA?.eye, rowB?.eye)] : rows;
 }
 
 // 1.234 -> "1.2", -3 -> "−3" (a real minus sign), null -> "—".

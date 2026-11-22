@@ -6,6 +6,7 @@ import { attachGestures, createAxis } from "../plots/axis.js";
 import { axisLane, clipLane, spectrogramLane, traceLane, traceScale } from "../plots/lanes.js";
 import { clipUrl, loadCapture, loadKeyup } from "../results-cache.js";
 import { DecodePanel } from "./decode-panel.js";
+import { EyePanel } from "./eye-panel.js";
 import { captureTime } from "./keyup-strip.js";
 
 const html = htm.bind(h);
@@ -212,6 +213,7 @@ export function Inspector({ revision, n, run, onBack, onStep }) {
         <div class="playhead-layer" aria-hidden="true"><div class="playhead" ref=${playhead} hidden></div></div>
       </div>
       <${DecodePanel} result=${results.fsk2} />
+      ${results.fsk4 && html`<${EyePanel} result=${results.fsk4} />`}
     `}
   </div>`;
 }
