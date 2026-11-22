@@ -181,3 +181,26 @@ def test_phone_shows_cards_with_the_same_actions(browser, fixture_server):
         assert not errors, errors
     finally:
         page.close()
+
+
+def test_clear_all_says_it_clears_every_run_even_with_a_search_showing(browser, fixture_server):
+    fixture_server.record_run(3, "One")
+    fixture_server.record_run(3, "Two")
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    try:
+        errors = watch_errors(page)
+        open_shell(page, fixture_server)
+        runs = open_runs(page)
+        runs.get_by_label("Search runs").fill("One")
+        expect(runs.locator("tr[data-run]")).to_have_count(1)
+        runs.get_by_role("button", name="Clear all…").click()
+        dialog = page.get_by_role("dialog")
+        expect(dialog).to_contain_text("2 in all")
+        expect(dialog).not_to_contain_text("listed")
+        dialog.get_by_label("Type delete all to confirm").fill("delete all")
+        dialog.get_by_role("button", name="Delete everything").click()
+        expect(runs.get_by_text("No run matches that search.")).to_be_visible()
+        assert fixture_server.runs() == []  # what the dialog said is what happened
+        assert not errors, errors
+    finally:
+        page.close()

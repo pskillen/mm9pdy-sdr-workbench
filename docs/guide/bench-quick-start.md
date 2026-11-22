@@ -11,6 +11,16 @@ RTL-SDR dongle. Every step names what you should see. The workbench only listens
 - A computer on your local network. A phone on the same Wi-Fi is optional but handy: it lets you watch the band
   while the radio is in your hand.
 
+## Before the first recording
+
+- Plug the dongle in directly (a short USB extension is fine) and check no other program has it open: close SDR
+  software, `rtl_tcp` and `rtl_sdr`. If the Run card says **Dongle busy**, close them and unplug and re-plug the dongle.
+- On Linux the kernel's DVB driver can grab the dongle before the workbench does. If the dongle is never found,
+  blacklist `dvb_usb_rtl28xxu` (see the `rtl-sdr` package notes) and re-plug it. If you get a permission error, add a
+  udev rule for the dongle (the `rtl-sdr` package ships one) or run from a login that may use USB devices.
+- Settings live in `~/.config/sdr-workbench/config.json` (the data folder is `~/.local/share/sdr-workbench`).
+  Use `--config` and `--data` to point somewhere else.
+
 ## 1. Set up
 
 ```bash
@@ -66,7 +76,9 @@ time axis, and **Play** for the audio. Scroll to zoom, drag to pan, double-click
 
 ## 5. Compare two key-ups
 
-1. Open the first key-up in the Inspector and choose **Compare with...**. It becomes **A**.
+1. Open the first key-up in the Inspector and choose **Compare with...**. It becomes **A**. On a phone: **Results**
+   tab, tap a key-up, then **Compare...** in the header (the word "with" is hidden to save room); A sits above B, and
+   the Compare view has no bottom tab yet.
 2. In **B**, choose a run and a key-up. The run can be the same one or any other in the library.
 3. Both sides now use the same time span, the same dB range and the same deviation range, and the **Numbers** table
    shows A, B and **B - A**. Scrolling or dragging on one side moves the other.
@@ -95,6 +107,17 @@ same run or two runs. Expect the second to be marked **silent**, its deviation t
 **dead carrier** band, and the Compare table to show a large negative **RMS deviation** difference with similar
 level and SNR. Export `keyups.csv` and check the same two rows there.
 
+## More bench checks
+
+- **Gapless.** Record for 10 minutes or more with the computer otherwise busy and read **Gapless** in the band. If it
+  lists missing samples, note how much and when; key-ups next to a gap are marked **after gap** / **near gap**.
+- **Clipping.** Raise the gain by hand until **CLIP** shows in the band, then check that the key-up in Results says
+  `clipped` with a percentage and the Inspector's Clip lane shows bars. Lower the gain and the flag goes away.
+- **Dongle access.** Unplug the dongle and press **Start**: expect a plain not-found or **Dongle busy** message, not a
+  crash. Plug it back in and use **Try again**.
+- **Phone.** Watch **ON AIR** appear while you key the radio and press a numbered marker on the phone; the marker shows
+  on the key-up list.
+
 ## If something looks wrong
 
 | You see | Try |
@@ -104,4 +127,4 @@ level and SNR. Export `keyups.csv` and check the same two rows there.
 | **after gap** / the band lists missing samples | The computer or the dongle dropped samples; close other heavy programs |
 | Results do not change after Re-analyse | Press **Show** on the toast: the screen only changes when you ask |
 | "These results were replaced by a newer analysis" | The server keeps the two newest analyses of a run; press **Show** |
-| Recording refuses to start: disk cap | Delete old runs in **Runs**, or raise `disk_cap_bytes` in the config |
+| Recording refuses to start: disk cap | Delete old runs in **Runs**, or raise `disk_cap_bytes` in `~/.config/sdr-workbench/config.json` |

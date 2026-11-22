@@ -9,7 +9,7 @@ The **Compare** tab on the desktop; on a phone A sits over B and the view is rea
 - From the Inspector, **Compare with...** puts the open key-up in **A** and opens Compare. Then pick **B**: a run,
   then one of its key-ups. A run's picker uses its current revision.
 - In Compare itself each side has a run list and a key-up list; changing either rewrites the address.
-- **Swap A and B** exchanges them. Only runs that have been analysed are offered.
+- **Swap A ↔ B** exchanges them. Only runs that have been analysed are offered.
 
 The address is the state: `#/compare?a=<project>/<id>/<rev>/<n>&b=<project>/<id>/<rev>/<n>`. Opening it shows the
 same comparison, and a side that is left out is simply empty. The revision is part of it because results are
@@ -37,7 +37,10 @@ offset from the start of its domain. **Reset zoom** appears in the bar while eit
 ## Numbers
 
 Level, SNR, offset, peak deviation, RMS deviation, length and clipped share, as A, B and **B - A** (signed, with a
-real minus sign; a difference that rounds to zero shows no sign). A value either side lacks gives `-` and no
+real minus sign; a difference that rounds to zero shows no sign). The table sits between the bar and the two
+panes so every row is on screen at once. B minus A of Level means little across runs recorded with different gain or
+sample rate; the screen does not show either, so check the runs' `run.json` (`dongle`) before reading a level difference.
+ A value either side lacks gives `—` and no
 difference. The **Decode** row shows each side's decode summary and **Dead carrier** says whether the key-up was
 marked silent. The table reads the revision summaries, not the lanes.
 

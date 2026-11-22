@@ -246,10 +246,10 @@ export function Compare({ query }) {
         </span>
       </div>
     </section>
+    <${Numbers} a=${a} b=${b} />
     <div class="compare-grid">
       <${Pane} side="A" label=${label(refA)} target=${refA} runs=${runs} data=${a} axis=${axes.a} scales=${scales} onChange=${(next) => go(next, refB)} />
       <${Pane} side="B" label=${label(refB)} target=${refB} runs=${runs} data=${b} axis=${axes.b} scales=${scales} onChange=${(next) => go(refA, next)} />
     </div>
-    <${Numbers} a=${a} b=${b} />
   </div>`;
 }

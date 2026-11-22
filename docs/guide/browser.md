@@ -70,6 +70,12 @@ The inspector stays as it is when a newer revision arrives: you get the **Result
 that is playing keeps playing. **Show** swaps to the new revision and keeps the same transmission open.
 See [results review](../features/results-review/README.md) for the details.
 
+The **Decode** column reads a data burst: "FSK 1200 · CRC ok · seq 3" when a frame decoded, "no sync" when
+no frame was found (voice always reads "no sync"). The **inferred** badge means the frame format has not been
+confirmed against a real capture yet, so treat a decode as a strong hint. The **Export** menu downloads
+`results.json`, `keyups.csv`, `power_snr.csv` or the IQ capture; the same results are written to the run's `export/`
+folder for scripts and agents to read (see [reading results without a browser](agents-reading-results.md)).
+
 ## Find a past run
 
 **Runs** lists every run, newest first, with a gauge of the disk used against the cap. Type in the search box to
@@ -88,12 +94,6 @@ the **Numbers** table shows A, B and **B - A**. Scroll or drag on one side and t
 exchanges the sides, and the address of the page reopens the same comparison. On a phone A sits above B.
 See [compare](../features/results-review/compare.md), and the [bench quick start](bench-quick-start.md) for a walk
 through from set-up to export.
-
-The **Decode** column reads a data burst: "FSK 1200 · CRC ok · seq 3" when a frame decoded, "no sync" when
-no frame was found (voice always reads "no sync"). The **inferred** badge means the frame format has not been
-confirmed against a real capture yet, so treat a decode as a strong hint. The **Export** menu downloads
-`results.json`, `keyups.csv`, `power_snr.csv` or the IQ capture; the same results are written to the run's `export/`
-folder for scripts and agents to read (see [reading results without a browser](agents-reading-results.md)).
 
 ## Pair a phone
 

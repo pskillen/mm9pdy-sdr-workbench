@@ -50,6 +50,7 @@ export function metricRows(rowA, rowB) {
 export function plain(value, digits) {
   if (value == null) return "—";
   const text = value.toFixed(digits);
+  if (Number(text) === 0) return text.replace("-", "");
   return text.startsWith("-") ? `−${text.slice(1)}` : text;
 }
 

@@ -119,3 +119,11 @@ console.log(JSON.stringify({
     assert result["calls"] == 3  # zoom, pan and reset each moved A exactly once: no ping-pong
     assert result["unlinked"][1] == {"t0": 100, "t1": 104}  # unlinked: B stays where it was
     assert result["widest"] == {"lo": -7, "hi": 5}
+
+
+def test_a_value_that_rounds_to_zero_never_prints_a_minus_sign():
+    result = run_module("""
+const { plain } = model;
+console.log(JSON.stringify([plain(-0.04, 1), plain(-0.4, 0), plain(-0.6, 0), plain(0, 1)]));
+""")
+    assert result == ["0.0", "0", "−1", "0.0"]

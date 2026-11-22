@@ -754,6 +754,13 @@ dialog form { margin: 0; }
   .overview .overview-span { min-width: 16px; }
   .inspector-body { padding: 8px 8px calc(12px + env(safe-area-inset-bottom)); }
   .inspector-head h3 { font-size: 20px; }
+  /* One row: the time text gives way (shortens) before the buttons wrap. */
+  .inspector-head { flex-wrap: nowrap; gap: 4px; }
+  .inspector-head > * { flex: none; }
+  .inspector-head .inspector-when { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+  .inspector-head .back, .inspector-head .button-link { padding-inline: 8px; }
+  .inspector-step { margin-left: 0; }
+  .inspector-step button { min-width: 38px; padding-inline: 6px; }
   .inspector-head .back, .inspector-step button, .player button { min-height: 44px; }
   .tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
   .tile { padding: 4px 4px; }

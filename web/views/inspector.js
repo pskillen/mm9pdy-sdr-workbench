@@ -12,7 +12,7 @@ const html = htm.bind(h);
 const MARGIN_S = 0.2;
 const CLIP_WARNING = 0.01;
 // The server keeps the two newest revisions; an older one on screen can lose its files.
-export const REPLACED ="These results were replaced by a newer analysis. Press Show on the \"Results updated\" notice to see them.";
+export const REPLACED = "These results were replaced by a newer analysis. Press Show on the \"Results updated\" notice to see them.";
 const SKIPS_INPUT = new Set(["INPUT", "TEXTAREA", "SELECT", "BUTTON", "SUMMARY", "A"]);
 
 function number(value, digits = 1) {

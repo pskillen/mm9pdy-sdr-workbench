@@ -223,3 +223,16 @@ def test_a_run_being_analysed_cannot_be_deleted(client, monkeypatch):
     assert "analysed" in response.json()["error"]
     assert client.post("/api/runs/clear", json={"confirm": "delete all"}).status_code == 409
     assert ref.dir.is_dir()
+
+
+def test_a_run_queued_on_the_real_lane_is_refused_until_the_analysis_ends(client):
+    ref = add_run(client, payload=240_000 * 2 * 2)
+    lane = client.app.state.wb.analysis
+    lane.request(ref)
+    assert lane.is_busy(ref)
+    refused = client.request("DELETE", f"/api/runs/default/{ref.id}", json={"confirm": True})
+    assert refused.status_code == 409 and "analysed" in refused.json()["error"]
+    deadline = time.monotonic() + 60
+    while lane.is_busy(ref) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert client.request("DELETE", f"/api/runs/default/{ref.id}", json={"confirm": True}).status_code == 204

@@ -3,7 +3,7 @@ import { h } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { formatBytes, formatFrequency, formatLength, gaugeShares } from "../format.js";
 import { fetchDisk, fetchRuns, send } from "../library.js";
-import { analysisJob, libraryNotice, resultsNotice, serverState } from "../state.js";
+import { analysisJob, conn, libraryNotice, resultsNotice, serverState } from "../state.js";
 import { ReviewPanels } from "./results.js";
 
 const html = htm.bind(h);
@@ -98,6 +98,12 @@ function LabelEdit({ row, onSave }) {
 // Notes and the files of a run, in a row that opens under it.
 function Details({ row, onSave }) {
   const [notes, setNotes] = useState(row.notes);
+  const saved0 = useRef(row.notes);
+  // A remote edit replaces the field only while it is clean, so Save never overwrites it unseen.
+  if (saved0.current !== row.notes) {
+    if (notes === saved0.current) setNotes(row.notes);
+    saved0.current = row.notes;
+  }
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const base = `/api/runs/${runKey(row)}/export`;
@@ -208,7 +214,7 @@ function ClearDialog({ open, scope, count, onClose, onDone }) {
   return html`<${Confirm} open=${open} onClose=${onClose} titleText="Clear all runs?"
     actions=${html`<button type="button" onClick=${onClose}>Cancel</button>
       <button type="button" class="danger" disabled=${working || phrase.trim() !== CLEAR_PHRASE} onClick=${go}>Delete everything</button>`}>
-    <p>This deletes ${scope ? `every run of the ${scope} project` : "every run"} (${count} listed): captures, analyses and exports. It cannot be undone.</p>
+    <p>This deletes ${scope ? `every run of the ${scope} project` : "every run"} (${count} in all, whatever the search shows): captures, analyses and exports. It cannot be undone.</p>
     <label class="clear-phrase">Type <strong>${CLEAR_PHRASE}</strong> to confirm
       <input type="text" value=${phrase} autocomplete="off" onInput=${(event) => setPhrase(event.target.value)} />
     </label>
@@ -252,6 +258,7 @@ function Library({ phone }) {
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
   const [rows, setRows] = useState(null);
+  const [total, setTotal] = useState(0);
   const [disk, setDisk] = useState(null);
   const [failed, setFailed] = useState(false);
   const [expanded, setExpanded] = useState(null);
@@ -260,7 +267,7 @@ function Library({ phone }) {
   const [problem, setProblem] = useState("");
   const recording = serverState.value.recording?.value;
   // The list refreshes when a run starts or stops, when another browser changes the library, and when an analysis ends.
-  const refresh = `${recording?.state}/${recording?.run?.id}/${libraryNotice.value?.seq}/${resultsNotice.value?.seq}`;
+  const refresh = `${recording?.state}/${recording?.run?.id}/${libraryNotice.value?.seq}/${resultsNotice.value?.seq}/${conn.value}`;
 
   useEffect(() => {
     const timer = setTimeout(() => setQ(search.trim()), 250);
@@ -273,6 +280,7 @@ function Library({ phone }) {
       (found) => { setRows(found); setFailed(false); },
       () => { if (!request.signal.aborted) setFailed(true); },
     );
+    fetchRuns({ project: scope === "this" ? projectId : null, signal: request.signal }).then((all) => setTotal(all.length), () => {});
     fetchDisk(request.signal).then(setDisk, () => {});
     return () => request.abort();
   }, [scope, q, refresh, projectId]);
@@ -322,7 +330,7 @@ function Library({ phone }) {
       ${rows?.length > 0 && phone && html`<div class="run-cards">${rows.map((row) => html`<${RunRow} key=${runKey(row)} ...${common(row)} />`)}</div>`}
     </div>
     <${DeleteDialog} row=${deleting} onClose=${() => setDeleting(null)} onDone=${removed} />
-    <${ClearDialog} open=${clearing} scope=${scope === "this" ? projectId : null} count=${rows?.length ?? 0}
+    <${ClearDialog} open=${clearing} scope=${scope === "this" ? projectId : null} count=${total}
       onClose=${() => setClearing(false)} onDone=${() => setRows([])} />
   </section>`;
 }
@@ -332,7 +340,7 @@ function Viewer({ run, phone }) {
   const [project, id] = run.split("/");
   const [row, setRow] = useState(undefined);
   const [wanted, setWanted] = useState(null);
-  const refresh = `${libraryNotice.value?.seq}/${resultsNotice.value?.seq}`;
+  const refresh = `${libraryNotice.value?.seq}/${resultsNotice.value?.seq}/${conn.value}`;
 
   useEffect(() => {
     const request = new AbortController();
