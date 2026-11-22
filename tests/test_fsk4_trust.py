@@ -188,3 +188,29 @@ def test_real_d890_closed_eye_burst_is_flagged_and_h_of_f_is_not_a_measurement(t
     assert v["decisions_reliable"] is False
     assert not [key for key in v if key.startswith("h_")]
     assert _series(result, "response")["unreliable"] is True
+
+
+@pytest.mark.parametrize(("name", "low"), [("m17-154528-short", 6.0), ("m17-155000-short", 6.0)])
+def test_real_open_eye_captures_stay_reliable(tmp_path, name, low):
+    """The false-alarm side on real data: the clipped overloaded capture (about 7.2 dB) and the clean one (about 8.8)
+    both keep their H(f) and levels."""
+    result = measure(tmp_path, _fixture(tmp_path, name))
+    v = result["values"]
+    assert v["mode"] == "4fsk" and v["decisions_reliable"] is True and v["decisions_reason"] is None
+    assert v["eye_snr_db"] >= low
+    assert "h_db_300hz" in v and not _series(result, "response").get("unreliable")
+
+
+def test_a_closed_eye_leaves_out_the_percentages_off_nominal(tmp_path):
+    closed = measure(tmp_path, capture(**CLOSED), protocol="m17")
+    v = closed["values"]
+    assert v["decisions_reliable"] is False and v["nominal_outer_hz"] == 2400.0
+    assert "outer_vs_nominal_pct" not in v and "inner_vs_nominal_pct" not in v
+    ok = measure(tmp_path, lab_capture("ideal"), protocol="m17")["values"]
+    assert "outer_vs_nominal_pct" in ok and "inner_vs_nominal_pct" in ok
+
+
+def test_the_threshold_text_never_rounds_up_to_the_limit_and_zero_error_is_reliable():
+    ok, reason = fsk4.reliability(5.96)
+    assert ok is False and "5.9 dB" in reason and "6.0 dB" not in reason
+    assert fsk4.reliability(float("inf")) == (True, None)

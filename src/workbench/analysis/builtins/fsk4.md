@@ -29,10 +29,12 @@ peak: a 3.4 kHz raw peak on a preamble is correct, not 40 % over.
 Always: `mode` (`4fsk` or `preamble`), `symbol_rate_hz`, `symbol_line` (the clock line's prominence), `carrier_offset_hz`,
 `inner_share` (the share of symbols near zero), `symbols`, `analysed_s`, `outer_hz`.
 
-4fsk mode (from the matched view, in hertz): `decisions_reliable` (true, or false on a closed eye: the eye SNR is under 6 dB) and `decisions_reason` (null, or the plain reason; it is also one of the notes). When false, `outer_hz`, `inner_hz`, `ratio` and the fitted levels in the table are still given but are **not measurements**, and the `h_*` values are left out. `outer_hz`, `inner_hz`, `ratio` (inner over outer, 0.333 on an ideal M17
+4fsk mode (from the matched view, in hertz): `outer_hz`, `inner_hz`, `ratio` (inner over outer, 0.333 on an ideal M17
 signal), `eye_snr_db` (the closest level gap over twice the RMS error), `eye_open` (the worst of the three gaps: 1 is
 fully open, 0 or below is closed), and for the other views `eye_open_raw` and `eye_open_rrc02`. When the raw eye is
 open wider than the matched one, the transmitter shapes for a plain discriminator. The `table` holds all three views.
+
+Reliability (4fsk mode): `decisions_reliable` (true, or false on a closed eye: the eye SNR is under 6 dB) and `decisions_reason` (null, or the plain reason; it is also one of the notes). When false, `outer_hz`, `inner_hz`, `ratio` and the fitted levels in the table are still given but are **not measurements**, and the `h_*` values are left out. When false, `outer_vs_nominal_pct` and `inner_vs_nominal_pct` are left out too. A revision made by fsk4 1.0.0 has no flag: that means unknown, not reliable; Re-analyse to get it.
 
 Preamble mode (`protocol` is none under `auto`, because a preamble has no frame to decode: set the project's `protocol` to compare it with a nominal): `preamble_raw_peak_hz` (99.5th percentile of the raw magnitude), `preamble_raw_rms_hz`,
 `preamble_matched_hz`; `outer_hz` repeats the matched figure. No eyes, no ratio and no H(f).

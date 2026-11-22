@@ -1,0 +1,8 @@
+{
+  "source": "20261118-154528/iq.u8",
+  "trim_start_s": 2.2,
+  "trim_end_s": 3.9,
+  "sample_rate": 240000,
+  "offset_hz": 50000,
+  "frequency_hz": 434000000.0
+}

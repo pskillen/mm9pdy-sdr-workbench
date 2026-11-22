@@ -126,7 +126,9 @@ export function eyeLabel(result, name) {
   const row = viewRow(result, name);
   const title = name === "raw" ? "Raw eye" : name === "rrc0.5" ? "Matched eye, RRC alpha 0.5" : "RRC alpha 0.2 eye";
   if (!row) return `${title}: no figures`;
-  return `${title}: open ${num(row.eye_open) ? row.eye_open.toFixed(2) : "unknown"}, levels ±${fixed(row.outer_hz)} and ±${fixed(row.inner_hz)} Hz`;
+  const open = num(row.eye_open) ? row.eye_open.toFixed(2) : "unknown";
+  if (unreliable(result.values)) return `${title}: open ${open}, levels not trusted (closed eye)`;
+  return `${title}: open ${open}, levels ±${fixed(row.outer_hz)} and ±${fixed(row.inner_hz)} Hz`;
 }
 
 // The T5 reading rule, word for word.
@@ -198,9 +200,9 @@ export function caveat(result) {
 // Compare's rows for two summary rows' `eye` (either may be null). Rows appear only for a mode either side has; a
 // side without the value reads "—" and gives no difference.
 const EYE_ROWS = [
-  { key: "eye_outer_hz", from: "outer_hz", mode: "4fsk", label: "Outer (matched)", unit: "Hz", digits: 0 },
-  { key: "eye_inner_hz", from: "inner_hz", mode: "4fsk", label: "Inner (matched)", unit: "Hz", digits: 0 },
-  { key: "eye_ratio", from: "ratio", mode: "4fsk", label: "Ratio", unit: "", digits: 3 },
+  { key: "eye_outer_hz", from: "outer_hz", mode: "4fsk", levels: true, label: "Outer (matched)", unit: "Hz", digits: 0 },
+  { key: "eye_inner_hz", from: "inner_hz", mode: "4fsk", levels: true, label: "Inner (matched)", unit: "Hz", digits: 0 },
+  { key: "eye_ratio", from: "ratio", mode: "4fsk", levels: true, label: "Ratio", unit: "", digits: 3 },
   { key: "eye_open", from: "eye_open", mode: "4fsk", label: "Eye opening", unit: "", digits: 2 },
   { key: "eye_snr_db", from: "eye_snr_db", mode: "4fsk", label: "Eye SNR", unit: "dB", digits: 1 },
   { key: "ber_est", from: "ber_est", scale: 100, mode: "4fsk", label: "BER est.", unit: "%", digits: 2 },
@@ -216,6 +218,7 @@ export function eyeMetrics(eyeA, eyeB) {
   return EYE_ROWS.filter((row) => eyeA?.mode === row.mode || eyeB?.mode === row.mode).map((row) => {
     const a = pick(eyeA, row);
     const b = pick(eyeB, row);
-    return { key: row.key, label: row.label, unit: row.unit, digits: row.digits, a, b, delta: a == null || b == null ? null : b - a };
+    const doubtful = row.levels && (eyeA?.decisions_reliable === false || eyeB?.decisions_reliable === false);
+    return { key: row.key, label: doubtful ? `${row.label} (unreliable)` : row.label, unit: row.unit, digits: row.digits, a, b, delta: a == null || b == null ? null : b - a };
   });
 }

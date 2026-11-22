@@ -269,3 +269,23 @@ console.log(JSON.stringify({
     assert result["response"].startswith("H(f) is not a measurement here")
     assert result["notes"] == ["BER covers 49 of 51 frames; the true rate is higher."]  # the reason is shown once
     assert result["list"].endswith("· closed eye, unreliable") and "unreliable" not in result["ok"]
+
+
+def test_a_closed_eye_canvas_label_and_compare_rows_say_unreliable():
+    result = run_module("""
+const v = { ...SAMPLE.values, decisions_reliable: false };
+const closed = { ...SAMPLE, values: v };
+const ideal = { mode: "4fsk", outer_hz: 2401.9, inner_hz: 802.6, ratio: 0.334, eye_open: 0.978, eye_snr_db: 40.2, ber_est: 0.0, decisions_reliable: true };
+const rows = model.eyeMetrics(ideal, { ...ideal, decisions_reliable: false }).map((r) => r.label);
+const same = model.eyeMetrics(ideal, ideal).map((r) => r.label);
+console.log(JSON.stringify({ label: model.eyeLabel(closed, "rrc0.5"), ok: model.eyeLabel(SAMPLE, "rrc0.5"), rows, same }));
+""")
+    assert result["label"] == "Matched eye, RRC alpha 0.5: open 0.98, levels not trusted (closed eye)"
+    assert result["ok"].endswith("levels ±2402 and ±803 Hz")
+    assert result["rows"][:4] == [
+        "Outer (matched) (unreliable)",
+        "Inner (matched) (unreliable)",
+        "Ratio (unreliable)",
+        "Eye opening",
+    ]
+    assert result["same"][:3] == ["Outer (matched)", "Inner (matched)", "Ratio"]

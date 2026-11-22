@@ -139,9 +139,13 @@ def reliability(eye_snr_db: float | None) -> tuple[bool, str | None]:
     (6 dB, about one symbol in thirty wrong if the error were Gaussian, and in practice far worse) it fails. The
     eye opening (a 1st to 99th percentile measure) is stricter than the decisions need, so it is not the test.
     Returns (reliable, a plain reason or None)."""
-    if eye_snr_db is not None and math.isfinite(eye_snr_db) and eye_snr_db >= MIN_DECISION_SNR_DB:
-        return True, None
-    reading = f"{eye_snr_db:.1f} dB" if eye_snr_db is not None and math.isfinite(eye_snr_db) else "unknown"
+    if eye_snr_db is not None and not math.isnan(eye_snr_db) and eye_snr_db >= MIN_DECISION_SNR_DB:
+        return True, None  # includes inf: zero error
+    reading = (
+        f"{math.floor(eye_snr_db * 10) / 10:.1f} dB"
+        if eye_snr_db is not None and math.isfinite(eye_snr_db)
+        else "unknown"
+    )
     return False, (
         f"The eye is too closed to trust the symbol decisions: its SNR is {reading}, under {MIN_DECISION_SNR_DB:g} dB, "
         f"so many symbols are decided wrongly. {UNRELIABLE_PLAIN}"
@@ -343,8 +347,10 @@ def run(
         nominal_outer, nominal_inner = NOMINAL[resolved]
         values["nominal_outer_hz"] = nominal_outer
         values["nominal_inner_hz"] = nominal_inner
-        values["outer_vs_nominal_pct"] = _clean((values["outer_hz"] / nominal_outer - 1) * 100, 1)
-        if not preamble:
+        trusted = values.get("decisions_reliable") is not False  # a closed eye's fitted levels are not measurements
+        if trusted:
+            values["outer_vs_nominal_pct"] = _clean((values["outer_hz"] / nominal_outer - 1) * 100, 1)
+        if not preamble and trusted:
             values["inner_vs_nominal_pct"] = _clean((values["inner_hz"] / nominal_inner - 1) * 100, 1)
     centres, counts = dsp.histogram(symbols, view_radius)
     series.append({"name": "histogram", "unit": "symbols", "x_unit": "Hz", "x": centres, "y": counts})
