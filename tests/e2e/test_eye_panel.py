@@ -314,3 +314,29 @@ def test_a_failed_or_empty_fsk4_result_shows_a_short_card_and_the_page_survives(
         assert not errors, errors
     finally:
         page.close()
+
+
+@pytest.fixture
+def closed_server(tmp_path):
+    with start_server(demo_iq=take3_iq(tmp_path / "take3.u8", closed=True)) as server:
+        yield server
+
+
+def test_a_closed_eye_is_flagged_with_its_reason_and_h_of_f_is_not_a_measurement(browser, closed_server):
+    page = browser.new_page(viewport=DESKTOP)
+    try:
+        errors = watch_errors(page)
+        open_shell(page, closed_server)
+        open_row(page, closed_server, 0)
+        expect(card(page)).to_be_visible(timeout=10_000)
+        wait_for_eyes(page, 5)
+        reason = card(page).locator(".eye-unreliable")
+        expect(reason).to_contain_text("The eye is too closed to trust the symbol decisions")
+        expect(reason).to_contain_text("not measurements")
+        expect(card(page).locator(".eye-headline")).to_contain_text("Levels unreliable (closed eye)")
+        assert card(page).locator("tr.is-unreliable").count() == 3  # outer, inner, ratio
+        expect(card(page).locator(".eye-plot .eye-title").nth(1)).to_contain_text("not a measurement")
+        expect(card(page).locator(".eye-response")).to_contain_text("not a measurement")
+        assert errors == []
+    finally:
+        page.close()

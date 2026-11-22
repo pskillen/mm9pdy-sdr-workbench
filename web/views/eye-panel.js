@@ -3,7 +3,7 @@ import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
   BER_TITLE, RAW_WIDER, UNITS_HELP, VIEWS, carrierText, caveat, eyeCaption, eyeLabel, figureRows, fittedLevels,
-  fixed, headline, m17Lines, modeText, nominalLevels, otherNotes, responseText, t5Text, vsNominalText,
+  fixed, headline, m17Lines, modeText, nominalLevels, otherNotes, responseText, t5Text, unreliable, unreliableReason, vsNominalText,
 } from "../eye-model.js";
 import { drawDensity } from "../plots/density.js";
 import { drawXY } from "../plots/xy.js";
@@ -43,6 +43,7 @@ export function EyePanel({ result, run, rev, onRerun }) {
   const failed = Boolean(result.status && result.status !== "ok");
   const usable = !failed && Boolean(v.mode);
   const preamble = v.mode === "preamble";
+  const closed = unreliable(v);
   const [view, setView] = useState(MATCHED);
   const canvases = useRef({});
   const onSwitchKey = (event) => {
@@ -65,7 +66,7 @@ export function EyePanel({ result, run, rev, onRerun }) {
     for (const { name } of VIEWS) {
       const density = named(result.density, name);
       if (eyes[name] && density) {
-        mounts.push(drawDensity(eyes[name], density, { levels: fittedLevels(result, name), nominal, label: eyeLabel(result, name) }));
+        mounts.push(drawDensity(eyes[name], density, { levels: closed ? [] : fittedLevels(result, name), nominal, label: eyeLabel(result, name) }));
       }
     }
     const histogram = named(result.series, "histogram");
@@ -83,7 +84,8 @@ export function EyePanel({ result, run, rev, onRerun }) {
         kind: "line", logX: true, xMin: 10, xMax: 3600, yMin: -20, yMax: 6, yTicks: [-20, -15, -10, -5, 0, 5],
         refLines: [{ axis: "y", value: 0 }], dimWhere: coherence ? (i) => coherence.y[i] < 0.5 : null,
         xFormat: (x) => (x >= 1000 ? `${x / 1000}k` : String(x)), xLabel: "Hz", yLabel: "dB re 1 kHz",
-        label: `H of f, the FM path's response: ${fixed(v.h_db_300hz, 1)} dB at 300 Hz, ${fixed(v.h_db_3000hz, 1)} dB at 3 kHz`,
+        unreliable: closed || response.unreliable === true,
+        label: closed ? "H of f, the FM path's response: not a measurement, the eye is too closed" : `H of f, the FM path's response: ${fixed(v.h_db_300hz, 1)} dB at 300 Hz, ${fixed(v.h_db_3000hz, 1)} dB at 3 kHz`,
       }));
     }
     return () => mounts.forEach((mount) => mount.destroy());
@@ -104,7 +106,8 @@ export function EyePanel({ result, run, rev, onRerun }) {
   const rawWider = !preamble && v.eye_open_raw > v.eye_open;
   return card(html`<span class="eye-mode">${preamble ? "Preamble" : modeText(v)}${v.protocol ? ` · ${String(v.protocol).toUpperCase()}` : ""}</span>`, html`
     ${result.status && result.status !== "ok" && html`<p class="live-muted" role="alert">This analyser reported: ${result.status}.</p>`}
-    ${!preamble && html`<p class="eye-headline">${headline(v)}</p>`}
+    ${!preamble && html`<p class=${"eye-headline" + (closed ? " is-unreliable" : "")}>${headline(v)}</p>`}
+    ${closed && html`<p class="eye-unreliable" role="note"><strong>Unreliable.</strong> ${unreliableReason(result)}</p>`}
     ${preamble && html`<div class="eye-preamble">
       <dl class="eye-preamble-figures">
         <div><dt>Raw peak</dt><dd>${fixed(v.preamble_raw_peak_hz / 1000, 2)} kHz</dd></div>
@@ -127,7 +130,7 @@ export function EyePanel({ result, run, rev, onRerun }) {
       </div>`}
     ${figures && html`<table class="eye-figures">
       <thead><tr><th scope="col"></th>${figures.views.map(({ name, short }) => html`<th scope="col" key=${name} class=${name === MATCHED ? "is-matched" : ""}>${short}</th>`)}</tr></thead>
-      <tbody>${figures.rows.map((row) => html`<tr key=${row.key} data-figure=${row.key}>
+      <tbody>${figures.rows.map((row) => html`<tr key=${row.key} data-figure=${row.key} class=${closed && ["outer_hz", "inner_hz", "ratio"].includes(row.key) ? "is-unreliable" : ""}>
         <th scope="row">${row.label}${row.unit && html` <span class="unit">${row.unit}</span>`}</th>
         ${row.cells.map((cell, i) => html`<td key=${i} class=${VIEWS[i].name === MATCHED ? "is-matched" : ""}>${cell}</td>`)}
       </tr>`)}</tbody>
@@ -139,7 +142,7 @@ export function EyePanel({ result, run, rev, onRerun }) {
     <p class="eye-carrier">${carrierText(v)}</p>
     ${(hasHistogram || hasResponse) && html`<div class="eye-plots">
       ${hasHistogram && html`<figure class="eye-plot"><figcaption class="eye-title">Symbol histogram (matched)</figcaption><canvas ref=${bind("histogram")} role="img"></canvas>${preamble && html`<figcaption class="eye-caption">Bars depend on the sampling phase; read the figures above.</figcaption>`}</figure>`}
-      ${hasResponse && html`<figure class="eye-plot"><figcaption class="eye-title">H(f), the FM path</figcaption><canvas ref=${bind("response")} role="img"></canvas></figure>`}
+      ${hasResponse && html`<figure class="eye-plot"><figcaption class="eye-title">H(f), the FM path${closed ? " · not a measurement" : ""}</figcaption><canvas ref=${bind("response")} role="img"></canvas></figure>`}
     </div>`}
     ${hasResponse && html`<p class="eye-response">${responseText(v)}</p>`}
     ${hasResponse && caveat(result) && html`<p class="eye-help">${caveat(result)}</p>`}

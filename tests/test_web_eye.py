@@ -249,3 +249,23 @@ console.log(JSON.stringify({ both, missing, pair, voice, pre }));
         "clip_pct",
     ]
     assert [row["key"] for row in result["pre"]] == ["preamble_raw_rms_hz", "preamble_matched_hz"]
+
+
+def test_a_closed_eye_is_named_unreliable_in_the_card_and_the_list():
+    result = run_module("""
+const v = { ...SAMPLE.values, decisions_reliable: false, decisions_reason: "The eye is too closed to trust the symbol decisions: its SNR is 3.0 dB." };
+const closed = { ...SAMPLE, values: v, notes: [...SAMPLE.notes, v.decisions_reason] };
+console.log(JSON.stringify({
+  flag: [model.unreliable(v), model.unreliable(SAMPLE.values), model.unreliable({ ...v, mode: "preamble" })],
+  reason: model.unreliableReason(closed), none: model.unreliableReason(SAMPLE),
+  headline: model.headline(v), vs: model.vsNominalText(v), response: model.responseText(v),
+  notes: model.otherNotes(closed), list: model.eyeSummaryText({ ...v }), ok: model.eyeSummaryText(SAMPLE.values),
+}));
+""")
+    assert result["flag"] == [True, False, False]
+    assert result["reason"].startswith("The eye is too closed") and result["none"] is None
+    assert result["headline"].startswith("Levels unreliable (closed eye): ±2402 / ±803 Hz")
+    assert result["vs"] is None
+    assert result["response"].startswith("H(f) is not a measurement here")
+    assert result["notes"] == ["BER covers 49 of 51 frames; the true rate is higher."]  # the reason is shown once
+    assert result["list"].endswith("· closed eye, unreliable") and "unreliable" not in result["ok"]

@@ -582,15 +582,21 @@ def wait_for_eyes(page: Page, count: int) -> None:
     )
 
 
-def take3_iq(path: Path, *, lossy: bool = False) -> Path:
+def take3_iq(path: Path, *, lossy: bool = False, closed: bool = False) -> Path:
     """Write the synthetic D890 take-3 (0.5 s noise, an M17 burst, 0.5 s noise, one second of preamble, then 1.5 s more noise) as
-    a u8 IQ file at `path` and return it. The demo recorder loops it: record about 5.2 s, one pass and no more."""
+    a u8 IQ file at `path` and return it. The demo recorder loops it: record about 5.2 s, one pass and no more.
+    `closed` sends both tables through a radio audio path that high-passes at 600 Hz (and low-passes at 3 kHz): the
+    eye closes, as on the real D890 take 3."""
+    from scipy import signal
+
     from workbench.sdk import synthetic
 
     tables = np.load(_ROOT / "tests" / "fixtures" / "m17" / "lab-burst.npz")
-    iq = synthetic.m17_lab_capture(
-        tables["burst"] / 16384, tables["preamble"] / 16384, path="lossy" if lossy else "ideal"
-    )
+    burst, preamble = tables["burst"] / 16384, tables["preamble"] / 16384
+    if closed:
+        low, high = signal.butter(2, 3000, fs=8000), signal.butter(1, 600, "high", fs=8000)
+        burst, preamble = (signal.lfilter(*high, signal.lfilter(*low, table)) for table in (burst, preamble))
+    iq = synthetic.m17_lab_capture(burst, preamble, path="lossy" if lossy else "ideal")
     # 1.5 s more noise at the end (the first half second again, three times): the recorder loops the file, so a
     # recording a little over one pass must end in quiet, not in the start of a second burst.
     np.concatenate([iq, np.tile(iq[:240_000], 3)]).tofile(path)
@@ -618,6 +624,14 @@ def eye_take3_scene(page: Page, server: DemoServer) -> None:
     """The synthetic take-3: key-up 1 is the ideal M17 burst. Three open eyes, ±2402 / ±803, MM9PDY → @ALL."""
     open_eye_keyup(page, server, 0, canvases=5 if page.viewport_size["width"] > 700 else 3)
     expect(page.get_by_role("region", name="Eye diagram")).to_contain_text("MM9PDY → @ALL")
+
+
+def eye_closed_scene(page: Page, server: DemoServer) -> None:
+    """The same capture through a high-passing audio path: the eye is shut, the card says so and greys H(f)."""
+    open_eye_keyup(page, server, 0, canvases=5 if page.viewport_size["width"] > 700 else 3)
+    card = page.get_by_role("region", name="Eye diagram")
+    expect(card).to_contain_text("The eye is too closed to trust the symbol decisions")
+    expect(card).to_contain_text("not a measurement")
 
 
 def eye_preamble_scene(page: Page, server: DemoServer) -> None:
@@ -845,6 +859,7 @@ EYE_SCENES = {
     "eye-take3": eye_take3_scene,
     "eye-preamble": eye_preamble_scene,
     "eye-real": eye_real_scene,
+    "eye-closed": eye_closed_scene,
 }  # each on its own capture: the synthetic take-3, or the real M17 ECHO burst
 VERDICT_SCENES = {
     "verdicts": verdicts_scene,
@@ -868,6 +883,8 @@ def _scene_iq(scene: str, scratch: Path) -> Path | None:
         return _FIXTURE_IQ
     if scene == "eye-real":
         return _ECHO_IQ
+    if scene == "eye-closed":
+        return take3_iq(scratch / "take3.u8", closed=True)
     return take3_iq(scratch / "take3.u8") if scene in EYE_SCENES else None
 
 

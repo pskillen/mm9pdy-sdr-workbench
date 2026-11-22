@@ -29,7 +29,8 @@ export function eyeSummaryText(eye) {
   if (eye.mode === "preamble") return num(eye.preamble_matched_hz) ? `pre ${fixed(eye.preamble_matched_hz)}` : "—";
   if (!num(eye.outer_hz)) return "—";
   const open = num(eye.eye_open) ? ` · ${eye.eye_open.toFixed(2)}` : "";
-  return `±${fixed(eye.outer_hz)} / ±${fixed(eye.inner_hz)}${open}`;
+  const closed = eye.decisions_reliable === false ? " · closed eye, unreliable" : "";
+  return `±${fixed(eye.outer_hz)} / ±${fixed(eye.inner_hz)}${open}${closed}`;
 }
 
 // The tooltip for a preamble Eye cell.
@@ -51,13 +52,27 @@ export function nominalLevels(values) {
   return num(values?.nominal_outer_hz) && num(values?.nominal_inner_hz) ? [values.nominal_outer_hz, values.nominal_inner_hz] : null;
 }
 
-// "±2402 / ±803 Hz · ratio 0.334 · open 0.98" (4fsk) or "Preamble" figures (preamble).
+// True when the analyser says the symbol decisions cannot be trusted (a closed eye): H(f), the fitted outer and
+// inner levels and the ratio are decision-directed, so they are not measurements then.
+export function unreliable(values) {
+  return values?.mode === "4fsk" && values.decisions_reliable === false;
+}
+
+// The analyser's plain reason, or null when the decisions are trusted.
+export function unreliableReason(result) {
+  const v = result?.values ?? {};
+  if (!unreliable(v)) return null;
+  return v.decisions_reason ?? "The eye is too closed to trust the symbol decisions, so H(f), the fitted levels and the ratio are not measurements.";
+}
+
+// "±2402 / ±803 Hz · ratio 0.334 · open 0.98" (4fsk) or "Preamble" figures (preamble). On a closed eye the fitted
+// levels and ratio are named as unreliable in the line itself.
 export function headline(values) {
   if (values.mode === "preamble") return "Preamble";
   const parts = [`±${fixed(values.outer_hz)} / ±${fixed(values.inner_hz)} Hz`];
   if (num(values.ratio)) parts.push(`ratio ${values.ratio.toFixed(3)}`);
   if (num(values.eye_open)) parts.push(`open ${values.eye_open.toFixed(2)}`);
-  return parts.join(" · ");
+  return (unreliable(values) ? "Levels unreliable (closed eye): " : "") + parts.join(" · ");
 }
 
 export function modeText(values) {
@@ -121,7 +136,7 @@ export function t5Text() {
 
 export function vsNominalText(values) {
   const nominal = nominalLevels(values);
-  if (!nominal || values.mode === "preamble") return null;
+  if (!nominal || values.mode === "preamble" || unreliable(values)) return null;
   const name = values.protocol === "m17" ? "M17" : String(values.protocol ?? "").toUpperCase();
   return `vs ${name} nominal ±${fixed(nominal[0])} / ±${fixed(nominal[1])}: ${signedPct(values.outer_vs_nominal_pct)} / ${signedPct(values.inner_vs_nominal_pct)}`;
 }
@@ -136,6 +151,7 @@ export function carrierText(values) {
 }
 
 export function responseText(values) {
+  if (unreliable(values)) return "H(f) is not a measurement here: the eye is too closed, so no figures are given from it.";
   const db = (v) => (num(v) ? `${fixed(v, 1)} dB` : "—");
   return `Gain at 1 kHz: ${fixed(values.h_gain_hz_per_outer_1k)} Hz per outer symbol · 35 Hz ${db(values.h_db_35hz)} · 300 Hz ${db(values.h_db_300hz)} · 2.4 kHz ${db(values.h_db_2400hz)} · 3 kHz ${db(values.h_db_3000hz)}`;
 }
@@ -171,7 +187,8 @@ export const RAW_WIDER = "The raw eye opens wider than the matched one: this tra
 // Notes not already worded elsewhere in the card: the H(f) caveat sits under H(f) and the preamble sentence is the
 // T5 rule.
 export function otherNotes(result) {
-  return (result.notes ?? []).filter((note) => !note.startsWith("H(f) is measured") && !note.startsWith("Preamble:"));
+  const reason = result.values?.decisions_reason;
+  return (result.notes ?? []).filter((note) => !note.startsWith("H(f) is measured") && !note.startsWith("Preamble:") && note !== reason);
 }
 
 export function caveat(result) {

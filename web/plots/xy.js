@@ -36,7 +36,8 @@ function plain(value, digits = 0) {
 // `series`: `{x, y}`. Options: `kind` "bars" | "line"; `logX`; `xMin`, `xMax`, `yMin`, `yMax` (default: the data);
 // `xTicks`, `yTicks` (values; default: nice or log ticks); `xFormat`, `yFormat` (value to text); `xLabel`,
 // `yLabel` (axis captions with units); `refLines` `[{axis: "x" | "y", value, dashed = true}]`; `dimWhere(i)` marks
-// points to draw faintly (a line segment is faint when either end is); `label` is the aria text.
+// points to draw faintly (a line segment is faint when either end is); `unreliable` greys the plot out and
+// hatches it (the curve is not a measurement); `label` is the aria text.
 export function drawXY(canvas, series, options = {}) {
   const { kind = "line", logX = false, refLines = [], dimWhere = null, label = "" } = options;
   if (label) canvas.setAttribute("aria-label", label);
@@ -163,6 +164,21 @@ export function drawXY(canvas, series, options = {}) {
         ctx.lineTo(px(xs[i]), py(ys[i]));
         ctx.stroke();
       }
+    }
+    if (options.unreliable) {
+      // Grey wash and diagonal hatching over the plot area: the curve underneath is drawn, but not a measurement.
+      ctx.fillStyle = token(style, "--panel") || "#888";
+      ctx.globalAlpha = 0.55;
+      ctx.fillRect(left, top, w, h);
+      ctx.globalAlpha = 0.5;
+      ctx.strokeStyle = muted;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = left - h; x < left + w; x += 9) {
+        ctx.moveTo(x, top + h);
+        ctx.lineTo(x + h, top);
+      }
+      ctx.stroke();
     }
     ctx.restore();
   });
