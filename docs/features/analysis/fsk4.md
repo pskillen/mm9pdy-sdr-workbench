@@ -62,6 +62,7 @@ The gate is the **matched eye SNR**: `eye_snr_db` under **6 dB** (`MIN_DECISION_
 and `decisions_reason` to a plain sentence, which is also a note. Then:
 
 - H(f) gives no `h_*` values; the `response` series stays but carries `"unreliable": true` so a page can draw it greyed.
+- `outer_vs_nominal_pct` and `inner_vs_nominal_pct` are left out.
 - `outer_hz`, `inner_hz`, `ratio` and the table's fitted levels are still reported (they say how the eye looks) but are
   **not measurements**. The card strikes them through; `keyups.csv` has `fsk4_decisions_reliable`.
 - `ber_est` and the M17 decode do not depend on the decisions and are untouched.
@@ -77,13 +78,13 @@ the cases that mislead:
 | Lossy synthetic (3 kHz low-pass, 30 Hz high-pass) | 0.25 | 9.0 dB | 49 | 35 Hz within 0.5 dB |
 | Real `m17-154528` | 0.31 | 7.2 dB | 77 | not known |
 | Low-passed at 2.2 kHz | 0.14 | 7.6 dB | 48 | exact |
-| High-passed at 60 Hz | 0.03 | 6.0 dB | 25 | 100 Hz within 1 dB |
+| High-passed at 60 Hz | 0.03 | 6.0 dB (on the threshold) | 25 | 100 Hz within 1 dB |
 | High-passed at 100 Hz | 0.03 | 5.0 dB | 0 | 100 Hz reads -6.2 dB, true -9.6 |
 | High-passed at 150 Hz | 0.03 | 4.7 dB | 0 | 100 Hz reads -8.5 dB, true -12.8 |
 | High-passed at 600 Hz | 0.02 | 3.4 dB | 0 | 300 Hz reads +0.5 dB, true -5.8 |
 | Real D890 take 3, five bursts | 0.02 | 2.6 to 3.1 dB | 0 | 300 Hz reads -3 dB, true -15 |
 
-Above 6 dB, H(f) held within about 1 dB of the channel in every case swept; at 5 dB and below the low end reads several
+Above 6 dB, H(f) held within about 2 dB of the channel in every case swept; at 5 dB and below the low end reads several
 dB too flat. 6 dB is also about one symbol in thirty wrong if the error were Gaussian, and a closed eye is far worse.
 
 **Clipping does not explain the closed eye.** The take-3 run clipped about 5 % of the samples in each key-up (9 % in the
@@ -182,8 +183,17 @@ The Inspector draws the eyes, levels, M17 decode and H(f): see [the eye card](..
 - DMR bursts are not split in time, so a DMR eye is smeared by the gaps between bursts.
 - No classification of transmit shaping, and no occupied bandwidth.
 - The gate is one number (eye SNR 6 dB), chosen from synthetic channels and two real captures; a path that closes the eye
-  in a way not tried (heavy noise, multipath) is not covered. Compare and the results list show the figures with a
-  "closed eye" mark but do not hide them.
+  in a way not tried (heavy noise, multipath) is not covered. Compare and the results list mark the figures
+  ("(unreliable)", "closed eye") but do not hide them.
+- The gate is self-referential: it reads the eye SNR against the analyser's own decisions. An unscrambled burst of about
+  90 % outer symbols through a 2.2 kHz low-pass passes at 7.5 dB with 48 % of its symbols wrong. M17 is scrambled, so
+  this is unlikely there.
+- The gate can trip on the start of a clean real burst. The first 1.5 s of the clean `m17-155000` burst (a transmitter
+  start-up) has a poor eye: a 1.1 s slice from the burst start reads eye SNR -0.5 dB (flagged) while the whole 3.8 s
+  key-up reads 8.8 and the middle of the burst 12 dB. The fixtures `m17-154528-short` (13.5 dB) and `m17-155000-short`
+  (12 dB) are cut from the settled part. A short key-up that is mostly start-up can be flagged unreliable.
+- A revision made by fsk4 1.0.0 has no `decisions_reliable`, which means unknown, not reliable. The owner's existing
+  analysis revisions still show H(f) unflagged until Re-analyse.
 - No BER against a known transmitted vector (a project analyser, once project analysers run).
 - An M17 transmission in clipped, noisy or drifting conditions may decode partly or not at all; `ber_est` then
   under-reads (it is a lower bound, see above).

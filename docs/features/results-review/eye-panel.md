@@ -87,14 +87,14 @@ that states its content ("Matched eye, RRC alpha 0.5: open 0.98, levels ±2402 a
   the M17 decode found sync and the FSK decoder found none; otherwise the FSK text is unchanged. The phone keeps it.
 - [Compare](compare.md) appends Outer (matched), Inner (matched), Ratio, Eye opening, Eye SNR and BER est. rows when
   either side has an eye (Preamble RMS and Preamble matched for preamble key-ups). A side without a value shows "—"
-  and no difference. A voice pair has the same rows as before.
+  and no difference. When either side has a closed eye (`decisions_reliable` false) the Outer, Inner and Ratio labels gain "(unreliable)". A voice pair has the same rows as before.
 
 Browser checks: `tests/e2e/test_eye_panel.py` and `tests/test_web_eye.py`; screenshots with
 `scripts/demo_shot.py eye-take3`, `eye-preamble`, `eye-real` and `eye-closed` (the closed-eye state).
 
 ## Known gaps
 
-- Compare shows the eye figures, not the eyes side by side, and does not mark a closed eye.
+- Compare shows the eye figures, not the eyes side by side, and marks the Outer, Inner and Ratio rows "(unreliable)" when either side has a closed eye, but still shows the numbers.
 - The card does not say why a key-up has no eye: a key-up the analyser turned away (not 4800 Bd, or a two-level
   signal) has no `fsk4` result and the reason is only in the run's `fsk4.json`.
 - No transmit-shaping class name beyond the raw-wider-than-matched note, and no occupied bandwidth.
