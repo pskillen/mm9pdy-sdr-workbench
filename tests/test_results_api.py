@@ -25,8 +25,23 @@ def test_results_routes_need_the_token(tmp_path):
         assert client.get("/api/runs/current/revs/1/summary").status_code == 401
 
 
+def _one_keyup_capture(tmp_path):
+    """The UV-5R capture cut to its first key-up (ends at 4.87 s), then its quiet gap repeated to about 30 s.
+
+    The demo recorder plays a capture at real time and loops it. Looping the whole 14 s capture meant a slow machine
+    stopped the run after the second key-up (8.96 s) and the final revision gained a key-up the test did not expect.
+    This file holds one key-up and, on any plausible run, no way to reach a second one.
+    """
+    second = 240_000 * 2
+    iq = (FIXTURES / "uv5r-131941.u8").read_bytes()
+    gap = iq[5 * second : int(8.5 * second)]
+    path = tmp_path / "one-keyup.u8"
+    path.write_bytes(iq[: int(8.5 * second)] + gap * 6)
+    return path
+
+
 def test_analyse_now_then_stop_writes_two_revisions(tmp_path):
-    with make_client(tmp_path, demo_iq=FIXTURES / "uv5r-131941.u8") as client:
+    with make_client(tmp_path, demo_iq=_one_keyup_capture(tmp_path)) as client:
         authorize(client)
         assert client.post("/api/runs/current/analyse", json={}).status_code == 404
         ref = client.post("/api/runs", json={"label": "Results"}).json()
