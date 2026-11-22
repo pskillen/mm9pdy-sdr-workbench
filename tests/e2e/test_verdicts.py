@@ -64,7 +64,7 @@ def test_vote_links_select_the_referenced_keyup_and_scroll_to_the_card(browser, 
         results = open_run(page, server, ref)
         rows = results.locator("tbody tr")
         expect(rows.nth(2).locator(".verdict-warn")).to_be_visible()
-        expect(rows.nth(1).locator(".verdict-pass")).to_be_visible()
+        expect(rows.nth(1).locator(".verdict-unrated")).to_be_visible()
         rows.nth(2).click()
         block = page.get_by_role("region", name="Inspector", exact=True).get_by_label("Verdict", exact=True)
         vote = block.locator('[data-vote="seq-increments"]')
@@ -96,7 +96,7 @@ def test_an_override_persists_shows_set_by_you_survives_reanalysis_and_reaches_t
         results = open_run(page, server, ref)
         card = results.get_by_label("Run verdict", exact=True)
         expect(card).to_have_attribute("data-verdict", "warn")
-        expect(card).to_contain_text("2 pass · 1 warn · 0 fail · 0 unrated")
+        expect(card).to_contain_text("0 pass · 1 warn · 0 fail · 2 unrated")
         expect(card).not_to_contain_text("set by you")
         card.get_by_role("button", name="Override…").click()
         card.get_by_label("Your verdict").select_option("pass")
@@ -123,7 +123,7 @@ def test_an_override_persists_shows_set_by_you_survives_reanalysis_and_reaches_t
         exported = json.loads((ref.dir / "export" / "results.json").read_text())
         assert exported["verdict"]["status"] == "pass" and exported["verdict"]["computed"]["status"] == "warn"
         assert exported["verdict"]["override"]["note"] == "Radio A was power cycled; I forgot the marker"
-        assert [k["verdict"]["status"] for k in exported["keyups"]] == ["pass", "pass", "warn"]
+        assert [k["verdict"]["status"] for k in exported["keyups"]] == ["unrated", "unrated", "warn"]
         assert any(v["source"] == "seq-increments" and v["verdict"] == "warn" for v in exported["keyups"][2]["votes"])
         csv_rows = (ref.dir / "export" / "keyups.csv").read_text().splitlines()
         assert csv_rows[0].split(",")[13:15] == ["verdict", "verdict_reason"]
