@@ -32,6 +32,14 @@ class DemoServer:
     def pairing_url(self) -> str:
         return f"{self.base_url}/?{urlencode({'t': self.token()})}"
 
+    def stop_run(self) -> None:
+        request = Request(
+            f"{self.base_url}/api/runs/current/stop", method="POST", headers={"Authorization": f"Bearer {self.token()}"}
+        )
+        with urlopen(request, timeout=10) as response:
+            if response.status != 204:
+                raise RuntimeError(f"Could not stop demo recording (HTTP {response.status})")
+
     def start_run(self) -> None:
         request = Request(
             f"{self.base_url}/api/runs",
@@ -132,15 +140,67 @@ def recording_gaps(page: Page) -> None:
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
-def live_scene(page: Page, *, on_air: bool) -> None:
-    if page.viewport_size["width"] <= 700:
+# Per waterfall row, whether the channel centre is hotter than the rest of the row. Quiet rows differ by
+# under 20 (sum of RGB); a carrier or FSK burst by about 180 or more.
+WATERFALL_SIGNAL_JS = """() => {
+  const canvas = document.querySelector(".waterfall-chart canvas");
+  const { width, height } = canvas;
+  const data = canvas.getContext("2d").getImageData(0, 0, width, height).data;
+  const rows = [];
+  for (let y = 0; y < height; y++) {
+    let centre = 0, outer = 0, centreCount = 0, outerCount = 0;
+    for (let x = 3; x < 143; x++) {
+      const i = (y * width + x) * 4;
+      const sum = data[i] + data[i + 1] + data[i + 2];
+      if (x >= 61 && x <= 85) { centre += sum; centreCount++; } else { outer += sum; outerCount++; }
+    }
+    rows.push(centre / centreCount - outer / outerCount > 100);
+  }
+  return rows;
+}"""
+
+
+def signal_rows(page: Page) -> list[bool]:
+    """Newest row first: whether each row of the Live waterfall holds a signal."""
+    return page.evaluate(WATERFALL_SIGNAL_JS)
+
+
+def wait_for_signal_rows(page: Page, count: int, *, timeout: float = 15_000) -> None:
+    """Wait until the newest `count` waterfall rows all hold a signal, so the burst has been painting."""
+    page.wait_for_function(
+        f"count => ({WATERFALL_SIGNAL_JS})().slice(0, count).every(Boolean)", arg=count, timeout=timeout
+    )
+
+
+def live_scene(page: Page, server: DemoServer, *, on_air: bool) -> None:
+    phone = page.viewport_size["width"] <= 700
+    if phone:
         page.get_by_role("navigation", name="Views").get_by_role("link", name="Live", exact=True).click()
     live = page.get_by_role("region", name="Live", exact=True)
-    # The second completed key-up is the FSK burst. Keep it in the visible history.
-    expect(live.locator("tbody tr").nth(1)).to_be_visible(timeout=12_000)
-    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     band = page.get_by_role("region", name="Recording status")
-    expect(band.get_by_role("status")).to_have_text("ON AIR" if on_air else "LISTENING", timeout=12_000)
+    status = band.get_by_role("status")
+    expect(live.get_by_role("img", name="Live RF waterfall, newest at top")).to_be_visible()
+    # Start a fresh run now that the view is open, so the page sees every burst from its start.
+    server.start_run()
+    # The first key-up is the voice burst. The second is the FSK burst, which lasts about 0.4 s.
+    expect(live.locator("tbody tr").first).to_be_visible(timeout=12_000)
+    if on_air:
+        expect(status).to_have_text("ON AIR", timeout=12_000)
+        # Shoot well into the burst: the newest rows hold the carrier and have moved down the plot.
+        wait_for_signal_rows(page, 4 if phone else 6)
+    else:
+        # Shortly after the FSK burst ends its key-up joins and ON AIR clears.
+        expect(live.locator("tbody tr").nth(1)).to_be_visible(timeout=12_000)
+        expect(status).to_have_text("LISTENING", timeout=12_000)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def live_shot_is_valid(page: Page, *, on_air: bool) -> bool:
+    """After the screenshot, the scene must still show the state the picture is meant to show."""
+    status = page.get_by_role("region", name="Recording status").get_by_role("status").text_content()
+    if status != ("ON AIR" if on_air else "LISTENING"):
+        return False
+    return not on_air or all(signal_rows(page)[:4])
 
 
 _RUN_WITH_GAPS = {
@@ -160,8 +220,10 @@ SCENES = {
     "recording": recording,
     "dongle-busy": dongle_busy,
     "recording-gaps": recording_gaps,
-    "live-listening": lambda page: live_scene(page, on_air=False),
-    "live-on-air": lambda page: live_scene(page, on_air=True),
+}
+LIVE_SCENES = {
+    "live-listening": lambda page, server: live_scene(page, server, on_air=False),
+    "live-on-air": lambda page, server: live_scene(page, server, on_air=True),
 }
 _LAYOUTS = (
     ("desktop-light.png", 1440, 900, "light"),
@@ -172,14 +234,14 @@ _LAYOUTS = (
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("scene", choices=SCENES)
+    parser.add_argument("scene", choices=[*SCENES, *LIVE_SCENES])
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
 
     args.out.mkdir(parents=True, exist_ok=True)
     busy = args.scene == "dongle-busy"
     with start_server(demo_fail="busy" if busy else None) as server, sync_playwright() as playwright:
-        if args.scene == "recording" or args.scene.startswith("live-") or busy:
+        if args.scene == "recording" or busy:
             server.start_run()
         if args.scene == "recording":
             time.sleep(3)
@@ -196,8 +258,20 @@ def main() -> None:
                         page.route("**/api/runs/current", lambda route: route.fulfill(json=_RUN_WITH_GAPS))
                     open_shell(page, server)
                     page.evaluate("document.fonts.ready.then(() => true)")
-                    SCENES[args.scene](page)
-                    page.screenshot(path=args.out / name)
+                    if args.scene in LIVE_SCENES:
+                        # Each layout gets its own run, so the burst always starts from the same point.
+                        for _ in range(3):
+                            LIVE_SCENES[args.scene](page, server)
+                            page.screenshot(path=args.out / name)
+                            valid = live_shot_is_valid(page, on_air=args.scene == "live-on-air")
+                            server.stop_run()
+                            if valid:
+                                break
+                        else:
+                            raise RuntimeError(f"{name}: the burst ended before the screenshot, three times")
+                    else:
+                        SCENES[args.scene](page)
+                        page.screenshot(path=args.out / name)
                     if errors:
                         raise RuntimeError(f"{name}: browser logged errors\n" + "\n".join(errors))
                 finally:

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 
-from scripts.demo_shot import open_shell, start_server, watch_errors
+from scripts.demo_shot import open_shell, signal_rows, start_server, wait_for_signal_rows, watch_errors
 
 pytestmark = pytest.mark.e2e
 
@@ -66,6 +66,55 @@ def test_live_waterfall_and_strip_append_while_markers_save(browser, server):
         expect(band.get_by_role("status")).to_have_text("IDLE")
         page.reload(wait_until="commit")
         expect(live.locator("tbody tr").nth(1)).to_have_attribute("data-live-id", "2")
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_burst_paints_newest_rows_and_moves_down_with_a_current_meter(browser, server):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    received = []
+    page.on(
+        "websocket",
+        lambda ws: ws.on(
+            "framereceived", lambda payload: received.append(payload) if isinstance(payload, bytes) else 0
+        ),
+    )
+    try:
+        errors = watch_errors(page)
+        open_shell(page, server)
+        live = page.get_by_role("region", name="Live", exact=True)
+        status = page.get_by_role("region", name="Recording status").get_by_role("status")
+        meter = live.locator(".snr strong")
+        page.get_by_role("button", name="Start", exact=True).click()
+        expect(status).to_have_text("ON AIR", timeout=10_000)
+
+        # Several rows into the burst the carrier is in the newest rows, not only in older ones.
+        wait_for_signal_rows(page, 5)
+        assert all(signal_rows(page)[:5])
+
+        # The meter shows the newest row's own SNR, not state coalesced over 100 ms.
+        def snr(frame):
+            return f"{int.from_bytes(frame[9:11], 'little', signed=True) / 100:.1f} dB"
+
+        current = 0
+        for _ in range(12):
+            before = len(received)
+            shown = meter.text_content()
+            if shown in {snr(frame) for frame in received[max(0, before - 2) : before + 1]}:
+                current += 1
+            page.wait_for_timeout(30)
+        assert current >= 8, current
+
+        # After the burst the newest rows are quiet and the carrier moves down at the sample clock.
+        expect(status).to_have_text("LISTENING", timeout=6_000)
+
+        def first_signal():
+            return signal_rows(page).index(True)
+
+        before = first_signal()
+        page.wait_for_timeout(400)
+        assert first_signal() - before >= 10
         assert not errors, errors
     finally:
         page.close()
