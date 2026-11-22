@@ -29,6 +29,7 @@ class Vote:
     reason: str = ""
     refs: list = field(default_factory=list)  # key-up numbers (tests) or value names (analysers)
     why: str | None = None  # the test's own `why`, shown beside the vote
+    reads: list = field(default_factory=list)  # the analysers whose values the vote rests on (the page links them)
 
     def as_dict(self) -> dict:
         out = {
@@ -41,6 +42,8 @@ class Vote:
         }
         if self.why:
             out["why"] = self.why
+        if self.reads:
+            out["reads"] = list(self.reads)
         return out
 
 

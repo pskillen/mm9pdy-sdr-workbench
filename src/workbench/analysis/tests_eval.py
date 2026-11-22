@@ -151,6 +151,7 @@ def run_threshold(test: dict, row: dict, values: dict, failed: dict | None = Non
     warned = expr.evaluate(warn_tree, lookup) if warn_tree is not None else False
     trees = [pass_tree, *([warn_tree] if warn_tree is not None else [])]
     shown = _values_text(trees, lookup)
+    vote.reads = sorted({ref.split(".")[0] for tree in trees for ref in expr.refs(tree)} - set(expr.ROOTS))
     if passed is True:
         vote.verdict, vote.reason = "pass", f"met {test['pass']}: {shown}"
     elif isinstance(passed, expr.Missing):  # it might have passed, so a met warn would be a guess
@@ -208,12 +209,17 @@ def _error_vote(test: dict, result: dict) -> Vote:
     )
 
 
-def _vote_from(test: dict, result: dict) -> Vote:
+def _vote_from(test: dict, result: dict, needs=()) -> Vote:
     if result.get("status") != "ok":
         return _error_vote(test, result)
     found = result["verdict"]
     return Vote(
-        test["id"], "test", verdict=found["status"], reason=found.get("reason", ""), refs=_refs(found.get("refs"))
+        test["id"],
+        "test",
+        verdict=found["status"],
+        reason=found.get("reason", ""),
+        refs=_refs(found.get("refs")),
+        reads=list(needs),
     )
 
 
@@ -258,6 +264,7 @@ def _analyser_votes(results: dict[str, dict], n: int) -> list[Vote]:
                     verdict=found_verdict["status"],
                     reason=found_verdict.get("reason", ""),
                     refs=list(found_verdict.get("refs") or []),
+                    reads=[name],
                 )
             )
     return votes
@@ -417,7 +424,7 @@ def _run_python(test, block, live, spec, data, votes, run_votes, rev, rev_dir, r
         (run_votes if block.scope == "run" else votes[targets[0]["n"]]).append(failure)
         return
     for key, result in ran["results"].items():
-        vote = _vote_from(test, result)
+        vote = _vote_from(test, result, block.needs)
         if key == "run":
             run_votes.append(vote)
         elif int(key) in votes:
