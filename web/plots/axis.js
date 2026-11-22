@@ -50,6 +50,8 @@ export function createAxis(t0, t1, marks = []) {
     pan(seconds) {
       setView(view.t0 + seconds, view.t1 + seconds);
     },
+    // Show exactly [a, b] (kept inside the domain and no narrower than the minimum span).
+    setView,
     reset() {
       setView(t0, t1);
     },
@@ -72,6 +74,24 @@ export function createAxis(t0, t1, marks = []) {
     },
   };
   return axis;
+}
+
+// Two axes that move together: zoom or pan one and the other follows. Each axis keeps its own times (its domain
+// starts wherever its key-up does), so what is mirrored is the view's offset from the start of the domain. The two
+// domains must be the same length. Returns a function that unlinks them.
+export function linkAxes(first, second) {
+  let mirroring = false;
+  const follow = (from, to) => () => {
+    if (mirroring) return;
+    mirroring = true;
+    try {
+      to.setView(from.view.t0 - from.domain.t0 + to.domain.t0, from.view.t1 - from.domain.t0 + to.domain.t0);
+    } finally {
+      mirroring = false;
+    }
+  };
+  const stops = [first.subscribe(follow(first, second)), second.subscribe(follow(second, first))];
+  return () => stops.forEach((stop) => stop());
 }
 
 // Wheel zooms around the cursor, a drag pans, two fingers pinch, a click (no movement) calls onSeek(time), a double

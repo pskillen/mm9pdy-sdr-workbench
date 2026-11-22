@@ -424,6 +424,56 @@ def runs_open_scene(page: Page, server: DemoServer) -> None:
     inspect_keyup(page, results, results.locator("tbody tr").nth(0))
 
 
+def compare_address(a: dict, a_n: int, b: dict, b_n: int) -> str:
+    """The Compare address for key-up `a_n` of library row `a` against key-up `b_n` of row `b`."""
+    ref = lambda row, n: f"{row['project']}/{row['id']}/{row['current_rev']}/{n}"
+    return f"#/compare?a={ref(a, a_n)}&b={ref(b, b_n)}"
+
+
+# Per Compare pane: how many lane canvases it has, and whether each trace lane holds trace-coloured pixels.
+COMPARE_LANES_JS = """() => [...document.querySelectorAll(".compare-pane")].map((pane) => {
+  const canvases = [...pane.querySelectorAll(".lanes canvas")];
+  const probe = document.createElement("canvas").getContext("2d");
+  const traces = canvases.filter((canvas) => /lane-(deviation|snr)/.test(canvas.closest(".lane").className)).map((canvas) => {
+    probe.fillStyle = getComputedStyle(canvas).getPropertyValue("--accent").trim();
+    probe.fillRect(0, 0, 1, 1);
+    const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
+    const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+    let hits = 0;
+    for (let i = 0; i < data.length; i += 4) if (Math.abs(data[i] - r) + Math.abs(data[i + 1] - g) + Math.abs(data[i + 2] - b) < 150) hits++;
+    return hits > 20;
+  });
+  return { canvases: canvases.length, traces };
+})"""
+
+
+def wait_for_compare(page: Page, sides: int = 2) -> None:
+    """Wait until every chosen side has its five lane canvases and its trace lanes show a trace."""
+    page.wait_for_function(
+        f"count => {{ const panes = ({COMPARE_LANES_JS})(); return panes.filter((p) => p.canvases === 5 && p.traces.every(Boolean)).length === count; }}",
+        arg=sides,
+        timeout=15_000,
+    )
+
+
+def compare_scene(page: Page, server: DemoServer) -> None:
+    """The quiet voice (key-up 1 of one run) against the dead carrier (key-up 2 of another) on shared scales."""
+    rows = library_rows(server)
+    page.evaluate(
+        "hash => { location.hash = hash; }",
+        compare_address(rows["Quiet voice, squelch 3"], 1, rows["Menu, EXIT, PTT (dead key-up)"], 2),
+    )
+    expect(page.get_by_role("region", name="Numbers")).to_be_visible()
+    expect(
+        page.get_by_role("region", name="Numbers").locator("tr[data-metric=snr_db] .cell-delta")
+    ).not_to_contain_text("—")
+    wait_for_compare(page)
+    dismiss_toast(page)
+    page.evaluate("document.fonts.ready.then(() => true)")
+    page.wait_for_timeout(300)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 def inspector_fsk_scene(page: Page, server: DemoServer) -> None:
     """The default demo source: open the FSK key-up and read its decode."""
     results = record_and_show(page, server, 12)
@@ -459,6 +509,7 @@ FIXTURE_SCENES = {
     "inspector-dead": inspector_dead_scene,
     "runs-library": runs_library_scene,
     "runs-open": runs_open_scene,
+    "compare": compare_scene,
 }
 DEMO_SCENES = {
     "decoded": decoded_scene,

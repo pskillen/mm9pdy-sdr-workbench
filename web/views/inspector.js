@@ -1,6 +1,7 @@
 import htm from "htm";
 import { h } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { compareHash } from "../compare-model.js";
 import { attachGestures, createAxis } from "../plots/axis.js";
 import { axisLane, clipLane, spectrogramLane, traceLane, traceScale } from "../plots/lanes.js";
 import { clipUrl, loadCapture, loadKeyup } from "../results-cache.js";
@@ -11,14 +12,14 @@ const html = htm.bind(h);
 const MARGIN_S = 0.2;
 const CLIP_WARNING = 0.01;
 // The server keeps the two newest revisions; an older one on screen can lose its files.
-const REPLACED = "These results were replaced by a newer analysis. Press Show on the \"Results updated\" notice to see them.";
+export const REPLACED ="These results were replaced by a newer analysis. Press Show on the \"Results updated\" notice to see them.";
 const SKIPS_INPUT = new Set(["INPUT", "TEXTAREA", "SELECT", "BUTTON", "SUMMARY", "A"]);
 
 function number(value, digits = 1) {
   return value == null ? "—" : value.toFixed(digits).replace("-", "−");
 }
 
-function range(series, unit = 1000) {
+export function range(series, unit = 1000) {
   const lo = series.f0 / unit;
   const hi = series.f1 / unit;
   return `${lo < 0 ? "−" : ""}${Math.abs(lo).toFixed(1)} … ${hi.toFixed(1)} kHz`;
@@ -28,7 +29,7 @@ function Tile({ label, value, unit, title }) {
   return html`<div class="tile" title=${title}><span class="tile-label">${label}</span><strong>${value}</strong><span class="tile-unit">${unit}</span></div>`;
 }
 
-function Lane({ name, sub, canvasRef, kind }) {
+export function Lane({ name, sub, canvasRef, kind }) {
   return html`<div class=${"lane lane-" + kind}>
     <div class="lane-label"><strong>${name}</strong>${sub && html`<span>${sub}</span>`}</div>
     <canvas ref=${canvasRef} aria-label=${`${name} lane`}></canvas>
@@ -175,6 +176,7 @@ export function Inspector({ revision, n, run, onBack, onStep }) {
       ${row.after_gap && html`<span class="badge">after gap</span>`}
       ${row.marker && html`<span class="badge">${row.marker}</span>`}
       <span class="inspector-when">${captureTime(row.t0)} · ${row.length_s.toFixed(2)} s</span>
+      <a class="button-link" href=${compareHash({ run, rev, n }, null)} title="Put this key-up in A, then pick another to compare it with"><span>Compare<span class="wide-only">${" with"}</span>…</span></a>
       ${onStep && html`<span class="inspector-step">
         <button type="button" aria-label="Previous key-up" disabled=${n === revision.keyups[0]?.n} onClick=${() => onStep(-1)}>◀</button>
         <button type="button" aria-label="Next key-up" disabled=${n === revision.keyups.at(-1)?.n} onClick=${() => onStep(1)}>▶</button>

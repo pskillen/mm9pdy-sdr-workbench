@@ -2,6 +2,7 @@ import htm from "htm";
 import { h, render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { libraryNotice, selectedKeyup, shownResults } from "./state.js";
+import { Compare } from "./views/compare.js";
 import { Runs } from "./views/runs.js";
 import { Bench, Panel, Shell } from "./views/shell.js";
 import { connect, phoneWidth } from "./ws.js";
@@ -27,7 +28,7 @@ const views = new Map([
   ["results", Bench],
   ["project", () => html`<${Panel} title="Project" />`],
   ["runs", Runs],
-  ["compare", () => html`<${Panel} title="Compare" />`],
+  ["compare", Compare],
 ]);
 
 function App() {
