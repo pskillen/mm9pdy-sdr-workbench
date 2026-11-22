@@ -12,6 +12,7 @@ dongle.
 | --- | --- |
 | [Analyser contract](../../reference/analyser-contract.md) | The file, the inputs, the outputs, the limits, statuses and stale rules |
 | [Writing an analyser](../../guide/writing-an-analyser.md) | The short path, for an agent or a person |
+| [Cards](cards.md) | How a result looks in the Inspector: the card, statuses, lanes, Re-run and the stale badge |
 | [Isolation](isolation.md) | What the process is given, what it is stopped by, and what the parent never trusts |
 
 ## Where the code is
@@ -24,7 +25,7 @@ dongle.
 | `src/workbench/analysis/worker.py` | Runs the project's analysers after the built-ins; `--only <name>`; `summary.json` `plugins` |
 | `src/workbench/server/routes_results.py` | Plug-in results in `keyups/{n}`, `plugins`, `plugins/{name}` and plug-in images |
 | `src/workbench/cli.py` | `sdr-workbench selftest` |
-| `web/views/plugin-values.js` | The inspector's plain "Custom analysers" section |
+| `web/views/analyser-card.js` | The result card, shared with the built-ins (see [cards](cards.md)) |
 
 ## What is stored
 
@@ -57,9 +58,7 @@ and logs forward.
 
 ## Known gaps
 
-- Analyser cards, images, x-y plots, `density` and lanes on the page are not drawn yet; the inspector shows values,
-  status, verdict and the end of an error.
-- The stale badge and a Re-run button are not on the page; `GET .../plugins` returns the live `stale` reason.
+- A card draws each x-y series on its own plot; two series cannot be overlaid yet (see [cards](cards.md)).
 - Network access is not blocked, and a plug-in can read or write anything the owner's user can. There is no process
   count limit (`RLIMIT_NPROC`), and no per-key-up time limit inside the job's timeout.
 - Options and timeouts come from the run's snapshot: editing `project.json` does not change a re-analysis of an old

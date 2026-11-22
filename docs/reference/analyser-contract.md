@@ -16,7 +16,7 @@ from workbench.sdk import verdict
 VERSION = "1.0.0"  # required, a short string; bump it when the behaviour changes
 SCOPE = "keyup"  # "keyup" (default) or "capture"
 NEEDS = ["audio"]  # default ["iq"]; any of "iq", "audio"
-LANES = ["level"]  # optional: series names an inspector lane may draw (drawn by a later change)
+LANES = ["level"]  # optional: series names that get a lane of their own on the Inspector's time axis
 
 
 def analyse(keyup, ctx):  # SCOPE = "capture": analyse(capture, ctx)

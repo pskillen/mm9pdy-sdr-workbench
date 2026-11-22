@@ -6,7 +6,7 @@ result and no card; nothing else about the Inspector changes. The card draws wha
 `results.fsk4`; it takes that result as a prop and reads no live signal, so like every result component it changes
 only when you press **Show** on a "Results updated" notice.
 
-Its heading is `fsk4`, a **BUILT-IN** badge, the mode and the protocol ("4FSK 4800 Bd · M17"). Code: `web/views/eye-panel.js`,
+It is an [analyser card](../plugins/cards.md): the common header (`fsk4`, a **BUILT-IN** badge, its version and status) with the mode and the protocol ("4FSK 4800 Bd · M17") beside it, and the eye content as the card's body. A failed `fsk4` shows the card's error, in place, with **Re-run**. Code: `web/views/eye-panel.js`,
 `web/eye-model.js` (the pure text and figures, tested under Node), `web/plots/density.js`, `web/plots/xy.js` and
 `web/plots/canvas.js`.
 

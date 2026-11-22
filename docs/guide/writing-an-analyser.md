@@ -92,6 +92,32 @@ sdr-workbench validate <project folder>     # the file parses, has VERSION and a
 sdr-workbench selftest <project folder>     # runs every analyser's test, no dongle; exit 1 on a failure
 ```
 
+## How your output looks
+
+Every result becomes a **card** in the Inspector, under the lanes, with your name, a *custom* badge, your `VERSION`,
+its status and the verdict you cast (see [analyser cards](../features/plugins/cards.md)). What you return decides what
+is on it:
+
+- `values` and `units`: a table. Booleans show as yes / no chips, a missing value as a dash.
+- `series` with `x`, `x_unit` and `y`: a small plot with axis labels (`unit`, `x_unit`). Use it for a response curve or
+  a histogram.
+- `series` with `t0`, `dt` and `y` **and** its name in `LANES`: a lane of its own on the shared time axis, under the
+  built-in lanes and labelled with your analyser's name, zooming with the others. A time series not named in `LANES`
+  is plotted on the card against seconds.
+
+  ```python
+  LANES = ["level"]          # the series named "level" gets a lane
+  ```
+
+- `images`: each `{file, caption}` (a PNG or SVG you wrote to `ctx.out_dir`) is shown inline with its caption; click
+  to enlarge. An SVG is shown as a picture only, so it may not hold script.
+- `table`, `notes` and `density` (a 2-D histogram, drawn like an eye) appear on the card too.
+
+If your analyser raises, its card turns red in place with the last 40 lines of its log and a **Re-run** button; the
+other cards are untouched. After you fix the file and bump `VERSION`, **Re-run** makes a new revision with just your
+analyser run again. If you edit the file and forget to bump `VERSION`, the card says STALE ("file changed but VERSION
+was not bumped").
+
 ## When it changes
 
 Bump `VERSION` whenever the behaviour changes. A run analysed with an older `VERSION` shows the result as **stale**

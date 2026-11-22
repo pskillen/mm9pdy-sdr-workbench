@@ -11,6 +11,7 @@ the page only reads them.
 | --- | --- |
 | This page | Results list, overview, Inspector, lanes, decode panel, the stay-put rules |
 | [library.md](library.md) | **Runs**: every run in one list, search, labels and notes, open a past run, re-analyse, downloads, delete |
+| [Analyser cards](../plugins/cards.md) | The card every analyser result is shown as, error in place, the stale badge, Re-run, plug-in lanes |
 | [eye-panel.md](eye-panel.md) | The **Eye** card for 4-level FSK key-ups: three eyes, levels, histogram, H(f), the M17 decode and the preamble reading rule |
 | [compare.md](compare.md) | **Compare**: two key-ups from any runs on the same scales, with a B minus A column |
 
@@ -45,7 +46,10 @@ reads the detector's `snr`/`clip_frac` series from `GET .../revs/{rev}/capture` 
 Header: key-up number, `silent`, `clipped` and `after gap` badges, capture time and length, and previous/next
 buttons. Then six tiles (level, SNR, offset, peak deviation, RMS deviation, clip share; the offset tile's tooltip
 gives `offset_demod_hz`), the audio player, the lanes and the decode panel. A key-up with an `fsk4` result also gets
-the [Eye card](eye-panel.md) under the decode panel.
+the [Eye card](eye-panel.md) under the decode panel. Under those come the [analyser cards](../plugins/cards.md):
+the built-ins as one line each, then the project's own analysers alphabetically; a project analyser that names
+series in `LANES` adds a lane under the built-in lanes. Analysers of capture scope show on a **Run** card above the
+key-up list.
 
 ### Lanes and the shared axis
 
@@ -105,7 +109,7 @@ The list, the overview and the inspector take an immutable revision object as pr
 ## Code
 
 `web/views/results.js` (loads revisions, owns the selection and the phone's open/back state),
-`results-list.js`, `overview.js`, `inspector.js` (its header links to [Compare](compare.md)), `decode-panel.js`, `eye-panel.js`, `web/plots/axis.js`, `web/plots/lanes.js`,
+`results-list.js`, `overview.js`, `inspector.js` (its header links to [Compare](compare.md)), `decode-panel.js`, `eye-panel.js`, `analyser-card.js`, `run-cards.js`, `web/plots/axis.js`, `web/plots/lanes.js`,
 `web/results-cache.js` (fetch-once, frozen). `ReviewPanels` in `results.js` is the Results and Inspector pair, used by
 the Bench and by an opened past run alike. Selection lives in `selectedKeyup` in `web/state.js`.
 Browser checks: `tests/e2e/test_inspector.py`; screenshots with `scripts/demo_shot.py inspector-voice`,

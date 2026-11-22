@@ -38,12 +38,19 @@ The parent therefore:
 - checks each image itself: a plain file name, inside that key-up's own output directory with `inside()` (no `..`, no
   absolute path, no symbolic link on the way or as the file), a regular file, at most 2 MB, the right first bytes, and
   for an SVG no `script` or `foreignObject` element (prefixed or not), event handler, `javascript:` or entity
-  reference (defence in depth: the page's content policy, which allows no inline script, is the real guard);
+  reference (defence in depth: the image route and the page are the real guard, see below);
   only then does it copy the file into the revision;
 - bounds every error text to 4000 characters, whatever the analyser raised or forged, and refuses a job that left more
   than 2000 files or 64 MB in its output folders;
 - turns a crash, a signal, a timeout, a missing `out.json` or a missing key-up into an `error` or `timeout` for that
   key-up with a plain reason and the end of the log.
+
+## How an image is served
+
+The image route serves only `.png` and `.svg` files from inside the revision (`inside()` again), with the type fixed
+from the extension and `nosniff`. Its response carries its own `Content-Security-Policy: default-src 'none';
+style-src 'unsafe-inline'`, so an SVG opened on its own can run and load nothing, and the page shows it only as an
+`<img>` source (never inlined), where no script runs whatever the file holds.
 
 ## Files an analyser may name
 

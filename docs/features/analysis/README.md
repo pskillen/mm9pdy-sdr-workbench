@@ -95,7 +95,7 @@ shows its current revision on load.
 
 | Route | Returns |
 | --- | --- |
-| `POST /api/runs/{project}/{id}/analyse` | 202; body `{now?, threshold_db?}`. `now` is for a run still recording |
+| `POST /api/runs/{project}/{id}/analyse` | 202; body `{now?, threshold_db?, only?}`. `now` is for a run still recording; `only` (an analyser name) re-runs just that one and carries the others over |
 | `GET /api/runs/{project}/{id}/revs/{rev}/summary` | `summary.json` |
 | `GET .../revs/{rev}/keyups/{n}` | `{n, results: {levels: result, spectra: result, audio: result, fsk2: result, fsk4: result}}`; `fsk4` is present only for a key-up that passed its gate |
 | `GET .../revs/{rev}/capture` | the detector's result and series |
