@@ -49,5 +49,5 @@ Failures before the first sample leave the library without a new run folder.
 
 ## Known gaps
 
-Timelines and analysis are pending. The error card cannot
+Timelines are pending (analysis of a stopped run is described in [analysis](../analysis/README.md)). The error card cannot
 identify which program holds the dongle.

@@ -10,7 +10,7 @@ created before starting the recorder. A start that saves no samples is discarded
 | `iq.u8` | Unsigned 8-bit I and Q bytes interleaved in that order, two bytes per sample. Saved files become read-only (0444). |
 | `rec.json` | The recorder child's latest counter snapshot. It may be absent before the first buffer or stale after a crash. |
 | `rtl.log` | Recorder stderr. |
-| `results/` | Directory reserved for analysis. |
+| `results/` | Directory reserved for later phases (timeline test results). |
 | `analysis/rev-N/` | Immutable analysis revisions (the newest two); `run.json` `analysis.current_rev` names the current one. See [analysis](../features/analysis/README.md). |
 
 ## run.json
@@ -28,6 +28,7 @@ created before starting the recorder. A start that saves no samples is discarded
 | `marks` | Array of `{t, key, label, nonce}` objects. `t` is seconds from the first buffer. `key` may be null. The nonce deduplicates retries. |
 | `error` | Plain-words terminal error or null. |
 | `bytes`, `seconds`, `samples` | Final I/Q file size, duration calculated from file size and sample rate, and count of I/Q pairs. |
+| `analysis` | Added by the first analysis: `{current_rev, revs[], provisional, upto_bytes, threshold_db}`. `current_rev` names the revision in `analysis/rev-N/`, `revs` lists the kept revisions with their creation time, and `upto_bytes` is set for a provisional (mid-run) revision. |
 | `expected_samples`, `gaps`, `clip_frac` | Expected sample count and gaps from the last snapshot, and the total clipped byte count divided by the final size. |
 
 A gap entry is `{at_s, missing_samples}`, giving its capture-clock time in seconds and missing I/Q pairs.

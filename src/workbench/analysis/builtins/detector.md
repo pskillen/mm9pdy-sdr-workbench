@@ -1,4 +1,4 @@
-# detector 1.0.0
+# detector 1.1.0
 
 Capture scope. Finds the key-ups (transmissions) in a recording and reports the capture's small series.
 
@@ -8,8 +8,10 @@ Capture scope. Finds the key-ups (transmissions) in a recording and reports the 
 - `floor` is the 20th percentile of window power over the whole capture (at least 1e-12).
 - A window is hot when its power is above `floor` by `threshold_db` (default 10 dB).
 - Runs of at least 5 hot windows (50 ms) are kept; runs less than 6 windows (60 ms) apart are joined.
-- The recorder's `rec.json` gaps split the capture into gap-free stretches. A key-up never spans a gap, and key-ups
-  after the first gap carry `after_gap`.
+- The recorder's `rec.json` gaps split the capture into gap-free stretches at the cut the recorder reported, and
+  key-ups after the first gap carry `after_gap`. The recorder only checks for missing samples once a second, so the
+  real discontinuity lies up to a second before the cut and its exact place is not recoverable: a key-up that ends
+  within that second before a cut carries `near_gap`.
 - Series: `power` (dB, 10 ms), `snr` (dB, 20 ms; mean power within +/-6.25 kHz of the channel against the 15-25 kHz
   side bins), `clip_frac` (share of raw bytes at 0 or 255 per 10 ms). Stretches lost to a gap are null.
 - No baseband is kept: memory is bounded by the chunk size, whatever the run length.

@@ -26,7 +26,7 @@ covers the controls.
 
 ## Known gaps
 
-Live numbers are provisional. The planned analysis pass will replace them with measurements from
-the saved capture. Live key-ups and plot history stay in memory and are lost when the server restarts.
+Live numbers are provisional. The [analysis](../analysis/README.md) pass measures the saved capture and its
+results list is the reference. Live key-ups and plot history stay in memory and are lost when the server restarts.
 If recording ends during a burst or before the join window elapses, the live strip can omit that
 final key-up.

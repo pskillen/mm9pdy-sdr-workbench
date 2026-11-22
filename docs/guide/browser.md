@@ -46,7 +46,7 @@ the last marker set before it started. The live timing is provisional.
 Stopping a run starts an analysis. When it finishes a toast says "Results updated (rev N)". Choose **Show** to
 list the run's key-ups: time, length, level, SNR, offset, peak and RMS deviation. A **silent** badge marks a
 carrier whose audio deviation is under 10 Hz RMS (a transmitter sending no voice), and **clipped** warns that the
-receiver saturated: lower the gain. **Analyse now** during a recording gives a provisional list from the samples so
+receiver saturated: lower the gain. **after gap** and **near gap** mark key-ups next to a stretch of lost samples; a near-gap key-up may have a glitch at its end. **Analyse now** during a recording gives a provisional list from the samples so
 far, and **Re-analyse** repeats the analysis of a stopped run. The list only changes when you press **Show** on a
 newer revision. On the desktop the list takes over the left column; **New run** brings the controls back. On a
 phone the list is on the **Results** tab.

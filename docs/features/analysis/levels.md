@@ -1,6 +1,6 @@
 # Levels: definitions
 
-`levels` (version 1.0.0, key-up scope) measures one key-up. It reports values and flags and never a verdict.
+`levels` (version 1.1.0, key-up scope) measures one key-up. It reports values and flags and never a verdict.
 
 Common to every measurement: the channel is shifted to DC by the dongle `offset_hz`, low-passed at 15 kHz and
 resampled to exactly 48 kHz. The key-up span is the detector's 10 ms windows; the context is 200 ms either side,
@@ -26,7 +26,10 @@ Choices behind the numbers:
   be about 250 ms) the trim is the smaller of 200 ms and 20 % of the key-up's length at each end.
 - Running sums and moving averages over many samples accumulate in float64; window means reshape and average per
   chunk.
-- A key-up longer than 60 s is measured over its first 60 s (a note says so), which bounds memory.
+- A key-up is measured whole, whatever its length: the worker streams it in chunks of at most about 1 M input
+  samples in two passes (median offset and spectrum, then deviation), so memory does not grow with the key-up.
+  The median and the 99th percentile come from 0.1 Hz histograms (accurate to about 0.1 Hz); the band-pass runs
+  causally with its state carried across chunks, and the 200 ms of context lets it settle before the key-up.
 - Series: `deviation` (signed hertz, block-averaged to at most 20 000 points, with a ±100 Hz "dead carrier" zone) and
   `snr` (dB, 20 ms).
 

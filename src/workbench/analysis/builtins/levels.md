@@ -1,4 +1,4 @@
-# levels 1.0.0
+# levels 1.1.0
 
 Key-up scope. Measures one key-up found by `detector`. It reports values and flags; it never casts a verdict (a
 project's threshold test does that).
@@ -22,4 +22,7 @@ project's threshold test does that).
 - `clip_frac`: share of raw u8 values at 0 or 255 over the key-up. Above 1 % a note says to lower the gain.
 - Series: `deviation` (Hz, signed, block-averaged to at most 20 000 points, with a "dead carrier" zone of +/-100 Hz)
   and `snr` (dB, 20 ms).
-- A key-up longer than 60 s is measured over its first 60 s (noted in `notes`), so memory stays bounded.
+- A key-up is measured whole, whatever its length: the worker streams it in chunks of at most about 1 M input
+  samples in two passes (median offset and spectrum, then deviation), so memory does not grow with the key-up.
+  The median and the 99th percentile come from 0.1 Hz histograms (accurate to about 0.1 Hz); the band-pass runs
+  causally with its state carried across chunks, and the 200 ms of context lets it settle before the key-up.

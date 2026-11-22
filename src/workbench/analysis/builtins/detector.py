@@ -8,7 +8,7 @@ from workbench.analysis.result import make_result, make_series, source_sha256
 from workbench.analysis.stream import WINDOW_S, Detection
 
 NAME = "detector"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 SCOPE = "capture"
 SHA256 = source_sha256(__file__)
 

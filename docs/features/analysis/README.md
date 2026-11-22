@@ -13,7 +13,9 @@ a memory map, the baseband is never kept, and only small 10 ms and 20 ms series 
    yields chunks of at most about 5 s (and 1 M samples), each with a little overlap so filter seams stay clean.
    The audio rate is exactly 48 kHz (`resample_poly`; 240 kS/s and 1.024 MS/s both work).
 2. **Detect.** Power in 10 ms windows, a noise floor at the 20th percentile, runs of at least 50 ms joined across
-   gaps under 60 ms. A key-up never spans a recorder gap, and key-ups after the first gap are marked `after_gap`.
+   gaps under 60 ms. No key-up spans the cut the recorder reported for a gap, and key-ups after the first gap are
+   marked `after_gap`. The recorder notices a gap up to a second late, so a key-up ending within a second before a
+   cut is marked `near_gap`: its end may be discontinuous.
 3. **Measure.** For each key-up the `levels` built-in demodulates just that key-up (plus 200 ms either side).
 
 `--upto-bytes B` analyses only the first `B` bytes (a provisional revision, for "analyse now" during a recording)
@@ -31,7 +33,7 @@ pointed at. Revisions are immutable.
 
 | File in `rev-N/` | Content |
 | --- | --- |
-| `summary.json` | `{rev, provisional, upto_bytes, keyups: [{n, t0, t1, length_s, after_gap, values}], errors}` for lists |
+| `summary.json` | `{rev, provisional, upto_bytes, keyups: [{n, t0, t1, length_s, after_gap, near_gap, values}], errors}` for lists |
 | `detector.json` | One [analyser result](../../reference/analyser-result.md): floor, threshold, key-up table, `power`, `snr` and `clip_frac` series |
 | `levels.json` | `{keyups: {"1": result, ...}}`, one analyser result per key-up number |
 | `meta.json` | Revision number, provisional flag and byte limit |
@@ -42,8 +44,8 @@ An analyser that raises gets `status: "error"` and the end of its traceback; the
 
 | Analyser | Scope | Version | Reports |
 | --- | --- | --- | --- |
-| `detector` | capture | 1.0.0 | key-up times, noise floor, power, SNR and clipping series |
-| `levels` | key-up | 1.0.0 | level, SNR, offset (centroid and median), peak and RMS deviation, `silent`, clip share, deviation and SNR series |
+| `detector` | capture | 1.1.0 | key-up times, noise floor, power, SNR and clipping series |
+| `levels` | key-up | 1.1.0 | level, SNR, offset (centroid and median), peak and RMS deviation, `silent`, clip share, deviation and SNR series |
 
 Definitions are in [levels.md](levels.md). `levels` casts no verdict: a dead-carrier pass or fail is a project's
 threshold test.
@@ -75,7 +77,8 @@ shows its current revision on load.
 | `GET .../revs/{rev}/capture` | the detector's result and series |
 
 `current` replaces `{project}/{id}` for the active or latest run. Revision responses are immutable
-(`Cache-Control: private, max-age=31536000, immutable`).
+(`Cache-Control: private, max-age=31536000, immutable`) at their own `{project}/{id}` URL; the `current`
+alias answers `no-store` because it names a different run over time.
 
 After **Show** on a stopped run the desktop Bench switches to a review layout: the results list takes the left
 column, the live column steps aside, and the band offers **Re-analyse** and **New run**.
@@ -85,5 +88,13 @@ column, the live column steps aside, and the band offers **Re-analyse** and **Ne
 - Spectrograms, audio clips, FSK decoding and export are not part of this pass.
 - Analysers are the two built-ins; project analysers and tests come later.
 - The channel width for the offset centroid (12.5 kHz) and the silent threshold (10 Hz) are not yet project options.
+- The noise floor is the 20th percentile of window power, so a key-up covering more than about 80 % of a capture
+  finds nothing. Revisit with the threshold options.
+- Gaps are located only to the second (see `near_gap`).
+- The phone has no review layout: it keeps its tabs and shows the list on **Results**.
+- A hung worker is stopped after three minutes without a progress line, and a worker orphaned by a killed
+  server is killed when the next server starts, but analysers do not yet have a per-analyser time limit
+  (`status: timeout` is not produced).
+- `keyups/{n}` returns every analyser file in the revision that holds a `keyups` map, but only the built-ins exist.
 - The Inspector panel (per-key-up plots from the revision API) is empty; the list shows summary values only.
 - A mid-run revision is replaced, not appended to: each Show swaps the whole list.
