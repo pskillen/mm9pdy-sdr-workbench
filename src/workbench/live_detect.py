@@ -46,6 +46,18 @@ class KeyupDetector:
                 events.append(self._emit())
         return events
 
+    def finalize(self, t: float) -> list[Event]:
+        """Close the stream at its final sample time, so nothing can join a pending key-up."""
+        events: list[Event] = []
+        if self.on_air:
+            events.append(("off", t))
+            start, self._start = self._start, None
+            if t - start >= self.min_s - _TIME_EPSILON:
+                self._pending = (self._pending[0] if self._pending else start, t)
+        if self._pending is not None:
+            events.append(self._emit())
+        return events
+
     def _emit(self) -> Event:
         t0, t1 = self._pending
         self._pending = None

@@ -321,10 +321,21 @@ class RecordingController:
 
             active = _Active(ref, process, self.source, gain, rate, warnings, max_samples)
             self._active = active
-            active.live = LiveTail(iq, rate, offset, self.hub, KeyupDetector(), lambda: self.store.read(ref)["marks"])
-            active.live.start(f"{ref.project}/{ref.id}")
-            active.watcher = Thread(target=self._watch, args=(active,), name="recorder-watcher", daemon=True)
-            active.watcher.start()
+            try:
+                active.live = LiveTail(
+                    iq, rate, offset, self.hub, KeyupDetector(), lambda: self.store.read(ref)["marks"]
+                )
+                active.live.start(f"{ref.project}/{ref.id}")
+                active.watcher = Thread(target=self._watch, args=(active,), name="recorder-watcher", daemon=True)
+                active.watcher.start()
+            except (RuntimeError, OSError):
+                # Nothing is watching the child yet, so stop and reap it before giving up.
+                self._signal(active, signal.SIGKILL)
+                process.wait()
+                self._active = None
+                error = "Could not start the recorder"
+                self.on_exit(active, 1, error=error)
+                raise RecordingError(error) from None
             self._publish("starting", active=active)
             return ref
 
@@ -385,7 +396,12 @@ class RecordingController:
 
     def on_exit(self, active: _Active, returncode: int, *, error=None) -> None:
         if active.live is not None:
-            active.live.stop()
+            # The child has exited, so the capture size is final.
+            try:
+                nbytes = self.store.path(active.ref, "iq.u8").stat().st_size
+            except OSError:
+                nbytes = 0
+            active.live.stop(nbytes)
         try:
             rec = self._read_rec(active.ref) or {}
         except (OSError, ValueError):

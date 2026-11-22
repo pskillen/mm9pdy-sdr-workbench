@@ -64,3 +64,19 @@ def test_growing_capture_publishes_waterfall_and_keyup(tmp_path, rate):
     assert state[1]["f0"] == pytest.approx(-25_000, abs=800)
     assert state[1]["f1"] == pytest.approx(25_000, abs=800)
     assert state[1]["peak_snr_db"] > state[1]["snr_db"]
+
+
+def test_stop_with_final_size_skips_most_of_a_long_backlog(tmp_path):
+    rate = 240_000
+    path = tmp_path / "iq.u8"
+    path.write_bytes(synthetic.noise(10, fs=rate, sigma=1.2).tobytes())
+    hub = Mock()
+    tail = LiveTail(path, rate, 50_000, hub, KeyupDetector(), list)
+    tail.start()
+    tail.stop(path.stat().st_size)
+    # At most 2 s of catch-up (100 hops) plus whatever ran before the stop arrived.
+    assert hub.publish_binary.call_count < 250
+
+
+def test_stop_before_start_is_safe(tmp_path):
+    LiveTail(tmp_path / "iq.u8", 240_000, 50_000, Mock(), KeyupDetector(), list).stop(0)

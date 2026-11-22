@@ -59,3 +59,33 @@ def test_hysteresis_and_join_boundary():
         ("keyup", {"live_id": 1, "t0": 0, "t1": 0.06}),
         ("on", 0.12),
     ]
+
+
+def test_finalize_closes_an_open_span_that_meets_the_minimum():
+    detector = KeyupDetector()
+    assert detector.feed(0, 10, -60) == [("on", 0)]
+    assert detector.finalize(0.05) == [("off", 0.05), ("keyup", {"live_id": 1, "t0": 0, "t1": 0.05})]
+    assert not detector.on_air
+
+
+def test_finalize_drops_a_span_below_the_minimum():
+    detector = KeyupDetector()
+    detector.feed(0, 10, -60)
+    assert detector.finalize(0.04) == [("off", 0.04)]
+    assert detector.finalize(1) == []
+
+
+def test_finalize_emits_a_release_still_inside_the_join_window():
+    detector = KeyupDetector()
+    detector.feed(0, 10, -60)
+    assert detector.feed(0.06, 0, -60) == [("off", 0.06)]
+    assert detector.feed(0.08, 0, -60) == []
+    assert detector.finalize(0.08) == [("keyup", {"live_id": 1, "t0": 0, "t1": 0.06})]
+
+
+def test_capture_ending_in_a_burst_still_gets_its_keyup(tmp_path):
+    raw = np.concatenate([synthetic.noise(0.2, fs=_RATE, sigma=1.2), _burst(0.4, pad=0)])
+    events = _detect(tmp_path, raw)
+    assert [kind for kind, _ in events] == ["onair", "onair", "keyup"]
+    assert events[-1][1]["t0"] == pytest.approx(0.2, abs=0.08)
+    assert events[-1][1]["t1"] == pytest.approx(0.6, abs=0.08)

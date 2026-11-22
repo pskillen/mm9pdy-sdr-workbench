@@ -13,7 +13,10 @@ from workbench.live_detect import KeyupDetector
 _COLUMNS = 140
 _FFT_SAMPLES = 4096
 _MIN_HZ, _MAX_HZ = -25_000.0, 25_000.0
+# kind u8, seq u32, t f32, snr i16, power i16, then 140 bins: 153 bytes.
 _FRAME = Struct(f"<BIfhh{_COLUMNS}s")
+# After the recorder exits, catch up at most this many hops (2 s) before finalizing.
+_CATCH_UP_HOPS = 100
 
 
 class LiveHub(Protocol):
@@ -53,6 +56,8 @@ class LiveTail:
         self._stop = Event()
         self._lock = Lock()
         self._thread = Thread(target=self._run, name="live-tail", daemon=True)
+        self._started = False
+        self._final_samples: int | None = None
         self._keyups: list[dict] = []
         self._seq = 0
         self._display_floor = None
@@ -63,11 +68,16 @@ class LiveTail:
         self.hub.reset_waterfall(run)
         self.hub.publish_state("onair", {"on": False, "t": 0.0})
         self._publish_live(None, None, _MIN_HZ, _MAX_HZ)
+        self._started = True
         self._thread.start()
 
-    def stop(self) -> None:
+    def stop(self, final_bytes: int | None = None) -> None:
+        """Finish the run. `final_bytes` freezes the capture size once its writer has exited."""
+        if final_bytes is not None:
+            self._final_samples = final_bytes // 2
         self._stop.set()
-        self._thread.join()
+        if self._started:
+            self._thread.join()
 
     def keyups(self) -> list[dict]:
         with self._lock:
@@ -90,6 +100,12 @@ class LiveTail:
         end = hop
         while True:
             stopping = self._stop.is_set()
+            final = self._final_samples
+            if stopping and final is not None:
+                if end > final:
+                    break
+                if final - end > _CATCH_UP_HOPS * hop:
+                    end += (final - _CATCH_UP_HOPS * hop - end) // hop * hop
             start = max(0, end - _FFT_SAMPLES)
             data = self._read_window(start, end)
             if data is None:
@@ -99,8 +115,9 @@ class LiveTail:
                 continue
             self._sample(data, start, end)
             end += hop
-        if self.detector.on_air:
-            self._publish_onair(False, (end - hop) / self.sample_rate)
+        # The last processed hop is the final sample time anyone can see.
+        last = (end - hop) / self.sample_rate
+        self._dispatch(self.detector.finalize(last))
 
     def _sample(self, data: bytes, start: int, end: int) -> None:
         # Get all cropped bins. The prototype's integer-width groups can drop
@@ -140,7 +157,10 @@ class LiveTail:
             self._noise_floor = noise
         else:
             self._noise_floor += 0.01 * (noise - self._noise_floor)
-        for kind, value in self.detector.feed(t, power - self._noise_floor, self._noise_floor):
+        self._dispatch(self.detector.feed(t, power - self._noise_floor, self._noise_floor))
+
+    def _dispatch(self, events) -> None:
+        for kind, value in events:
             if kind == "keyup":
                 self._publish_keyup(value)
             else:

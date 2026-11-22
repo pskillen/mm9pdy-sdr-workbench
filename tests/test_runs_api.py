@@ -1,6 +1,7 @@
 import errno
 import json
 import os
+import subprocess
 import time
 from importlib.util import find_spec
 from pathlib import Path
@@ -11,8 +12,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from workbench.config import Config
+from workbench.live import LiveTail
 from workbench.server.app import create_app
-from workbench.server.recording import RecordingController, RunRequest
+from workbench.server.recording import RecordingController, RecordingError, RunRequest
 from workbench.store import runs
 from workbench.store.disk import DiskCapError
 
@@ -220,3 +222,30 @@ def test_gap_status_reports_cumulative_duration_count_and_latest_time(tmp_path):
     )
     _, recorder = hub.publish_state.call_args_list[-2].args
     assert recorder["gapless"] == {"ok": False, "count": 2, "missing_s": 0.3, "at_s": 761}
+
+
+def test_failed_watcher_startup_stops_the_recorder_and_settles_the_run(tmp_path, monkeypatch):
+    controller = RecordingController(Config(data_dir=tmp_path), Mock(), demo=True, demo_iq=None)
+    controller.startup()
+    children = []
+    popen = subprocess.Popen
+
+    def spy(*args, **kwargs):
+        children.append(popen(*args, **kwargs))
+        return children[-1]
+
+    def fail(self, run=None):
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(subprocess, "Popen", spy)
+    monkeypatch.setattr(LiveTail, "start", fail)
+    with pytest.raises(RecordingError, match="Could not start the recorder"):
+        controller.start(RunRequest())
+    [child] = children
+    assert child.poll() is not None
+    assert controller._active is None
+    assert controller._pending_finish is None or controller._pending_finish.changes is not None
+    # A later run can start, so nothing is left blocking the controller.
+    monkeypatch.undo()
+    controller.start(RunRequest(max_s=1))
+    controller.stop()
