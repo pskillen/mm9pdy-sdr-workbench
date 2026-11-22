@@ -148,5 +148,8 @@ def serve(cfg: Config, address: IPv4Address | IPv6Address, port: int, *, demo: b
         config = uvicorn.Config(app, host=cfg.bind, port=cfg.port, workers=1, proxy_headers=False, access_log=False)
         try:
             _Server(config, wb).run(sockets=[listener])
+        except KeyboardInterrupt:
+            # Uvicorn re-raises Ctrl-C once the app has shut down (recorders stopped): say so, no traceback.
+            print("Workbench stopped.", flush=True)
         finally:
             (cfg.data_dir / "server.json").unlink(missing_ok=True)

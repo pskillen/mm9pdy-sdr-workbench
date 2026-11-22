@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -134,3 +135,21 @@ def test_live_server_writes_and_removes_server_json(tmp_path):
                 pytest.fail("Timed out waiting for server shutdown")
         assert stdout.strip() == f"{base}/?t={token}"
         assert not path.exists()
+
+
+def test_ctrl_c_ends_with_one_line_and_no_traceback(tmp_path):
+    command = [sys.executable, "-m", "workbench", *_args(tmp_path, "serve", "--port", "0", "--demo")]
+    path = tmp_path / "server.json"
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as server:
+        try:
+            deadline = time.monotonic() + 10
+            while not path.exists() and server.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.025)
+            server.send_signal(signal.SIGINT)
+            stdout, stderr = server.communicate(timeout=10)
+        finally:
+            if server.poll() is None:
+                server.kill()
+    assert "Traceback" not in stderr and "KeyboardInterrupt" not in stderr, stderr
+    assert stdout.strip().splitlines()[-1] == "Workbench stopped."
+    assert not path.exists()
