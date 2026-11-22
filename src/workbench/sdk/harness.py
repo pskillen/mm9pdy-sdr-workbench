@@ -161,7 +161,21 @@ def build_capture(spec: dict, wide: dict) -> Capture:
 
 
 def _tail(error: BaseException, lines: int = 6) -> str:
-    return "\n".join("".join(traceback.format_exception(error)).strip().splitlines()[-lines:])
+    """The analyser's own lines of the traceback (the harness's frames are noise) and the exception, at most `lines`
+    lines. The file is shown as its project name, not the scratch copy's path."""
+    frames = [frame for frame in traceback.extract_tb(error.__traceback__) if frame.filename.endswith("block.py")]
+    if not frames:
+        return "\n".join("".join(traceback.format_exception(error)).strip().splitlines()[-lines:])
+    out = []
+    for frame in frames:
+        out.append(f"{_NAME[0]}.py line {frame.lineno}, in {frame.name}")
+        if frame.line:
+            out.append(f"    {frame.line}")
+    out.extend("".join(traceback.format_exception_only(error)).strip().splitlines())
+    return "\n".join(out[-lines:])
+
+
+_NAME = ["analyser"]  # set from in.json so a traceback names the project's file
 
 
 def _failure(error: BaseException, memory_bytes: int) -> str:
@@ -194,6 +208,7 @@ def main(argv: list[str] | None = None) -> int:
     block, source, target = (Path(arg) for arg in args)
     partial = target.with_name(target.name + ".partial")
     spec = json.loads(source.read_text(encoding="utf-8"))
+    _NAME[0] = str(spec.get("name") or "analyser")
     memory_bytes = int(spec.get("memory_bytes") or 0)
     try:
         module, meta = load_block(block)

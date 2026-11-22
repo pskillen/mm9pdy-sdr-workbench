@@ -7,6 +7,7 @@ import { axisLane, clipLane, spectrogramLane, traceLane, traceScale } from "../p
 import { clipUrl, loadCapture, loadKeyup } from "../results-cache.js";
 import { DecodePanel } from "./decode-panel.js";
 import { EyePanel } from "./eye-panel.js";
+import { PluginValues } from "./plugin-values.js";
 import { captureTime } from "./keyup-strip.js";
 
 const html = htm.bind(h);
@@ -214,6 +215,7 @@ export function Inspector({ revision, n, run, onBack, onStep }) {
       </div>
       <${DecodePanel} result=${results.fsk2} />
       ${results.fsk4 && html`<${EyePanel} result=${results.fsk4} />`}
+      <${PluginValues} results=${results} />
     `}
   </div>`;
 }

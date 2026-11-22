@@ -20,6 +20,20 @@ _NAME = re.compile(r"[a-z][a-z0-9_]*")
 _TITLE = re.compile(r"#\s+(\S+)\s+(\S+)")
 
 
+def selftest_record(record: dict | None, sha256: str | None, version: str | None) -> dict | None:
+    """An analyser's last `sdr-workbench selftest` record for the Project view, or None when it was never run.
+    `outdated` is true when the analyser's file or VERSION is not the one the test ran against."""
+    if not isinstance(record, dict) or record.get("status") not in ("pass", "fail", "timeout", "none"):
+        return None
+    return {
+        "status": record["status"],
+        "ran_at": record.get("ran_at"),
+        "version": record.get("version"),
+        "output_tail": str(record.get("output_tail") or "")[-4000:],
+        "outdated": record.get("sha256") != sha256 or record.get("version") != version,
+    }
+
+
 def builtin_analysers() -> list[dict]:
     """The analysers that ship with the workbench: name, version, scope and the sidecar to render."""
     rows = []

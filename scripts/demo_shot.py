@@ -615,6 +615,24 @@ def project_mismatch_scene(page: Page, server: DemoServer) -> None:
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
+def plugin_values_scene(page: Page, server: DemoServer) -> None:
+    """The UV-5R project is current and holds two of its own analysers: the preamble timer, which works, and a lab
+    check that fails because its table is missing. Record the demo source (a voice burst, then a 1200 bit/s frame),
+    open the frame's key-up and read the "Custom analysers" section: one ok, one error, the rest of the inspector
+    untouched."""
+    server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
+    results = record_and_show(page, server, 12)
+    inspect_keyup(page, results, results.locator("tbody tr").filter(has=page.locator("td.decode-ok")).first)
+    section = page.get_by_role("region", name="Custom analysers")
+    expect(section).to_be_visible(timeout=10_000)
+    expect(section.locator('[data-analyser="fsk_frame_timing"]')).to_contain_text("preamble_bits")
+    expect(section.locator('[data-analyser="lab_check"] .badge-silent')).to_have_text("error")
+    expect(section.locator('[data-analyser="lab_check"] pre')).to_contain_text("lab-table.json")
+    expect(page.get_by_role("region", name="Decode")).to_contain_text("MM9PDY TEST")
+    section.scroll_into_view_if_needed()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 _RUN_WITH_GAPS = {
     "id": "demo-with-gaps",
     "state": "stopped",
@@ -649,6 +667,7 @@ PROJECT_SCENES = {
     "project-chip": project_chip_scene,
     "project-view": project_view_scene,
     "project-mismatch": project_mismatch_scene,
+    "plugin-values": plugin_values_scene,
 }  # on the demo source with the example projects registered
 EYE_SCENES = {
     "eye-take3": eye_take3_scene,
@@ -682,7 +701,28 @@ def _scene_projects(scene: str, scratch: Path) -> tuple[Path, ...]:
         manifest["workbench"] = ">=9,<10"
         (folder / "project.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         return (folder,)
+    if scene == "plugin-values":  # the UV-5R project plus an analyser of its own that fails
+        folder = scratch / "uv5r-mini-messaging"
+        shutil.copytree(_EXAMPLE_PROJECTS[0], folder, ignore=shutil.ignore_patterns("__pycache__"))
+        (folder / "analysers" / "lab_check.py").write_text(_LAB_CHECK, encoding="utf-8")
+        (folder / "analysers" / "lab_check.md").write_text(
+            "# lab_check\n\nCompares the decoded frame with the lab table.\n", encoding="utf-8"
+        )
+        manifest = json.loads((folder / "project.json").read_text(encoding="utf-8"))
+        manifest["analysers"]["lab_check"] = {}
+        (folder / "project.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        return (folder,)
     return _EXAMPLE_PROJECTS if scene in PROJECT_SCENES else ()
+
+
+_LAB_CHECK = """VERSION = "0.1.0"
+SCOPE = "keyup"
+
+
+def analyse(keyup, ctx):
+    with open(ctx.project_dir / "data" / "lab-table.json") as handle:
+        return {"values": {"rows": len(handle.read())}}
+"""
 
 
 _LAYOUTS = (

@@ -7,11 +7,13 @@ from pathlib import Path
 
 import segno
 
+from workbench.analysis import plugins
 from workbench.config import Config, ConfigError, load_config
 from workbench.paths import default_config_path
 from workbench.project import Problem, builtin_projects, read_project, registry, validate_project
 from workbench.secret import SecretError, TokenSource, rotate_token
 from workbench.server.runtime import ServerError, live_address, pairing_url
+from workbench.store.runs import write_json
 
 
 def _bind_address(value: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
@@ -114,6 +116,51 @@ def _validate(args: argparse.Namespace, cfg: Config) -> int:
     return 0 if report.ok else 1
 
 
+def _project_folder(target: str, cfg: Config) -> Path:
+    """A project folder given as a path, or as the id of a built-in or registered project."""
+    path = Path(target).expanduser()
+    if path.is_dir():
+        return path
+    for project in builtin_projects():
+        if project.id == target:
+            return project.dir
+    for folder in cfg.projects:
+        project, _problems = read_project(folder)
+        if project is not None and project.id == target:
+            return folder
+    raise ServerError(f"No project folder or registered project called {target!r}")
+
+
+def _selftest(args: argparse.Namespace, cfg: Config) -> int:
+    """Run every custom analyser's self-test on synthetic IQ (no dongle, no run) and record the result."""
+    folder = _project_folder(args.project, cfg)
+    project, problems = read_project(folder)
+    if project is None:
+        raise ServerError(f"{folder}: {problems[0].where}: {problems[0].message}" if problems else str(folder))
+    limits = plugins.Limits(memory_bytes=cfg.plugin_memory_bytes)
+    results = {item.name: plugins.run_selftest(folder, item.name, limits=limits) for item in project.analysers}
+    if results:
+        target = plugins.selftest_file(cfg.data_dir, project.id)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        write_json(target, results)
+    failed = [name for name, result in results.items() if result["status"] in ("fail", "timeout")]
+    if args.json:
+        print(json.dumps({"project": project.id, "ok": not failed, "analysers": results}, indent=2))
+    else:
+        for name, result in results.items():
+            label = {"pass": "PASS", "fail": "FAIL", "timeout": "TIMEOUT", "none": "NO TEST"}[result["status"]]
+            print(f"{label:<8}{name} {result.get('version') or ''}".rstrip())
+            if result["status"] in ("fail", "timeout"):
+                for line in result["output_tail"].splitlines():
+                    print(f"        {line}")
+        passed = sum(result["status"] == "pass" for result in results.values())
+        if results:
+            print(f"{project.id}: {passed} of {len(results)} analyser(s) passed their self-test")
+        else:
+            print(f"{project.id}: no custom analysers")
+    return 1 if failed else 0
+
+
 def _projects(args: argparse.Namespace, cfg: Config) -> int:
     config_path = args.config if args.config is not None else default_config_path()
     if args.action == "add":
@@ -176,6 +223,11 @@ def build_parser() -> argparse.ArgumentParser:
     validate.add_argument("path", type=Path, help="the project folder")
     validate.add_argument("--json", action="store_true", help="print the report as JSON")
     validate.set_defaults(handler=_validate)
+
+    selftest = commands.add_parser("selftest", help="run every analyser's self-test on synthetic IQ (no dongle)")
+    selftest.add_argument("project", help="a project folder, or the id of a built-in or registered project")
+    selftest.add_argument("--json", action="store_true", help="print the results as JSON")
+    selftest.set_defaults(handler=_selftest)
 
     projects = commands.add_parser("projects", help="list, add or remove registered projects")
     projects.add_argument("action", choices=("list", "add", "remove"))

@@ -29,9 +29,11 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from pathlib import Path
 
 from workbench.analysis.plugin_result import check_image, clean_plugin_output
@@ -547,3 +549,70 @@ def write_results(rev_dir: Path, block: Block, run: dict) -> dict:
     if run.get("error"):
         row["error"] = run["error"].splitlines()[0][:300]
     return row
+
+
+# --- self-tests --------------------------------------------------------------------------------------------------
+
+SELFTEST_TIMEOUT_S = 120
+
+
+def selftest_file(data_dir: Path, project_id: str) -> Path:
+    return inside(data_dir, Path("selftest") / f"{project_id}.json")
+
+
+def load_selftest(data_dir: Path, project_id: str) -> dict:
+    """The last `sdr-workbench selftest` record of a project: `{analyser: {status, ran_at, version, sha256,
+    output_tail}}`, or `{}` when it has not been run (or the file is unreadable)."""
+    try:
+        body = json.loads(selftest_file(data_dir, project_id).read_text(encoding="utf-8"))
+    except (OSError, ValueError, PathError):
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def run_selftest(
+    project_dir: Path, name: str, *, timeout_s: float = SELFTEST_TIMEOUT_S, limits: Limits | None = None
+) -> dict:
+    """Run `analysers/<name>_test.py` (stdlib `unittest`, built on `workbench.sdk.synthetic`) in its own process with the
+    harness's limits and environment, no dongle and no run. Returns `{status, ran_at, version, sha256, output_tail}`
+    where status is "pass", "fail", "timeout" or "none" (there is no test file)."""
+    limits = limits or Limits()
+    record: dict = {"status": "none", "ran_at": datetime.now(UTC).isoformat(timespec="seconds")}
+    try:
+        block = read_block(project_dir, name)
+    except PluginError as error:
+        return {**record, "status": "fail", "version": None, "sha256": None, "output_tail": str(error)}
+    record |= {"version": block.version, "sha256": block.sha256}
+    try:
+        test = inside(project_dir, Path("analysers") / f"{name}_test.py")
+    except PathError:
+        return {**record, "output_tail": ""}
+    if not test.is_file():
+        return {**record, "output_tail": ""}
+    record["test_sha256"] = _sha256(test)
+    with tempfile.TemporaryDirectory(prefix="workbench-selftest-") as scratch:
+        env = _scrubbed_env(Path(scratch))
+        out = Path(scratch) / "output.txt"
+        with out.open("wb") as handle:
+            process = subprocess.Popen(
+                [sys.executable, "-I", "-B", "-m", "workbench.sdk.selftest", str(test)],
+                cwd=scratch,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=handle,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+                preexec_fn=_limiter(limits, timeout_s),  # noqa: PLW1509
+            )
+            try:
+                code = process.wait(timeout=timeout_s)
+            except subprocess.TimeoutExpired:
+                _stop(process)
+                code = None
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(process.pid, signal.SIGKILL)
+        tail = _tail(out)
+    status = "timeout" if code is None else "pass" if code == 0 else "fail"
+    if status == "timeout":
+        tail = f"Took longer than {int(timeout_s)} s and was stopped\n{tail}".strip()
+    return {**record, "status": status, "output_tail": tail}

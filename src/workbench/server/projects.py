@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Event, RLock, Thread
 
+from workbench.analysis import plugins
 from workbench.config import Config
 from workbench.project import (
     Problem,
@@ -269,6 +270,7 @@ class ProjectManager:
             "files": project_view.file_listing(project),
         }
         manifest = project.manifest.model_dump(mode="json", exclude_none=True)
+        selftests = plugins.load_selftest(self.cfg.data_dir, project.id)
         tests = []
         for test in manifest["tests"]:
             sidecar = str(Path(test["file"]).with_suffix(".md")) if test["kind"] == "python" else None
@@ -287,6 +289,9 @@ class ProjectManager:
                     "has_test": item.has_test,
                     "sidecar": item.sidecar,
                     "sidecar_text": _read_text(project, item.sidecar),
+                    "selftest": project_view.selftest_record(
+                        selftests.get(item.name), project.files.get(item.file), item.version
+                    ),
                 }
                 for item in project.analysers
             ],
