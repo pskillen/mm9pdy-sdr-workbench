@@ -8,6 +8,7 @@ is not what the author meant.
 
 from __future__ import annotations
 
+import ast
 import fnmatch
 import os
 import re
@@ -17,6 +18,8 @@ from pathlib import Path
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
+from workbench.analysis.plugins import NAME as ANALYSER_NAME
+from workbench.analysis.plugins import PluginError, resolve_reference
 from workbench.profiles import ProfileError, load_profile, resolve_profile
 from workbench.project.loader import MANIFEST, Problem, Project, compatibility, read_project
 from workbench.project.schema import (
@@ -269,6 +272,65 @@ class _Checker:
             except ProfileError as error:
                 self.error(relative, str(error), "Fix the profile (see docs/reference/decode-profile.md)")
 
+    def analyser_code(self, relative: str) -> None:
+        """What can be checked about an analyser without importing it: it parses, defines `analyse`, and its `SCOPE`
+        and `NEEDS` are the allowed literals."""
+        try:
+            path = inside(self.project.dir, Path(relative))
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except (PathError, OSError, ValueError, SyntaxError, RecursionError, MemoryError) as error:
+            if not isinstance(error, PathError):
+                detail = f"line {error.lineno}: {error.msg}" if isinstance(error, SyntaxError) else str(error)
+                self.error(relative, f"The analyser cannot be read as Python ({detail})", "Fix the file")
+            return
+        has_version = any(
+            isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "VERSION" for t in node.targets)
+            for node in tree.body
+        )
+        # A file with no VERSION is already reported above; only one that claims to be an analyser needs `analyse`.
+        if has_version and not any(isinstance(node, ast.FunctionDef) and node.name == "analyse" for node in tree.body):
+            self.error(
+                relative, "The analyser has no analyse(keyup, ctx) function", "Define `def analyse(keyup, ctx):`"
+            )
+        for node in tree.body:
+            if not isinstance(node, ast.Assign):
+                continue
+            for target in node.targets:
+                if not isinstance(target, ast.Name) or target.id not in ("SCOPE", "NEEDS"):
+                    continue
+                try:
+                    value = ast.literal_eval(node.value)
+                except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
+                    value = object()
+                if target.id == "SCOPE" and value not in ("keyup", "capture"):
+                    self.error(relative, 'SCOPE must be the text "keyup" or "capture"', 'Write `SCOPE = "keyup"`')
+                if target.id == "NEEDS" and not (
+                    isinstance(value, list | tuple) and all(item in ("iq", "audio") for item in value)
+                ):
+                    self.error(relative, 'NEEDS must be a list of "iq" and/or "audio"', 'Write `NEEDS = ["audio"]`')
+
+    def references(self, name: str, where: str, settings) -> None:
+        """`analysers.<name>.references`: each names a plain file inside the project folder (a symbolic link, a path
+        out of the folder, a missing file or one over 64 MB is an error), and only a custom analyser may have them."""
+        if not settings.references:
+            return
+        if name in BUILTIN_ANALYSERS:
+            self.error(
+                f"{where}.references",
+                "Built-in analysers take no reference files",
+                "Move the references to a custom analyser, or remove them",
+            )
+            return
+        for ref, relative in settings.references.items():
+            try:
+                resolve_reference(self.project.dir, relative)
+            except PluginError as error:
+                self.error(
+                    f"{where}.references.{ref}",
+                    str(error),
+                    "Name a plain file inside the project folder, relative to it (for example data/lab-table.json)",
+                )
+
     def analysers(self) -> None:
         for item in self.project.analysers:
             for relative in (item.file, item.sidecar):
@@ -286,6 +348,13 @@ class _Checker:
                 )
             if item.version is None:
                 self.warn(item.file, "The analyser has no VERSION", 'Add a module-level `VERSION = "1.0.0"`')
+            if item.name in BUILTIN_ANALYSERS or not ANALYSER_NAME.fullmatch(item.name):
+                self.error(
+                    item.file,
+                    f"{item.name!r} is a built-in analyser name or not a usable one",
+                    "Rename the file: lowercase letters, digits and _, starting with a letter, and not a built-in name",
+                )
+            self.analyser_code(item.file)
         for name, settings in self.manifest.analysers.items():
             where = f"{MANIFEST}: analysers.{name}"
             if name not in self.analyser_names:
@@ -300,6 +369,7 @@ class _Checker:
                     "Built-in analysers always run; `enabled: false` is ignored",
                     "Remove `enabled`, or switch off a custom analyser instead",
                 )
+            self.references(name, where, settings)
             if name == "levels":
                 for key, value in settings.options.items():
                     if key not in ("silent_rms_hz", "bandwidth_hz"):

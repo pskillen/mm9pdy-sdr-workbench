@@ -83,6 +83,10 @@ def _keyup_files(directory: Path) -> dict[str, dict]:
         body = _load(directory, path.name)
         if isinstance(body, dict) and isinstance(body.get("keyups"), dict) and path.name != "summary.json":
             found[path.name] = body["keyups"]
+    for path in sorted((directory / "plugins").glob("*.json")):  # the project's own analysers, after the built-ins
+        body = _load(directory, f"plugins/{path.name}")
+        if isinstance(body, dict) and isinstance(body.get("keyups"), dict):
+            found[f"plugins/{path.name}"] = body["keyups"]
     return found
 
 
@@ -118,6 +122,8 @@ def build_results(run_dir: Path, rev: int) -> dict:
             result = found.get(n)
             if isinstance(result, dict) and "name" in result:
                 values[result["name"]] = {"values": result.get("values", {}), "status": result.get("status", "ok")}
+                if result.get("source") == "plugin":
+                    values[result["name"]]["verdict"] = result.get("verdict")
         keyups.append(
             {
                 "n": row["n"],

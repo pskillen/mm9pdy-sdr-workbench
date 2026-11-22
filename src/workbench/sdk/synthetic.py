@@ -77,8 +77,12 @@ def fsk_burst(
     sync: bytes = fsk.SYNC,
 ) -> np.ndarray:
     """2-FSK of one inferred frame. High tone is a 1 bit, MSB first."""
-    rng = np.random.default_rng(seed)
     bits = fsk.bytes_to_bits(fsk.build_frame(length, seq, sync), msb_first=True)
+    return _render_bits(bits, bitrate, pad, offset_hz, deviation_hz, amp, sigma, fs, rf_hz, seed)
+
+
+def _render_bits(bits, bitrate, pad, offset_hz, deviation_hz, amp, sigma, fs, rf_hz, seed) -> np.ndarray:
+    rng = np.random.default_rng(seed)
     sps = fs / float(bitrate)
     n_sig = int(round(len(bits) * sps))
     n_pad = int(round(pad * fs))
@@ -91,6 +95,48 @@ def fsk_burst(
     sig = np.zeros(n, np.complex64)
     sig[n_pad : n_pad + n_sig] = (amp * np.exp(1j * phase[n_pad : n_pad + n_sig])).astype(np.complex64)
     return to_u8(sig + _noise(n, sigma, rng))
+
+
+def profile_frame(profile, length: int, seq: int, preamble_bytes: int = 16) -> bytes:
+    """The bytes of one frame as a decode profile describes it: `preamble_bytes` of the preamble byte, the sync word,
+    the payload (version, length, sequence, test text) and the profile's first CRC, in its first byte order."""
+    if length not in profile.length_one_of:
+        raise ValueError(f"length must be one of {list(profile.length_one_of)} for {profile.ref}")
+    payload = fsk.build_payload(length, seq) if length in fsk.LENGTHS else bytes(length)
+    spec = profile.crc[0] if profile.crc else None
+    tail = b""
+    if spec is not None:
+        value = fsk.crc16(payload, spec.poly, spec.init, spec.reflect)
+        order = "big" if (profile.crc_byte_orders or ("be",))[0] == "be" else "little"
+        tail = value.to_bytes(2, order)
+    return bytes([profile.preamble_byte]) * preamble_bytes + profile.sync + payload + tail
+
+
+def fsk_frame(
+    profile,
+    length: int,
+    seq: int,
+    bitrate: float,
+    *,
+    preamble_bytes: int = 16,
+    pad: float = 0.2,
+    offset_hz: float = 0.0,
+    deviation_hz: float = 2_200.0,
+    amp: float = 50.0,
+    sigma: float = 1.0,
+    fs: int = 240_000,
+    rf_hz: float = 50_000.0,
+    seed: int = 1,
+) -> np.ndarray:
+    """Noise, then one 2-FSK frame built from a decode profile (`workbench.profiles.resolve_profile("bk4819-2fsk@1")`):
+    preamble, the profile's sync word, the length-prefixed payload and its CRC, then noise. Bits go out in the
+    profile's first bit order and polarity. Returns uint8 IQ like the other builders."""
+    raw = profile_frame(profile, length, seq, preamble_bytes)
+    msb = (profile.bit_orders or ("msb",))[0] == "msb"
+    bits = fsk.bytes_to_bits(raw, msb_first=msb)
+    if (profile.polarities or ("high_is_1",))[0] == "high_is_0":
+        bits = 1 - bits
+    return _render_bits(bits, bitrate, pad, offset_hz, deviation_hz, amp, sigma, fs, rf_hz, seed)
 
 
 def demo_iq(fs: int = 240_000, rf_hz: float = 50_000.0) -> np.ndarray:
@@ -199,3 +245,73 @@ def m17_lab_capture(
     up = fs // 8000
     f = signal.resample_poly(pcm8, up, 1) * outer_hz
     return _fm_iq(f, np.repeat(on8, up), rf_hz, snr_db, np.random.default_rng(seed), fs)
+
+
+def make_keyup(
+    iq: np.ndarray,
+    *,
+    n: int = 1,
+    sample_rate: int = 240_000,
+    offset_hz: float = 50_000.0,
+    needs: tuple[str, ...] = ("iq", "audio"),
+    options: dict | None = None,
+    profile: str = "bk4819-2fsk@1",
+    threshold_db: float = 10.0,
+):
+    """`(keyup, ctx)` for the `n`-th key-up the workbench detects in synthetic uint8 IQ, built exactly as the harness
+    builds it for a real run, with the built-ins' `levels` and `fsk2` values filled in. This is how an analyser's
+    self-test calls `analyse` without a dongle:
+
+        iq = synthetic.fsk_frame(profile, 44, 3, 1200)
+        keyup, ctx = synthetic.make_keyup(iq)
+        result = analyse(keyup, ctx)
+
+    Raises ValueError when there is no such key-up. The temporary capture file lives as long as the key-up."""
+    import tempfile
+    from pathlib import Path
+
+    from workbench.analysis import keyup_audio
+    from workbench.analysis.builtins import fsk2, levels
+    from workbench.analysis.stream import detect
+    from workbench.profiles import resolve_profile
+    from workbench.sdk import harness
+    from workbench.sdk.types import AUDIO_RATE, Context
+
+    folder = tempfile.TemporaryDirectory(prefix="workbench-selftest-")
+    path = Path(folder.name) / "iq.u8"
+    np.asarray(iq, np.uint8).tofile(path)
+    det = detect(path, sample_rate, offset_hz, threshold_db=threshold_db)
+    if not 1 <= n <= len(det.keyups):
+        raise ValueError(f"the synthetic capture holds {len(det.keyups)} key-up(s), not {n}")
+    found = det.keyups[n - 1]
+    values = {
+        "levels": levels.run(det, found, path)["values"],
+        "fsk2": fsk2.run(keyup_audio.load(det, found, path), [resolve_profile(profile)])["values"],
+    }
+    record = {
+        "n": found.n,
+        "t0": found.t0,
+        "t1": found.t1,
+        "segment": list(det.segments[found.segment]),
+        "nwin_seg": len(det.power[found.segment]),
+        "w0": found.w0,
+        "w1": found.w1,
+        "values": values,
+    }
+    wide = {"sample_rate": sample_rate, "offset_hz": offset_hz, "read": harness._read_raw(path, det.total_samples)}
+    keyup = harness.build_keyup(record, wide, tuple(needs))
+    keyup._keepalive = folder  # the capture file goes when the key-up does
+    out_dir = Path(folder.name) / "out"
+    out_dir.mkdir()
+    ctx = Context(
+        sample_rate=sample_rate,
+        audio_rate=AUDIO_RATE,
+        channel_hz=None,
+        bandwidth_hz=12_500.0,
+        offset_hz=offset_hz,
+        options=dict(options or {}),
+        run_dir=Path(folder.name),
+        project_dir=None,
+        out_dir=out_dir,
+    )
+    return keyup, ctx

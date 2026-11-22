@@ -17,12 +17,13 @@ import sys
 import traceback
 from pathlib import Path
 
-from workbench.analysis import keyup_audio, revs
+from workbench.analysis import keyup_audio, plugins, revs
 from workbench.analysis.builtins import audio, detector, fsk2, fsk4, levels, spectra
 from workbench.analysis.result import make_result
 from workbench.analysis.stream import detect
 from workbench.profiles import ProfileError, resolve_profile
-from workbench.store.export import write_export
+from workbench.project.loader import discover_analysers
+from workbench.store.export import _marker, write_export
 
 PER_KEYUP = ("levels", "spectra", "audio", "fsk2", "fsk4")
 ANALYSERS = ("detector", *PER_KEYUP)
@@ -218,6 +219,7 @@ def analyse_run(
     project_dir: Path | None = None,
     data_dir: Path | None = None,
     export: bool = True,
+    plugin_memory_bytes: int | None = None,
 ) -> dict:
     record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
     project_profiles, project_folder, levels_options = _project_settings(record)
@@ -232,7 +234,12 @@ def analyse_run(
         gaps = []
     iq = run_dir / "iq.u8"
     provisional = upto_bytes is not None
+    custom = _custom_names(project_dir)
+    if only is not None and only not in ANALYSERS and only not in custom:
+        known = ", ".join([*ANALYSERS, *custom])
+        raise ValueError(f"There is no analyser called {only!r} (the choices are {known})")
     run_names = ANALYSERS if only is None else tuple(dict.fromkeys(("detector", only)))
+    plugin_rows: dict[str, dict] = {}
     files: dict[str, object] = {}
     errors = 0
     keyups: list[dict] = []
@@ -307,12 +314,29 @@ def analyse_run(
                     "eye": _eye_summary(by_name["fsk4"].get(n)),
                 }
             )
+        errors += _run_plugins(
+            det,
+            files,
+            keyups,
+            record,
+            run_dir,
+            iq,
+            staging,
+            project_dir,
+            custom,
+            only,
+            tuple(profiles),
+            rev,
+            plugins.Limits(**({"memory_bytes": plugin_memory_bytes} if plugin_memory_bytes else {})),
+            plugin_rows,
+        )
     files["summary.json"] = {
         "rev": rev,
         "provisional": provisional,
         "upto_bytes": upto_bytes,
         "keyups": keyups,
         "errors": errors,
+        "plugins": plugin_rows,
     }
     emit("write", 1.0)
     revs.write_rev(run_dir, rev, files, provisional=provisional, upto_bytes=upto_bytes, staging=staging)
@@ -357,13 +381,144 @@ def _offload_series(result: dict, staging: revs.Staging, n: int, folder: str = "
     return {**light, "series": [], "series_file": name}
 
 
+def _custom_names(project_dir: Path | None) -> list[str]:
+    """The project's own analysers: `analysers/<name>.py` in its folder, minus built-in names."""
+    if project_dir is None or not (project_dir / "analysers").is_dir():
+        return []
+    return [item.name for item in discover_analysers(project_dir) if item.name not in ANALYSERS]
+
+
+def _analyser_settings(record: dict) -> dict:
+    snap = record.get("project_snapshot")
+    manifest = snap.get("manifest") if isinstance(snap, dict) else None
+    given = (manifest or {}).get("analysers") if isinstance(manifest, dict) else None
+    return given if isinstance(given, dict) else {}
+
+
+def _carry_plugin(run_dir: Path, staging: Path, name: str) -> dict | None:
+    """Bring a plug-in's results from the current revision into the one being built. Returns its summary row."""
+    rev = revs.current(run_dir)
+    if rev is None:
+        return None
+    source = revs.rev_dir(run_dir, rev)
+    try:
+        row = json.loads((source / "summary.json").read_text(encoding="utf-8")).get("plugins", {}).get(name)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(row, dict) or not (source / "plugins" / f"{name}.json").is_file():
+        return None
+    (staging / "plugins").mkdir(exist_ok=True)
+    shutil.copyfile(source / "plugins" / f"{name}.json", staging / "plugins" / f"{name}.json")
+    if (source / "plugins" / name).is_dir():
+        shutil.copytree(source / "plugins" / name, staging / "plugins" / name, dirs_exist_ok=True)
+    log = source / "logs" / f"{name}.log"
+    if log.is_file():
+        (staging / "logs").mkdir(exist_ok=True)
+        shutil.copyfile(log, staging / "logs" / f"{name}.log")
+    return row
+
+
+def _plugin_keyup(keyup, det, by_name: dict, marks: list[dict]) -> dict:
+    n = str(keyup.n)
+    return {
+        "n": keyup.n,
+        "t0": round(keyup.t0, 3),
+        "t1": round(keyup.t1, 3),
+        "length_s": round(keyup.length_s, 3),
+        "after_gap": keyup.after_gap,
+        "near_gap": keyup.near_gap,
+        "tags": {},
+        "step": None,
+        "marker": _marker(marks, keyup.t0),
+        "input": {},
+        "values": {
+            name: found[n]["values"]
+            for name, found in by_name.items()
+            if isinstance(found.get(n), dict) and found[n].get("status") == "ok"
+        },
+        "segment": list(det.segments[keyup.segment]),
+        "nwin_seg": len(det.power[keyup.segment]),
+        "w0": keyup.w0,
+        "w1": keyup.w1,
+    }
+
+
+def _run_plugins(
+    det, files, keyups, record, run_dir, iq, staging, project_dir, custom, only, profiles, rev, limits, rows
+) -> int:
+    """Run the project's own analysers (or carry the old results over) and fill `rows`, the summary's `plugins`.
+    Returns how many of their results are not ok."""
+    if not custom or project_dir is None:
+        return 0
+    settings = _analyser_settings(record)
+    by_name = {name: files.get(f"{name}.json", {}).get("keyups", {}) for name in (*PER_KEYUP,)}
+    marks = [m for m in record.get("marks", []) if isinstance(m, dict) and m.get("label")]
+    marks = [m for m in marks if isinstance(m.get("t"), int | float)]
+    errors = 0
+    wanted = [name for name in custom if settings.get(name, {}).get("enabled", True)]
+    for index, name in enumerate(wanted):
+        if only is not None and only != name:
+            row = _carry_plugin(run_dir, staging.path, name)
+            if row is not None:
+                rows[name] = {**row, "stale": None}
+            continue
+        emit("plugins", 0.999, name=name, done=index, of=len(wanted))
+        try:
+            block = plugins.read_block(project_dir, name, settings.get(name, {}))
+        except plugins.PluginError as error:
+            rows[name] = {"status": "error", "version": None, "error": str(error), "stale": None}
+            errors += 1
+            continue
+        capture = None
+        if block.scope == "capture":
+            detector = files.get("detector.json", {})
+            capture = {
+                "keyups": [_plugin_keyup(k, det, by_name, marks) for k in det.keyups],
+                "iq_path": str(iq),
+                "total_samples": det.total_samples,
+                "values": detector.get("values", {}),
+            }
+        bandwidth = (settings.get("levels", {}).get("options") or {}).get("bandwidth_hz")
+        ctx_base = {
+            "sample_rate": det.sample_rate,
+            "offset_hz": det.offset_hz,
+            "channel_hz": record.get("frequency_hz"),
+            "bandwidth_hz": float(bandwidth) if isinstance(bandwidth, int | float) else 12_500.0,
+            "run_dir": str(run_dir),
+            "project_dir": str(project_dir),
+        }
+        run = plugins.run_plugin(
+            block,
+            run_dir,
+            staging.path,
+            [_plugin_keyup(k, det, by_name, marks) for k in det.keyups] if block.scope == "keyup" else [],
+            ctx_base,
+            block.timeout_s,
+            limits,
+            iq_path=iq,
+            total_samples=det.total_samples,
+            capture=capture,
+            context={"rev": rev, "profiles": list(profiles)},
+            progress=lambda frac, name=name: emit("plugins", 0.999, name=name, plugin_frac=round(frac, 2)),
+            project_dir=project_dir,
+        )
+        rows[name] = plugins.write_results(staging.path, block, run)
+        errors += sum(result["status"] != "ok" for result in run["results"].values())
+        if not run["results"] and run["status"] != "ok":
+            errors += 1
+    return errors
+
+
 def main(argv: list[str] | None = None) -> int:
     with contextlib.suppress(OSError):
         os.nice(10)  # a mid-run analysis must not take CPU from the recorder
     parser = argparse.ArgumentParser(prog="workbench.analysis.worker")
     parser.add_argument("run_dir", type=Path)
     parser.add_argument("--rev", type=int, required=True)
-    parser.add_argument("--only", choices=ANALYSERS)
+    parser.add_argument("--only", metavar="NAME", help="re-run one analyser (a built-in or one of the project's own)")
+    parser.add_argument(
+        "--plugin-memory-bytes", type=int, help="address-space limit for each of the project's own analysers"
+    )
     parser.add_argument(
         "--profile",
         action="append",
@@ -392,6 +547,7 @@ def main(argv: list[str] | None = None) -> int:
             project_dir=args.project_dir,
             data_dir=args.data_dir,
             export=not args.no_export,
+            plugin_memory_bytes=args.plugin_memory_bytes,
         )
     except Exception as error:  # noqa: BLE001
         print(f"Analysis failed: {type(error).__name__}: {error}", file=sys.stderr)

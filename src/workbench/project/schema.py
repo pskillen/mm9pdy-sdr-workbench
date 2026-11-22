@@ -103,6 +103,10 @@ class AnalyserSettings(Model):
     enabled: bool = True
     options: dict[str, object] = Field(default_factory=dict)
     timeout_s: Annotated[Number, Field(ge=1, le=600)] | None = None
+    # Project files the analyser reads, by the name it asks for (`ctx.reference(name)`): a lab table, a known vector.
+    references: dict[Name, Annotated[str, StringConstraints(min_length=1, max_length=256)]] = Field(
+        default_factory=dict
+    )
 
 
 class Applies(Model):

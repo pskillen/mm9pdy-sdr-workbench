@@ -229,6 +229,10 @@ def block_files(folder: Path, raw: object) -> dict[str, str]:
         timelines = raw.get("timelines")
         if isinstance(timelines, dict):
             names.update(_strings(list(timelines.values())))
+        analysers = raw.get("analysers")
+        for settings in analysers.values() if isinstance(analysers, dict) else []:
+            refs = settings.get("references") if isinstance(settings, dict) else None
+            names.update(_strings(list(refs.values())) if isinstance(refs, dict) else [])
         for test in raw.get("tests") if isinstance(raw.get("tests"), list) else []:
             if isinstance(test, dict) and isinstance(test.get("file"), str):
                 names.add(test["file"])

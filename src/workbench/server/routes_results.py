@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 from typing import Annotated
 
@@ -7,7 +8,7 @@ from fastapi import Path as PathParam
 from pydantic import BaseModel, Field
 from starlette.responses import FileResponse, JSONResponse
 
-from workbench.analysis import revs
+from workbench.analysis import plugins, revs
 from workbench.store.export import DOWNLOADS
 from workbench.store.paths import PathError, inside
 from workbench.store.runs import RunRef
@@ -122,14 +123,104 @@ def keyup(
     if isinstance(ref, JSONResponse):
         return ref
     results = {}
-    for path in sorted(revs.rev_dir(ref.dir, rev).glob("*.json")):
+    root = revs.rev_dir(ref.dir, rev)
+    for path in sorted(root.glob("*.json")):
         body = _read(ref, rev, path.name)
         found = body.get("keyups") if isinstance(body, dict) else None
         if isinstance(found, dict) and isinstance(found.get(str(n)), dict):
             results[found[str(n)].get("name", path.stem)] = _with_series(ref, rev, found[str(n)])
+    own = {}
+    for path in sorted((root / "plugins").glob("*.json")):
+        body = _read(ref, rev, f"plugins/{path.name}")
+        found = body.get("keyups") if isinstance(body, dict) else None
+        if isinstance(found, dict) and isinstance(found.get(str(n)), dict):
+            own[found[str(n)].get("name", path.stem)] = _with_series(ref, rev, found[str(n)])
+    if own:
+        current = _fingerprints(ref)
+        for name, result in own.items():
+            results[name] = plugins.with_stale(result, current.get(name) if current else None)
     if not results:
         return _error("That revision is not available", 404)
-    return JSONResponse({"n": n, "results": results}, headers=_headers(project))
+    # A project's own analysers can go stale after the revision was made, so what they say is never cached.
+    return JSONResponse({"n": n, "results": results}, headers=_NO_STORE if own else _headers(project))
+
+
+def _fingerprints(ref: RunRef) -> dict | None:
+    try:
+        record = json.loads((ref.dir / "run.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return plugins.current_fingerprints(record)
+
+
+_PLUGIN = re.compile(r"[a-z][a-z0-9_]{0,63}")
+_PART = re.compile(r"k\d{2,}|capture")
+_IMAGE_TYPES = {".png": "image/png", ".svg": "image/svg+xml"}
+
+
+@router.get("/api/runs/current/revs/{rev}/plugins")
+@router.get("/api/runs/{project}/{run}/revs/{rev}/plugins")
+def plugin_rows(request: Request, rev: Rev, project: str = "current", run: str | None = None):
+    """Each of the project's own analysers in this revision: its summary row plus `stale`, the reason it no longer
+    matches the file in the project (or null). Not cached: staleness changes when the project's files do."""
+    ref = _resolve(request, project, run)
+    if isinstance(ref, JSONResponse):
+        return ref
+    summary = _read(ref, rev, "summary.json")
+    if not isinstance(summary, dict):
+        return _error("That revision is not available", 404)
+    current = _fingerprints(ref)
+    rows = {}
+    for name, row in (summary.get("plugins") or {}).items():
+        body = _read(ref, rev, f"plugins/{name}.json") if _PLUGIN.fullmatch(name) else None
+        sample = None
+        if isinstance(body, dict):
+            sample = next(iter((body.get("keyups") or {"capture": body.get("capture")}).values()), None)
+        reason = plugins.stale(sample, current.get(name) if current else None) if isinstance(sample, dict) else None
+        rows[name] = {**row, "stale": reason}
+    return JSONResponse({"rev": rev, "plugins": rows}, headers=_NO_STORE)
+
+
+@router.get("/api/runs/current/revs/{rev}/plugins/{name}")
+@router.get("/api/runs/{project}/{run}/revs/{rev}/plugins/{name}")
+def plugin_file(request: Request, rev: Rev, name: str, project: str = "current", run: str | None = None):
+    """One analyser's results for the whole revision: `{"keyups": {n: result}}`, or `{"capture": result}` (whole)."""
+    ref = _resolve(request, project, run)
+    if isinstance(ref, JSONResponse):
+        return ref
+    body = _read(ref, rev, f"plugins/{name}.json") if _PLUGIN.fullmatch(name) else None
+    if not isinstance(body, dict):
+        return _error("That analyser has no results in this revision", 404)
+    current = _fingerprints(ref)
+    fingerprint = current.get(name) if current else None
+    if isinstance(body.get("capture"), dict):
+        whole = _with_series(ref, rev, body["capture"])
+        return JSONResponse({"capture": plugins.with_stale(whole, fingerprint)}, headers=_NO_STORE)
+    found = {n: plugins.with_stale(result, fingerprint) for n, result in (body.get("keyups") or {}).items()}
+    return JSONResponse({"keyups": found}, headers=_NO_STORE)
+
+
+@router.get("/api/runs/current/revs/{rev}/plugins/{name}/{part}/{file}")
+@router.get("/api/runs/{project}/{run}/revs/{rev}/plugins/{name}/{part}/{file}")
+def plugin_image(
+    request: Request, rev: Rev, name: str, part: str, file: str, project: str = "current", run: str | None = None
+):
+    """An image a plug-in made, served only as a PNG or SVG picture: the type is fixed from the extension, sniffing is
+    off (the app's headers) and the page policy allows no inline script. An SVG that holds script or an event handler
+    was already refused when the result was stored."""
+    ref = _resolve(request, project, run)
+    if isinstance(ref, JSONResponse):
+        return ref
+    suffix = Path(file).suffix.lower()
+    if not (_PLUGIN.fullmatch(name) and _PART.fullmatch(part) and suffix in _IMAGE_TYPES):
+        return _error("That image is not available", 404)
+    try:
+        path = inside(revs.rev_dir(ref.dir, rev), Path("plugins") / name / part / file)
+    except PathError:
+        return _error("That image is not available", 404)
+    if not path.is_file():
+        return _error("That image is not available", 404)
+    return FileResponse(path, media_type=_IMAGE_TYPES[suffix], headers=_headers(project))
 
 
 @router.get("/api/runs/current/revs/{rev}/clips/{n}.wav")

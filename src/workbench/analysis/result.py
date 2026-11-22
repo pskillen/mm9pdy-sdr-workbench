@@ -86,6 +86,7 @@ def _validate_spectrogram(series: dict) -> None:
 
 
 DENSITY_MAX = 256  # rows or columns
+_DENSITY_KEYS = ("name", "x0", "dx", "y0", "dy", "counts")
 
 
 def _validate_density(entry) -> None:
@@ -123,11 +124,15 @@ def _check(condition: bool, message: str) -> None:
 def validate(result: dict) -> dict:
     """Raise ValueError unless `result` has the documented shape. Returns it for chaining."""
     _check(isinstance(result, dict), "not an object")
+    plugin = result.get("source") == "plugin"
     for key in ("name", "version", "sha256", "scope", "status", "values", "units", "series", "notes"):
         _check(key in result, f"missing {key}")
     _check(result["scope"] in SCOPES, "scope must be capture or keyup")
     _check(result["status"] in STATUSES, "status must be ok, error or timeout")
-    _check(result.get("verdict") is None, "verdict must be null for built-ins")
+    if plugin:
+        _check(result.get("verdict") is None or isinstance(result["verdict"], dict), "verdict is an object or null")
+    else:
+        _check(result.get("verdict") is None, "verdict must be null for built-ins")
     _check(isinstance(result["values"], dict) and isinstance(result["units"], dict), "values and units are objects")
     _check(all(isinstance(note, str) for note in result["notes"]), "notes are strings")
     if result["status"] != "ok":
