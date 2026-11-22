@@ -14,7 +14,22 @@ import { ResultsToast } from "./toast.js";
 const html = htm.bind(h);
 
 function Navigation({ tabs, active, phone }) {
-  return html`<nav class=${phone ? "phone-tabs" : "desktop-tabs"} aria-label="Views">
+  const nav = useRef(null);
+  // The phone's tab bar publishes its own height as --tabs-h, so whatever docks above it follows its size.
+  useEffect(() => {
+    const bar = nav.current;
+    if (!phone || !bar) return;
+    const root = document.documentElement;
+    const measure = () => root.style.setProperty("--tabs-h", bar.getBoundingClientRect().height + "px");
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(bar);
+    return () => {
+      watch.disconnect();
+      root.style.removeProperty("--tabs-h");
+    };
+  }, [phone]);
+  return html`<nav ref=${nav} class=${phone ? "phone-tabs" : "desktop-tabs"} aria-label="Views">
     ${tabs.map(([key, name]) => html`<a key=${key} href=${"#/" + key}
       aria-current=${key === active ? "page" : undefined}>${name}</a>`)}
   </nav>`;

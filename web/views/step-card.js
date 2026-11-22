@@ -3,7 +3,7 @@ import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useKeys } from "../keyboard.js";
 import { blockIcon } from "../project-model.js";
-import { analysisJob, liveKeyups, typingKeyup } from "../state.js";
+import { analysisJob, clockOffset, liveKeyups, typingKeyup } from "../state.js";
 import { Clock, useNow } from "./clock.js";
 import { useCapture } from "./freerun.js";
 import { captureTime } from "./keyup-strip.js";
@@ -11,21 +11,23 @@ import { captureTime } from "./keyup-strip.js";
 const html = htm.bind(h);
 const FORM = "rstep-input";
 
-// Send a command for one step. The uid says which step it is for: a 409 means the step already moved on (another
-// browser pressed it first), so it is ignored without a word and the next state message shows the new step.
+// Send a command for one step. The uid says which step it is for: a 409 marked `stale` means the step already moved on
+// (another browser pressed it first), so it is ignored without a word and the next state message shows the new step.
+// Every other refusal ("Wait for the timer to finish") is shown with the server's own words.
 async function send(path, body) {
   const response = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body ?? {}),
   });
-  if (response.ok || response.status === 409) return { ok: response.ok };
+  if (response.ok) return { ok: true };
   let data = {};
   try {
     data = await response.json();
   } catch {
     // keep the plain message below
   }
+  if (response.status === 409 && data.stale) return { ok: false, stale: true };
   return { ok: false, error: data.error || "Could not do that. Try again.", fields: data.fields ?? {} };
 }
 
@@ -222,7 +224,7 @@ function KeyupHeard({ current, uid }) {
 
 function TimerClock({ current }) {
   const running = current.timer_end != null;
-  const now = useNow(running, 100);
+  const now = useNow(running, 100) + clockOffset;
   const total = current.seconds;
   const elapsed = running ? Math.min(total, Math.max(0, total - (current.timer_end - now / 1000))) : 0;
   return html`<${Clock} mode="down" elapsed=${elapsed} total=${total} note=${running ? "" : "press Start"} />`;
@@ -246,7 +248,7 @@ function Active({ run: state, current, phone, groupPos }) {
   const [problem, setProblem] = useState("");
   const [aborting, setAborting] = useState(false);
   const timer = current.block === "timer";
-  const now = useNow(timer && current.timer_end != null);
+  const now = useNow(timer && current.timer_end != null) + clockOffset;
   const left = secondsLeft(current.timer_end, now);
   const root = useRef(null);
 

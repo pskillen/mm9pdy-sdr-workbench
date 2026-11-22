@@ -1,6 +1,6 @@
 // One keyboard for the page. A view registers the keys it answers to; the single listener here decides when a
 // keypress counts: never while typing in a field, never with a modifier, never behind an open dialog, and Enter
-// never when a button or link has focus (it presses that itself).
+// never when a button or link has focus (it presses that itself), save on a choice button.
 import { useEffect, useRef } from "preact/hooks";
 
 const registered = new Set();
@@ -14,7 +14,10 @@ function editing(target) {
 function onKey(event) {
   if (event.defaultPrevented || event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
   if (editing(event.target) || document.querySelector("dialog[open]")) return;
-  if (event.key === "Enter" && event.target instanceof Element && event.target.closest("button, a, summary")) return;
+  // Enter on a focused button presses it, except on a choice button (role=radio): it already answered when clicked,
+  // so Enter there means "send the form".
+  const pressing = event.target instanceof Element && event.target.closest("button, a, summary");
+  if (event.key === "Enter" && pressing && !pressing.matches("[role=radio]")) return;
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
   for (const keys of registered) {
     const handler = keys.current[key];

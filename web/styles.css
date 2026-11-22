@@ -1299,12 +1299,13 @@ button kbd { display: inline-grid; place-items: center; min-width: 17px; height:
   .rail-block { display: none; }
   .rstep-dock {
     display: flex; position: fixed; left: 0; right: 0; z-index: 2; gap: 10px; padding: 8px 10px;
-    bottom: calc(56px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line);
+    bottom: var(--tabs-h, 56px); background: var(--panel); border-top: 1px solid var(--line);
   }
   .rstep-dock button { min-height: 52px; font-size: 18px; flex: 1 1 0; justify-content: center; }
   .rstep-dock .rstep-stop { flex: 0 0 38%; }
   .rstep-dock .primary { flex: 1 1 auto; }
   .run-column:has(.rstep-dock) { padding-bottom: 78px; }
+  .rstep-bound .link-button { min-height: 0; padding: 2px 0; white-space: nowrap; }
 }
 .run-content label.run-timeline { grid-column: 1 / -1; }
 

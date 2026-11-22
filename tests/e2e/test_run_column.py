@@ -167,3 +167,54 @@ def test_the_phone_docks_stop_and_next_and_the_card_reaches_up_next(phone):
     assert last["y"] + last["height"] <= dock.bounding_box()["y"] + 1
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     assert not _unexpected(errors), errors
+
+
+def test_enter_after_clicking_a_choice_sends_the_form(desktop):
+    page, errors = desktop
+    card = _start(page)
+    _to_input(page, card)
+    card.get_by_role("radio", name="Good").click()  # focus stays on the button
+    page.keyboard.press("Enter")  # means "send", not "choose again"
+    _at(card, "Run complete")
+    assert not _unexpected(errors), errors
+
+
+def test_a_refusal_is_shown_but_a_late_press_stays_quiet(desktop):
+    page, errors = desktop
+    card = _start(page)
+    answers = iter(
+        [
+            {"error": "Wait for the timer to finish"},
+            {"error": "That step is not active", "stale": True},
+        ]
+    )
+
+    page.route("**/steps/*/next", lambda route: route.fulfill(status=409, json=next(answers)))
+    _button(card, "Next").click()
+    expect(card.get_by_text("Wait for the timer to finish")).to_be_visible()
+    _button(card, "Next").click()  # the second is a late press: nothing is shown, and the old message clears
+    expect(card.get_by_text("That step is not active")).to_have_count(0)
+    expect(card.get_by_text("Wait for the timer to finish")).to_have_count(0)
+    assert not _unexpected(errors), errors
+
+
+@pytest.mark.parametrize("skew_ms", [8000, -8000])
+def test_the_countdown_follows_the_server_clock_not_the_browsers(browser, server, skew_ms):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    try:
+        errors = watch_errors(page)
+        page.add_init_script(f"const real = Date.now; Date.now = () => real() + ({skew_ms});")
+        server.api("POST", "/api/projects/current", {"id": "demo"})
+        open_shell(page, server)
+        card = _start(page)
+        _to_timer(card)
+        _button(card, "Start").click()
+        clock = card.get_by_label("Seconds left")
+        expect(clock).to_be_visible()
+        page.wait_for_timeout(1200)
+        assert clock.inner_text() in ("00:04", "00:03"), clock.inner_text()  # a 5 s timer, 1 to 2 s in
+        expect(_button(card, "Next")).to_be_disabled()
+        expect(_button(card, "Next")).to_be_enabled(timeout=10_000)
+        assert not _unexpected(errors), errors
+    finally:
+        page.close()
