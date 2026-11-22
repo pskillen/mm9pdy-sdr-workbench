@@ -20,6 +20,15 @@ def list_projects(request: Request):
     return request.app.state.wb.projects.list()
 
 
+@router.post("/api/projects/rescan")
+def rescan_projects(request: Request):
+    """Read the registered project folders again, so a project added since the server started shows up."""
+    try:
+        return request.app.state.wb.recording.rescan_projects()
+    except ProjectError as error:
+        return _refused(error)
+
+
 @router.post("/api/projects/current")
 def select_project(request: Request, body: SelectRequest):
     try:

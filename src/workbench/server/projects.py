@@ -16,7 +16,7 @@ from pathlib import Path
 from threading import Event, RLock, Thread
 
 from workbench.analysis import plugins
-from workbench.config import Config
+from workbench.config import Config, ConfigError, load_config
 from workbench.project import (
     Problem,
     Project,
@@ -326,6 +326,26 @@ class ProjectManager:
         if html is None:
             raise ProjectError("There is no such Markdown file in the project", 404)
         return html
+
+    def rescan(self, *, keep_current: bool) -> list[dict]:
+        """Read the registered folders again (`projects` in the config file, then every project folder) and return
+        the list. The current project stays current: a project that no longer loads shows with its problems, it does
+        not vanish. With `keep_current` (a run is recording) a rescan that would drop the current project from the
+        registry is refused, so nothing changes under the run."""
+        with self._lock:
+            projects = self.cfg.projects
+            if self.cfg.config_path is not None:
+                try:
+                    projects = load_config(self.cfg.config_path, data=self.cfg.data_dir).projects
+                except ConfigError as error:
+                    raise ProjectError(f"Could not read the config file: {error}", 409) from None
+            current = self._loaded
+            registered = {Path(item).expanduser().resolve() for item in projects}
+            if keep_current and not current.builtin and current.dir not in registered:
+                raise ProjectError("Stop the current run first: its project was removed from the config")
+            self.cfg.projects = projects
+            self._publish()
+            return self.list()
 
     def select(self, project_id: str) -> dict:
         # Callers that must not switch during a run (RecordingController.select_project) hold the recording lock

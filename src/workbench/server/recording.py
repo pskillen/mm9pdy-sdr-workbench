@@ -151,6 +151,12 @@ class RecordingController:
                 raise ProjectError("Stop the current run before switching project")
             return self.projects.select(project_id)
 
+    def rescan_projects(self) -> list[dict]:
+        """Re-read the project registry. Takes the recording lock first (the order `select_project` uses)."""
+        with self._lock:
+            busy = self._active is not None or self._pending_finish is not None
+            return self.projects.rescan(keep_current=busy)
+
     def _defaults_for(self, project) -> dict:
         """The frequency and dongle settings a run starts with: the config's, overridden by what the project says.
         The built-in default project keeps the config's frequency, which the owner can set."""

@@ -7,6 +7,7 @@ import {
 } from "../project-model.js";
 import { conn, serverState } from "../state.js";
 import { Pins } from "./pins.js";
+import { RefreshProjects } from "./project-chip.js";
 
 const html = htm.bind(h);
 
@@ -330,7 +331,7 @@ export function ProjectView({ phone, query }) {
   return html`<div class="project-view" role="region" aria-label="Project">
     <${Pins} phone=${phone} />
     ${phone
-      ? html`<div class="accordion">${SECTIONS.map(([id, label]) => html`<section key=${id} class="panel acc-item">
+      ? html`<${RefreshProjects} /><div class="accordion">${SECTIONS.map(([id, label]) => html`<section key=${id} class="panel acc-item">
           <h2><a href=${id === open ? link("none") : link(id)} aria-expanded=${id === open}>${label}<span class="chev" aria-hidden="true">${id === open ? "▾" : "▸"}</span></a></h2>
           ${id === open && html`<div class="pbody">${content}</div>`}
         </section>`)}</div>`
@@ -338,6 +339,7 @@ export function ProjectView({ phone, query }) {
           <nav class="panel project-nav" aria-label="Project sections"><h2>${project.name}</h2>
             ${SECTIONS.map(([id, label]) => html`<a key=${id} href=${link(id)}
               aria-current=${id === open ? "page" : undefined}>${label}</a>`)}
+            <${RefreshProjects} />
           </nav>
           <section class="panel project-body" aria-label=${SECTIONS.find(([id]) => id === open)[1]}>
             <h2>${SECTIONS.find(([id]) => id === open)[1]}</h2>

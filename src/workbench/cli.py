@@ -163,12 +163,17 @@ def _selftest(args: argparse.Namespace, cfg: Config) -> int:
 
 def _projects(args: argparse.Namespace, cfg: Config) -> int:
     config_path = args.config if args.config is not None else default_config_path()
+    refresh = "A running workbench shows the change after **Refresh projects** (in the project menu)."
     if args.action == "add":
         project = registry.add(args.target, config_path)
         print(f"Registered {project.id}: {project.name} ({project.dir})")
+        if live_address(cfg.data_dir) is not None:
+            print(refresh)
     elif args.action == "remove":
         folder = registry.remove(args.target, config_path)
         print(f"Removed {args.target} ({folder} and its runs are untouched)")
+        if live_address(cfg.data_dir) is not None:
+            print(refresh)
     else:
         rows = []
         for project in builtin_projects(include_demo=True):

@@ -24,6 +24,24 @@ function useProjects(refresh) {
     return () => request.abort();
   }, [connected, current?.id, current?.changed_on_disk, refresh]);
 
+  // "Refresh projects": the server reads the registered folders again, so a project added or edited since it started
+  // shows up. The reply is the new list; the current project stays selected.
+  async function rescan() {
+    if (pending) return;
+    setPending(true);
+    setIssue("");
+    try {
+      const response = await fetch("/api/projects/rescan", { method: "POST" });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) setIssue(data?.error || "Could not refresh the projects. Try again.");
+      else setList(data);
+    } catch {
+      setIssue("Could not refresh the projects. Try again.");
+    } finally {
+      setPending(false);
+    }
+  }
+
   async function choose(id) {
     if (id === current?.id) return true;
     if (pending) return false;
@@ -50,7 +68,7 @@ function useProjects(refresh) {
   }
 
   const recording = ["starting", "recording", "stopping"].includes(serverState.value.recording?.value.state);
-  return { current, list, issue, choose, pending, locked: recording };
+  return { current, list, issue, choose, rescan, pending, locked: recording };
 }
 
 function Pins({ project }) {
@@ -75,7 +93,7 @@ function RowMarks({ row }) {
 // Desktop: the project name in the header; a click opens the list of registered projects.
 export function ProjectChip() {
   const [open, setOpen] = useState(false);
-  const { current, list, issue, choose, locked, pending } = useProjects(open);
+  const { current, list, issue, choose, rescan, locked, pending } = useProjects(open);
   const box = useRef(null);
 
   useEffect(() => {
@@ -115,6 +133,7 @@ export function ProjectChip() {
           </button>
         </li>`)}
       </ul>
+      <button type="button" class="project-refresh" disabled=${pending} onClick=${rescan}>Refresh projects</button>
       <p class="project-add">Add a project: <code>${"sdr-workbench projects add <path>"}</code>
         <br /><a href="#/project" onClick=${() => setOpen(false)}>Open the Project view</a></p>
       ${issue && html`<p role="alert" class="project-issue">${issue}</p>`}
@@ -124,7 +143,7 @@ export function ProjectChip() {
 
 // Phone: the same choice as a plain select inside the device menu, under the project's name.
 export function ProjectSelect() {
-  const { current, list, issue, choose, locked, pending } = useProjects(0);
+  const { current, list, issue, choose, rescan, locked, pending } = useProjects(0);
   if (!current) return null;
   return html`<div class="menu-project-switch">
     <p class="menu-project">${current.name}</p>
@@ -136,7 +155,24 @@ export function ProjectSelect() {
           !row.selectable ? " (cannot be opened)" : row.read_only ? " (read-only)" : row.warnings?.length ? " (warnings)" : ""}</option>`)}
       </select></label>`}
     ${locked && html`<p class="field-hint">Stop the run to switch project.</p>`}
+    <button type="button" class="project-refresh" disabled=${pending} onClick=${rescan}>Refresh projects</button>
     ${issue && html`<p role="alert" class="project-issue">${issue}</p>`}
     <p class="field-hint">Add a project: <code>${"sdr-workbench projects add <path>"}</code></p>
+  </div>`;
+}
+
+// The same button for the Project view: reads the registered folders again, then says what it found.
+export function RefreshProjects() {
+  const { rescan, pending, issue, list } = useProjects(0);
+  const [done, setDone] = useState(false);
+  async function press() {
+    setDone(false);
+    await rescan();
+    setDone(true);
+  }
+  return html`<div class="project-refresh-row">
+    <button type="button" class="project-refresh" disabled=${pending} onClick=${press}>Refresh projects</button>
+    ${issue ? html`<p role="alert" class="project-issue">${issue}</p>`
+      : done && list && html`<p class="field-hint" role="status">${list.length} project${list.length === 1 ? "" : "s"} found.</p>`}
   </div>`;
 }

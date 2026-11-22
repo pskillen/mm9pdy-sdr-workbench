@@ -260,7 +260,7 @@ def record_and_show(page: Page, server: DemoServer, seconds: float):
 def analysed_scene(page: Page, server: DemoServer) -> None:
     """Record the fixture capture for about 13 s, stop, wait for the toast and show the analysed results."""
     results = record_and_show(page, server, 13)
-    expect(results.locator("tbody tr")).to_have_count(2)
+    expect(results.locator("tbody tr")).to_have_count(3)
     expect(results.locator(".badge-silent")).to_have_count(1)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
@@ -359,7 +359,7 @@ def inspector_voice_scene(page: Page, server: DemoServer) -> None:
     """The fixture capture (a quiet voice key-up, then a dead carrier): open key-up 1, the voice."""
     results = record_and_show(page, server, 13)
     rows = results.locator("tbody tr")
-    expect(rows).to_have_count(2)
+    expect(rows).to_have_count(3)
     inspect_keyup(page, results, rows.nth(0))
 
 
@@ -367,7 +367,7 @@ def inspector_dead_scene(page: Page, server: DemoServer) -> None:
     """The fixture capture: open key-up 2, the dead carrier, whose deviation stays inside the shaded zone."""
     results = record_and_show(page, server, 13)
     rows = results.locator("tbody tr")
-    expect(rows).to_have_count(2)
+    expect(rows).to_have_count(3)
     inspect_keyup(page, results, rows.nth(1))
     expect(page.get_by_role("region", name="Inspector", exact=True).locator(".badge-silent")).to_be_visible()
 
@@ -429,7 +429,7 @@ def runs_open_scene(page: Page, server: DemoServer) -> None:
     ).click()
     expect(page.get_by_text("not live")).to_be_visible()
     results = page.get_by_role("region", name="Results", exact=True)
-    expect(results.locator("tbody tr")).to_have_count(2)
+    expect(results.locator("tbody tr")).to_have_count(3)
     dismiss_toast(page)
     inspect_keyup(page, results, results.locator("tbody tr").nth(0))
 
@@ -764,6 +764,34 @@ def project_chip_scene(page: Page, server: DemoServer) -> None:
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
+def project_refresh_scene(page: Page, server: DemoServer) -> None:
+    """Only the UV-5R project was registered when the server started. Register the DM32 one on disk (what
+    `sdr-workbench projects add` does), press Refresh projects and see it appear without a restart."""
+    from workbench.project import registry
+
+    phone = page.viewport_size["width"] <= 700
+    header = page.get_by_role("banner")
+    # The scene runs once per layout on one server: register the project the first time only, and look at the
+    # list the page already has before pressing Refresh.
+    config = server.data / "config.json"
+    added = str(_EXAMPLE_PROJECTS[1].resolve()) in config.read_text(encoding="utf-8")
+    before = 4 if added else 3  # default, demo, UV-5R and, once Refresh has run on this server, DM32
+    if not added:
+        registry.add(_EXAMPLE_PROJECTS[1], config)
+    if phone:
+        header.get_by_label("Device options").click()
+        expect(header.get_by_label("Switch project").locator("option")).to_have_count(before)
+        header.get_by_role("button", name="Refresh projects").click()
+        expect(header.get_by_label("Switch project").locator("option")).to_have_count(4)
+    else:
+        header.locator(".project-switch summary").click()
+        expect(header.locator(".project-menu li")).to_have_count(before)
+        header.get_by_role("button", name="Refresh projects").click()
+        expect(header.locator(".project-menu li")).to_have_count(4)
+        expect(header.get_by_role("button", name="DM32 M17 RX")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 def project_view_scene(page: Page, server: DemoServer) -> None:
     """The UV-5R example project is current and its Timelines section is open: the pins line, the section list (an
     accordion on a phone) and the timeline as a step list with its groups."""
@@ -880,7 +908,7 @@ def verdicts_scene(page: Page, server: DemoServer) -> None:
     open and its verdict block says "fail: voice-has-audio" with the RMS value, and which analyser it read."""
     results = verdict_run(page, server)
     rows = results.locator("tbody tr")
-    expect(rows).to_have_count(2)
+    expect(rows).to_have_count(3)
     expect(rows.nth(0).locator(".verdict-cell .verdict-pass")).to_be_visible()
     expect(rows.nth(1).locator(".verdict-cell .verdict-fail")).to_be_visible()
     inspect_keyup(page, results, rows.nth(1))
@@ -945,6 +973,7 @@ FIXTURE_SCENES = {
 PROJECT_SCENES = {
     "project-chip": project_chip_scene,
     "project-view": project_view_scene,
+    "project-refresh": project_refresh_scene,
     "project-mismatch": project_mismatch_scene,
     "cards": cards_scene,
     "card-error": card_error_scene,
@@ -1021,6 +1050,8 @@ def _scene_projects(scene: str, scratch: Path) -> tuple[Path, ...]:
         next(test for test in manifest["tests"] if test["id"] == "voice-has-audio").pop("applies")
         (folder / "project.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         return (folder,)
+    if scene == "project-refresh":
+        return _EXAMPLE_PROJECTS[:1]
     return _EXAMPLE_PROJECTS if scene in PROJECT_SCENES else ()
 
 
