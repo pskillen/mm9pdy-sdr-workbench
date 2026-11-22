@@ -23,7 +23,7 @@ def list_projects(request: Request):
 @router.post("/api/projects/current")
 def select_project(request: Request, body: SelectRequest):
     try:
-        return request.app.state.wb.projects.select(body.id)
+        return request.app.state.wb.recording.select_project(body.id)
     except ProjectError as error:
         return _refused(error)
 

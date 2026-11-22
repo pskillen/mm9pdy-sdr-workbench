@@ -65,7 +65,7 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   `power_snr.csv`, so an agent can read results without a browser. See
   [reading results without a browser](docs/guide/agents-reading-results.md).
 - Work in projects: a folder with a versioned `project.json` (frequencies, dongle settings, tags, markers, decode
-  profiles, and timelines, tests and actions that are stored and checked ahead of the phases that run them).
+  profiles, and timelines, tests and actions that are stored and checked but not run yet).
   `sdr-workbench validate <folder>` lists every problem with a fix, `sdr-workbench projects add <folder>` registers
   it, and the header's project chip picks the current project. Runs start under it with its frequency and dongle
   settings and keep a snapshot of it. See [writing a project](docs/guide/writing-a-project.md).

@@ -130,10 +130,13 @@ class RecordingController:
             watcher = self._request_stop(self._active)
         watcher.join()
 
-    def is_busy(self) -> bool:
-        """Whether a run is recording or still being saved."""
+    def select_project(self, project_id: str) -> dict:
+        """Make a project current unless a run is recording. Takes the recording lock before the projects lock,
+        the same order as `start`, so the two can never wait on each other."""
         with self._lock:
-            return self._active is not None or self._pending_finish is not None
+            if self._active is not None or self._pending_finish is not None:
+                raise ProjectError("Stop the current run before switching project")
+            return self.projects.select(project_id)
 
     def _defaults_for(self, project) -> dict:
         """The frequency and dongle settings a run starts with: the config's, overridden by what the project says.

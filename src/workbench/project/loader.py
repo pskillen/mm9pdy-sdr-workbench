@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -126,12 +127,72 @@ def _fix(error: dict) -> str:
     return f"Correct `{key}`: {error['msg'].lower()}"
 
 
+# Names pydantic puts in an error's location for the branches of a union (`hz.int`, `gain_db.literal['auto']`).
+_BRANCH = re.compile(r"(int|float|str|bool|list\[.*|dict\[.*|literal\[.*|constrained-str|function-.*|.*-or-.*)")
+# What a few fields are, in the words an author expects. Used for a wrong type or text that does not fit.
+_FIELD_HINTS = {
+    "hz": "a number of hertz, for example 433400000",
+    "bandwidth_hz": "a number of hertz, for example 12500",
+    "gain_db": 'a number of dB, or "auto"',
+    "id": "a slug such as `my-bench`: lowercase letters, digits and `-`, starting with a letter or digit",
+    "env": "UPPER_SNAKE_CASE like `LAB_SRC`",
+    "key": 'one digit from "1" to "9"',
+}
+_PHRASES = {
+    "int_type": "a whole number",
+    "int_parsing": "a whole number",
+    "float_type": "a number",
+    "float_parsing": "a number",
+    "string_type": "text",
+    "bool_type": "true or false",
+    "bool_parsing": "true or false",
+    "list_type": "a list",
+    "dict_type": "an object",
+    "model_type": "an object",
+    "model_attributes_type": "an object",
+}
+
+
+def _parent(loc: tuple) -> tuple:
+    loc = tuple(loc)
+    while loc and isinstance(loc[-1], str) and _BRANCH.fullmatch(loc[-1]):
+        loc = loc[:-1]
+    return loc
+
+
+def _field(loc: tuple) -> str:
+    named = [part for part in loc if isinstance(part, str)]
+    return named[-1] if named else ""
+
+
 def pydantic_problems(source: str, error: ValidationError) -> list[Problem]:
-    problems = []
+    """One problem per field: the branch errors of a union are folded into the field, and a wrong type is said in
+    plain words ("`hz` must be a number of hertz ...")."""
+    groups: dict[tuple, list[dict]] = {}
     for item in error.errors(include_url=False):
-        where = f"{source}: {_location(item['loc'])}" if item["loc"] else source
-        message = item["msg"].removeprefix("Value error, ")
-        problems.append(Problem(where, message, _fix(item)))
+        groups.setdefault(_parent(item["loc"]), []).append(item)
+    problems = []
+    plain = set(_PHRASES) | {"literal_error", "string_pattern_mismatch"}
+    for loc, items in groups.items():
+        where = f"{source}: {_location(loc)}" if loc else source
+        first = items[0]
+        types = {item["type"] for item in items}
+        if types <= plain and types & (set(_PHRASES) | {"string_pattern_mismatch"}):
+            name = _field(loc) or "the value"
+            if not loc:
+                message = "The file must hold a JSON object"
+                fix = "Start the file with { and give it the fields described in docs/reference/project-format.md"
+            else:
+                phrase = _FIELD_HINTS.get(name)
+                if phrase is None and len(types) == 1:
+                    phrase = _PHRASES.get(next(iter(types)))
+                phrase = phrase or "a value of the right type"
+                message = f"`{name}` must be {phrase}"
+                fix = f"Change `{name}` to {phrase}"
+        else:
+            message = first["msg"].removeprefix("Value error, ")
+            fix = _fix(first)
+        problems.append(Problem(where, message, fix))
     return problems
 
 
@@ -195,8 +256,10 @@ def current_hash(folder: Path) -> str:
 def _version_of(path: Path) -> str | None:
     """The module-level `VERSION = "..."` of an analyser, read without importing it."""
     try:
+        if _too_big(path, MAX_JSON_BYTES) or path.is_symlink():
+            return None
         tree = ast.parse(path.read_text(encoding="utf-8"))
-    except (OSError, SyntaxError, ValueError):
+    except (OSError, SyntaxError, ValueError, RecursionError, MemoryError):
         return None
     for node in tree.body:
         named = isinstance(node, ast.Assign) and any(
@@ -231,21 +294,51 @@ def discover_analysers(folder: Path) -> list[Analyser]:
 # --- loading -------------------------------------------------------------------------------------------------
 
 
+MAX_JSON_BYTES = 1 << 20
+README_LIMIT = 256 * 1024
+
+
+def _too_big(path: Path, limit: int) -> str | None:
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return None
+    return f"The file is {size:,} bytes; the limit is {limit:,}" if size > limit else None
+
+
 def _read_json(path: Path, source: str) -> tuple[object, list[Problem]]:
+    big = _too_big(path, MAX_JSON_BYTES)
+    if big:
+        return None, [Problem(source, big, "Trim the file; a project's JSON is small, keep data elsewhere")]
     try:
         return json.loads(path.read_text(encoding="utf-8")), []
     except FileNotFoundError:
         return None, [Problem(source, "File not found", f"Create {source}, or remove the entry that names it")]
     except OSError as error:
         return None, [Problem(source, f"Could not be read: {error.strerror or error}", "Check the file's permissions")]
+    except RecursionError:
+        return None, [Problem(source, "The JSON is nested too deeply", "Flatten the structure")]
     except ValueError as error:
         return None, [Problem(source, f"Not valid JSON: {error}", "Fix the JSON syntax at the position given")]
+
+
+def read_text_limited(folder: Path, relative: str, limit: int) -> str | None:
+    """The start of a text file inside `folder` (at most `limit` bytes), or None when it is missing, unreadable or
+    a symbolic link; the path is checked with `inside`."""
+    try:
+        path = inside(folder, Path(relative))
+        with path.open("rb") as handle:
+            return handle.read(limit).decode("utf-8", errors="replace")
+    except (OSError, PathError):
+        return None
 
 
 def read_project(path: str | Path, *, builtin: bool = False) -> tuple[Project | None, list[Problem]]:
     """Load a project and return it with every problem found. The project is None when the manifest itself is
     unusable; a timeline that fails is left out of `timelines` and reported."""
     folder = Path(path).expanduser().resolve()
+    if folder.is_file() and folder.name == MANIFEST:
+        folder = folder.parent
     if not folder.is_dir():
         return None, [Problem(str(path), "Not a folder", "Give the path of the project folder that holds project.json")]
     raw, problems = _read_json(folder / MANIFEST, MANIFEST)
@@ -255,6 +348,8 @@ def read_project(path: str | Path, *, builtin: bool = False) -> tuple[Project | 
         manifest = Manifest.model_validate(raw)
     except ValidationError as error:
         return None, pydantic_problems(MANIFEST, error)
+    except RecursionError:
+        return None, [Problem(MANIFEST, "The JSON is nested too deeply", "Flatten the structure")]
 
     timelines: dict[str, Timeline] = {}
     for timeline_id, relative in manifest.timelines.items():
@@ -277,9 +372,10 @@ def read_project(path: str | Path, *, builtin: bool = False) -> tuple[Project | 
             timelines[timeline_id] = Timeline.model_validate(body)
         except ValidationError as error:
             problems += pydantic_problems(relative, error)
+        except RecursionError:
+            problems.append(Problem(relative, "The JSON is nested too deeply", "Flatten the structure"))
 
-    readme_path = folder / "README.md"
-    readme = readme_path.read_text(encoding="utf-8", errors="replace") if readme_path.is_file() else None
+    readme = read_text_limited(folder, "README.md", README_LIMIT)
     profiles = sorted(p.relative_to(folder).as_posix() for p in (folder / "decode-profiles").glob("*.json"))
     project = Project(
         folder,

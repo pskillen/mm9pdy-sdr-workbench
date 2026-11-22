@@ -10,6 +10,7 @@ from workbench.project.loader import (
     current_hash,
     load_project,
     read_project,
+    read_text_limited,
     snapshot,
 )
 from workbench.project.validate import Report, check_project, validate_project
@@ -26,6 +27,7 @@ __all__ = [
     "current_hash",
     "load_project",
     "read_project",
+    "read_text_limited",
     "snapshot",
     "validate_project",
 ]

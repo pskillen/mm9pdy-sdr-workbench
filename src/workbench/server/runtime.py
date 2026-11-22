@@ -31,7 +31,6 @@ class Workbench:
         self.hub = Hub(self.tokens, version.describe(), demo=demo)
         self.projects = ProjectManager(cfg, self.hub)
         self.recording = RecordingController(cfg, self.hub, demo=demo, demo_iq=demo_iq, projects=self.projects)
-        self.projects.busy = self.recording.is_busy
         self.analysis = AnalysisLane(self.recording.store, self.hub)
         self.recording.on_stopped = self.analysis.request
 

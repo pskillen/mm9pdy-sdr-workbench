@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -25,10 +24,10 @@ from workbench.project import (
     compatibility,
     current_hash,
     read_project,
+    read_text_limited,
 )
 from workbench.project.validate import Report
 from workbench.server.ws import Hub
-from workbench.store.paths import PathError, inside
 from workbench.store.runs import SLUG, write_json
 
 CHECK_SECONDS = 10
@@ -64,19 +63,13 @@ def _slug(text: str) -> str:
 
 
 def _read_text(project: Project, relative: str | None) -> str | None:
-    if relative is None:
-        return None
-    try:
-        return inside(project.dir, Path(relative)).read_text(encoding="utf-8", errors="replace")[:_SIDECAR_LIMIT]
-    except (OSError, PathError):
-        return None
+    return None if relative is None else read_text_limited(project.dir, relative, _SIDECAR_LIMIT)
 
 
 class ProjectManager:
     def __init__(self, cfg: Config, hub: Hub):
         self.cfg = cfg
         self.hub = hub
-        self.busy: Callable[[], bool] = lambda: False  # set by the server: is a run recording?
         self._lock = RLock()
         self._state_file = cfg.data_dir / "current-project.json"
         self._changed = False
@@ -113,7 +106,19 @@ class ProjectManager:
             seen.add(project.id)
             entries.append(self._entry(project.id, project.dir, project, [], True))
         for folder in self.cfg.projects:
-            project, problems = read_project(folder)
+            try:
+                project, problems = read_project(folder)
+            except Exception as error:  # noqa: BLE001 - one bad folder must never stop the server starting
+                project, problems = (
+                    None,
+                    [
+                        Problem(
+                            str(folder),
+                            f"Could not be read ({type(error).__name__})",
+                            "Run `sdr-workbench validate` on it",
+                        )
+                    ],
+                )
             name = None
             if project is not None and project.id in seen:
                 problems = [
@@ -138,9 +143,23 @@ class ProjectManager:
         return entries
 
     def _entry(self, identity, folder, project, problems, builtin, name=None) -> _Entry:
-        report = (
-            check_project(project, problems, data_dir=self.cfg.data_dir) if project is not None else Report(problems)
-        )
+        try:
+            report = (
+                check_project(project, problems, data_dir=self.cfg.data_dir)
+                if project is not None
+                else Report(problems)
+            )
+        except Exception as error:  # noqa: BLE001
+            report = Report(
+                [
+                    *problems,
+                    Problem(
+                        str(folder),
+                        f"Could not be checked ({type(error).__name__})",
+                        "Run `sdr-workbench validate` on it",
+                    ),
+                ]
+            )
         shown = project.name if project else (name or Path(folder).name)
         return _Entry(identity, shown, Path(folder), builtin, project, problems, report)
 
@@ -271,9 +290,9 @@ class ProjectManager:
         }
 
     def select(self, project_id: str) -> dict:
+        # Callers that must not switch during a run (RecordingController.select_project) hold the recording lock
+        # first; the lock order is always recording, then projects.
         with self._lock:
-            if self.busy():
-                raise ProjectError("Stop the current run before switching project")
             entry = self._find(project_id)
             if not entry.selectable:
                 first = entry.report.errors[0] if entry.report.errors else None

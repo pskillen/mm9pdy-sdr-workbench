@@ -85,6 +85,11 @@ class TagDef(Model):
                 re.compile(self.pattern)
             except re.error as error:
                 raise ValueError(f"'pattern' is not a valid regular expression: {error}") from None
+            if re.search(r"\([^()]*[*+][^()]*\)[*+{]", self.pattern):
+                raise ValueError(
+                    "'pattern' repeats a group that itself repeats, which can make matching hang; "
+                    "write it without nested repeats"
+                )
         return self
 
 

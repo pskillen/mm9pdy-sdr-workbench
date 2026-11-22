@@ -38,7 +38,7 @@ takes `VERSION` from the source with `ast` and nothing else.
 | `markers?` | `[{key: "1".."9", label, tags?: {name: value}}]` | Keys unique; marker tags must be declared. |
 | `decode_profiles?` | `["name@version"]` | Default `["bk4819-2fsk@1"]`. Resolved project, then shared, then built in. |
 | `analysers?` | `{name: {enabled?, options?, timeout_s?}}` | `name` is a built-in (`detector`, `levels`, `spectra`, `audio`, `fsk2`) or a file in `analysers/`. Built-ins always run; `enabled: false` is a warning there. `timeout_s` 1 to 600. |
-| `tests?` | list | `{id, kind: "threshold", applies?, pass, warn?, why?}` or `{id, kind: "python", file, applies?}`. Expressions are stored as text; a later phase evaluates them. |
+| `tests?` | list | `{id, kind: "threshold", applies?, pass, warn?, why?}` or `{id, kind: "python", file, applies?}`. Expressions are stored as text; they are not evaluated yet. |
 | `results_table?` | `{group_by: [tag...], columns: [...]}` | Columns: `sent`, `on_air`, `decoded`, `verdict`, or `{id, label, count}` where `count` is an expression counting matching key-ups. |
 | `timelines?` | `{id: "timelines/x.json"}` | Paths stay inside the project folder. |
 | `actions?` | `{id: {kind, argv, cwd?, env?, timeout_s?, results?}}` | The allow-list; see below. |

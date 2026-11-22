@@ -35,7 +35,21 @@ from workbench.store.paths import PathError, inside
 
 RATE_RANGES = ((225_001, 300_000), (900_001, 3_200_000))
 FREQUENCY_RANGE = (24e6, 1.7e9)
-SHELLS = {"sh", "bash", "zsh", "dash"}
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish"}
+
+
+def runs_command_string(argv: list[str]) -> bool:
+    """Whether argv is a shell given a command string: `bash -c`, `sh -ec`, `env bash -lc` ..."""
+    words = list(argv)
+    if Path(words[0]).name == "env":
+        words = words[1:]
+        while words and (words[0].startswith("-") or "=" in words[0]):
+            words = words[1:]
+    if not words or Path(words[0]).name not in SHELLS:
+        return False
+    return any(len(word) > 1 and word[0] == "-" and word[1] != "-" and "c" in word[1:] for word in words[1:])
+
+
 GAIN_ZERO = "gain 0 is automatic gain, not 0 dB; the profiling captures clipped 21–27 % of samples this way"
 _BRACES = re.compile(r"\{([^{}]*)\}")
 
@@ -132,6 +146,13 @@ class _Checker:
                 f"Unknown placeholder {{{name}}}",
                 f"Use one of {', '.join('{' + item + '}' for item in sorted(self.allowed))}, or write {{{{ for a literal brace",
             )
+
+    def leaves_folder(self, relative: str) -> bool:
+        try:
+            inside(self.project.dir, Path(relative))
+        except PathError:
+            return True
+        return False
 
     # -- manifest --
 
@@ -250,6 +271,13 @@ class _Checker:
 
     def analysers(self) -> None:
         for item in self.project.analysers:
+            for relative in (item.file, item.sidecar):
+                if relative is not None and self.leaves_folder(relative):
+                    self.error(
+                        relative,
+                        "This is a symbolic link, or sits behind one, and the workbench will not follow it",
+                        "Copy the real file into the project folder",
+                    )
             if item.sidecar is None:
                 self.error(
                     item.file,
@@ -327,6 +355,10 @@ class _Checker:
                 continue
             if not path.is_file():
                 self.error(f"{where}.file", f"{test.file} does not exist", f"Write {test.file}, or remove the test")
+            if self.leaves_folder(str(path.relative_to(self.project.dir))):
+                self.error(
+                    f"{where}.file", f"{test.file} is a symbolic link, which is not followed", "Copy the real file in"
+                )
             if not path.with_suffix(".md").is_file():
                 self.error(
                     f"{where}.file",
@@ -380,7 +412,7 @@ class _Checker:
     def executable(self, where: str, action) -> None:
         folder = str(self.project.dir)
         argv0 = action.argv[0]
-        if Path(argv0).name in SHELLS and "-c" in action.argv[1:]:
+        if runs_command_string(action.argv):
             self.warn(
                 f"{where}.argv[0]",
                 "A shell with -c runs a command string",

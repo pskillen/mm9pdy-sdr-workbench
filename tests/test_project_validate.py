@@ -122,7 +122,7 @@ def _manifest(change):
 CASES = {
     "unknown key": (UV5R, _manifest(lambda m: m.update(colour=1)), "project.json: colour", "Extra inputs"),
     "schema 2": (UV5R, _manifest(lambda m: m.update(schema=2)), "project.json: schema", "Input should be 1"),
-    "bad id": (UV5R, _manifest(lambda m: m.update(id="A B")), "project.json: id", "String should match"),
+    "bad id": (UV5R, _manifest(lambda m: m.update(id="A B")), "project.json: id", "must be a slug"),
     "bad range": (
         UV5R,
         _manifest(lambda m: m.update(workbench="soon")),
@@ -134,7 +134,7 @@ CASES = {
         DM32,
         _manifest(lambda m: m["actions"]["send6"].update(env=["lab_src"])),
         "project.json: actions.send6.env[0]",
-        "String should match pattern",
+        "must be UPPER_SNAKE_CASE",
     ),
     "timeline from": (
         DM32,
