@@ -205,7 +205,8 @@ class RunStore:
     def discard(self, ref: RunRef) -> None:
         with self._lock:
             folder = self._dir(ref)
-            shutil.rmtree(folder)
+            with suppress(FileNotFoundError):
+                shutil.rmtree(folder)
             with suppress(OSError):
                 folder.parent.rmdir()  # the project's runs folder goes too when this was its only run
 

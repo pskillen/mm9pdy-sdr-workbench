@@ -271,6 +271,10 @@ class RecordingController:
             failure = self._await_armed(active)
             with self._lock:
                 active.arming = False
+                if self._active is not active:
+                    return ref  # the watcher already finished this run (a Stop during the start)
+                if failure is not None and not active.armed and active.stop_at is not None:
+                    failure = None  # stopped while opening: the normal stopped result, not a failed start
                 if failure is not None:
                     self._abandon(active, failure)
                     raise RecordingError(failure)
@@ -460,7 +464,7 @@ class RecordingController:
         """Wait until the recorder says it is reading the dongle (a timeline run: armed; a free run: its first
         buffer). Returns why not, in plain words, so a busy dongle fails the start for both kinds."""
         deadline = time.monotonic() + _ARM_SECONDS
-        ready = ("armed",) if active.armed else ("armed", "recording")
+        ready = ("armed",) if active.armed else ("armed", "recording", "stopped")  # a very short run may be done
         while time.monotonic() < deadline:
             rec = self._read_rec(active.ref)
             if rec and rec.get("state") in ready:
@@ -562,7 +566,7 @@ class RecordingController:
             error = "Could not read the recording status"
 
         with self._lock:
-            if active.abandoned or active.arming:
+            if active.abandoned or active.arming or self._active is not active:
                 return
             try:
                 if rc != 0:

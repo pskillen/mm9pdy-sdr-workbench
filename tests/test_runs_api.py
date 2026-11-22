@@ -270,3 +270,22 @@ def test_a_busy_dongle_fails_a_free_start_with_409_and_leaves_no_runs_folder(tmp
         assert client.get("/api/runs/current").json() is None
         assert client.get("/api/runs").json() == []
         assert not (tmp_path / "runs" / "default").exists()
+
+
+def test_stop_during_a_free_start_finishes_the_run_once_and_leaves_recording_usable(client):
+    from concurrent.futures import ThreadPoolExecutor
+
+    authorize(client)
+    with ThreadPoolExecutor(1) as pool:
+        starting = pool.submit(client.post, "/api/runs", json={})
+        for _ in range(100):  # Stop once the start is in flight, before the recorder's first buffer
+            time.sleep(0.01)
+            if client.get("/api/runs/current").json():
+                break
+        assert client.post("/api/runs/current/stop").status_code in (204, 409)
+        assert starting.result().status_code in (200, 409)
+    assert client.get("/api/runs/current").status_code == 200
+    again = client.post("/api/runs", json={})
+    assert again.status_code == 200, again.text
+    wait_for_run(client, lambda run: run and run["rec"] and run["rec"]["samples"] > 0)
+    assert client.post("/api/runs/current/stop").status_code == 204
