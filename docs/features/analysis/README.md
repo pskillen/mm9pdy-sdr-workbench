@@ -4,8 +4,11 @@
 
 An analysis worker reads a run's `iq.u8` in chunks, finds the key-ups and measures each one. It is a separate
 process (`python -I -m workbench.analysis.worker <run_dir> --rev N`), so a long analysis cannot starve a recording
-and a crash is a status, not a dead server. Memory stays bounded whatever the run length: the file is read through
-a memory map, the baseband is never kept, and only small 10 ms and 20 ms series are held.
+and a crash is a status, not a dead server. Memory does not grow with the run's length: the file is read through
+a memory map in chunks and only small 10 ms and 20 ms series are held for the whole capture. It does grow with
+one key-up at a time: `spectra`, `audio` and `fsk2` hold that key-up's 48 kHz baseband (about 23 MB a minute,
+cut at 120 s), and `levels` streams. Results for each key-up are written out as they are made, so the count of
+key-ups does not raise the peak.
 
 ## Pipeline
 
@@ -40,8 +43,9 @@ pointed at. Revisions are immutable.
 | File in `rev-N/` | Content |
 | --- | --- |
 | `summary.json` | `{rev, provisional, upto_bytes, keyups: [{n, t0, t1, length_s, after_gap, near_gap, values, decode}], errors}` for lists; `decode` is a short `fsk2` summary or null |
-| `detector.json` | One [analyser result](../../reference/analyser-result.md): floor, threshold, key-up table, `power`, `snr` and `clip_frac` series |
-| `levels.json`, `spectra.json`, `audio.json`, `fsk2.json` | `{keyups: {"1": result, ...}}`, one analyser result per key-up number |
+| `detector.json` | One [analyser result](../../reference/analyser-result.md): floor, threshold, key-up table, `power`, `snr`, `channel_power` and `clip_frac` series |
+| `levels.json`, `spectra.json`, `audio.json`, `fsk2.json` | `{keyups: {"1": result, ...}}`, one analyser result per key-up number. In `spectra.json` each result has `series: []` and a `series_file` |
+| `spectra/k01.json`, ... | A key-up's whole `spectra` result with its spectrograms (about 285 KB each); `GET .../keyups/{n}` puts it back in place of the light copy |
 | `clips/k01.wav`, ... | One WAV per key-up, written by `audio` and named by its `clip` value |
 | `meta.json` | Revision number, provisional flag and byte limit |
 
@@ -53,9 +57,8 @@ is never cut off; `--only` copies the previous clips over when it keeps the prev
 
 | Analyser | Scope | Version | Reports |
 | --- | --- | --- | --- |
-| `detector` | capture | 1.1.0 | key-up times, noise floor, power, SNR and clipping series |
+| `detector` | capture | 1.2.0 | key-up times, noise floor, power, SNR, in-channel power and clipping series |
 | `levels` | key-up | 1.1.0 | level, SNR, offset (centroid and median), peak and RMS deviation, `silent`, clip share, deviation and SNR series |
-
 | `spectra` | key-up | 1.0.0 | packed RF and audio spectrograms (series kind `spectrogram`) |
 | `audio` | key-up | 1.0.0 | a 48 kHz WAV clip (`clip`, `duration_s`) |
 | `fsk2` | key-up | 1.0.0 | a generic 2-FSK decode under a [decode profile](../../reference/decode-profile.md): sync, CRC, bit rate, tones, `fields` |
@@ -101,7 +104,8 @@ column, the live column steps aside, and the band offers **Re-analyse** and **Ne
 
 The results list has a **Decode** column ("FSK 1200 · CRC ok · seq 3", or "no sync") with an **inferred** badge
 until the decode profile is verified, and an **Export** menu with the three export files and the IQ capture. On a
-phone the length, level, SNR, offset and RMS columns are hidden to make room for the decode.
+phone the level, SNR, offset and RMS columns are hidden to make room for the decode. The IQ download is refused (and
+hidden on a provisional list) while the run is still recording.
 
 ## Known gaps
 
@@ -110,12 +114,12 @@ phone the length, level, SNR, offset and RMS columns are hidden to make room for
 - Project analysers, project-local decode profiles and tests come later (the worker already takes `--project-dir`).
 - `spectra` packs 160 columns by merging whole groups of bins, so the RF spectrogram ends near +9.9 kHz, not +12.5 kHz
   (the prototype's packing; `f1` says where).
-- `fsk2` inherits the prototype's bit-clock estimate: a synthetic 128-byte frame at 1200 bit/s finds its sync word
-  but not its CRC (it reads 1227 bit/s), and a perfect 450 bit/s square wave of a 44- or 128-byte frame likewise.
-  The other rates and lengths decode.
+- `fsk2` departs from the prototype in one way: when the prototype's bit-clock search finds a sync word but no
+  passing CRC, it searches again on a finer scale grid (0.0003 instead of 0.002). The prototype missed 128-byte
+  frames at 1200 bit/s and 44- and 128-byte frames at 450 bit/s that way. Anything it decoded, and every non-decode,
+  is reported as before. No real capture holds a sync word yet, so a real decode is still unproven.
 - `fsk2` searches only the first 20 s of a key-up, and `spectra` and `audio` stop at 120 s.
-- `power_snr.csv` takes `power_db` from the detector's 10 ms window power (dB of the 48 kHz baseband power), not
-  the prototype's in-channel power at each 20 ms step.
+- `power_snr.csv` times sit on the detector's 20 ms grid, up to 10 ms earlier than the prototype's.
 - The channel width for the offset centroid (12.5 kHz) and the silent threshold (10 Hz) are not yet project options.
 - The noise floor is the 20th percentile of window power, so a key-up covering more than about 80 % of a capture
   finds nothing. Revisit with the threshold options.

@@ -9,7 +9,7 @@ prototype had hard-coded. A profile is one JSON file named `<name>@<version>.jso
 `workbench.profiles.resolve_profile(ref, project_dir=None, data_dir=None)` looks for `<name>@<version>.json` in this
 order and takes the first match:
 
-1. `<project>/decode-profiles/` (a project's own profiles; used from the project phase on)
+1. `<project>/decode-profiles/` (a project's own profiles; used when a project sets its own profile list)
 2. `<data>/decode-profiles/` (shared by every project on this computer)
 3. `src/workbench/builtin/decode-profiles/` (shipped with the workbench: only `bk4819-2fsk@1`)
 

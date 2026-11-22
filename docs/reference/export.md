@@ -25,7 +25,7 @@ The same names (and `iq.u8`, the capture, and `run.json`) are served as download
              "after_gap": false, "near_gap": false,
              "values": {"levels": {"values": {"level_db": 37.7}, "status": "ok"},
                         "fsk2": {"values": {"crc_ok": true, "fields": {"seq": 3}}, "status": "ok"}}}],
- "analysers": [{"name": "detector", "version": "1.1.0", "sha256": "...", "status": "ok"}]}
+ "analysers": [{"name": "detector", "version": "1.2.0", "sha256": "...", "status": "ok"}]}
 ```
 
 - `run`: the run's identity and settings, copied from `run.json`.
@@ -42,7 +42,8 @@ The same names (and `iq.u8`, the capture, and `run.json`) are served as download
 
 Header: `n,t0_s,length_s,marker,level_db,snr_db,offset_hz,peak_dev_hz,rms_dev_audio_hz,silent,clip_frac,fsk_crc_ok,fsk_text`.
 One row per key-up. Empty cells are unknown. If any key-up carries tags, a `tag_<name>` column follows for each tag
-name.
+name. A marker or decoded text that starts with `=`, `+`, `-` or `@` is written with a leading `'` so a
+spreadsheet does not run it as a formula (`results.json` keeps the real text).
 
 | Column | Meaning |
 | --- | --- |
@@ -59,6 +60,6 @@ name.
 ## power_snr.csv
 
 Header `t_s,power_db,snr_db,transmission`. One row per 20 ms step of the detector's SNR trace (steps with no data,
-such as a recorder gap, are left out). `power_db` is the detector's 10 ms window power nearest that step, in dB
-of the 48 kHz baseband power; `snr_db` is the SNR described in [levels](../features/analysis/levels.md);
+such as a recorder gap, are left out). `power_db` is the in-channel power the SNR is computed from (the detector's
+`channel_power` series, the prototype's `power_db`); `snr_db` is the SNR described in [levels](../features/analysis/levels.md);
 `transmission` is `1` inside a key-up and `0` outside.
