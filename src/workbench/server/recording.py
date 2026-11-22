@@ -190,7 +190,6 @@ class RecordingController:
         cap = self.cfg.disk_cap_bytes
         if for_start:
             ensure_room(OVERHEAD_BYTES + 2, cap=cap, used=used)
-            project_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         path = next(path for path in (project_dir, self.store.root, self.store.root.parent) if path.is_dir())
         space = os.statvfs(path)
         return {
@@ -269,6 +268,11 @@ class RecordingController:
                 if failure is not None:
                     self._abandon(active, failure)
                     raise RecordingError(failure)
+                if not active.armed and active.process.poll() is not None:
+                    # A free run that ended while we waited: the watcher stood aside, so finish it here.
+                    rc = active.process.wait()
+                    self._active = None
+                    self.on_exit(active, rc)
         return ref
 
     def _begin(self, req: RunRequest, timeline_id: str | None):
@@ -418,7 +422,7 @@ class RecordingController:
             marker_labels={marker.key: marker.label for marker in project.manifest.markers},
             marker_tags={marker.key: dict(marker.tags) for marker in project.manifest.markers if marker.tags},
             armed=timeline is not None,
-            arming=timeline is not None,
+            arming=True,
             keep_empty=timeline is not None,
         )
         self._active = active
@@ -444,20 +448,22 @@ class RecordingController:
             self.on_exit(active, 1, error=error)
             raise RecordingError(error) from None
         self._publish("starting", active=active)
-        return ref, (active if active.armed else None)
+        return ref, active
 
     def _await_armed(self, active: _Active) -> str | None:
-        """Wait until the armed recorder says it is reading the dongle. Returns why not, in plain words."""
+        """Wait until the recorder says it is reading the dongle (a timeline run: armed; a free run: its first
+        buffer). Returns why not, in plain words, so a busy dongle fails the start for both kinds."""
         deadline = time.monotonic() + _ARM_SECONDS
+        ready = ("armed",) if active.armed else ("armed", "recording")
         while time.monotonic() < deadline:
             rec = self._read_rec(active.ref)
-            if rec and rec.get("state") == "armed":
+            if rec and rec.get("state") in ready:
                 return None
             if active.process.poll() is not None:
                 rec = self._read_rec(active.ref) or {}
                 return rec.get("error") or "The recorder stopped before it started"
             time.sleep(0.02)
-        return _NOT_ARMED
+        return _NOT_ARMED if active.armed else None  # a slow free run is let through, as before
 
     def _abandon(self, active: _Active, why: str) -> None:
         """A start that failed after the folder was made: stop everything and leave no run folder. A recorder the

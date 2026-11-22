@@ -225,11 +225,13 @@ def test_editing_the_project_mid_run_changes_nothing_for_that_run(tmp_path):
             edit_manifest(folder, lambda m: m.update(description="edited while recording"))
             assert client.get("/api/projects/uv5r-mini-messaging").json()["changed_on_disk"] is True
             assert _current(client) == "uv5r-mini-messaging"
-            while True:
-                update = ws.receive_json().get("state", {})
-                if "project" in update:
+            while True:  # an earlier project update (from the start) may still be queued ahead of it
+                message = ws.receive()
+                if message.get("text") is None:
+                    continue  # a waterfall row
+                update = json.loads(message["text"]).get("state", {})
+                if "project" in update and update["project"]["value"]["changed_on_disk"]:
                     break
-            assert update["project"]["value"]["changed_on_disk"] is True
 
             after = json.loads(run_json.read_text(encoding="utf-8"))["project_snapshot"]
             assert after == before and "edited" not in after["manifest"]["description"]

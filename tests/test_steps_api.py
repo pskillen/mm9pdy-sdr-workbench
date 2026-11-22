@@ -190,7 +190,7 @@ def test_stop_on_a_timeline_run_is_an_abort_in_the_owners_words(rig):
 def test_a_bad_request_to_start_leaves_things_as_they_were(rig, tmp_path):
     assert rig.post("/api/runs", json={"timeline": "nope"}).status_code == 404
     assert rig.post("/api/runs", json={"timeline": "Bad Id"}).status_code == 422
-    assert not (tmp_path / "data" / "runs" / "rig").exists() or not list((tmp_path / "data" / "runs" / "rig").iterdir())
+    assert not (tmp_path / "data" / "runs" / "rig").exists()
 
 
 def test_a_busy_dongle_fails_the_start_and_leaves_no_run_folder(rig, tmp_path, monkeypatch):
@@ -198,7 +198,7 @@ def test_a_busy_dongle_fails_the_start_and_leaves_no_run_folder(rig, tmp_path, m
     response = rig.post("/api/runs", json={"timeline": "t"})
     assert response.status_code == 409 and "Dongle busy" in response.json()["error"]
     runs = tmp_path / "data" / "runs" / "rig"
-    assert not runs.exists() or list(runs.iterdir()) == []
+    assert not runs.exists()
     assert rig.get("/api/runs/current/steps").json() == {"run": None, "steps": []}
 
 

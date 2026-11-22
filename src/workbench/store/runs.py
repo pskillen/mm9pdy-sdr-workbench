@@ -6,6 +6,7 @@ import signal
 import stat
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -115,8 +116,9 @@ class RunStore:
             for index in range(0x10000):
                 run_id = f"{base}-{index:04x}" if index else base
                 folder = inside(self.root.parent, Path("runs") / project_id / run_id)
+                folder.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
                 try:
-                    folder.mkdir(mode=0o700, parents=True)
+                    folder.mkdir(mode=0o700)
                 except FileExistsError:
                     continue
                 break
@@ -204,6 +206,8 @@ class RunStore:
         with self._lock:
             folder = self._dir(ref)
             shutil.rmtree(folder)
+            with suppress(OSError):
+                folder.parent.rmdir()  # the project's runs folder goes too when this was its only run
 
     def _entries(self, project_id: str | None):
         root = inside(self.root.parent, Path("runs"))

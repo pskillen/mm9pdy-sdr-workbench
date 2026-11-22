@@ -147,16 +147,12 @@ def test_recording_stops_at_cap(tmp_path):
         assert run["bytes"] == 65536
 
 
-def test_empty_start_failure_is_discarded(tmp_path):
+def test_empty_start_failure_is_refused_and_discarded(tmp_path):
     with make_client(tmp_path, demo_iq=tmp_path / "missing.u8") as client:
         authorize(client)
         response = client.post("/api/runs", json={})
-        assert response.status_code == 200
-        deadline = time.monotonic() + 8
-        folder = tmp_path / "runs" / "default" / response.json()["id"]
-        while folder.exists() and time.monotonic() < deadline:
-            time.sleep(0.025)
-        assert not folder.exists()
+        assert response.status_code == 409 and "demo IQ" in response.json()["error"]
+        assert not (tmp_path / "runs" / "default").exists()
         assert client.get("/api/runs/current").json() is None
 
 
@@ -210,6 +206,7 @@ def test_start_checks_free_space_on_the_project_directory(tmp_path, monkeypatch)
     controller = RecordingController(Config(data_dir=tmp_path), Mock(), demo=True, demo_iq=None)
     controller.startup()
     project_dir = tmp_path / "runs" / "default"
+    project_dir.mkdir(parents=True)
     checked = []
 
     def statvfs(path):
@@ -262,3 +259,14 @@ def test_failed_watcher_startup_stops_the_recorder_and_settles_the_run(tmp_path,
     monkeypatch.undo()
     controller.start(RunRequest(max_s=1))
     controller.stop()
+
+
+def test_a_busy_dongle_fails_a_free_start_with_409_and_leaves_no_runs_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKBENCH_DEMO_FAIL", "busy")
+    with make_client(tmp_path) as client:
+        authorize(client)
+        response = client.post("/api/runs", json={})
+        assert response.status_code == 409 and "Dongle busy" in response.json()["error"]
+        assert client.get("/api/runs/current").json() is None
+        assert client.get("/api/runs").json() == []
+        assert not (tmp_path / "runs" / "default").exists()
