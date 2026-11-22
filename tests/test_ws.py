@@ -98,7 +98,12 @@ def test_worker_updates_are_coalesced(client, bearer):
         worker.join()
         meter = [update["meter"] for update in updates if "meter" in update]
         assert 1 <= len(meter) <= 2
-        assert meter[-1] == {"rev": 50, "value": {"number": 49}}
+        # rev counts applied states, and the hub may merge queued publications under load, so only the latest value
+        # is guaranteed; revs must still increase strictly.
+        assert meter[-1]["value"] == {"number": 49}
+        assert meter[-1]["rev"] <= 50
+        revs = [part["rev"] for part in meter]
+        assert revs == sorted(set(revs))
         assert updates[-1]["other"] == {"rev": 1, "value": {"enabled": True}}
 
 
