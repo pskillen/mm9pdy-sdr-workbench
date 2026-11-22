@@ -9,13 +9,13 @@ import { attachGestures, createAxis, linkAxes } from "../plots/axis.js";
 import { axisLane, spectrogramLane, traceLane, traceScale } from "../plots/lanes.js";
 import { loadKeyup, loadSummary } from "../results-cache.js";
 import { libraryNotice } from "../state.js";
+import { clipText, isClipped } from "../verdict-model.js";
 import { decodeText } from "./results-list.js";
 import { Lane, REPLACED } from "./inspector.js";
 import { captureTime } from "./keyup-strip.js";
 
 const html = htm.bind(h);
 const MARGIN_S = 0.2;
-const CLIP_WARNING = 0.01;
 
 function when(started) {
   const date = new Date(started);
@@ -163,7 +163,7 @@ function Pane({ side, label, target, runs, data, axis, scales, onChange }) {
         <p class="compare-flags">
           <strong>Key-up ${row.n}</strong> ${captureTime(row.t0)} · ${row.length_s.toFixed(2)} s
           ${row.values.silent && html` <span class="badge badge-silent" title="Carrier present but no audio: a dead carrier">silent</span>`}
-          ${row.values.clip_frac > CLIP_WARNING && html` <span class="badge badge-clip">clipped ${(row.values.clip_frac * 100).toFixed(0)} %</span>`}
+          ${isClipped(row.values.clip_frac) && html` <span class="badge badge-clip">${clipText(row.values.clip_frac)}</span>`}
           ${row.after_gap && html` <span class="badge">after gap</span>`}
         </p>
         <${Lanes} data=${data} axis=${axis} scales=${scales} />`}

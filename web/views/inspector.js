@@ -8,12 +8,12 @@ import { clipUrl, loadCapture, loadKeyup } from "../results-cache.js";
 import { DecodePanel } from "./decode-panel.js";
 import { EyePanel } from "./eye-panel.js";
 import { AnalyserCard, rerunAnalyser } from "./analyser-card.js";
+import { clipText, isClipped } from "../verdict-model.js";
 import { captureTime } from "./keyup-strip.js";
 import { KeyupVerdict } from "./verdicts.js";
 
 const html = htm.bind(h);
 const MARGIN_S = 0.2;
-const CLIP_WARNING = 0.01;
 // The server keeps the two newest revisions; an older one on screen can lose its files.
 export const REPLACED = "These results were replaced by a newer analysis. Press Show on the \"Results updated\" notice to see them.";
 const BUILTIN_CARDS = ["levels", "spectra", "audio"]; // fsk2 is the Decode card
@@ -186,7 +186,7 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect }) {
       ${onBack && html`<button type="button" class="back" onClick=${onBack}>← Back</button>`}
       <h3>#${n}</h3>
       ${row.values.silent && html`<span class="badge badge-silent" title="Carrier present but no audio: a dead carrier">silent</span>`}
-      ${row.values.clip_frac > CLIP_WARNING && html`<span class="badge badge-clip">clipped ${(row.values.clip_frac * 100).toFixed(0)} %</span>`}
+      ${isClipped(row.values.clip_frac) && html`<span class="badge badge-clip" title="More than 1 % of the samples clipped: lower the gain">${clipText(row.values.clip_frac)}</span>`}
       ${row.after_gap && html`<span class="badge">after gap</span>`}
       ${row.marker && html`<span class="badge">${row.marker}</span>`}
       <span class="inspector-when">${captureTime(row.t0)} · ${row.length_s.toFixed(2)} s</span>

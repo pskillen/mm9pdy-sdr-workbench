@@ -12,7 +12,7 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is no
 
 
 def run_module(source: str):
-    script = f'import {{ voteText, byWorst, countsText }} from "{WEB / "verdict-model.js"}";\n{source}'
+    script = f'import {{ voteText, byWorst, countsText, clipText, isClipped, clippedSummary }} from "{WEB / "verdict-model.js"}";\n{source}'
     out = subprocess.run(
         ["node", "--input-type=module", "-e", script], capture_output=True, text=True, timeout=60, check=False
     )
@@ -38,7 +38,7 @@ const votes = [
 ];
 console.log(JSON.stringify([...votes].sort(byWorst).map((v) => v.source)));
 """)
-    assert found == ["f", "w", "p", "u", "e"]
+    assert found == ["f", "w", "u", "p", "e"]
 
 
 def test_counts_keep_errors_apart_from_verdicts():
@@ -54,3 +54,17 @@ console.log(JSON.stringify([
         "0 pass · 0 warn · 0 fail · 3 unrated · 1 analyser error · 1 test error",
         "0 pass · 0 warn · 0 fail · 0 unrated",
     ]
+
+
+def test_a_clipped_key_up_reads_as_clip_percent_and_the_run_counts_them():
+    found = run_module("""
+const rows = [
+  { values: { clip_frac: 0.052 } }, { values: { clip_frac: 0.01 } }, { values: { clip_frac: 0.5 }, superseded: true },
+  { values: { clip_frac: 0.02 } }, { values: {} },
+];
+console.log(JSON.stringify([
+  isClipped(0.052), isClipped(0.01), isClipped(undefined), clipText(0.052), clippedSummary(rows),
+  clippedSummary([rows[0]]), clippedSummary([rows[1]]), clippedSummary(undefined),
+]));
+""")
+    assert found == [True, False, False, "clip 5.2 %", "2 key-ups clipped", "1 key-up clipped", None, None]

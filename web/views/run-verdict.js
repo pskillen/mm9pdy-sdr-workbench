@@ -3,7 +3,7 @@ import { h } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { compareHash } from "../compare-model.js";
 import { send } from "../library.js";
-import { countsText } from "../verdict-model.js";
+import { clippedSummary, countsText } from "../verdict-model.js";
 import { deviceLabel } from "../ws.js";
 import { ExportMenu } from "./results-list.js";
 import { VerdictChip } from "./verdicts.js";
@@ -75,6 +75,7 @@ export function RunVerdict({ summary, run, tests, onSelect }) {
   const override = stored.override ?? null;
   const effective = override?.status ?? shown.status;
   const worst = shown.keyup ?? summary.keyups[0]?.n ?? null;
+  const clipped = clippedSummary(summary.keyups.filter((row) => !tests.keyups?.[String(row.n)]?.superseded));
 
   const apply = async (promise) => {
     const result = await promise;
@@ -111,6 +112,7 @@ export function RunVerdict({ summary, run, tests, onSelect }) {
           : html`${shown.status}: ${shown.reason}`}
     </p>
     <p class="rv-counts" aria-label="Counts">${countsText(counts, errors)}</p>
+    ${clipped && html`<p class="rv-clipped" aria-label="Clipping"><span class="badge badge-clip" title="More than 1 % of a key-up's samples clipped: lower the gain">${clipped}</span></p>`}
     ${editing && html`<${Override} initial=${override} onSave=${save} onCancel=${() => setEditing(false)} />`}
     <div class="rv-actions">
       ${!editing && html`<button type="button" onClick=${() => setEditing(true)}>${override ? "Change verdict…" : "Override…"}</button>`}

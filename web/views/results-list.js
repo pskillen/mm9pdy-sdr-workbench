@@ -2,12 +2,12 @@ import htm from "htm";
 import { Component, h } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import { eyeSummaryText, m17Text, preambleTitle } from "../eye-model.js";
+import { clipText, isClipped } from "../verdict-model.js";
 import { captureTime } from "./keyup-strip.js";
 import { Overview } from "./overview.js";
 import { VerdictChip } from "./verdicts.js";
 
 const html = htm.bind(h);
-const CLIP_WARNING = 0.01;
 
 function number(value, digits = 1, unit = "") {
   return value == null ? "—" : `${value.toFixed(digits)}${unit}`;
@@ -50,7 +50,7 @@ class ResultRow extends Component {
       <${Decode} decode=${decode} eye=${eye} />
       <td><div class="result-flags">
         ${values.silent && html`<span class="badge badge-silent">silent</span>`}
-        ${values.clip_frac > CLIP_WARNING && html`<span class="badge badge-clip">clipped ${(values.clip_frac * 100).toFixed(0)} %</span>`}
+        ${isClipped(values.clip_frac) && html`<span class="badge badge-clip" title="More than 1 % of the samples clipped: lower the gain">${clipText(values.clip_frac)}</span>`}
         ${after_gap && html`<span class="badge">after gap</span>`}
         ${near_gap && html`<span class="badge" title="Samples went missing within a second after this key-up">near gap</span>`}
       </div></td>
