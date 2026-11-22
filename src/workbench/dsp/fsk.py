@@ -347,14 +347,31 @@ def inspect(freq_hz: np.ndarray, sample_rate: float, profile: Profile | None = N
     return result
 
 
+COARSE_SCALES = np.arange(0.97, 1.0301, 0.002)  # the prototype's grid
+FINE_SCALES = np.arange(0.97, 1.0301, 0.0003)  # over 1,000+ bits the coarse step drifts a bit or more
+
+
 def _search(
     freq: np.ndarray, low: float, high: float, period: float, sample_rate: float, profile: Profile
+) -> dict | None:
+    """The prototype's search on its own grid first. Only when that finds a sync word but no passing CRC is the
+    bit-clock scale searched again on a finer grid, and only a CRC pass from it replaces the first result. So
+    everything the prototype decoded, and every non-decode, is reported exactly as before."""
+    first = _search_scales(freq, low, high, period, sample_rate, profile, COARSE_SCALES)
+    if first is None or first["crc_ok"]:
+        return first
+    fine = _search_scales(freq, low, high, period, sample_rate, profile, FINE_SCALES)
+    return fine if fine is not None and fine["crc_ok"] else first
+
+
+def _search_scales(
+    freq: np.ndarray, low: float, high: float, period: float, sample_rate: float, profile: Profile, scales
 ) -> dict | None:
     mid = 0.5 * (low + high)
     best = None
     patterns = {order: bytes_to_bits(profile.sync, order == "msb") for order in profile.bit_orders}
     phases = np.linspace(0.0, period, 8, endpoint=False)
-    for scale in np.arange(0.97, 1.0301, 0.002):
+    for scale in scales:
         step = period * scale
         nbits = int((len(freq) - step) / step)
         if nbits < 48:

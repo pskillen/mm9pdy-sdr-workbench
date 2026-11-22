@@ -184,6 +184,8 @@ def analyse_run(
 
             made = _measure_keyup(det, keyup, iq, chosen, staging, profile_list, profile_error, step)
             for name, result in made.items():
+                if name == "spectra":
+                    result = _offload_series(result, staging, keyup.n)
                 results[name][str(keyup.n)] = result
                 errors += result["status"] != "ok"
         for name in chosen:
@@ -195,8 +197,8 @@ def analyse_run(
             # Carry the old results over only when the key-ups are numbered the same way.
             if kept is not None and len(kept.get("keyups", {})) == len(det.keyups):
                 files[f"{name}.json"] = kept
-                if name == "audio":
-                    _carry_clips(run_dir, staging.path)
+                if name in _FOLDERS:
+                    _carry_folder(run_dir, staging.path, _FOLDERS[name])
         by_name = {name: files.get(f"{name}.json", {}).get("keyups", {}) for name in PER_KEYUP}
         for keyup in det.keyups:
             n = str(keyup.n)
@@ -236,11 +238,27 @@ def analyse_run(
     return block
 
 
-def _carry_clips(run_dir: Path, staging: Path) -> None:
+_FOLDERS = {"audio": "clips", "spectra": "spectra"}  # analyser file -> the revision folder it fills
+
+
+def _carry_folder(run_dir: Path, staging: Path, folder: str) -> None:
     rev = revs.current(run_dir)
-    source = None if rev is None else revs.rev_dir(run_dir, rev) / "clips"
+    source = None if rev is None else revs.rev_dir(run_dir, rev) / folder
     if source is not None and source.is_dir():
-        shutil.copytree(source, staging / "clips", dirs_exist_ok=True)
+        shutil.copytree(source, staging / folder, dirs_exist_ok=True)
+
+
+def _offload_series(result: dict, staging: revs.Staging, n: int) -> dict:
+    """Write a key-up's full result (its spectrograms are ~285 KB) to `spectra/k{n:02d}.json` and keep only a light
+    copy, `series_file` instead of `series`, in the shared file, so memory and `spectra.json` stay flat as key-ups
+    pile up. `GET .../keyups/{n}` puts the series back."""
+    if result.get("status") != "ok":
+        return result
+    folder = staging.path / "spectra"
+    folder.mkdir(exist_ok=True)
+    name = f"spectra/k{n:02d}.json"
+    (staging.path / name).write_text(json.dumps(result), encoding="utf-8")
+    return {**result, "series": [], "series_file": name}
 
 
 def main(argv: list[str] | None = None) -> int:

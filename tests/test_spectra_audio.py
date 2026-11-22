@@ -39,7 +39,7 @@ def analysed(make_run):
 
 
 def test_spectrogram_shapes_and_frequency_ranges(analysed):
-    result = _load(analysed, "spectra.json")["keyups"]["1"]
+    result = _load(analysed, "spectra/k01.json")
     assert result["status"] == "ok"
     rf, af = result["series"]
     assert (rf["name"], rf["kind"]) == ("rf", "spectrogram")
@@ -64,7 +64,7 @@ def test_spectrogram_shapes_and_frequency_ranges(analysed):
 
 
 def test_spectrogram_peaks_sit_where_the_signal_is(analysed):
-    rf, af = _load(analysed, "spectra.json")["keyups"]["1"]["series"]
+    rf, af = _load(analysed, "spectra/k01.json")["series"]
 
     def peak_hz(series):
         mean = np.asarray(series["rows"], float).mean(axis=0)
@@ -77,14 +77,14 @@ def test_spectrogram_peaks_sit_where_the_signal_is(analysed):
 def test_a_long_key_up_keeps_at_most_400_rows(make_run):
     folder = make_run(synthetic.tone_burst(30.0, 4.0, 100.0, 2000.0, 300.0, amp=50, seed=5))
     analyse_run(folder, 1)
-    rf, af = _load(folder, "spectra.json")["keyups"]["1"]["series"]
+    rf, af = _load(folder, "spectra/k01.json")["series"]
     assert len(rf["rows"]) <= 400 and len(af["rows"]) <= 400
     assert rf["dt"] > 0.02  # the hop widened to fit the row limit
     assert rf["dt"] * len(rf["rows"]) == pytest.approx(30.4, rel=0.05)
 
 
 def test_the_validator_accepts_spectrograms_and_refuses_broken_ones(analysed):
-    good = _load(analysed, "spectra.json")["keyups"]["1"]
+    good = _load(analysed, "spectra/k01.json")
     result_module.validate(good)
     for change in (
         lambda s: s.update(kind="spectrogram", f1=s["f0"]),
@@ -163,5 +163,44 @@ def test_a_failing_audio_analyser_is_an_error_result(make_run, monkeypatch):
     analyse_run(folder, 1)
     found = _load(folder, "audio.json")["keyups"]
     assert all(r["status"] == "error" and "disk full" in r["error"] for r in found.values())
-    assert _load(folder, "spectra.json")["keyups"]["1"]["status"] == "ok"
+    assert _load(folder, "spectra/k01.json")["status"] == "ok"
     assert _load(folder, "summary.json")["errors"] == 2
+
+
+def test_spectrograms_live_in_per_keyup_files_so_memory_and_the_shared_file_stay_flat(make_run, capsys):
+    import tracemalloc
+
+    pieces = [synthetic.tone_burst(0.15, 0.1, 100.0, 2000.0, 700.0, amp=50, seed=20 + i) for i in range(120)]
+    folder = make_run(np.concatenate(pieces))
+    tracemalloc.start()
+    try:
+        analyse_run(folder, 1)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    capsys.readouterr()
+    root = folder / "analysis" / "rev-1"
+    shared = json.loads((root / "spectra.json").read_text(encoding="utf-8"))["keyups"]
+    assert len(shared) >= 100
+    assert all(r["series"] == [] and r["series_file"].startswith("spectra/k") for r in shared.values())
+    assert (root / "spectra.json").stat().st_size < 1_000 * len(shared)
+    whole = json.loads((root / "spectra" / "k01.json").read_text(encoding="utf-8"))
+    assert [s["name"] for s in whole["series"]] == ["rf", "af"]
+    assert len(list((root / "spectra").iterdir())) == len(shared)
+    assert peak < 200_000_000, peak
+
+
+def test_the_keyup_route_puts_the_series_back(tmp_path):
+    from tests.test_results_api import _poll
+    from tests.test_runs_api import authorize, make_client, wait_for_run
+
+    with make_client(tmp_path) as client:
+        authorize(client)
+        ref = client.post("/api/runs", json={}).json()
+        wait_for_run(client, lambda run: run["rec"] and run["rec"]["samples"] >= 4 * 240_000)
+        client.post("/api/runs/current/stop")
+        _poll(client, lambda run: run.get("analysis", {}).get("current_rev") == 1)
+        base = f"/api/runs/{ref['project']}/{ref['id']}/revs/1"
+        found = client.get(f"{base}/keyups/1").json()["results"]["spectra"]
+        assert [s["name"] for s in found["series"]] == ["rf", "af"]
+        assert "series_file" not in found

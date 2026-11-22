@@ -33,11 +33,6 @@ def test_profile_path_matches_the_legacy_path(bitrate, length):
     legacy = fsk.inspect(freq, RATE)
     profiled = fsk.inspect(freq, RATE, resolve_profile("bk4819-2fsk@1"))
     assert profiled == legacy
-    # The prototype's search does not lock a perfect 450 bit/s square wave of a long frame (the bit period of
-    # 106.7 samples drifts over 400+ bits). The full-analysis tests below decode every rate and length.
-    if bitrate == 450 and length > 16:
-        assert profiled["sync_found"]
-        return
     assert profiled["crc_ok"], profiled
     assert profiled["crc"] == "ccitt-false"
     assert profiled["sequence"] == profiled["fields"]["seq"] == 7
@@ -100,13 +95,12 @@ def test_frames_through_the_whole_analysis(make_run, bitrate, length):
     values = result["values"]
     assert result["status"] == "ok"
     assert values["sync_found"]
-    # The old bench path (`dsp.core.analyse`: the prototype's front end and `fsk.inspect`) is the reference.
+    # The bench path (`dsp.core.analyse`, which also calls `fsk.inspect`) must agree.
     old = core.analyse(iq, {"sample_rate": 240_000, "offset_hz": 50_000.0})["segments"][0]["fsk"]
     assert values["crc_ok"] == old["crc_ok"]
-    # The prototype's bit-clock estimate misses 128-byte frames at 1200 bit/s (it reads 1227): not a regression.
-    assert values["crc_ok"] == (not (bitrate == 1200 and length == 128)), values
-    if not values["crc_ok"]:
-        return
+    # A deliberate departure from the prototype: its 0.002 bit-clock step drifts over the 1,200 bits of a 128-byte
+    # frame at 1200 bit/s, so `_search` retries on a finer grid when it finds a sync word but no passing CRC.
+    assert values["crc_ok"], values
     assert values["crc"] == old["crc"] == "ccitt-false"
     assert values["fields"]["seq"] == old["sequence"] == 12
     assert values["text"] == old["text"]
@@ -186,3 +180,12 @@ def test_a_long_key_up_is_not_searched_whole(make_run):
     assert time.monotonic() - started < 60
     result = _fsk2(folder)["1"]
     assert any("first 20 s" in note for note in result["notes"])
+
+
+def test_the_finer_bit_clock_search_changes_only_what_the_coarse_one_missed(monkeypatch):
+    easy, hard = _square(1200, 16, 7), _square(450, 44, 7)
+    with_fine = fsk.inspect(easy, RATE), fsk.inspect(hard, RATE)
+    monkeypatch.setattr(fsk, "FINE_SCALES", np.zeros(0))
+    coarse_only = fsk.inspect(easy, RATE), fsk.inspect(hard, RATE)
+    assert with_fine[0] == coarse_only[0]  # a frame the prototype grid decodes is reported unchanged
+    assert not coarse_only[1]["crc_ok"] and with_fine[1]["crc_ok"]

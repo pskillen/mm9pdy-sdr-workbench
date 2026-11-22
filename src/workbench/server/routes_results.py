@@ -81,6 +81,16 @@ def _revision(request: Request, rev: int, name: str, project: str, run: str | No
     return JSONResponse(body, headers=_headers(project))
 
 
+def _with_series(ref: RunRef, rev: int, result: dict) -> dict:
+    """A result whose series sit in their own file (`series_file`, see the worker) comes back whole."""
+    name = result.get("series_file")
+    if isinstance(name, str):
+        whole = _read(ref, rev, name)
+        if isinstance(whole, dict):
+            return whole
+    return result
+
+
 @router.post("/api/runs/current/analyse", status_code=202)
 def analyse_current(request: Request, body: AnalyseRequest):
     return _analyse(request, body, "current")
@@ -116,7 +126,7 @@ def keyup(
         body = _read(ref, rev, path.name)
         found = body.get("keyups") if isinstance(body, dict) else None
         if isinstance(found, dict) and isinstance(found.get(str(n)), dict):
-            results[found[str(n)].get("name", path.stem)] = found[str(n)]
+            results[found[str(n)].get("name", path.stem)] = _with_series(ref, rev, found[str(n)])
     if not results:
         return _error("That revision is not available", 404)
     return JSONResponse({"n": n, "results": results}, headers=_headers(project))
