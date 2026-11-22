@@ -272,20 +272,28 @@ def test_a_busy_dongle_fails_a_free_start_with_409_and_leaves_no_runs_folder(tmp
         assert not (tmp_path / "runs" / "default").exists()
 
 
-def test_stop_during_a_free_start_finishes_the_run_once_and_leaves_recording_usable(client):
+def test_stop_during_a_free_start_finishes_the_run_once_and_leaves_recording_usable(tmp_path, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
 
-    authorize(client)
-    with ThreadPoolExecutor(1) as pool:
-        starting = pool.submit(client.post, "/api/runs", json={})
-        for _ in range(100):  # Stop once the start is in flight, before the recorder's first buffer
-            time.sleep(0.01)
-            if client.get("/api/runs/current").json():
-                break
-        assert client.post("/api/runs/current/stop").status_code in (204, 409)
-        assert starting.result().status_code in (200, 409)
-    assert client.get("/api/runs/current").status_code == 200
-    again = client.post("/api/runs", json={})
-    assert again.status_code == 200, again.text
-    wait_for_run(client, lambda run: run and run["rec"] and run["rec"]["samples"] > 0)
-    assert client.post("/api/runs/current/stop").status_code == 204
+    monkeypatch.setenv("WORKBENCH_DEMO_START_DELAY", "3")  # the recorder holds before its first buffer
+    with make_client(tmp_path) as client:
+        authorize(client)
+        with ThreadPoolExecutor(1) as pool:
+            starting = pool.submit(client.post, "/api/runs", json={})
+            deadline = time.monotonic() + 8
+            while time.monotonic() < deadline:  # provably waiting: the run exists and has no samples yet
+                wb = client.app.state.wb.recording
+                if wb._active is not None and wb._active.arming and wb._read_rec(wb._active.ref) is None:
+                    break  # the recorder is held: no first buffer, and the start is waiting for it
+                time.sleep(0.01)
+            else:
+                pytest.fail("the start never reached the waiting state")
+            assert client.post("/api/runs/current/stop").status_code == 204
+            started = starting.result(timeout=10)
+        assert started.status_code == 200, started.text  # the normal stopped result, not 409
+        assert client.get("/api/runs/current").status_code == 200
+        monkeypatch.setenv("WORKBENCH_DEMO_START_DELAY", "0")
+        again = client.post("/api/runs", json={})
+        assert again.status_code == 200, again.text
+        wait_for_run(client, lambda run: run and run["rec"] and run["rec"]["samples"] > 0)
+        assert client.post("/api/runs/current/stop").status_code == 204

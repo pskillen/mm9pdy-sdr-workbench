@@ -35,6 +35,10 @@ def _scene(rate: int, offset: int) -> BytesIO:
 def capture(args, write, stopped):
     if os.environ.get("WORKBENCH_DEMO_FAIL") == "busy":
         raise RuntimeError("Dongle busy: another program has it open")
+    hold = float(os.environ.get("WORKBENCH_DEMO_START_DELAY", "0") or 0)  # test hook: hold before the first buffer
+    release = time.monotonic() + hold
+    while time.monotonic() < release and not stopped():
+        time.sleep(0.01)
     with args.demo_iq.open("rb") if args.demo_iq else _scene(args.rate, args.offset) as file:
         file.seek(0, 2)
         if file.tell() == 0 or file.tell() % 2:
