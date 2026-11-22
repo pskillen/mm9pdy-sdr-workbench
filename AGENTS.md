@@ -30,6 +30,11 @@ Run a focused check with `.venv/bin/pytest -q tests/<file>`. The default gate ru
 `.venv/bin/pytest -q -m "not e2e and not hardware"`. The `--e2e` flag adds
 `.venv/bin/pytest -q -m e2e`.
 
+The gate runs tests in parallel with pytest-xdist: units with `-n auto` (one worker per core), e2e with `-n 8`.
+Set `WORKBENCH_TEST_JOBS=<n>` to use `n` workers for both suites. `WORKBENCH_TEST_JOBS=0` or `1` runs serially,
+which is what to use when debugging an ordering or timing problem. Tests must stay parallel-safe: a temporary
+data dir and port 0 per server, nothing shared between tests except read-only inputs such as `WORKBENCH_DEMO_IQ`.
+
 Use branches named `feat/<phase-or-topic>-<slug>` or `fix/<slug>`. Write conventional commits.
 Stage each build checkpoint by file and run its focused checks before committing. Use `gh` for PRs.
 

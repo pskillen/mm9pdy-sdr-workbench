@@ -39,7 +39,7 @@ script and same-origin module files.
 To update a library, select a stable release published at least two weeks ago. Extract the browser ESM files and
 licence directly from the npm release archive. Record the archive URL, version and SHA-256 of each copied file
 in [the vendor manifest](../../../web/vendor/VERSIONS.md). Update the import map when filenames change, restart the
-server and run `scripts/check.sh --e2e`.
+server and run `scripts/check.sh --e2e` (tests run in parallel; `WORKBENCH_TEST_JOBS=1` makes it serial).
 
 The server reads the page at app startup and serves scripts and styles with `Cache-Control: no-cache`.
 `WORKBENCH_WEB_DIR` overrides the asset directory. Restart the server after changing the HTML or its import map.
