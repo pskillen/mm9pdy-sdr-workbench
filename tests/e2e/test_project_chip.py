@@ -89,6 +89,7 @@ def test_the_chip_says_when_the_project_changed_on_disk(browser, tmp_path):
             open_shell(page, server)
             chip(page).click()
             page.locator(".project-menu").get_by_role("button", name="UV-5R Mini FSK messaging").click()
+            expect(chip(page)).to_contain_text("fw 0.9.2-rc.1")  # the server has made it current
             expect(chip(page)).not_to_contain_text("changed on disk")
             edit_manifest(folder, lambda m: m.update(description="edited"))
             server.api("GET", "/api/projects/uv5r-mini-messaging")  # a project request checks the folder at once
