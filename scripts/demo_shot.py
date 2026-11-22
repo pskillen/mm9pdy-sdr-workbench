@@ -530,6 +530,101 @@ def step_prompt_scene(page: Page, server: DemoServer) -> None:
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
+def assert_above_fold(page: Page) -> None:
+    """On the desktop, everything the owner presses (the card's buttons) and the up-next list sit inside the window,
+    beside the Live column, with no page scroll needed. On a phone the dock and its buttons are in view instead."""
+    page.evaluate("window.scrollTo(0, 0)")  # a click may have scrolled the page; the owner starts from the top
+    boxes = page.evaluate(
+        """() => [...document.querySelectorAll('.rstep-panel button, .rstep-panel input, .up-next, .rstep-dock')]
+            .filter((node) => node.getClientRects().length)
+            .map((node) => [String(node.className || node.tagName), node.getBoundingClientRect().bottom])"""
+    )
+    assert boxes, "the run column has nothing to press"
+    height = page.viewport_size["height"]
+    if page.viewport_size["width"] > 700:
+        below = [name for name, bottom in boxes if bottom > height]
+    else:  # the card scrolls on a phone; the dock is what must be in view
+        below = [name for name, bottom in boxes if "rstep-dock" in name and bottom > height]
+    assert not below, f"below the fold at {page.viewport_size}: {below}"
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def walk_demo(page: Page, server: DemoServer, to: str):
+    """Start the demo timeline from the page and walk it to the step whose text is `to`. Returns the step card."""
+    card = start_demo_timeline(page, server)
+
+    def press(name: str, then: str) -> None:
+        card.get_by_role("button", name=name, exact=True).click()
+        expect(card.get_by_text(then, exact=True)).to_be_visible(timeout=10_000)
+
+    press("Next", "Key up on voice")
+    if to == "Key up on voice":
+        return card
+    press("Next", "Let the receiver settle")
+    card.get_by_role("button", name="Start", exact=True).click()
+    if to == "Let the receiver settle":
+        page.wait_for_timeout(2000)  # mid-countdown
+        return card
+    expect(card.get_by_role("button", name="Next", exact=True)).to_be_enabled(timeout=10_000)
+    press("Next", "Which radio listened?")
+    if to == "What did Radio B show?":
+        press("B", to)
+    return card
+
+
+def run_prompt_scene(page: Page, server: DemoServer) -> None:
+    """The demo timeline at its voice prompt, a key-up heard: the tags bar, the large step, the heard tick, Next, Skip,
+    Redo and Abort, up next and the rail, all above the fold."""
+    card = walk_demo(page, server, "Key up on voice")
+    expect(card.get_by_text("heard", exact=False)).to_be_visible(timeout=10_000)
+    dismiss_toast(page)
+    assert_above_fold(page)
+
+
+def run_timer_scene(page: Page, server: DemoServer) -> None:
+    """The demo timeline's timer part-way through its countdown: the clock, its bar and Next waiting for zero."""
+    card = walk_demo(page, server, "Let the receiver settle")
+    dismiss_toast(page)
+    expect(card.get_by_role("button", name="Next", exact=True)).to_be_disabled()
+    assert_above_fold(page)
+
+
+def run_choose_scene(page: Page, server: DemoServer) -> None:
+    """The demo timeline at "Which radio listened?": one large button per value."""
+    card = walk_demo(page, server, "Which radio listened?")
+    dismiss_toast(page)
+    expect(card.get_by_role("button", name="B", exact=True)).to_be_enabled()
+    assert_above_fold(page)
+
+
+def run_input_scene(page: Page, server: DemoServer) -> None:
+    """The demo timeline at its typed answer, bound to the latest key-up, with a choice and an optional text."""
+    card = walk_demo(page, server, "What did Radio B show?")
+    dismiss_toast(page)
+    expect(card.get_by_text("For key-up", exact=False)).to_be_visible(timeout=10_000)
+    card.get_by_role("radio", name="Good", exact=True).click()
+    assert_above_fold(page)
+
+
+def run_rail_groups_scene(page: Page, server: DemoServer) -> None:
+    """The UV-5R project's Bench 2 timeline a few steps in: its groups fold into one rail row each, with counts."""
+    reset_run(server)
+    server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
+    new_run = page.get_by_role("button", name="New run", exact=True)
+    if new_run.is_visible():
+        new_run.click()
+    run = page.get_by_role("region", name="Run", exact=True)
+    expect(run.get_by_label("Timeline")).to_be_visible(timeout=10_000)
+    run.get_by_label("Timeline").select_option("bench2")
+    run.get_by_role("button", name="Start", exact=True).click()
+    card = page.get_by_role("region", name="Run steps")
+    for _ in range(4):  # the two set-tags prompts, then the first two voice prompts
+        card.get_by_role("button", name="Next", exact=True).click()
+        page.wait_for_timeout(500)
+    dismiss_toast(page)
+    assert_above_fold(page)
+
+
 def step_aborted_scene(page: Page, server: DemoServer) -> None:
     """The demo timeline aborted with a reason after some recording: the reason, and Analyse offered."""
     card = start_demo_timeline(page, server)
@@ -854,6 +949,7 @@ PROJECT_SCENES = {
     "cards": cards_scene,
     "card-error": card_error_scene,
     "card-stale": card_stale_scene,
+    "run-rail-groups": run_rail_groups_scene,
 }  # on the demo source with the example projects registered
 EYE_SCENES = {
     "eye-take3": eye_take3_scene,
@@ -870,6 +966,10 @@ DEMO_SCENES = {
     "inspector-fsk": inspector_fsk_scene,
     "step-prompt": step_prompt_scene,
     "step-aborted": step_aborted_scene,
+    "run-prompt": run_prompt_scene,
+    "run-timer": run_timer_scene,
+    "run-choose": run_choose_scene,
+    "run-input": run_input_scene,
 }  # run on the built-in demo source, not the fixture capture
 _FIXTURE_IQ = _ROOT / "tests" / "fixtures" / "iq" / "uv5r-131941.u8"
 _ECHO_IQ = _ROOT / "tests" / "fixtures" / "iq" / "m17-155000.u8"

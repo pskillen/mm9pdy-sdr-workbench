@@ -95,16 +95,17 @@ current run; `{run: null, steps: []}` for a free run.
 
 ## The page
 
-The Run column shows a step card while a timeline runs: the step count and group, the text large, the hint, one
-primary button, **Skip**, **Redo** and **Abort** (which asks for a reason), the tags in force and the next step.
-After the run it shows the outcome and, for an aborted run with samples, **Analyse**. The state band's **Stop**
-still works.
+The Bench shows the **run column** while a timeline runs: a tags bar, the step card, up next and the step rail, with
+the Live column beside it, and on a phone a dock with Stop and the primary button. After the run the card shows the
+outcome and, for a run with samples, **Analyse**. The state band's **Stop** still works. What each part shows, the
+keyboard and the above-the-fold rule are in [bench.md](bench.md).
 
 ## Known gaps
 
 - Checks and actions (`check`, `action`) arrive with a later version; `analyse` ignores its `analysers` and `tests`.
-- The card is minimal: no step rail, no tags bar, no keyboard shortcuts, no countdown to the recording window.
+- The page has no countdown to the recording window.
 - The state band reads **STARTING** while an armed recorder waits for its window to open.
 - Superseded key-ups are not greyed out in the page, and there is no Restore button yet; the endpoint exists.
+- A `latest-keyup` input also accepts `keyup_t` (the key-up the owner picked in the page); without it the latest key-up is used.
 - `bandwidth` reaches plug-in analysers as the run's first tagged key-up's value; each key-up's own tags are exact.
 - Repeat and loops, parameter tables and dry-run come after the first release: unroll a loop and use `group`.

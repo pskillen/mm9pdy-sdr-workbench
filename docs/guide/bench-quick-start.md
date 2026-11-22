@@ -59,6 +59,23 @@ in the header's menu signs every browser out and needs a new link.
 If the band turns red and says **NOT RECORDING**, the Run card says why (for example another program has the
 dongle open).
 
+## Running a timeline
+
+A project can carry a timeline: a script of steps for a bench session. Switch to the project, choose its timeline in
+the Run card's **Run** select and press **Start**. The Bench then shows the current step large at the top left, with
+what to do under it, and everything you press is on screen without scrolling.
+
+1. Read the step. A **prompt** wants you to do something, such as key up; **Next** when done (press **Enter**).
+2. A **timer** has **Start**, a countdown and a bar. **Next** stays grey until it reaches zero.
+3. An **input** asks what you saw: tap the answer (or its letter), fill the rest and **Submit**. The line "For
+   key-up #38" says which key-up the answer belongs to; **Change key-up…** picks another.
+4. **Skip** (**S**) leaves a step out; **Redo** (**R**) does it again and the first attempt's key-ups are set aside.
+   **Abort…** stops the run and asks why.
+5. Under the step, **Up next** shows the next three steps and **All steps** the whole script, with groups folded.
+
+On a phone the **Steps** tab shows the same card with **Stop** and the main button docked above the tab bar, so one
+thumb can run the whole timeline. See [the run column](../features/timelines/bench.md) for every part and key.
+
 ## 4. Read the results
 
 Choose **Show** on the toast. **Results** lists one row per key-up: time, length, level, SNR, offset, peak and RMS

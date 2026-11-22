@@ -87,7 +87,9 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
 - Run a project's timeline: pick it in the Run card's **Run** select and walk its steps (prompts, timers, typed
   answers, tags, analyse) from any paired browser. Recording follows the timeline's window, each key-up carries the
   tags in force when it started, and Skip, Redo and Abort (with a reason) work from any browser without
-  double-advancing. The built-in Demo project has a short timeline to try. See [timelines](docs/features/timelines/README.md).
+  double-advancing. The Bench becomes a run column: the tags in force, the current step large with its
+  buttons (and a countdown for a timer), up next and a step rail with groups, with Enter, S and R as keys, and on a phone
+  a dock with Stop and Next above the tab bar. The built-in Demo project has a short timeline to try. See [timelines](docs/features/timelines/README.md).
 - Test what a run showed: a project's `tests` are one-line threshold tests (`levels.rms_dev_audio_hz >= 20`,
   parsed by a tiny expression language, never `eval`) and Python tests that can compare key-ups ("seq is the
   previous send's plus one, unless the radio was power-cycled"). Every key-up gets a verdict with its source

@@ -1299,7 +1299,7 @@ button kbd { display: inline-grid; place-items: center; min-width: 17px; height:
   .rail-block { display: none; }
   .rstep-dock {
     display: flex; position: fixed; left: 0; right: 0; z-index: 2; gap: 10px; padding: 8px 10px;
-    bottom: calc(52px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line);
+    bottom: calc(56px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line);
   }
   .rstep-dock button { min-height: 52px; font-size: 18px; flex: 1 1 0; justify-content: center; }
   .rstep-dock .rstep-stop { flex: 0 0 38%; }
