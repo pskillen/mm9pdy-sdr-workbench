@@ -95,7 +95,8 @@ shows its current revision on load.
 | `GET .../revs/{rev}/clips/{n}.wav` | the key-up's WAV clip (`audio/wav`) |
 | `GET /api/runs/{project}/{id}/export/{name}` | a download (`Content-Disposition: attachment`): `results.json`, `keyups.csv`, `power_snr.csv`, `iq.u8` or `run.json`; any other name is 404 |
 
-`current` replaces `{project}/{id}` for the active or latest run. Revision responses are immutable
+The runs library (`GET /api/runs`, rename, delete, clear, `GET /api/disk`) is in
+[results review](../results-review/library.md). `current` replaces `{project}/{id}` for the active or latest run. Revision responses are immutable
 (`Cache-Control: private, max-age=31536000, immutable`) at their own `{project}/{id}` URL; the `current`
 alias answers `no-store` because it names a different run over time.
 

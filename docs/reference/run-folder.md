@@ -21,7 +21,7 @@ created before starting the recorder. A start that saves no samples is discarded
 | `schema`, `id`, `project`, `kind` | Schema number (1), directory ID, project ID (`default`) and run kind (`free`). |
 | `state` | `recording`, `stopped`, `interrupted` or `error`. |
 | `started`, `stopped` | ISO 8601 UTC timestamps. `stopped` is null while the run is active. |
-| `label`, `notes` | Optional run label and notes, defaulting to empty strings. |
+| `label`, `notes` | Optional run label (at most 200 characters) and notes (4000), defaulting to empty strings. The Runs list edits them with `PATCH /api/runs/{project}/{id}`. |
 | `frequency_hz`, `tune_hz` | Requested channel frequency and actual tuned centre, in hertz. |
 | `dongle` | Requested settings with `gain` in dB or `"auto"`, `digital_agc` as a boolean, `ppm`, `sample_rate` in samples/s and `offset_hz`. |
 | `recorder` | `source` and `warnings` array. Updated after the child exits to reflect any fallback. New runs also store the recorder `pid` and process group `pgid` for recovery. |

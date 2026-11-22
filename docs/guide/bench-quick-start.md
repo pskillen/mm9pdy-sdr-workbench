@@ -1,0 +1,107 @@
+# Bench quick start
+
+From a fresh checkout to "is the second key-up the same as the first?", on the bench with a handheld and an
+RTL-SDR dongle. Every step names what you should see. The workbench only listens; it cannot key a radio.
+
+## What you need
+
+- An RTL-SDR dongle (developed against an RTL-SDR Blog V4) and librtlsdr (the `rtl-sdr` package).
+- The radio under test, and an **attenuator or dummy load** between it and the dongle. Do not key a handheld into
+  the dongle's input directly.
+- A computer on your local network. A phone on the same Wi-Fi is optional but handy: it lets you watch the band
+  while the radio is in your hand.
+
+## 1. Set up
+
+```bash
+uv venv --python 3.14 .venv && uv pip install --python .venv/bin/python -e .
+source .venv/bin/activate
+```
+
+Try it without hardware first: `sdr-workbench serve --demo` plays a synthetic voice burst and a data burst. Stop it
+with Ctrl+C when you have seen the page.
+
+For the real thing start the server (use your computer's LAN address if you want the phone):
+
+```bash
+sdr-workbench serve --lan 192.168.1.20
+```
+
+Use the pairing link it prints, or `sdr-workbench open` on the same computer. The header reads **Connected: this
+browser**. Nothing else is listening: every browser needs the pairing token.
+
+## 2. Pair the phone
+
+Choose **Pair phone** in the desktop header (or run `sdr-workbench pair`) and scan the code with the phone's camera.
+The phone opens the same workbench and keeps a cookie, so the token leaves the address bar. **Forget all devices**
+in the header's menu signs every browser out and needs a new link.
+
+## 3. Record
+
+1. In **Run**, enter the frequency, for example `433.4M`. Leave gain on **Auto** for a first look; if the band says
+   **CLIP**, lower the gain by hand and try again. Add a label such as `UV-5R voice, squelch 3` so the run is easy
+   to find later.
+2. Choose **Start**. The band shows **LISTENING** and the capture clock.
+3. Key the radio. The band shows **ON AIR** while the transmission lasts and the **Key-ups this run** list grows.
+   Press a numbered marker (or **1** to **9** on the desktop) to stamp what you just did.
+4. Choose **Stop**. The workbench analyses the run and a toast says **Results updated**.
+
+If the band turns red and says **NOT RECORDING**, the Run card says why (for example another program has the
+dongle open).
+
+## 4. Read the results
+
+Choose **Show** on the toast. **Results** lists one row per key-up: time, length, level, SNR, offset, peak and RMS
+deviation, the decode and flags.
+
+- **silent** (red): a carrier with no audio. A transmitter that keys up and sends nothing, such as a dead
+  microphone.
+- **clipped**: the receiver saturated. Lower the gain and record again.
+- **after gap** / **near gap**: samples went missing next to this key-up. Treat its edges with care.
+- **Decode**: "FSK 1200 · CRC ok · seq 3" when a data frame decoded, "no sync" otherwise (voice always says "no
+  sync"). **inferred** means the frame format has not been checked against a real capture yet.
+
+Click a row to open the **Inspector**: the numbers, the RF and audio spectrograms, deviation, SNR and clipping on one
+time axis, and **Play** for the audio. Scroll to zoom, drag to pan, double-click to go back.
+
+## 5. Compare two key-ups
+
+1. Open the first key-up in the Inspector and choose **Compare with...**. It becomes **A**.
+2. In **B**, choose a run and a key-up. The run can be the same one or any other in the library.
+3. Both sides now use the same time span, the same dB range and the same deviation range, and the **Numbers** table
+   shows A, B and **B - A**. Scrolling or dragging on one side moves the other.
+4. **Swap A ↔ B** exchanges them. The address (`#/compare?...`) can be bookmarked or sent to someone on your
+   network.
+
+## 6. Find, annotate and clean up runs
+
+**Runs** lists every run with its label, length, key-ups and size, and a gauge for the disk cap. Search by label,
+notes or frequency; click a label to rename it; **Notes and files** holds the notes and the downloads; **Open** shows
+a past run in Results and the Inspector ("Viewing run ..., not live"); **Re-analyse** runs the analysis again.
+**Delete** asks first, and **Clear all...** needs you to type `delete all`. A run that is still recording cannot be
+deleted.
+
+## 7. Export
+
+The **Export** menu above the key-up list, and **Notes and files** in Runs, download `results.json`,
+`keyups.csv`, `power_snr.csv` and the IQ capture. The same three results files are written to the run's `export/`
+folder after every analysis (`~/.local/share/sdr-workbench/runs/default/<run id>/export/`), where a script or an
+agent can read them without the browser: see [reading results without a browser](agents-reading-results.md).
+
+## Bench check for a dead microphone
+
+Record a voice key-up, then a "menu, EXIT, PTT" key-up (open the menu, press EXIT, then PTT with nothing said) in the
+same run or two runs. Expect the second to be marked **silent**, its deviation trace sitting inside the shaded
+**dead carrier** band, and the Compare table to show a large negative **RMS deviation** difference with similar
+level and SNR. Export `keyups.csv` and check the same two rows there.
+
+## If something looks wrong
+
+| You see | Try |
+| --- | --- |
+| **NOT RECORDING** | Read the Run card; **Try again** keeps your settings |
+| **CLIP** or `clipped` | Lower the gain or add attenuation |
+| **after gap** / the band lists missing samples | The computer or the dongle dropped samples; close other heavy programs |
+| Results do not change after Re-analyse | Press **Show** on the toast: the screen only changes when you ask |
+| "These results were replaced by a newer analysis" | The server keeps the two newest analyses of a run; press **Show** |
+| Recording refuses to start: disk cap | Delete old runs in **Runs**, or raise `disk_cap_bytes` in the config |

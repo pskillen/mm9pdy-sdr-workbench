@@ -10,7 +10,9 @@ scripts while keying a radio was impractical. The aim is a bench tool that stand
 narrowband analogue or simple-digital transmitter test: does it transmit, is it on frequency, is the deviation right,
 does the audio come through, does the data burst decode, and is the second key-up the same as the first.
 
-> **Status:** early. The CLI, authenticated browser, free-run recorder and live view are available.
+> **Status:** early, but complete enough for the bench. The CLI, authenticated browser, free-run recorder, live view,
+> analysis, inspector, runs library and compare are available. Start with the
+> [bench quick start](docs/guide/bench-quick-start.md).
 
 ## Principles
 
@@ -54,6 +56,11 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   RF and audio spectrograms, deviation (with the shaded dead-carrier zone), SNR and clipping on one shared time
   axis, an audio player whose playhead moves across every lane, the numbers and the decode. A strip above the
   list shows the whole capture. Nothing on screen changes when a new analysis arrives until you press **Show**.
+- Keep and find your runs: **Runs** lists every run with its label, notes, length, key-ups and size, with a gauge
+  against the disk cap. Search, rename, open a past run in Results and the Inspector, re-analyse it with progress,
+  download its files, and delete one (asked first) or clear all (type `delete all`).
+- Compare two key-ups, from any runs, side by side on the same time, dB and deviation scales, with a **B - A**
+  column for the numbers; zooming one side moves the other, and the address reopens the comparison.
 - Export a run: after each analysis the run's `export/` folder holds `results.json`, `keyups.csv` and
   `power_snr.csv`, so an agent can read results without a browser. See
   [reading results without a browser](docs/guide/agents-reading-results.md).
@@ -64,8 +71,6 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
 
 - Channel set-up with presets (frequency, bandwidth, gain, PPM, markers).
 - Your own decode profiles per project.
-- Side-by-side comparison of two transmissions.
-- A capture library: label, notes, search, re-analyse, export, delete.
 
 ## Hardware
 

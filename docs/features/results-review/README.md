@@ -7,6 +7,12 @@ list. This page describes what each shows, how the lanes share a time axis, and 
 still while a new analysis revision arrives. The numbers come from the [analysis](../analysis/README.md) worker;
 the page only reads them.
 
+| Page | Covers |
+| --- | --- |
+| This page | Results list, overview, Inspector, lanes, decode panel, the stay-put rules |
+| [library.md](library.md) | **Runs**: every run in one list, search, labels and notes, open a past run, re-analyse, downloads, delete |
+| [compare.md](compare.md) | **Compare**: two key-ups from any runs on the same scales, with a B minus A column |
+
 ## Layout
 
 - **Review (desktop).** Once the results of the stopped run are shown, the Results panel takes the left column
@@ -93,8 +99,9 @@ The list, the overview and the inspector take an immutable revision object as pr
 ## Code
 
 `web/views/results.js` (loads revisions, owns the selection and the phone's open/back state),
-`results-list.js`, `overview.js`, `inspector.js`, `decode-panel.js`, `web/plots/axis.js`, `web/plots/lanes.js`,
-`web/results-cache.js` (fetch-once, frozen). Selection lives in `selectedKeyup` in `web/state.js`.
+`results-list.js`, `overview.js`, `inspector.js` (its header links to [Compare](compare.md)), `decode-panel.js`, `web/plots/axis.js`, `web/plots/lanes.js`,
+`web/results-cache.js` (fetch-once, frozen). `ReviewPanels` in `results.js` is the Results and Inspector pair, used by
+the Bench and by an opened past run alike. Selection lives in `selectedKeyup` in `web/state.js`.
 Browser checks: `tests/e2e/test_inspector.py`; screenshots with `scripts/demo_shot.py inspector-voice`,
 `inspector-dead` and `inspector-fsk`.
 
@@ -109,4 +116,5 @@ Browser checks: `tests/e2e/test_inspector.py`; screenshots with `scripts/demo_sh
 - Each overview span is a tab stop, and spans of short key-ups in a very long capture overlap.
 - The deviation series is referenced to the median, so a one-sided FSK burst (0 to +4.4 kHz) sits above the lane's
   centre; the analysis may want a different reference for FSK.
-- Runs library, labels and notes, compare, analyser cards and tags are separate features not built yet.
+- Analyser cards, tags and run verdicts are separate features not built yet. See [library](library.md) and
+  [compare](compare.md) for their own gaps.

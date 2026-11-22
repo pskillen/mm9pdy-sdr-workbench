@@ -70,6 +70,25 @@ The inspector stays as it is when a newer revision arrives: you get the **Result
 that is playing keeps playing. **Show** swaps to the new revision and keeps the same transmission open.
 See [results review](../features/results-review/README.md) for the details.
 
+## Find a past run
+
+**Runs** lists every run, newest first, with a gauge of the disk used against the cap. Type in the search box to
+match a label, notes, run ID or frequency. Click a label to rename it. **Notes and files** opens the notes and the
+downloads (`results.json`, `keyups.csv`, `power_snr.csv`, the IQ capture and `run.json`). **Open** shows the run
+in Results and the Inspector under a bar that says "Viewing run ..., not live"; **All runs** goes back.
+**Re-analyse** repeats the analysis and shows its progress in the row. **Delete** asks first, and **Clear all...**
+asks you to type `delete all`. A run that is recording, or being analysed, cannot be deleted.
+See [the runs library](../features/results-review/library.md).
+
+## Compare two key-ups
+
+In the Inspector choose **Compare with...**; the open key-up becomes **A**. In **B** choose a run and a key-up.
+Both sides use the same time scale (from each key-up's start), the same dB range and the same deviation range, and
+the **Numbers** table shows A, B and **B - A**. Scroll or drag on one side and the other follows. **Swap A ↔ B**
+exchanges the sides, and the address of the page reopens the same comparison. On a phone A sits above B.
+See [compare](../features/results-review/compare.md), and the [bench quick start](bench-quick-start.md) for a walk
+through from set-up to export.
+
 The **Decode** column reads a data burst: "FSK 1200 · CRC ok · seq 3" when a frame decoded, "no sync" when
 no frame was found (voice always reads "no sync"). The **inferred** badge means the frame format has not been
 confirmed against a real capture yet, so treat a decode as a strong hint. The **Export** menu downloads

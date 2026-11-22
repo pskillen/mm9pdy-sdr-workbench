@@ -8,7 +8,9 @@ pairing and signing out devices. See the [browser guide](../../guide/browser.md)
 ## Page and layout
 
 - `web/app.js` registers hash routes. Desktop has Bench, Project, Runs and Compare. At widths up to 700 px the
-  bottom bar offers Steps, Live, Results, Project and Runs.
+  bottom bar offers Steps, Live, Results, Project and Runs. A route may carry a query: `#/runs?open=<project>/<id>`
+  shows a past run and `#/compare?a=...&b=...` a comparison (see [results review](../results-review/README.md)).
+  Project is still a placeholder.
 - The phone header fits on one row. It shows the app name, connection status, Demo chip in demo mode and device
   menu. The project name appears at the top of that menu. Pair phone is available in the desktop header.
 - The Bench shows the recording state band above two rows. Run and Live share the upper row in a 60/40 split,
@@ -52,6 +54,7 @@ Before the event loop drains those publications, the buffer keeps the latest upd
 | `state` | Server to browser | An incremental sequence and changed parts under `state`. Each part has `rev` and `value`. Updates are coalesced to at most ten messages per second. |
 | `hi` | Browser to server | A `device` value of Desktop or Phone, based on viewport width or the browser's device hint. |
 | `resume` | Browser to server | Last known sequences in `seq`. The server replies with a fresh `hello` snapshot. |
+| `library` | Server to browser | `{change, runs}` after a run was renamed, deleted or cleared; the Runs list refreshes on it (see [library](../results-review/library.md)). It carries no results. |
 
 The `server` part has build details and the demo flag. The `presence` part holds a `devices` list with each
 socket's ID, label, connection time (`since`) and heartbeat time (`last_seen`). Presence updates on connect,
@@ -75,5 +78,5 @@ run `.venv/bin/python scripts/demo_shot.py shell --out <directory>`.
 
 ## Known gaps
 
-Project, Runs and Compare contain placeholder regions. Results and the Inspector are described in
+Project is a placeholder region. Results, the Inspector, Runs and Compare are described in
 [results review](../results-review/README.md).
