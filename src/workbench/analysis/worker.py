@@ -1,7 +1,7 @@
 """Analysis worker: `python -I -m workbench.analysis.worker <run_dir> --rev N [--only NAME] [--upto-bytes B]`.
 
 Prints one JSON progress object per line (`{"phase", "frac"}`), then a last `{"phase": "done", ...}` line. Writes
-`analysis/rev-N/{detector,levels,spectra,audio,fsk2,summary}.json` and `clips/` through `revs.write_rev`, then
+`analysis/rev-N/{detector,levels,spectra,audio,fsk2,fsk4,summary}.json` and `clips/` through `revs.write_rev`, then
 rewrites the run's `export/` folder. An analyser that raises gets
 `status: error` with the end of its traceback and never stops the others.
 """
@@ -86,6 +86,33 @@ def _decode_summary(result: dict | None) -> dict | None:
     summary["seq"] = (values.get("fields") or {}).get("seq")
     summary["inferred"] = values.get("profile_status") != "verified"
     return summary
+
+
+EYE_VALUES = (
+    "mode",
+    "outer_hz",
+    "inner_hz",
+    "ratio",
+    "eye_open",
+    "eye_snr_db",
+    "protocol",
+    "m17_sync_found",
+    "m17_src",
+    "m17_dst",
+    "m17_lsf_crc_ok",
+    "ber_est",
+    "preamble_raw_peak_hz",
+    "preamble_raw_rms_hz",
+    "preamble_matched_hz",
+)
+
+
+def _eye_summary(result: dict | None) -> dict | None:
+    """The summary row's `eye`: the fsk4 values a list shows. None when the key-up has no (good) fsk4 result."""
+    if not result or result.get("status") != "ok":
+        return None
+    values = result["values"]
+    return {key: values.get(key) for key in EYE_VALUES}
 
 
 def _load_profiles(refs, project_dir: Path | None, data_dir: Path | None) -> tuple[list, ProfileError | None]:
@@ -245,8 +272,8 @@ def analyse_run(
                 if isinstance(result, fsk4.Skipped):
                     skipped[str(keyup.n)] = result.reason
                     continue
-                if name == "spectra":
-                    result = _offload_series(result, staging, keyup.n)
+                if name in _OFFLOAD:
+                    result = _offload_series(result, staging, keyup.n, _OFFLOAD[name])
                 results[name][str(keyup.n)] = result
                 errors += result["status"] != "ok"
         for name in chosen:
@@ -258,7 +285,7 @@ def analyse_run(
                 continue
             kept = _load_previous(run_dir, name)
             # Carry the old results over only when the key-ups are numbered the same way.
-            if kept is not None and len(kept.get("keyups", {})) == len(det.keyups):
+            if kept is not None and len(kept.get("keyups", {})) + len(kept.get("skipped", {})) == len(det.keyups):
                 files[f"{name}.json"] = kept
                 if name in _FOLDERS:
                     _carry_folder(run_dir, staging.path, _FOLDERS[name])
@@ -276,6 +303,7 @@ def analyse_run(
                     "near_gap": keyup.near_gap,
                     "values": {name: values.get(name) for name in SUMMARY_VALUES},
                     "decode": _decode_summary(by_name["fsk2"].get(n)),
+                    "eye": _eye_summary(by_name["fsk4"].get(n)),
                 }
             )
     files["summary.json"] = {
@@ -301,7 +329,8 @@ def analyse_run(
     return block
 
 
-_FOLDERS = {"audio": "clips", "spectra": "spectra"}  # analyser file -> the revision folder it fills
+_FOLDERS = {"audio": "clips", "spectra": "spectra", "fsk4": "fsk4"}  # analyser file -> the revision folder it fills
+_OFFLOAD = {"spectra": "spectra", "fsk4": "fsk4"}  # analysers whose whole result goes to `<folder>/k{n:02d}.json`
 
 
 def _carry_folder(run_dir: Path, staging: Path, folder: str) -> None:
@@ -311,17 +340,18 @@ def _carry_folder(run_dir: Path, staging: Path, folder: str) -> None:
         shutil.copytree(source, staging / folder, dirs_exist_ok=True)
 
 
-def _offload_series(result: dict, staging: revs.Staging, n: int) -> dict:
-    """Write a key-up's full result (its spectrograms are ~285 KB) to `spectra/k{n:02d}.json` and keep only a light
-    copy, `series_file` instead of `series`, in the shared file, so memory and `spectra.json` stay flat as key-ups
-    pile up. `GET .../keyups/{n}` puts the series back."""
+def _offload_series(result: dict, staging: revs.Staging, n: int, folder: str = "spectra") -> dict:
+    """Write a key-up's full result (a spectra result is ~285 KB, an fsk4 result holds its density) to
+    `<folder>/k{n:02d}.json` and keep only a light copy in the shared file: `series_file` instead of `series`, and no
+    `density` or `table`, so memory and the shared file stay flat as key-ups pile up. `GET .../keyups/{n}` puts the
+    whole result back."""
     if result.get("status") != "ok":
         return result
-    folder = staging.path / "spectra"
-    folder.mkdir(exist_ok=True)
-    name = f"spectra/k{n:02d}.json"
+    (staging.path / folder).mkdir(exist_ok=True)
+    name = f"{folder}/k{n:02d}.json"
     (staging.path / name).write_text(json.dumps(result), encoding="utf-8")
-    return {**result, "series": [], "series_file": name}
+    light = {key: value for key, value in result.items() if key not in ("density", "table")}
+    return {**light, "series": [], "series_file": name}
 
 
 def main(argv: list[str] | None = None) -> int:

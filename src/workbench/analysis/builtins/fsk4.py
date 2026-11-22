@@ -19,7 +19,7 @@ SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 
 MAX_ANALYSED_S = 10.0  # the eyes, the M17 decode and H(f) never read more than this much of a key-up
-MIN_S = 0.3  # a shorter key-up is not analysed
+MIN_S = 0.29  # a shorter key-up is not analysed (0.3 s less the detector window rounding: a 0.3 s burst gets in)
 RATE_TOLERANCE_HZ = 48.0
 MIN_LINE = 15.0  # how far the 4800 Bd clock line must stand above the spectrum's median
 PREAMBLE_SHARE = 0.10  # under this share of symbols near zero, the key-up is the preamble tone

@@ -33,6 +33,21 @@ KEYUP_COLUMNS = (
     "fsk_crc_ok",
     "fsk_text",
 )
+# Appended (before any tag columns) only when some key-up has an fsk4 result: (column, fsk4 value).
+FSK4_COLUMNS = (
+    ("fsk4_mode", "mode"),
+    ("fsk4_outer_hz", "outer_hz"),
+    ("fsk4_inner_hz", "inner_hz"),
+    ("fsk4_ratio", "ratio"),
+    ("fsk4_eye_open", "eye_open"),
+    ("fsk4_eye_snr_db", "eye_snr_db"),
+    ("fsk4_m17_src", "m17_src"),
+    ("fsk4_m17_dst", "m17_dst"),
+    ("fsk4_ber_est", "ber_est"),
+    ("fsk4_preamble_raw_peak_hz", "preamble_raw_peak_hz"),
+    ("fsk4_preamble_raw_rms_hz", "preamble_raw_rms_hz"),
+    ("fsk4_preamble_matched_hz", "preamble_matched_hz"),
+)
 RUN_FIELDS = ("project", "id", "label", "started", "frequency_hz", "dongle", "workbench")
 
 
@@ -62,7 +77,7 @@ def _keyup_files(directory: Path) -> dict[str, dict]:
     """Every revision file that holds a `keyups` map, by file name."""
     found = {}
     # Built-ins in their usual order, then any other analyser's file by name.
-    order = {f"{name}.json": index for index, name in enumerate(("levels", "spectra", "audio", "fsk2"))}
+    order = {f"{name}.json": index for index, name in enumerate(("levels", "spectra", "audio", "fsk2", "fsk4"))}
     for path in sorted(directory.glob("*.json"), key=lambda p: (order.get(p.name, len(order)), p.name)):
         body = _load(directory, path.name)
         if isinstance(body, dict) and isinstance(body.get("keyups"), dict) and path.name != "summary.json":
@@ -141,7 +156,9 @@ def keyups_csv(results: dict) -> str:
     tags = sorted({name for keyup in results["keyups"] for name in keyup.get("tags", {})})
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
-    writer.writerow([*KEYUP_COLUMNS, *(f"tag_{name}" for name in tags)])
+    with_fsk4 = any("fsk4" in keyup["values"] for keyup in results["keyups"])
+    columns = [name for name, _ in FSK4_COLUMNS] if with_fsk4 else []
+    writer.writerow([*KEYUP_COLUMNS, *columns, *(f"tag_{name}" for name in tags)])
     for keyup in results["keyups"]:
         levels = keyup["values"].get("levels", {}).get("values", {})
         fsk = keyup["values"].get("fsk2", {}).get("values", {})
@@ -161,6 +178,9 @@ def keyups_csv(results: dict) -> str:
             _flag(fsk.get("crc_ok")) if fsk else "",
             text,
         ]
+        if with_fsk4:
+            eye = keyup["values"].get("fsk4", {}).get("values", {})
+            row.extend(eye.get(value) for _, value in FSK4_COLUMNS)
         row.extend(keyup["tags"].get(name) for name in tags)
         writer.writerow([_cell(v) for v in row])
     return out.getvalue()
