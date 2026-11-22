@@ -1,8 +1,10 @@
 """Time and memory bounds for the fsk4 analyser (the numbers are also in docs/features/analysis/fsk4.md)."""
 
+import json
 import time
 import tracemalloc
 
+import numpy as np
 import pytest
 
 from tests.fsk4_helpers import FS, build_run, load, whole
@@ -89,3 +91,25 @@ def test_a_long_burst_at_1_mega_sample_per_second_stays_under_400_mb_with_the_ca
     assert peak < 400_000_000, peak
     results, _ = whole(folder)
     assert any("first 2 s" in note for note in results["1"]["notes"])
+
+
+def test_120_short_keyups_keep_the_peak_flat_because_results_go_to_their_own_files(tmp_path, capsys):
+    pieces = [synthetic.fsk4_burst(0.3, 0.2, seed=30 + i) for i in range(120)]
+    folder = build_run(tmp_path, np.concatenate(pieces))
+    del pieces
+    tracemalloc.start()
+    try:
+        analyse_run(folder, 1, export=False)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    capsys.readouterr()
+    print(f"fsk4 120 short key-ups: tracemalloc peak {peak / 1e6:.0f} MB")
+    body = load(folder, "fsk4.json")
+    shared = body["keyups"]
+    assert len(shared) >= 110 and len(shared) + len(body["skipped"]) == len(load(folder, "summary.json")["keyups"])
+    assert all(r["series"] == [] and r["series_file"].startswith("fsk4/k") for r in shared.values())
+    assert max(len(json.dumps(r)) for r in shared.values()) < 2_048
+    assert len(list((folder / "analysis" / "rev-1" / "fsk4").iterdir())) == len(shared)
+    assert max(p.stat().st_size for p in (folder / "analysis" / "rev-1" / "fsk4").iterdir()) < 300_000
+    assert peak < 250_000_000, peak
