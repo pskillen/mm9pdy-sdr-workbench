@@ -34,7 +34,7 @@ while a run is recording.
 shows up without a restart (`POST /api/projects/rescan` returns the new list). The current project stays current; a
 project whose folder no longer loads stays in the list with its errors instead of vanishing. While a run is
 recording, a refresh that would drop the running project from the registry is refused ("Stop the current run
-first"); adding projects is always allowed. `projects add` and `projects remove` say so when a server is running.
+first"); adding projects is always allowed. When idle and the current project was removed from the registry, the default project becomes current. `projects add` and `projects remove` say so when a server is running.
 
 ## What a project changes
 

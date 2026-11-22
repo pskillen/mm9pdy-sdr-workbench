@@ -331,7 +331,8 @@ class ProjectManager:
         """Read the registered folders again (`projects` in the config file, then every project folder) and return
         the list. The current project stays current: a project that no longer loads shows with its problems, it does
         not vanish. With `keep_current` (a run is recording) a rescan that would drop the current project from the
-        registry is refused, so nothing changes under the run."""
+        registry is refused, so nothing changes under the run. When idle and the current project was removed from the
+        registry, the default project becomes current."""
         with self._lock:
             projects = self.cfg.projects
             if self.cfg.config_path is not None:
@@ -344,7 +345,10 @@ class ProjectManager:
             if keep_current and not current.builtin and current.dir not in registered:
                 raise ProjectError("Stop the current run first: its project was removed from the config")
             self.cfg.projects = projects
-            self._publish()
+            if not current.builtin and current.dir not in registered:
+                self.select(DEFAULT_ID)  # idle, and the project was removed: fall back to the default project
+            else:
+                self._publish()
             return self.list()
 
     def select(self, project_id: str) -> dict:

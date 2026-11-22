@@ -64,6 +64,17 @@ def test_refresh_during_a_run_is_refused_when_it_would_drop_the_runs_project(tmp
         client.post("/api/runs/current/stop")
 
 
+def test_refresh_when_idle_falls_back_to_default_if_the_current_project_was_removed(tmp_path):
+    config, client = _client_from_config(tmp_path, [UV5R, DM32])
+    with client:
+        authorize(client)
+        client.post("/api/projects/current", json={"id": "uv5r-mini-messaging"})
+        config.write_text(json.dumps({"projects": [str(DM32)]}), encoding="utf-8")
+        rows = client.post("/api/projects/rescan").json()
+        assert [row["id"] for row in rows if row["current"]] == ["default"]
+        assert _current(client) == "default"
+
+
 def test_refresh_needs_the_token_and_reports_a_broken_config(tmp_path):
     config, client = _client_from_config(tmp_path, [UV5R])
     with client:
