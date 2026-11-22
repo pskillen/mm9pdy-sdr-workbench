@@ -11,6 +11,7 @@ created before starting the recorder. A start that saves no samples is discarded
 | `rec.json` | The recorder child's latest counter snapshot. It may be absent before the first buffer or stale after a crash. |
 | `rtl.log` | Recorder stderr. |
 | `results/` | Directory reserved for analysis. |
+| `analysis/rev-N/` | Immutable analysis revisions (the newest two); `run.json` `analysis.current_rev` names the current one. See [analysis](../features/analysis/README.md). |
 
 ## run.json
 

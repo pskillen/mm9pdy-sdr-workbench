@@ -1,0 +1,31 @@
+# Analyser result
+
+Every analyser returns one JSON object. `workbench.analysis.result.validate` checks it and `make_result` builds it.
+
+```json
+{
+  "name": "levels", "version": "1.0.0", "sha256": "<source hash>", "scope": "keyup",
+  "status": "ok",
+  "values": {"peak_dev_hz": 357.3, "silent": false},
+  "units": {"peak_dev_hz": "Hz"},
+  "series": [{"name": "deviation", "unit": "Hz", "t0": 1.24, "dt": 0.001, "y": [0.4, -2.1],
+              "zones": [{"lo": -100, "hi": 100, "label": "dead carrier"}]}],
+  "verdict": null,
+  "notes": []
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name`, `version`, `sha256` | The analyser, its version and the SHA-256 of its source file |
+| `scope` | `capture` (one result per run) or `keyup` (one per key-up) |
+| `status` | `ok`, `error` or `timeout`. A non-ok result carries `error`, a plain-words message or the end of a traceback |
+| `values`, `units` | Named scalars (numbers, booleans or null) and the unit of each that has one |
+| `series` | Plots. Time series: `{name, unit, t0, dt, y[], zones?}` with `t0` and `dt` in seconds on the capture clock. x-y series: `{name, unit, x[], x_unit, y[]}` with `x` the same length as `y`. A `y` entry may be null where there is no data. `zones` are shaded bands `{lo, hi, label}` in the series unit |
+| `table` | Optional `{columns[], rows[][]}` |
+| `verdict` | Null for the built-ins. A project's test fills it in |
+| `notes` | Plain-words remarks (a clipped key-up, a truncated measurement) |
+
+Capture-scope results are stored as `analysis/rev-N/<name>.json`; key-up results as
+`analysis/rev-N/<name>.json` holding `{"keyups": {"<n>": result}}`. See the
+[analysis feature](../features/analysis/README.md).
