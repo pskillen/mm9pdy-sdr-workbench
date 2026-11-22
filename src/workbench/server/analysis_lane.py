@@ -1,0 +1,186 @@
+"""The analysis lane: one worker process at a time, at most one queued job per run.
+
+The worker is a child process (`python -I -m workbench.analysis.worker`) in its own process group, so a crash or a
+kill is a `job` status and never takes the server down. The lane, not the worker, points `run.json` at the new
+revision (`--no-point`), so there is a single `run.json` writer.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from collections import deque
+from dataclasses import dataclass
+from threading import Condition, Thread
+
+from workbench.analysis import revs
+from workbench.server.ws import Hub
+from workbench.store.runs import RunRef, RunStore
+
+_PROGRESS_INTERVAL = 0.25
+_STDERR_TAIL = 400
+_FAILED = "The analysis stopped unexpectedly. Try Re-analyse."
+
+
+@dataclass
+class Job:
+    ref: RunRef
+    provisional: bool = False
+    threshold_db: float = 10.0
+    upto_bytes: int | None = None
+
+    @property
+    def run(self) -> str:
+        return f"{self.ref.project}/{self.ref.id}"
+
+
+class AnalysisLane:
+    def __init__(self, store: RunStore, hub: Hub):
+        self.store = store
+        self.hub = hub
+        self._cond = Condition()
+        self._queue: deque[Job] = deque()
+        self._active: Job | None = None
+        self._process: subprocess.Popen | None = None
+        self._closed = False
+        self._thread: Thread | None = None
+
+    def start(self) -> None:
+        self._thread = Thread(target=self._loop, name="analysis-lane", daemon=True)
+        self._thread.start()
+        self._publish(None)
+
+    def shutdown(self) -> None:
+        with self._cond:
+            self._closed = True
+            self._queue.clear()
+            process = self._process
+            self._cond.notify_all()
+        if process is not None:
+            _kill(process)
+        if self._thread is not None:
+            self._thread.join(timeout=10)
+
+    def request(self, ref: RunRef, *, now: bool = False, threshold_db: float = 10.0) -> Job:
+        """Queue an analysis. A second request for a run that is already waiting replaces the waiting one."""
+        upto = None
+        if now:
+            size = self.store.path(ref, "iq.u8").stat().st_size
+            upto = size - size % 2
+        job = Job(ref, provisional=now, threshold_db=threshold_db, upto_bytes=upto)
+        with self._cond:
+            if self._closed:
+                raise RuntimeError("The analysis lane is stopped")
+            self._queue = deque(waiting for waiting in self._queue if waiting.ref != ref)
+            self._queue.append(job)
+            self._cond.notify()
+        self._publish("queued", job)
+        return job
+
+    def _loop(self) -> None:
+        while True:
+            with self._cond:
+                while not self._queue and not self._closed:
+                    self._cond.wait()
+                if self._closed:
+                    return
+                job = self._queue.popleft()
+                self._active = job
+            try:
+                self._run(job)
+            except Exception as error:  # noqa: BLE001 - a bad run must not stop the lane
+                self._publish("error", job, error=f"The analysis could not run: {error}")
+            finally:
+                with self._cond:
+                    self._active = None
+                    self._process = None
+
+    def _run(self, job: Job) -> None:
+        run_dir = job.ref.dir
+        rev = revs.next_rev(run_dir)
+        argv = [
+            sys.executable,
+            "-I",
+            "-m",
+            "workbench.analysis.worker",
+            str(run_dir),
+            "--rev",
+            str(rev),
+            "--threshold-db",
+            str(job.threshold_db),
+            "--no-point",
+        ]
+        if job.upto_bytes is not None:
+            argv += ["--upto-bytes", str(job.upto_bytes)]
+        self._publish("running", job, phase="detect", frac=0.0)
+        process = subprocess.Popen(
+            argv, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+        )
+        with self._cond:
+            self._process = process
+            closed = self._closed
+        if closed:
+            _kill(process)
+        done: dict | None = None
+        last = 0.0
+        assert process.stdout is not None
+        for line in process.stdout:
+            try:
+                message = json.loads(line)
+            except ValueError:
+                continue
+            if message.get("phase") == "done":
+                done = message
+            elif time.monotonic() - last >= _PROGRESS_INTERVAL:
+                last = time.monotonic()
+                self._publish("running", job, phase=message.get("phase"), frac=message.get("frac", 0.0))
+        stderr = process.stderr.read() if process.stderr else ""
+        returncode = process.wait()
+        if returncode != 0 or done is None:
+            tail = stderr.strip()[-_STDERR_TAIL:]
+            self._publish("error", job, error=tail or _FAILED)
+            return
+        self.store.update(job.ref, analysis=done["analysis"])  # the lane is the only run.json writer here
+        revs.prune(run_dir)
+        self._publish("done", job)
+        self.hub.publish(
+            "results",
+            {
+                "run": {"project": job.ref.project, "id": job.ref.id},
+                "rev": rev,
+                "keyups": done.get("keyups", 0),
+                "provisional": job.provisional,
+                "changed": ["detector", "levels"],
+            },
+        )
+
+    def _publish(
+        self, status: str | None, job: Job | None = None, *, phase=None, frac=None, error: str | None = None
+    ) -> None:
+        if job is None:
+            self.hub.publish_state("jobs", {"analysis": None})
+            return
+        body = {
+            "lane": "analysis",
+            "run": job.run,
+            "status": status,
+            "phase": phase,
+            "frac": frac,
+            "provisional": job.provisional,
+            "error": error,
+        }
+        self.hub.publish_state("jobs", {"analysis": body})
+        if status in ("running", "error"):
+            self.hub.publish("job", body)
+
+
+def _kill(process: subprocess.Popen) -> None:
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    process.wait()

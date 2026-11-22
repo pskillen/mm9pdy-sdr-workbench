@@ -4,6 +4,8 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -104,6 +106,7 @@ class RecordingController:
         self._last: RunRef | None = None
         self._last_live: LiveTail | None = None
         self._pending_finish: _PendingFinish | None = None
+        self.on_stopped: Callable[[RunRef], None] | None = None
 
     def startup(self) -> None:
         self.store.root.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -454,6 +457,9 @@ class RecordingController:
         if not discarded:
             self._last = ref
             self._last_live = active.live
+            if self.on_stopped is not None:
+                with suppress(Exception):  # analysis problems must not fail the stop
+                    self.on_stopped(ref)
         error = pending.error
         self._publish(
             "error" if error else "idle",
@@ -473,6 +479,16 @@ class RecordingController:
             if ref is None:
                 return None
             return {**self.store.read(ref), "rec": self._read_rec(ref)}
+
+    def current_ref(self) -> RunRef | None:
+        with self._lock:
+            if self._pending_finish is not None:
+                return self._pending_finish.active.ref
+            return self._active.ref if self._active else self._last
+
+    def is_recording(self, ref: RunRef) -> bool:
+        with self._lock:
+            return self._active is not None and self._active.ref == ref
 
     def live_keyups(self, run: str | None = None) -> list[dict]:
         with self._lock:

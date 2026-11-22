@@ -88,6 +88,15 @@ class RunStore:
             raise PathError("Run folder does not match its ID")
         return folder
 
+    def ref(self, project_id: str, run_id: str) -> RunRef | None:
+        """The run's reference when its folder exists, else None. Raises PathError for a bad ID."""
+        if not _SLUG.fullmatch(project_id) or not _SLUG.fullmatch(run_id):
+            raise PathError("Invalid project or run ID")
+        folder = inside(self.root.parent, Path("runs") / project_id / run_id)
+        if folder.is_symlink() or not folder.is_dir():
+            return None
+        return RunRef(project_id, run_id, folder)
+
     def path(self, ref: RunRef, name: str) -> Path:
         return inside(self._dir(ref), Path(name))
 
