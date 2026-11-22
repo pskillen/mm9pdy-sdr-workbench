@@ -7,9 +7,13 @@ at +rf_hz in the file. `offset_hz` is an extra error on top of that.
 
 from __future__ import annotations
 
+from fractions import Fraction
+
 import numpy as np
+from scipy import signal
 
 from workbench.dsp import fsk
+from workbench.dsp.fsk4 import SPS, rrc_taps
 
 
 def to_u8(samples: np.ndarray) -> np.ndarray:
@@ -121,3 +125,77 @@ def demo_iq(fs: int = 240_000, rf_hz: float = 50_000.0) -> np.ndarray:
 
 def dead_carrier(seconds_on: float, pad: float, offset_hz: float = 0.0, **kw) -> np.ndarray:
     return tone_burst(seconds_on, pad, offset_hz, deviation_hz=0.0, tone_hz=0.0, **kw)
+
+
+def _fm_iq(f: np.ndarray, on: np.ndarray, rf_hz: float, snr_db: float, rng: np.random.Generator, fs: int):
+    """Frequency `f` (hertz, the deviation) as a unit carrier at `rf_hz`, only where `on`, over complex noise at
+    `snr_db` below it, scaled so the carrier is 40 counts."""
+    phase = 2 * np.pi * np.cumsum(f + rf_hz) / fs
+    x = np.where(on, np.exp(1j * phase), 0)
+    x = x + _noise(len(x), 10 ** (-snr_db / 20) / np.sqrt(2), rng)
+    return to_u8(x * 40)
+
+
+def fsk4_burst(
+    seconds_on: float,
+    pad: float,
+    *,
+    outer_hz: float = 2400.0,
+    inner_ratio: float = 1 / 3,
+    baud: float = 4800.0,
+    alpha: float = 0.5,
+    offset_hz: float = 0.0,
+    snr_db: float = 30.0,
+    fs: int = 240_000,
+    rf_hz: float = 50_000.0,
+    seed: int = 1,
+) -> np.ndarray:
+    """Noise, then random 4-level FSK, then noise. Each symbol (-3, -1, +1, +3) is an impulse shaped by a unit-energy
+    RRC pulse, so a matched receiver reads `outer_hz` for +-3 and `inner_ratio * outer_hz` for +-1. Generic 4FSK,
+    no M17 framing."""
+    rng = np.random.default_rng(seed)
+    n_sym = int(round(seconds_on * baud))
+    levels = np.array([-1.0, -inner_ratio, inner_ratio, 1.0])
+    impulses = np.zeros(n_sym * SPS)
+    impulses[::SPS] = levels[rng.integers(0, 4, n_sym)]
+    shaped = np.convolve(impulses, rrc_taps(alpha) * SPS, "same")
+    ratio = Fraction(fs, int(round(SPS * baud)))
+    f = signal.resample_poly(shaped, ratio.numerator, ratio.denominator) * outer_hz
+    n_pad = int(round(pad * fs))
+    n = n_pad + len(f) + n_pad
+    deviation = np.zeros(n)
+    deviation[n_pad : n_pad + len(f)] = f + offset_hz
+    on = np.zeros(n, bool)
+    on[n_pad : n_pad + len(f)] = True
+    return _fm_iq(deviation, on, rf_hz, snr_db, rng, fs)
+
+
+def m17_lab_capture(
+    burst: np.ndarray,
+    preamble: np.ndarray,
+    *,
+    path: str = "ideal",
+    outer_hz: float = 2400.0,
+    snr_db: float = 30.0,
+    fs: int = 240_000,
+    rf_hz: float = 50_000.0,
+    seed: int = 7,
+) -> np.ndarray:
+    """A bench "take 3" from a lab burst table: 0.5 s noise, the burst, 0.5 s noise, the preamble alone, 0.5 s noise.
+
+    `burst` and `preamble` are 8 kHz tables as floats (1.0 is an outer symbol at the matched filter). `path="lossy"`
+    runs the 8 kHz PCM through a 3 kHz low-pass and a 30 Hz high-pass first, like a radio's audio path."""
+    gap = np.zeros(4000)  # 0.5 s at 8 kHz
+    burst, preamble = np.asarray(burst, float), np.asarray(preamble, float)
+    pcm8 = np.r_[gap, burst, gap, preamble, gap]
+    on8 = np.r_[gap, np.ones_like(burst), gap, np.ones_like(preamble), gap] > 0
+    if path == "lossy":
+        b, a = signal.butter(2, 3000, fs=8000)
+        pcm8 = signal.lfilter(b, a, pcm8)
+        b, a = signal.butter(1, 30, "high", fs=8000)
+        pcm8 = signal.lfilter(b, a, pcm8)
+    elif path != "ideal":
+        raise ValueError("path is 'ideal' or 'lossy'")
+    up = fs // 8000
+    f = signal.resample_poly(pcm8, up, 1) * outer_hz
+    return _fm_iq(f, np.repeat(on8, up), rf_hz, snr_db, np.random.default_rng(seed), fs)

@@ -18,21 +18,22 @@ import traceback
 from pathlib import Path
 
 from workbench.analysis import keyup_audio, revs
-from workbench.analysis.builtins import audio, detector, fsk2, levels, spectra
+from workbench.analysis.builtins import audio, detector, fsk2, fsk4, levels, spectra
 from workbench.analysis.result import make_result
 from workbench.analysis.stream import detect
 from workbench.profiles import ProfileError, resolve_profile
 from workbench.store.export import write_export
 
-PER_KEYUP = ("levels", "spectra", "audio", "fsk2")
+PER_KEYUP = ("levels", "spectra", "audio", "fsk2", "fsk4")
 ANALYSERS = ("detector", *PER_KEYUP)
-_AUDIO_BASED = ("spectra", "audio", "fsk2")
+_AUDIO_BASED = ("spectra", "audio", "fsk2", "fsk4")
 MODULES = {
     "detector": detector,
     "levels": levels,
     "spectra": spectra,
     "audio": audio,
     "fsk2": fsk2,
+    "fsk4": fsk4,
 }
 DEFAULT_PROFILES = ("bk4819-2fsk@1",)
 SUMMARY_VALUES = ("level_db", "snr_db", "offset_hz", "peak_dev_hz", "rms_dev_audio_hz", "silent", "clip_frac")
@@ -117,11 +118,21 @@ def _project_settings(record: dict) -> tuple[tuple[str, ...], Path | None, dict]
     return profiles, folder if folder is not None and folder.is_dir() else None, options
 
 
+def _fsk4_options(record: dict) -> dict:
+    """The run's project snapshot's `analysers.fsk4.options`: only `protocol` (auto, m17, dmr or nxdn96) is read
+    here, anything else is ignored (validate reports it)."""
+    snap = record.get("project_snapshot")
+    manifest = snap.get("manifest") if isinstance(snap, dict) else None
+    given = ((manifest or {}).get("analysers") or {}).get("fsk4", {}).get("options", {})
+    protocol = given.get("protocol") if isinstance(given, dict) else None
+    return {"protocol": protocol if protocol in fsk4.PROTOCOLS else "auto"}
+
+
 def _measure_keyup(
-    det, keyup, iq, chosen, staging, profile_list, profile_error, step, levels_options=None
-) -> dict[str, dict]:
+    det, keyup, iq, chosen, staging, profile_list, profile_error, step, levels_options=None, fsk4_options=None
+) -> dict[str, dict | fsk4.Skipped]:
     """Run the chosen per-key-up analysers on one key-up. An analyser that raises gets an error result."""
-    made: dict[str, dict] = {}
+    made: dict[str, dict | fsk4.Skipped] = {}
 
     def attempt(name: str, call) -> None:
         try:
@@ -154,6 +165,16 @@ def _measure_keyup(
             made["fsk2"] = _failure(fsk2, profile_error)
         else:
             attempt("fsk2", lambda: fsk2.run(loaded, profile_list))
+    if "fsk4" in wanted:
+        attempt(
+            "fsk4",
+            lambda: fsk4.run(
+                loaded,
+                near_gap=keyup.near_gap,
+                progress=lambda frac: step("fsk4", 0.7 + 0.3 * frac),
+                **(fsk4_options or {}),
+            ),
+        )
     return made
 
 
@@ -172,6 +193,7 @@ def analyse_run(
 ) -> dict:
     record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
     project_profiles, project_folder, levels_options = _project_settings(record)
+    fsk4_options = _fsk4_options(record)
     profiles = tuple(profiles) if profiles else project_profiles
     project_dir = project_dir if project_dir is not None else project_folder
     rate = int(record["dongle"]["sample_rate"])
@@ -206,6 +228,7 @@ def analyse_run(
         files["detector.json"] = detector.run(det)
         chosen = [name for name in PER_KEYUP if name in run_names]
         results: dict[str, dict[str, dict]] = {name: {} for name in chosen}
+        skipped: dict[str, str] = {}  # key-ups the fsk4 gate turned away, with the reason
         profile_list, profile_error = ([], None)
         if "fsk2" in chosen:
             profile_list, profile_error = _load_profiles(profiles, project_dir, data_dir)
@@ -215,14 +238,21 @@ def analyse_run(
             def step(name: str, part: float, index: int = index) -> None:
                 emit(name, _DETECT_SHARE + (1 - _DETECT_SHARE) * (index + part) / total)
 
-            made = _measure_keyup(det, keyup, iq, chosen, staging, profile_list, profile_error, step, levels_options)
+            made = _measure_keyup(
+                det, keyup, iq, chosen, staging, profile_list, profile_error, step, levels_options, fsk4_options
+            )
             for name, result in made.items():
+                if isinstance(result, fsk4.Skipped):
+                    skipped[str(keyup.n)] = result.reason
+                    continue
                 if name == "spectra":
                     result = _offload_series(result, staging, keyup.n)
                 results[name][str(keyup.n)] = result
                 errors += result["status"] != "ok"
         for name in chosen:
             files[f"{name}.json"] = {"keyups": results[name]}
+            if name == "fsk4":
+                files["fsk4.json"]["skipped"] = skipped
         for name in PER_KEYUP:
             if name in chosen:
                 continue

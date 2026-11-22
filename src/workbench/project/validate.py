@@ -314,6 +314,20 @@ class _Checker:
                             f"{key} must be a positive number",
                             "Give a number of hertz above 0",
                         )
+            if name == "fsk4":
+                for key, value in settings.options.items():
+                    if key != "protocol":
+                        self.error(
+                            f"{where}.options.{key}",
+                            f"`fsk4` has no option {key!r}",
+                            "Use `protocol`",
+                        )
+                    elif value not in ("auto", "m17", "dmr", "nxdn96"):
+                        self.error(
+                            f"{where}.options.{key}",
+                            f"protocol {value!r} is not one fsk4 knows",
+                            "Use `auto`, `m17`, `dmr` or `nxdn96`",
+                        )
 
     def applies(self, where: str, applies) -> None:
         if applies is None:

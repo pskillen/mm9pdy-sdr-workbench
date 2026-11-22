@@ -32,6 +32,7 @@ def make_result(
     units: dict | None = None,
     series: list[dict] | None = None,
     table: dict | None = None,
+    density: list[dict] | None = None,
     notes: list[str] | None = None,
     error: str | None = None,
 ) -> dict:
@@ -49,6 +50,8 @@ def make_result(
     }
     if table is not None:
         result["table"] = table
+    if density is not None:
+        result["density"] = density
     if error is not None:
         result["error"] = error
     validate(result)
@@ -79,6 +82,32 @@ def _validate_spectrogram(series: dict) -> None:
             for row in rows
         ),
         "spectrogram rows are equal-length lists of 0-255",
+    )
+
+
+DENSITY_MAX = 256  # rows or columns
+
+
+def _validate_density(entry) -> None:
+    """One `density` entry: a 2-D histogram, `counts[row][column]`, row 0 at `y0` and column 0 at `x0`."""
+    _check(isinstance(entry, dict) and isinstance(entry.get("name"), str), "density entry needs a name")
+    for key in ("x0", "dx", "y0", "dy"):
+        _check(_number(entry.get(key)), f"density {key} is a finite number")
+    _check(entry["dx"] > 0 and entry["dy"] > 0, "density dx and dy are above 0")
+    counts = entry.get("counts")
+    _check(isinstance(counts, list) and bool(counts), "density counts")
+    width = len(counts[0]) if isinstance(counts[0], list) else 0
+    _check(
+        0 < width <= DENSITY_MAX and len(counts) <= DENSITY_MAX, f"density is at most {DENSITY_MAX} by {DENSITY_MAX}"
+    )
+    _check(
+        all(
+            isinstance(row, list)
+            and len(row) == width
+            and all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in row)
+            for row in counts
+        ),
+        "density counts are equal-length lists of non-negative integers",
     )
 
 
@@ -122,4 +151,9 @@ def validate(result: dict) -> dict:
     table = result.get("table")
     if table is not None:
         _check(isinstance(table.get("columns"), list) and isinstance(table.get("rows"), list), "table shape")
+    density = result.get("density")
+    if density is not None:
+        _check(isinstance(density, list), "density is a list")
+        for entry in density:
+            _validate_density(entry)
     return result
