@@ -70,10 +70,11 @@ def fsk_burst(
     fs: int = 240_000,
     rf_hz: float = 50_000.0,
     seed: int = 1,
+    sync: bytes = fsk.SYNC,
 ) -> np.ndarray:
     """2-FSK of one inferred frame. High tone is a 1 bit, MSB first."""
     rng = np.random.default_rng(seed)
-    bits = fsk.bytes_to_bits(fsk.build_frame(length, seq), msb_first=True)
+    bits = fsk.bytes_to_bits(fsk.build_frame(length, seq, sync), msb_first=True)
     sps = fs / float(bitrate)
     n_sig = int(round(len(bits) * sps))
     n_pad = int(round(pad * fs))

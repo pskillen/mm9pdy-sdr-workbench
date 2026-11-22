@@ -55,6 +55,33 @@ def make_result(
     return result
 
 
+def make_spectrogram(name: str, t0: float, dt: float, f0: float, f1: float, db: list[float], rows: list[list[int]]):
+    """A packed spectrogram series: `rows` are 8-bit levels, one list per time step, spanning f0..f1 hertz."""
+    return {"name": name, "kind": "spectrogram", "t0": t0, "dt": dt, "f0": f0, "f1": f1, "db": db, "rows": rows}
+
+
+def _validate_spectrogram(series: dict) -> None:
+    _check(isinstance(series.get("name"), str), "spectrogram name")
+    for key in ("t0", "dt", "f0", "f1"):
+        _check(_number(series.get(key)), f"spectrogram {key}")
+    _check(series["dt"] > 0 and series["f1"] > series["f0"], "spectrogram dt and frequency range")
+    db = series.get("db")
+    _check(isinstance(db, list) and len(db) == 2 and all(_number(v) for v in db), "spectrogram db is [low, high]")
+    rows = series.get("rows")
+    _check(isinstance(rows, list) and bool(rows), "spectrogram rows")
+    width = len(rows[0]) if isinstance(rows[0], list) else 0
+    _check(
+        width > 0
+        and all(
+            isinstance(row, list)
+            and len(row) == width
+            and all(isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 255 for v in row)
+            for row in rows
+        ),
+        "spectrogram rows are equal-length lists of 0-255",
+    )
+
+
 def _number(value) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
 
@@ -77,6 +104,9 @@ def validate(result: dict) -> dict:
     if result["status"] != "ok":
         _check(isinstance(result.get("error"), str), "a failed result carries an error")
     for series in result["series"]:
+        if series.get("kind") == "spectrogram":
+            _validate_spectrogram(series)
+            continue
         _check(isinstance(series.get("name"), str) and isinstance(series.get("unit"), str), "series name and unit")
         y = series.get("y")
         _check(isinstance(y, list) and all(v is None or _number(v) for v in y), "series y is a list of numbers")

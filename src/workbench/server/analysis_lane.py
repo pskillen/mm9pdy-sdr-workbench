@@ -133,6 +133,8 @@ class AnalysisLane:
             "--threshold-db",
             str(job.threshold_db),
             "--no-point",
+            "--data-dir",
+            str(self.store.root.parent),
         ]
         if job.upto_bytes is not None:
             argv += ["--upto-bytes", str(job.upto_bytes)]
@@ -189,7 +191,7 @@ class AnalysisLane:
                 "rev": rev,
                 "keyups": done.get("keyups", 0),
                 "provisional": job.provisional,
-                "changed": ["detector", "levels"],
+                "changed": ["detector", "levels", "spectra", "audio", "fsk2"],
             },
         )
 

@@ -1,0 +1,193 @@
+"""The run's `export/` folder: results an agent can read from disk without a browser.
+
+`write_export(run_dir, rev)` rewrites `results.json`, `keyups.csv` and `power_snr.csv` from one analysis revision.
+Each file is replaced atomically; `results.json` goes last and names the revision, so a reader that sees a new
+`results.json` sees the CSVs of the same revision or newer. See docs/reference/export.md.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import os
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+from workbench.analysis import revs
+
+EXPORT_NAMES = ("results.json", "keyups.csv", "power_snr.csv")
+DOWNLOADS = (*EXPORT_NAMES, "iq.u8", "run.json")
+KEYUP_COLUMNS = (
+    "n",
+    "t0_s",
+    "length_s",
+    "marker",
+    "level_db",
+    "snr_db",
+    "offset_hz",
+    "peak_dev_hz",
+    "rms_dev_audio_hz",
+    "silent",
+    "clip_frac",
+    "fsk_crc_ok",
+    "fsk_text",
+)
+RUN_FIELDS = ("project", "id", "label", "started", "frequency_hz", "dongle", "workbench")
+
+
+def export_dir(run_dir: Path) -> Path:
+    return Path(run_dir) / "export"
+
+
+def _replace(path: Path, text: str) -> None:
+    with NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, prefix=f".{path.name}-", delete=False) as file:
+        temporary = Path(file.name)
+        try:
+            file.write(text)
+            file.flush()
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def _load(directory: Path, name: str):
+    try:
+        return json.loads((directory / name).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _keyup_files(directory: Path) -> dict[str, dict]:
+    """Every revision file that holds a `keyups` map, by file name."""
+    found = {}
+    for path in sorted(directory.glob("*.json")):
+        body = _load(directory, path.name)
+        if isinstance(body, dict) and isinstance(body.get("keyups"), dict) and path.name != "summary.json":
+            found[path.name] = body["keyups"]
+    return found
+
+
+def _marker(marks: list[dict], t0: float) -> str | None:
+    earlier = [mark for mark in marks if isinstance(mark.get("t"), int | float) and mark["t"] <= t0]
+    return max(earlier, key=lambda mark: mark["t"])["label"] if earlier else None
+
+
+def _flag(value) -> str:
+    return "" if value is None else "true" if value else "false"
+
+
+def _cell(value) -> str:
+    return "" if value is None else str(value)
+
+
+def build_results(run_dir: Path, rev: int) -> dict:
+    directory = revs.rev_dir(run_dir, rev)
+    record = _load(run_dir, "run.json") or {}
+    summary = _load(directory, "summary.json") or {}
+    per_keyup = _keyup_files(directory)
+    marks = [m for m in record.get("marks", []) if isinstance(m, dict) and m.get("label")]
+    keyups = []
+    for row in summary.get("keyups", []):
+        n = str(row["n"])
+        values = {}
+        for found in per_keyup.values():
+            result = found.get(n)
+            if isinstance(result, dict) and "name" in result:
+                values[result["name"]] = {"values": result.get("values", {}), "status": result.get("status", "ok")}
+        keyups.append(
+            {
+                "n": row["n"],
+                "t0": row["t0"],
+                "t1": row["t1"],
+                "length_s": row["length_s"],
+                "tags": row.get("tags", {}),
+                "marker": _marker(marks, row["t0"]),
+                "after_gap": row.get("after_gap", False),
+                "near_gap": row.get("near_gap", False),
+                "values": values,
+            }
+        )
+    analysers = []
+    detector = _load(directory, "detector.json")
+    if isinstance(detector, dict) and "name" in detector:
+        analysers.append({k: detector[k] for k in ("name", "version", "sha256", "status")})
+    seen: dict[str, dict] = {}
+    for found in per_keyup.values():
+        for result in found.values():
+            if not isinstance(result, dict) or "name" not in result:
+                continue
+            entry = seen.setdefault(
+                result["name"], {k: result.get(k) for k in ("name", "version", "sha256")} | {"status": "ok"}
+            )
+            if result.get("status", "ok") != "ok":
+                entry["status"] = result["status"]
+    analysers.extend(seen.values())
+    return {
+        "run": {key: record.get(key) for key in RUN_FIELDS},
+        "rev": rev,
+        "provisional": bool(summary.get("provisional")),
+        "keyups": keyups,
+        "analysers": analysers,
+    }
+
+
+def keyups_csv(results: dict) -> str:
+    tags = sorted({name for keyup in results["keyups"] for name in keyup.get("tags", {})})
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow([*KEYUP_COLUMNS, *(f"tag_{name}" for name in tags)])
+    for keyup in results["keyups"]:
+        levels = keyup["values"].get("levels", {}).get("values", {})
+        fsk = keyup["values"].get("fsk2", {}).get("values", {})
+        text = fsk.get("text_stripped") if fsk.get("sync_found") else None
+        row = [
+            keyup["n"],
+            keyup["t0"],
+            keyup["length_s"],
+            keyup["marker"],
+            levels.get("level_db"),
+            levels.get("snr_db"),
+            levels.get("offset_hz"),
+            levels.get("peak_dev_hz"),
+            levels.get("rms_dev_audio_hz"),
+            _flag(levels.get("silent")),
+            levels.get("clip_frac"),
+            _flag(fsk.get("crc_ok")) if fsk else "",
+            text,
+        ]
+        row.extend(keyup["tags"].get(name) for name in tags)
+        writer.writerow([_cell(v) for v in row])
+    return out.getvalue()
+
+
+def power_snr_csv(detector: dict | None, results: dict) -> str:
+    """One row per 20 ms SNR step: `t_s,power_db,snr_db,transmission`. `power_db` is the detector's 10 ms window
+    power nearest that step; `transmission` is 1 inside a key-up."""
+    lines = ["t_s,power_db,snr_db,transmission"]
+    series = {s["name"]: s for s in (detector or {}).get("series", [])}
+    snr, power = series.get("snr"), series.get("power")
+    if snr and power:
+        spans = [(k["t0"], k["t1"]) for k in results["keyups"]]
+        for index, value in enumerate(snr["y"]):
+            t = snr["t0"] + index * snr["dt"]
+            slot = round((t - power["t0"]) / power["dt"])
+            level = power["y"][slot] if 0 <= slot < len(power["y"]) else None
+            if value is None or level is None:
+                continue
+            on = any(a <= t <= b for a, b in spans)
+            lines.append(f"{t:.3f},{level:.2f},{value:.2f},{1 if on else 0}")
+    return "\n".join(lines) + "\n"
+
+
+def write_export(run_dir: Path, rev: int) -> Path:
+    """Rewrite `<run>/export/` from revision `rev`. Returns the folder."""
+    run_dir = Path(run_dir)
+    directory = export_dir(run_dir)
+    directory.mkdir(exist_ok=True)
+    results = build_results(run_dir, rev)
+    detector = _load(revs.rev_dir(run_dir, rev), "detector.json")
+    _replace(directory / "power_snr.csv", power_snr_csv(detector, results))
+    _replace(directory / "keyups.csv", keyups_csv(results))
+    _replace(directory / "results.json", json.dumps(results, indent=2) + "\n")
+    return directory

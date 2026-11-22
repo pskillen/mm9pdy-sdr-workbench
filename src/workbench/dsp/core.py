@@ -111,12 +111,18 @@ def _merge(spans: list[tuple[int, int]], gap: int) -> list[list[int]]:
     return merged
 
 
+def spectrogram_hop(length: int, nfft: int, hop: int) -> int:
+    """The hop `spectrogram` really uses: widened so a long input still gives at most `MAX_SPEC_ROWS` rows."""
+    est = max(1, (length - nfft) // hop + 1)
+    if est > MAX_SPEC_ROWS:
+        hop = max(hop, int(np.ceil((length - nfft) / (MAX_SPEC_ROWS - 1))))
+    return hop
+
+
 def spectrogram(x: np.ndarray, rate: int, nfft: int, hop: int, keep) -> tuple[np.ndarray, np.ndarray] | None:
     if len(x) < nfft:
         return None
-    est = max(1, (len(x) - nfft) // hop + 1)
-    if est > MAX_SPEC_ROWS:
-        hop = max(hop, int(np.ceil((len(x) - nfft) / (MAX_SPEC_ROWS - 1))))
+    hop = spectrogram_hop(len(x), nfft, hop)
     win = np.hanning(nfft).astype(np.float32)
     complex_input = np.iscomplexobj(x)
     rows = []

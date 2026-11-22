@@ -1,7 +1,8 @@
 """Analysis worker: `python -I -m workbench.analysis.worker <run_dir> --rev N [--only NAME] [--upto-bytes B]`.
 
 Prints one JSON progress object per line (`{"phase", "frac"}`), then a last `{"phase": "done", ...}` line. Writes
-`analysis/rev-N/{detector,levels,summary}.json` through `revs.write_rev`. An analyser that raises gets
+`analysis/rev-N/{detector,levels,spectra,audio,fsk2,summary}.json` and `clips/` through `revs.write_rev`, then
+rewrites the run's `export/` folder. An analyser that raises gets
 `status: error` with the end of its traceback and never stops the others.
 """
 
@@ -11,17 +12,41 @@ import argparse
 import contextlib
 import json
 import os
+import shutil
 import sys
 import traceback
 from pathlib import Path
 
-from workbench.analysis import revs
-from workbench.analysis.builtins import detector, levels
+from workbench.analysis import keyup_audio, revs
+from workbench.analysis.builtins import audio, detector, fsk2, levels, spectra
 from workbench.analysis.result import make_result
 from workbench.analysis.stream import detect
+from workbench.profiles import ProfileError, resolve_profile
+from workbench.store.export import write_export
 
-ANALYSERS = ("detector", "levels")
+PER_KEYUP = ("levels", "spectra", "audio", "fsk2")
+ANALYSERS = ("detector", *PER_KEYUP)
+_AUDIO_BASED = ("spectra", "audio", "fsk2")
+MODULES = {
+    "detector": detector,
+    "levels": levels,
+    "spectra": spectra,
+    "audio": audio,
+    "fsk2": fsk2,
+}
+DEFAULT_PROFILES = ("bk4819-2fsk@1",)
 SUMMARY_VALUES = ("level_db", "snr_db", "offset_hz", "peak_dev_hz", "rms_dev_audio_hz", "silent", "clip_frac")
+DECODE_VALUES = (
+    "profile",
+    "profile_status",
+    "looks_like_fsk",
+    "sync_found",
+    "crc_ok",
+    "bit_rate_nominal",
+    "length",
+    "text_stripped",
+)
+_DETECT_SHARE = 0.6  # the rest of the progress bar belongs to the per-key-up analysers
 
 
 def emit(phase: str, frac: float, **extra) -> None:
@@ -52,6 +77,56 @@ def _load_previous(run_dir: Path, name: str):
         return None
 
 
+def _decode_summary(result: dict | None) -> dict | None:
+    if not result or result.get("status") != "ok":
+        return None
+    values = result["values"]
+    summary = {key: values.get(key) for key in DECODE_VALUES}
+    summary["seq"] = (values.get("fields") or {}).get("seq")
+    summary["inferred"] = values.get("profile_status") != "verified"
+    return summary
+
+
+def _load_profiles(refs, project_dir: Path | None, data_dir: Path | None) -> tuple[list, ProfileError | None]:
+    try:
+        return [resolve_profile(ref, project_dir, data_dir) for ref in refs], None
+    except ProfileError as error:
+        return [], error
+
+
+def _measure_keyup(det, keyup, iq, chosen, staging, profile_list, profile_error, step) -> dict[str, dict]:
+    """Run the chosen per-key-up analysers on one key-up. An analyser that raises gets an error result."""
+    made: dict[str, dict] = {}
+
+    def attempt(name: str, call) -> None:
+        try:
+            made[name] = call()
+        except Exception as error:  # noqa: BLE001
+            made[name] = _failure(MODULES[name], error)
+
+    step("levels" if "levels" in chosen else "spectra", 0.0)
+    if "levels" in chosen:
+        attempt("levels", lambda: levels.run(det, keyup, iq, progress=lambda frac: step("levels", 0.7 * frac)))
+    wanted = [name for name in _AUDIO_BASED if name in chosen]
+    if not wanted:
+        return made
+    step("spectra", 0.7)
+    try:
+        loaded = keyup_audio.load(det, keyup, iq)
+    except Exception as error:  # noqa: BLE001
+        return made | {name: _failure(MODULES[name], error) for name in wanted}
+    if "spectra" in wanted:
+        attempt("spectra", lambda: spectra.run(loaded))
+    if "audio" in wanted:
+        attempt("audio", lambda: audio.run(keyup.n, loaded, staging.path / "clips"))
+    if "fsk2" in wanted:
+        if profile_error is not None:
+            made["fsk2"] = _failure(fsk2, profile_error)
+        else:
+            attempt("fsk2", lambda: fsk2.run(loaded, profile_list))
+    return made
+
+
 def analyse_run(
     run_dir: Path,
     rev: int,
@@ -60,6 +135,10 @@ def analyse_run(
     upto_bytes: int | None = None,
     threshold_db: float = 10.0,
     point: bool = True,
+    profiles: tuple[str, ...] = DEFAULT_PROFILES,
+    project_dir: Path | None = None,
+    data_dir: Path | None = None,
+    export: bool = True,
 ) -> dict:
     record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
     rate = int(record["dongle"]["sample_rate"])
@@ -74,6 +153,7 @@ def analyse_run(
     files: dict[str, object] = {}
     errors = 0
     keyups: list[dict] = []
+    staging = revs.Staging(run_dir, rev)  # clips are written here as they are made
     emit("detect", 0.0)
     try:
         det = detect(
@@ -83,7 +163,7 @@ def analyse_run(
             threshold_db=threshold_db,
             upto_bytes=upto_bytes,
             gaps=gaps,
-            progress=lambda frac: emit("detect", 0.8 * frac),
+            progress=lambda frac: emit("detect", _DETECT_SHARE * frac),
         )
     except Exception as error:  # noqa: BLE001
         files["detector.json"] = _failure(detector, error)
@@ -91,29 +171,36 @@ def analyse_run(
         det = None
     if det is not None:
         files["detector.json"] = detector.run(det)
-        if "levels" in run_names:
-            per_keyup: dict[str, dict] = {}
-            for index, keyup in enumerate(det.keyups):
-                emit("levels", 0.8 + 0.2 * index / max(1, len(det.keyups)))
-                try:
-                    per_keyup[str(keyup.n)] = levels.run(
-                        det,
-                        keyup,
-                        iq,
-                        progress=lambda frac, index=index: emit("levels", 0.8 + 0.2 * (index + frac) / len(det.keyups)),
-                    )
-                except Exception as error:  # noqa: BLE001
-                    per_keyup[str(keyup.n)] = _failure(levels, error)
-                    errors += 1
-            files["levels.json"] = {"keyups": per_keyup}
-        else:
-            kept = _load_previous(run_dir, "levels")
+        chosen = [name for name in PER_KEYUP if name in run_names]
+        results: dict[str, dict[str, dict]] = {name: {} for name in chosen}
+        profile_list, profile_error = ([], None)
+        if "fsk2" in chosen:
+            profile_list, profile_error = _load_profiles(profiles, project_dir, data_dir)
+        total = max(1, len(det.keyups))
+        for index, keyup in enumerate(det.keyups):
+
+            def step(name: str, part: float, index: int = index) -> None:
+                emit(name, _DETECT_SHARE + (1 - _DETECT_SHARE) * (index + part) / total)
+
+            made = _measure_keyup(det, keyup, iq, chosen, staging, profile_list, profile_error, step)
+            for name, result in made.items():
+                results[name][str(keyup.n)] = result
+                errors += result["status"] != "ok"
+        for name in chosen:
+            files[f"{name}.json"] = {"keyups": results[name]}
+        for name in PER_KEYUP:
+            if name in chosen:
+                continue
+            kept = _load_previous(run_dir, name)
             # Carry the old results over only when the key-ups are numbered the same way.
             if kept is not None and len(kept.get("keyups", {})) == len(det.keyups):
-                files["levels.json"] = kept
-        by_n = files.get("levels.json", {}).get("keyups", {})
+                files[f"{name}.json"] = kept
+                if name == "audio":
+                    _carry_clips(run_dir, staging.path)
+        by_name = {name: files.get(f"{name}.json", {}).get("keyups", {}) for name in PER_KEYUP}
         for keyup in det.keyups:
-            values = by_n.get(str(keyup.n), {}).get("values", {})
+            n = str(keyup.n)
+            values = by_name["levels"].get(n, {}).get("values", {})
             keyups.append(
                 {
                     "n": keyup.n,
@@ -123,6 +210,7 @@ def analyse_run(
                     "after_gap": keyup.after_gap,
                     "near_gap": keyup.near_gap,
                     "values": {name: values.get(name) for name in SUMMARY_VALUES},
+                    "decode": _decode_summary(by_name["fsk2"].get(n)),
                 }
             )
     files["summary.json"] = {
@@ -133,13 +221,26 @@ def analyse_run(
         "errors": errors,
     }
     emit("write", 1.0)
-    revs.write_rev(run_dir, rev, files, provisional=provisional, upto_bytes=upto_bytes)
+    revs.write_rev(run_dir, rev, files, provisional=provisional, upto_bytes=upto_bytes, staging=staging)
+    export_error = None
+    if export:
+        try:
+            write_export(run_dir, rev)
+        except Exception as error:  # noqa: BLE001 - the revision is complete; a failed export must not undo it
+            export_error = f"{type(error).__name__}: {error}"
     block = revs.analysis_block(run_dir, rev, provisional=provisional, upto_bytes=upto_bytes, threshold_db=threshold_db)
     if point:
         revs.point_run_json(run_dir, block)
         revs.prune(run_dir)
-    emit("done", 1.0, rev=rev, keyups=len(keyups), errors=errors, analysis=block)
+    emit("done", 1.0, rev=rev, keyups=len(keyups), errors=errors, analysis=block, export_error=export_error)
     return block
+
+
+def _carry_clips(run_dir: Path, staging: Path) -> None:
+    rev = revs.current(run_dir)
+    source = None if rev is None else revs.rev_dir(run_dir, rev) / "clips"
+    if source is not None and source.is_dir():
+        shutil.copytree(source, staging / "clips", dirs_exist_ok=True)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -149,6 +250,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("run_dir", type=Path)
     parser.add_argument("--rev", type=int, required=True)
     parser.add_argument("--only", choices=ANALYSERS)
+    parser.add_argument("--profile", action="append", help="decode profile name@version (default bk4819-2fsk@1)")
+    parser.add_argument("--project-dir", type=Path, help="a project folder searched first for decode profiles")
+    parser.add_argument("--data-dir", type=Path, help="the data folder whose decode-profiles/ is searched next")
+    parser.add_argument("--no-export", action="store_true", help="leave the export/ folder alone")
     parser.add_argument("--upto-bytes", type=int)
     parser.add_argument("--threshold-db", type=float, default=10.0)
     parser.add_argument(
@@ -163,6 +268,10 @@ def main(argv: list[str] | None = None) -> int:
             upto_bytes=args.upto_bytes,
             threshold_db=args.threshold_db,
             point=not args.no_point,
+            profiles=tuple(args.profile or DEFAULT_PROFILES),
+            project_dir=args.project_dir,
+            data_dir=args.data_dir,
+            export=not args.no_export,
         )
     except Exception as error:  # noqa: BLE001
         print(f"Analysis failed: {type(error).__name__}: {error}", file=sys.stderr)

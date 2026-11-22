@@ -29,6 +29,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from workbench.profiles import ENDIAN, FIELD_TYPES, FieldSpec, Profile, resolve_profile
+
 SYNC = bytes.fromhex("3072576C")
 LENGTHS = (16, 44, 128)
 INFERENCE = (
@@ -89,9 +91,9 @@ def append_crc(payload: bytes) -> bytes:
     return payload + bytes((crc >> 8, crc & 0xFF))
 
 
-def build_frame(length: int, seq: int) -> bytes:
+def build_frame(length: int, seq: int, sync: bytes = SYNC) -> bytes:
     """Preamble + sync + payload + CRC, using the inferred conventions."""
-    return bytes([0x55]) * 16 + SYNC + append_crc(build_payload(length, seq))
+    return bytes([0x55]) * 16 + sync + append_crc(build_payload(length, seq))
 
 
 def bytes_to_bits(data: bytes, msb_first: bool = True) -> np.ndarray:
@@ -101,16 +103,6 @@ def bytes_to_bits(data: bytes, msb_first: bool = True) -> np.ndarray:
             shift = 7 - k if msb_first else k
             bits[i * 8 + k] = (byte >> shift) & 1
     return bits
-
-
-def _sync_patterns() -> dict[str, np.ndarray]:
-    return {
-        "msb": bytes_to_bits(SYNC, True),
-        "lsb": bytes_to_bits(SYNC, False),
-    }
-
-
-_PATTERNS = _sync_patterns()
 
 
 def _median_filter(x: np.ndarray, width: int = 5) -> np.ndarray:
@@ -204,67 +196,124 @@ def _find_sync(bits: np.ndarray, pattern: np.ndarray) -> int:
     return int(hits[0]) if len(hits) else -1
 
 
-def _parse_body(raw: bytes) -> dict:
-    """Interpret bytes after the sync word. CRC may or may not check."""
+def _text(raw: bytes) -> str:
+    return "".join(chr(b) if 32 <= b < 127 else "." for b in raw)
+
+
+def _field_end(field: FieldSpec, values: dict, size: int) -> int:
+    if field.to is None:
+        return size
+    end = values.get(field.to) if isinstance(field.to, str) else field.to
+    return size if end is None else min(int(end), size)
+
+
+def parse_body(raw: bytes, profile: Profile) -> dict:
+    """Interpret the bytes after the sync word under `profile`. The CRC may or may not check."""
     result = {
         "payload_hex": raw[:130].hex(),
         "crc_ok": False,
         "crc": None,
         "length": None,
-        "version": raw[0] if raw else None,
-        "sequence": None,
+        "fields": {},
+        "field_notes": [],
         "text": "",
     }
-    if len(raw) < 4:
-        return result
-    length = raw[1]
-    if raw[0] != 1 or length not in LENGTHS or len(raw) < length + 2:
+    numeric = {f.name: f for f in profile.fields if f.type in FIELD_TYPES}
+    values: dict[str, int] = {}
+    for name, field in numeric.items():
+        size = FIELD_TYPES[field.type]
+        if field.at + size <= len(raw):
+            values[name] = int.from_bytes(raw[field.at : field.at + size], ENDIAN.get(field.type, "big"))
+    if "version" in values:
+        result["version"] = values["version"]
+    if profile.length_field is not None:
+        length = values.get(profile.length_field)
+    else:
+        length = profile.length_one_of[0]
+    crc_size = 2
+    body_len = None if length is None else length if profile.length_excludes_crc else length - crc_size
+    valid = (
+        length is not None
+        and length in profile.length_one_of
+        and body_len is not None
+        and body_len > 0
+        and len(raw) >= body_len + crc_size
+        and all(values.get(f.name) == f.expect for f in profile.fields if f.gate)
+    )
+    if not valid:
         # Still show whatever ASCII is sitting there so a near-miss is visible.
-        result["text"] = "".join(chr(b) if 32 <= b < 127 else "." for b in raw[:64])
+        result["text"] = _text(raw[:64])
         return result
-    body, crc_bytes = raw[:length], raw[length : length + 2]
+    body, crc_bytes = raw[:body_len], raw[body_len : body_len + crc_size]
     result["length"] = length
     result["payload_hex"] = body.hex()
-    result["sequence"] = body[2] | (body[3] << 8)
-    result["text"] = "".join(chr(b) if 32 <= b < 127 else "." for b in body[4:])
-    # A 16-byte frame has 12 text bytes, so the three digits (text positions 12–14) do not fit.
-    # 44- and 128-byte frames carry "MM9PDY TEST nnn" and then spaces. Same as msg_frame_build.
-    result["text_stripped"] = result["text"].rstrip(" ")
-    for name, poly, init, reflect in CRC_VARIANTS:
-        calc = crc16(body, poly, init, reflect)
-        for endian, label in (("big", name), ("little", name + "-le")):
-            if int.from_bytes(crc_bytes, endian) == calc:
+    fields: dict = {}
+    for field in profile.fields:
+        if field.type in FIELD_TYPES:
+            if field.name in values and field.at + FIELD_TYPES[field.type] <= body_len:
+                fields[field.name] = values[field.name]
+        elif field.at <= body_len:
+            piece = body[field.at : max(field.at, _field_end(field, values, body_len))]
+            fields[field.name] = _text(piece) if field.type == "ascii" else piece.hex()
+    for field in profile.fields:
+        if field.expect is not None and not field.gate and fields.get(field.name) not in (None, field.expect):
+            result["field_notes"].append(f"{field.name} {fields[field.name]}, expected {field.expect}")
+    result["fields"] = fields
+    if "seq" in fields:
+        result["sequence"] = fields["seq"]
+    ascii_fields = [f.name for f in profile.fields if f.type == "ascii" and f.name in fields]
+    if ascii_fields:
+        result["text"] = fields[ascii_fields[0]]
+        # A 16-byte frame has 12 text bytes, so the three digits (text positions 12-14) do not fit.
+        # 44- and 128-byte frames carry "MM9PDY TEST nnn" and then spaces. Same as msg_frame_build.
+        result["text_stripped"] = result["text"].rstrip(" ")
+    for spec in profile.crc:
+        calc = crc16(body, spec.poly, spec.init, spec.reflect)
+        for order in profile.crc_byte_orders:
+            if int.from_bytes(crc_bytes, "big" if order == "be" else "little") == calc:
                 result["crc_ok"] = True
-                result["crc"] = label
+                result["crc"] = spec.name if order == "be" else spec.name + "-le"
                 return result
     return result
 
 
-def _empty(reason: str, **extra) -> dict:
+def _note(profile: Profile) -> str:
+    if not profile.inferred:
+        return f"Verified by run {profile.verified_by} ({profile.ref})."
+    return INFERENCE if profile.ref == "bk4819-2fsk@1" else f"Inferred until a real capture decodes ({profile.ref})."
+
+
+def _empty(profile: Profile, reason: str, **extra) -> dict:
     out = {
-        "inferred": True,
+        "inferred": profile.inferred,
         "looks_like_fsk": False,
         "sync_found": False,
-        "note": INFERENCE,
+        "note": _note(profile),
         "reason": reason,
     }
     out.update(extra)
     return out
 
 
-def inspect(freq_hz: np.ndarray, sample_rate: float) -> dict:
-    """Estimate tones and bit rate, then search for the sync word.
+def default_profile() -> Profile:
+    return resolve_profile("bk4819-2fsk@1")
+
+
+def inspect(freq_hz: np.ndarray, sample_rate: float, profile: Profile | None = None) -> dict:
+    """Estimate tones and bit rate, then search for the profile's sync word.
 
     `freq_hz` is instantaneous frequency relative to the channel, one sample
-    per `sample_rate` hertz (the FM demod at the decimated rate).
+    per `sample_rate` hertz (the FM demod at the decimated rate). Without a
+    profile, the built-in `bk4819-2fsk@1` is used.
     """
+    profile = profile or default_profile()
     freq = np.asarray(freq_hz, np.float64)
     if len(freq) < 256:
-        return _empty("too short")
+        return _empty(profile, "too short")
     freq = _median_filter(freq, 5)
     tones = _two_tones(freq)
     if tones is None:
-        return _empty("no two-tone histogram")
+        return _empty(profile, "no two-tone histogram")
     low, high = tones
     occupy = _occupancy(freq, low, high)
     base = {
@@ -274,14 +323,14 @@ def inspect(freq_hz: np.ndarray, sample_rate: float) -> dict:
         "occupancy": round(occupy, 2),
     }
     if occupy < FSK_OCCUPANCY:
-        return _empty("tones are not a square FSK waveform", **base)
+        return _empty(profile, "tones are not a square FSK waveform", **base)
     period = _bit_period(freq, 0.5 * (low + high), sample_rate)
     if period is None:
-        return _empty("no bit clock", looks_like_fsk=True, **base)
+        return _empty(profile, "no bit clock", looks_like_fsk=True, **base)
     bitrate = sample_rate / period
-    found = _search(freq, low, high, period, sample_rate)
+    found = _search(freq, low, high, period, sample_rate, profile)
     result = {
-        "inferred": True,
+        "inferred": profile.inferred,
         "looks_like_fsk": True,
         "sync_found": found is not None,
         "tone_low_hz": round(low),
@@ -289,7 +338,7 @@ def inspect(freq_hz: np.ndarray, sample_rate: float) -> dict:
         "tone_separation_hz": round(high - low),
         "bit_rate": round(bitrate, 1),
         "occupancy": round(occupy, 2),
-        "note": INFERENCE,
+        "note": _note(profile),
     }
     if found is None:
         result["reason"] = "sync word not found"
@@ -298,9 +347,12 @@ def inspect(freq_hz: np.ndarray, sample_rate: float) -> dict:
     return result
 
 
-def _search(freq: np.ndarray, low: float, high: float, period: float, sample_rate: float) -> dict | None:
+def _search(
+    freq: np.ndarray, low: float, high: float, period: float, sample_rate: float, profile: Profile
+) -> dict | None:
     mid = 0.5 * (low + high)
     best = None
+    patterns = {order: bytes_to_bits(profile.sync, order == "msb") for order in profile.bit_orders}
     phases = np.linspace(0.0, period, 8, endpoint=False)
     for scale in np.arange(0.97, 1.0301, 0.002):
         step = period * scale
@@ -312,13 +364,13 @@ def _search(freq: np.ndarray, low: float, high: float, period: float, sample_rat
             idx = phase + step / 2.0 + np.arange(nbits) * step
             ii = np.clip(np.rint(idx).astype(int), 0, len(freq) - 1)
             sample = freq[ii]
-            for polarity, name in ((sample > mid, "high_is_1"), (sample < mid, "high_is_0")):
-                bits = polarity.astype(np.uint8)
-                for order, pattern in _PATTERNS.items():
+            for name in profile.polarities:
+                bits = (sample > mid if name == "high_is_1" else sample < mid).astype(np.uint8)
+                for order, pattern in patterns.items():
                     at = _find_sync(bits, pattern)
                     if at < 0:
                         continue
-                    parsed = _parse_body(_pack(bits[at + len(pattern) :], order == "msb"))
+                    parsed = parse_body(_pack(bits[at + len(pattern) :], order == "msb"), profile)
                     cand = {"bit_order": order, "polarity": name, "bit_rate": rate, **parsed}
                     score = (1 if parsed["crc_ok"] else 0, 1 if parsed["length"] else 0)
                     if best is None or score > best[0]:

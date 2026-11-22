@@ -57,20 +57,54 @@ def next_rev(run_dir: Path) -> int:
     return max([pointed, *_existing(run_dir)]) + 1
 
 
-def write_rev(run_dir: Path, rev: int, files: dict[str, object], *, provisional: bool, upto_bytes: int | None) -> Path:
-    """Write `files` (name -> JSON-able object) as rev-N. Leftover temp dirs from a killed worker are removed first.
+def begin_rev(run_dir: Path, rev: int) -> Path:
+    """Make the empty staging directory for rev-N, removing leftovers of a killed worker first.
 
-    The directory only appears once complete (a rename), so a reader never sees half a revision.
-    """
+    Files that must live inside the revision but are too big to hold in memory (audio clips) are written into it
+    while the analysis runs; `write_rev(..., staging=<this>)` adds the JSON and renames it into place."""
     root = analysis_dir(run_dir)
     root.mkdir(exist_ok=True)
     for stale in root.glob(".rev-*.tmp"):
         shutil.rmtree(stale, ignore_errors=True)
-    final = rev_dir(run_dir, rev)
-    if final.exists():
+    if rev_dir(run_dir, rev).exists():
         raise FileExistsError(f"Revision {rev} already exists")
     temporary = root / f".rev-{int(rev)}.tmp"
     temporary.mkdir()
+    return temporary
+
+
+class Staging:
+    """The staging directory for rev-N, made on first use so a worker killed before it needs one leaves nothing."""
+
+    def __init__(self, run_dir: Path, rev: int):
+        self.run_dir, self.rev = run_dir, rev
+        self._path: Path | None = None
+
+    @property
+    def path(self) -> Path:
+        if self._path is None:
+            self._path = begin_rev(self.run_dir, self.rev)
+        return self._path
+
+
+def write_rev(
+    run_dir: Path,
+    rev: int,
+    files: dict[str, object],
+    *,
+    provisional: bool,
+    upto_bytes: int | None,
+    staging: Staging | None = None,
+) -> Path:
+    """Write `files` (name -> JSON-able object) as rev-N. Leftover temp dirs from a killed worker are removed first.
+
+    The directory only appears once complete (a rename), so a reader never sees half a revision.
+    """
+    temporary = (staging or Staging(run_dir, rev)).path
+    final = rev_dir(run_dir, rev)
+    if final.exists():
+        shutil.rmtree(temporary, ignore_errors=True)
+        raise FileExistsError(f"Revision {rev} already exists")
     try:
         for name, body in files.items():
             if "/" in name or name.startswith("."):
