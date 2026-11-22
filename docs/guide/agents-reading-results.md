@@ -27,9 +27,32 @@ Wait for a run to stop before trusting the numbers.
 - `fsk_crc_ok` is `true` when a data frame's CRC passed. `fsk_text` is the text it carried.
 
 `results.json` holds the same numbers per analyser under `keyups[].values.<analyser>.values` (`levels`, `spectra`,
-`audio`, `fsk2`), plus the decoded fields (`fsk2.values.fields.seq`, for example), which decode profile was used
+`audio`, `fsk2`, `fsk4`), plus the decoded fields (`fsk2.values.fields.seq`, for example), which decode profile was used
 (`fsk2.values.profile`, `profile_status`) and each analyser's version and source hash under `analysers`.
 Every decode made with an unverified profile has the note `inferred`: treat it as a strong hint, not proof.
+
+## Reading an M17 or 4FSK key-up
+
+A key-up with a 4800 Bd symbol clock (M17, DMR, NXDN96) has an `fsk4` result; others have none, and the `fsk4_*`
+columns are empty for them (when no key-up has one, the columns are absent). In `keyups.csv`:
+
+- `fsk4_mode` is `4fsk` for data and `preamble` for a steady 2400 Hz tone.
+- For `4fsk`, `fsk4_outer_hz` and `fsk4_inner_hz` are the deviations through a matched filter, where an ideal M17
+  signal reads 2400 and 800, and `fsk4_ratio` is inner over outer (0.333 ideal). `fsk4_eye_open` near 1 is a clean
+  eye; near 0 or below, the symbols overlap. `fsk4_m17_src` and `fsk4_m17_dst` are the callsigns it decoded.
+- `fsk4_ber_est` is the M17 decoder's own estimate of the raw bit error rate. It is an estimate: it **under-reads on a
+  poor link**, because the decoder discards frames it had to correct heavily. Compare `fsk4.values.m17_frames` with
+  `m17_frames_expected` in `results.json`.
+- **The preamble rule.** The M17 preamble is +3, -3 alternating symbols: after the filter it is a near-pure 2400 Hz
+  tone. At the correct +-2400 Hz outer deviation it peaks at about 3.4 kHz raw (the square root of 2 times 2400)
+  and reads about 2400 Hz as RMS or through the matched filter. Judge the outer level from `fsk4_preamble_raw_rms_hz` or
+  `fsk4_preamble_matched_hz`, never from `fsk4_preamble_raw_peak_hz`: a 3.4 kHz raw peak on the preamble is correct,
+  not 40 % over.
+
+`results.json` holds the rest under `keyups[].values.fsk4.values`: the raw and other-filter eye openings, the protocol
+and the percentage off nominal, the M17 frame counts, and H(f), the FM path's response relative to ideal M17 pulse
+shaping, as `h_db_35hz`, `h_db_300hz`, `h_db_2400hz` and `h_db_3000hz` (negative means droop). H(f) shows a
+transmitter's own pulse shaping as response too, so read it as a comparison between runs, not an absolute fault.
 
 ## Other files
 

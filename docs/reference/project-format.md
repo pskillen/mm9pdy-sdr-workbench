@@ -37,7 +37,7 @@ takes `VERSION` from the source with `ast` and nothing else.
 | `tags?` | `{name: {values: [...]} or {pattern: "regex"}}` | Names are `^[a-z][a-z0-9_]*$` and must not be a placeholder name. `bandwidth` is reserved: numeric Hz `values` only. |
 | `markers?` | `[{key: "1".."9", label, tags?: {name: value}}]` | Keys unique; marker tags must be declared. |
 | `decode_profiles?` | `["name@version"]` | Default `["bk4819-2fsk@1"]`. Resolved project, then shared, then built in. |
-| `analysers?` | `{name: {enabled?, options?, timeout_s?}}` | `name` is a built-in (`detector`, `levels`, `spectra`, `audio`, `fsk2`) or a file in `analysers/`. Built-ins always run; `enabled: false` is a warning there. `timeout_s` 1 to 600. |
+| `analysers?` | `{name: {enabled?, options?, timeout_s?}}` | `name` is a built-in (`detector`, `levels`, `spectra`, `audio`, `fsk2`, `fsk4`) or a file in `analysers/`. Built-ins always run; `enabled: false` is a warning there. `timeout_s` 1 to 600. |
 | `tests?` | list | `{id, kind: "threshold", applies?, pass, warn?, why?}` or `{id, kind: "python", file, applies?}`. Expressions are stored as text; they are not evaluated yet. |
 | `results_table?` | `{group_by: [tag...], columns: [...]}` | Columns: `sent`, `on_air`, `decoded`, `verdict`, or `{id, label, count}` where `count` is an expression counting matching key-ups. |
 | `timelines?` | `{id: "timelines/x.json"}` | Paths stay inside the project folder. |
@@ -53,6 +53,10 @@ takes `VERSION` from the source with `ast` and nothing else.
 3200000 S/s (default 240000); `ppm` is -200 to 200.
 
 ### Options of built-in analysers
+
+`analysers.fsk4.options` takes `protocol`: `auto` (the default: M17 when the decode finds a sync, otherwise none),
+`m17`, `dmr` or `nxdn96`. It sets the nominal deviations `fsk4` compares the levels with (M17 and NXDN96 +-2400 and
++-800 Hz, DMR +-1944 and +-648 Hz). Any other value, or any other option, is an error with a fix.
 
 `analysers.levels.options` takes `silent_rms_hz` (the RMS deviation below which a key-up is `silent`, default 10)
 and `bandwidth_hz` (the width of the channel the offset centroid is measured in). When `bandwidth_hz` is not given,

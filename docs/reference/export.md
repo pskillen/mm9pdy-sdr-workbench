@@ -33,7 +33,8 @@ The same names (and `iq.u8`, the capture, and `run.json`) are served as download
 - `keyups[]`: `n`, `t0`, `t1` and `length_s` in seconds on the capture clock; `tags` (empty until tags exist);
   `marker`, the label of the nearest marker at or before the key-up's start, or null; `after_gap` and `near_gap`
   (see [analysis](../features/analysis/README.md)); and `values`, one entry per key-up analyser (`levels`,
-  `spectra`, `audio`, `fsk2`) holding that analyser's scalar `values` and its `status`. Series (the deviation trace,
+  `spectra`, `audio`, `fsk2`, and `fsk4` for a key-up that looks like 4800 Bd 4FSK) holding that analyser's scalar
+  `values` and its `status`. Series (the deviation trace,
   the spectrograms) are not exported; read them from the revision API.
 - `analysers[]`: each analyser's name, version, source SHA-256 and status (`error` if it failed for any key-up).
 - Verdicts are not exported yet: built-in analysers cast none.
@@ -43,7 +44,13 @@ The same names (and `iq.u8`, the capture, and `run.json`) are served as download
 Header: `n,t0_s,length_s,marker,level_db,snr_db,offset_hz,peak_dev_hz,rms_dev_audio_hz,silent,clip_frac,fsk_crc_ok,fsk_text`.
 One row per key-up. Empty cells are unknown. If any key-up carries tags, a `tag_<name>` column follows for each tag
 name. A marker or decoded text that starts with `=`, `+`, `-` or `@` is written with a leading `'` so a
-spreadsheet does not run it as a formula (`results.json` keeps the real text).
+spreadsheet does not run it as a formula (`results.json` keeps the real text; a destination such as `@ALL` is
+written `'@ALL`).
+
+When any key-up has an `fsk4` result, twelve more columns follow, before any tag columns: `fsk4_mode,
+fsk4_outer_hz,fsk4_inner_hz,fsk4_ratio,fsk4_eye_open,fsk4_eye_snr_db,fsk4_m17_src,fsk4_m17_dst,fsk4_ber_est,
+fsk4_preamble_raw_peak_hz,fsk4_preamble_raw_rms_hz,fsk4_preamble_matched_hz`. A run with no 4FSK key-up keeps the
+header above exactly. Key-ups without an `fsk4` result leave these cells empty.
 
 | Column | Meaning |
 | --- | --- |
@@ -56,6 +63,12 @@ spreadsheet does not run it as a formula (`results.json` keeps the real text).
 | `clip_frac` | Fraction of samples at 0 or 255 |
 | `fsk_crc_ok` | `true` when `fsk2` decoded a frame whose CRC passed; `false` otherwise; empty if `fsk2` did not run |
 | `fsk_text` | The frame's text with trailing spaces removed, when a sync word was found |
+| `fsk4_mode` | `4fsk` (random 4-level data) or `preamble` (a steady 2400 Hz tone: the M17 preamble, or any such tone) |
+| `fsk4_outer_hz`, `fsk4_inner_hz`, `fsk4_ratio` | Outer and inner deviation read through the matched RRC filter, and inner over outer (0.333 for an ideal M17 signal). In `preamble` mode `fsk4_outer_hz` is the matched level and the other two are empty |
+| `fsk4_eye_open`, `fsk4_eye_snr_db` | How open the matched eye is (1 is fully open, 0 or below closed) and its SNR |
+| `fsk4_m17_src`, `fsk4_m17_dst` | Callsigns from the M17 link setup frame, when the decoder found one |
+| `fsk4_ber_est` | The M17 decoder's own pre-error-correction bit error estimate. It is an estimate and **under-reads** on a poor link, because the decoder drops frames with 15 or more corrected bits |
+| `fsk4_preamble_raw_peak_hz`, `fsk4_preamble_raw_rms_hz`, `fsk4_preamble_matched_hz` | Preamble mode only. Read the outer level from the RMS or matched figure, not the raw peak (see [fsk4](../features/analysis/fsk4.md#reading-the-preamble-t5)) |
 
 ## power_snr.csv
 
