@@ -59,7 +59,6 @@ UNITS = {
     "h_db_2400hz": "dB",
     "h_db_3000hz": "dB",
 }
-CAP_NOTE = f"Only the first {MAX_ANALYSED_S:.0f} s of the key-up was analysed."
 GAP_NOTE = "Samples may be missing near the end of this key-up; the eye may be smeared."
 HF_NOTE = (
     "H(f) is measured against ideal M17 RRC: a transmitter that shapes its symbols differently shows that "
@@ -198,7 +197,7 @@ def run(
     table = None
     notes: list[str] = []
     if capped:
-        notes.append(CAP_NOTE)
+        notes.append(f"Only the first {MAX_ANALYSED_S:g} s of the key-up was analysed.")
     if near_gap:
         notes.append(GAP_NOTE)
     if preamble:

@@ -20,7 +20,7 @@ import numpy as np
 
 
 def table(text: str, name: str) -> np.ndarray:
-    match = re.search(r"\b%s\[(\d+)\] = \{(.*?)\};" % name, text, re.S)
+    match = re.search(rf"\b{name}\[(\d+)\] = \{{(.*?)\}};", text, re.DOTALL)
     if match is None:
         raise SystemExit(f"{name} not found")
     values = np.array([int(v) for v in match.group(2).replace("\n", " ").split(",") if v.strip()], np.int16)
