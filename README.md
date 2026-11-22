@@ -69,6 +69,10 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   `sdr-workbench validate <folder>` lists every problem with a fix, `sdr-workbench projects add <folder>` registers
   it, and the header's project chip picks the current project. Runs start under it with its frequency and dongle
   settings and keep a snapshot of it. See [writing a project](docs/guide/writing-a-project.md).
+- Look into a project: the **Project** tab shows its frequencies, tags and markers, analysers and tests with their
+  rendered notes, decode profiles, timelines as step lists, actions (argv, and which environment names are set) and
+  files. A line under the state band says whether the project was made for this workbench and which firmware it
+  expects; the free-run card offers the project's frequencies. See [the Project view](docs/features/projects/project-view.md).
 - Try the recorder without hardware with `sdr-workbench serve --demo`. The demo source writes synthetic I/Q
   at the selected sample rate.
 

@@ -10,9 +10,12 @@ pairing and signing out devices. See the [browser guide](../../guide/browser.md)
 - `web/app.js` registers hash routes. Desktop has Bench, Project, Runs and Compare. At widths up to 700 px the
   bottom bar offers Steps, Live, Results, Project and Runs. A route may carry a query: `#/runs?open=<project>/<id>`
   shows a past run and `#/compare?a=...&b=...` a comparison (see [results review](../results-review/README.md)).
-  The Project view is still a placeholder.
+  The Project view shows the current project and takes `#/project?section=<name>`
+  (see [the Project view](../projects/project-view.md)). The pins line (workbench range and firmware pin, with the
+  read-only and changed-on-disk banners) sits under the state band on the Bench.
 - The desktop header carries the **project chip** (`web/views/project-chip.js`): the current project's name, a
-  read-only or "changed on disk" badge and the firmware pin, and a menu of registered projects. The phone header
+  read-only or "changed on disk" badge and the firmware pin, and a menu of registered projects with their valid,
+  warning or read-only marks and the `projects add` hint. The phone header
   fits on one row: app name, connection status, Demo chip in demo mode and device menu. The project name, its
   pins and a **Switch project** select are at the top of that menu. Pair phone is available in the desktop header.
   See [projects](../projects/README.md).
@@ -83,5 +86,5 @@ run `.venv/bin/python scripts/demo_shot.py shell --out <directory>`.
 
 ## Known gaps
 
-The Project view is a placeholder region; the header chip is the only project control. Results, the Inspector, Runs and Compare are described in
-[results review](../results-review/README.md).
+Results, the Inspector, Runs and Compare are described in [results review](../results-review/README.md); the Project
+view in [projects](../projects/project-view.md).

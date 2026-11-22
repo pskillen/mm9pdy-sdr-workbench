@@ -65,6 +65,22 @@ edit. Then pick the project in the header's project chip (or the device menu on 
 - **A run snapshots the project** when it starts. Edit the folder while recording and nothing changes for that run;
   the page says "changed on disk" and the next run uses the edit.
 
+## How it looks in the workbench
+
+Register the folder and open the **Project** tab: that page is what the owner sees of your work, so write for it.
+
+- **Overview** shows your `description`, the validation report (each problem with its fix) and your `README.md`.
+  Markdown is rendered safely: raw HTML shows as text, only `http`, `https` and `mailto` links work, and images show
+  as their alt text. Keep the README short and plain.
+- **Analysers** and **Tests** show each custom block's version, options and its `.md` sidecar, so the sidecar is the
+  documentation people read there. A python test or analyser with no `.md` shows a prompt to write one.
+- **Timelines** shows each step with its block icon, text and hint, and groups collapsed. Hints are the second line
+  of each step, so write them for someone at the bench.
+- **Actions** shows each argv as chips with `{placeholders}` highlighted, and each `env` name as set or missing in
+  the server's environment. Never put a secret in `argv`: list its name under `env` and set it where the workbench starts.
+- The **pins line** under the state band says whether the project was made for this workbench version (green) or
+  not (amber: the project opens read-only, with the reason) and shows the firmware you pinned as shown only.
+
 ## What runs today
 
 Free runs under the project (its frequency, dongle settings and markers), its decode profiles in the analysis of

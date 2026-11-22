@@ -8,6 +8,10 @@ On desktop, **Bench** shows Run, Live, Results and Inspector together. **Project
 have their own views. On a phone, use the bottom tabs to move between **Steps**, **Live**, **Results**,
 **Project** and **Runs**. The free-run controls are in **Run** on the desktop and **Steps** on a phone.
 
+The **Project** tab shows what is in the current project (frequencies, tags, analysers, tests, timelines, actions
+and files); on a phone it is an accordion with one section open. Under the state band, a pins line says which
+workbench the project was made for and which firmware it expects.
+
 The header shows the current project. On desktop, click its name to see the registered projects and pick one; the
 list shows each project's folder and why one cannot be opened. On a phone, open **Device options** (⋯) and use
 **Switch project**. Every browser follows the choice, and it is kept when the server restarts. You cannot switch

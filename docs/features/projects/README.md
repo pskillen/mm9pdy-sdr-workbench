@@ -10,6 +10,8 @@ register. A project replaces the old idea of a "setup".
 - [Project format](../../reference/project-format.md) is the whole schema, timeline files, step blocks and the
   `validate` checks.
 - [Writing a project](../../guide/writing-a-project.md) is the short guide for whoever hands one over.
+- [The Project view](project-view.md) is what the page shows of a project: the switcher, the pins line, every
+  section, and how Markdown from a project is rendered safely.
 
 ## Registering and choosing
 
@@ -23,7 +25,7 @@ sdr-workbench validate ~/work/uv5r-mini-messaging       # every problem, each wi
 ```
 
 The header shows the current project (a chip on desktop, the device menu on a phone) with its firmware pin and a list
-to switch. The choice belongs to the server, so every browser sees it, and it is kept across restarts in
+to switch; the Project tab shows everything in it ([Project view](project-view.md)). The choice belongs to the server, so every browser sees it, and it is kept across restarts in
 `<data>/current-project.json`. A project that does not load cannot be picked; its row says why. Switching is refused
 while a run is recording.
 
@@ -33,7 +35,9 @@ while a run is recording.
   the workbench's data dir, never inside the project folder.
 - **Defaults.** The Run form starts on the project's first frequency and takes its `dongle` block over the config's
   dongle defaults. The built-in Default project keeps the config's `default_frequency_hz`. A request from the page
-  still overrides both. Markers come from the project's own list.
+  still overrides both. Markers come from the project's own list. The Run card's **Channel** select lists the
+  project's frequencies (and **Other...**); choosing one fills the Frequency field, which stays the value that is sent.
+  The Runs view's "This project" filter follows the current project.
 - **Snapshot.** A run copies its project when it starts: `run.json` gets `project_snapshot` (the manifest, the
   timelines, and the SHA-256 of every block file), `firmware` and `project_hash`. Editing the folder afterwards
   changes nothing for that run. The page says **changed on disk** (checked on every projects request and every
@@ -56,12 +60,15 @@ project folder, each with a sidecar `.md` where it is code. Nothing a project ho
 | `GET /api/projects/{id}` | The parsed manifest, timelines, analysers with their sidecar text, tests (python ones with sidecar text), actions, decode profile files, the validation report and the raw `README.md`. |
 | `POST /api/projects/current` | `{id}`: make a project current. 404 for an unknown id, 409 when it does not load or a run is recording. |
 
-The `project` state part is `{id, name, read_only, reason, firmware, frequencies, markers, changed_on_disk}`.
+`GET /api/projects/{id}/doc` renders a project's `.md` files and the built-in analysers' to safe HTML (see the
+[Project view](project-view.md)); the detail also carries `builtin_analysers`, `decode_profile_rows`, `env_set`
+(names only, never values) and `files`.
+
+The `project` state part is `{id, name, read_only, reason, workbench, firmware, frequencies, markers, changed_on_disk}`.
 
 ## Known gaps
 
-- The Project view, the pins banner and Markdown rendering of the README are not built; the header chip is all the page
-  shows.
+- Self-test results, and the "checked by" line on the firmware pin, are not there yet (the view has the slot).
 - Custom analysers, python and threshold tests, timelines, actions and the results table are stored and validated
   but not run.
 - The snapshot keeps hashes of the block files, not their contents; a project-local decode profile edited after a run
