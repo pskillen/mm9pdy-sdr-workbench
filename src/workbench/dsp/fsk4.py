@@ -19,7 +19,7 @@ TRIM = 9600  # 50 ms at F4: dropped from each end for every eye statistic
 HIST_BINS = 60
 DENSITY_ROWS = 96
 DENSITY_COLS = 2 * SPS
-_PHASE_SYMBOLS = 12_000  # the 40-phase search looks at most this many symbols
+BLOCK_SYMBOLS = 2400  # symbols per timing block (0.5 s)
 _FIT_STRIDE = 7  # prime to SPS, so a subsample still visits every phase
 _BLOCK = 4000  # symbols per density block
 
@@ -98,22 +98,70 @@ def front_end(bb: np.ndarray) -> tuple[float, np.ndarray]:
     return f0, full
 
 
-def _phase(g: np.ndarray, lv: np.ndarray) -> int:
-    limit = _PHASE_SYMBOLS * SPS
-    head = g[:limit]
-    return min(range(SPS), key=lambda k: np.mean(np.min(np.abs(head[k::SPS][:, None] - lv[None, :]), 1) ** 2))
+def clock_drift(g: np.ndarray, lv: np.ndarray) -> float:
+    """How far the symbol instants walk, in samples per symbol (0.0 when under one sample over the whole signal).
+
+    The best phase is found for every block of about 0.5 s and a robust line (the median of the pairwise slopes, a
+    refit on the blocks that agree) is fitted through them, so a clock a few tens of ppm off 4800 Bd is followed over
+    a long key-up. Measured on the matched view, whose eye is the widest."""
+    block = BLOCK_SYMBOLS * SPS
+    phases, centres = [], []
+    for start in range(0, len(g), block):
+        part = g[start : start + block]
+        n = len(part) // SPS
+        if n < 8:
+            break
+        grid = part[: n * SPS].reshape(n, SPS)  # grid[:, k] is phase k
+        phases.append(int(np.argmin(np.min((grid[:, :, None] - lv[None, None, :]) ** 2, axis=2).mean(axis=0))))
+        centres.append((start + n * SPS / 2) / SPS)
+    if len(phases) < 3:
+        return 0.0
+    phases, centres = np.array(phases, float), np.array(centres)
+    phases = np.unwrap(phases, period=SPS)  # a clock off by tens of ppm walks through more than one symbol
+    pairs = [
+        (phases[k] - phases[i]) / (centres[k] - centres[i])
+        for i in range(len(phases))
+        for k in range(i + 1, len(phases))
+    ]
+    slope = float(np.median(pairs))
+    offsets = phases - slope * centres
+    good = np.abs(offsets - np.median(offsets)) <= 2.0
+    if good.sum() >= 3:
+        slope = float(np.polyfit(centres[good], phases[good], 1)[0])
+    return slope if abs(slope) * (len(g) // SPS) >= 1.0 else 0.0
 
 
-def eye(f: np.ndarray, alpha: float | None) -> tuple[dict, np.ndarray, np.ndarray]:
+def symbol_instants(g: np.ndarray, lv: np.ndarray, slope: float = 0.0) -> np.ndarray:
+    """Sample indices of the symbol instants: the phase that fits the levels best over the whole signal, moving by
+    `slope` samples per symbol."""
+    n = len(g) // SPS
+    j = np.arange(n)
+    best, best_cost = None, np.inf
+    for k in range(SPS):
+        at = np.rint(SPS * j + k + slope * j).astype(np.int64)
+        at = at[(at >= 0) & (at < len(g))]
+        cost = float(np.mean(np.min((g[at][:, None] - lv[None, :]) ** 2, axis=1)))
+        if cost < best_cost:
+            best, best_cost = at, cost
+    if best is None or len(best) < 8:
+        raise ValueError("too short for an eye")
+    return best
+
+
+def eye(f: np.ndarray, alpha: float | None, slope: float | None = None) -> tuple[dict, np.ndarray, np.ndarray]:
     """One eye view of a trimmed discriminator signal: `alpha` None is the raw discriminator, else a matched RRC.
+
+    `slope` is the clock drift in samples per symbol (see `clock_drift`); None measures it on this view.
 
     Returns (measurements, the filtered signal with its level mean removed, the symbol-instant samples)."""
     g = f if alpha is None else signal.fftconvolve(f, rrc_taps(alpha), "same")
     g = g[16 * SPS : -16 * SPS]
     lv = fit_levels(g, _FIT_STRIDE)
     g, lv = g - lv.mean(), lv - lv.mean()
-    ph = _phase(g, lv)
-    pv = g[ph::SPS]
+    if slope is None:
+        slope = clock_drift(g, lv)
+    instants = symbol_instants(g, lv, slope)
+    pv = g[instants]
     lv = fit_levels(pv)
     pv, lv = pv - lv.mean(), lv - lv.mean()
     idx = np.argmin(np.abs(pv[:, None] - lv[None, :]), 1)
@@ -136,18 +184,19 @@ def eye(f: np.ndarray, alpha: float | None) -> tuple[dict, np.ndarray, np.ndarra
             "eye_snr_db": float(20 * np.log10(np.min(np.diff(lv)) / 2 / rms)) if rms > 0 else float("inf"),
             "eye_open": float(min(openings)),
             "symbols": len(pv),
-            "phase": int(ph),
+            "phase": int(instants[0]),
+            "instants": instants,
+            "slope": float(slope),
         },
         g,
         pv,
     )
 
 
-def eye_density(g: np.ndarray, phase: int, radius: float) -> list[list[int]]:
+def eye_density(g: np.ndarray, instants: np.ndarray, radius: float) -> list[list[int]]:
     """A 2-D histogram of every eye trace: 96 rows (hertz, from -radius up) by 80 columns (-1 to +1 symbol, the
     symbol instant at column 40). Counted in blocks of symbols, so the traces are never all in memory at once."""
     counts = np.zeros(DENSITY_ROWS * DENSITY_COLS, np.int64)
-    instants = np.arange(phase, len(g), SPS)
     instants = instants[(instants >= SPS) & (instants + SPS <= len(g))]
     step = 2 * radius / DENSITY_ROWS
     columns = np.arange(-SPS, SPS)
@@ -202,8 +251,7 @@ def dd_response(f: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, floa
     mf = signal.fftconvolve(f, rrc_taps(0.5), "same")
     core = mf[640:-640]
     lv = fit_levels(core, _FIT_STRIDE)
-    ph = _phase(core, lv) + 640
-    idx = np.arange(ph, len(mf), SPS)
+    idx = symbol_instants(core, lv, clock_drift(core, lv)) + 640
     dec = np.array([-3, -1, 1, 3])[np.argmin(np.abs(mf[idx][:, None] - lv[None, :]), 1)] / 3.0
     imp = np.zeros(len(f))
     imp[idx] = dec
@@ -218,15 +266,17 @@ def dd_response(f: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, floa
     return fr, h / ref, coh, ref
 
 
-def ber_estimate(frames: list[dict]) -> tuple[float | None, int]:
+def ber_estimate(frames: list[dict]) -> tuple[float | None, int, int]:
     """The decoder's own pre-FEC bit error estimate: its Viterbi path metrics over the coded bits of every LSF
-    (368), stream (272) and packet (368) frame found. Returns (rate or None, bits counted)."""
+    (368), stream (272) and packet (368) frame found. Returns (rate or None, bits counted, frames counted). It is a lower bound: a Viterbi path metric is the fewest
+    errors that explain the frame, and frames the decoder drops leave no trace."""
     bits_per = {"LSF": 368, "stream": 272, "packet": 368}
-    errors = total = 0
+    errors = total = counted = 0
     for frame in frames:
         size = bits_per.get(frame.get("kind"))
         if size is None or "bit_errors" not in frame:
             continue
         errors += int(frame["bit_errors"])
         total += size
-    return (errors / total if total else None), total
+        counted += 1
+    return (errors / total if total else None), total, counted

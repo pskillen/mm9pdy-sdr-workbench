@@ -94,7 +94,7 @@ def test_the_density_counts_every_trace_and_peaks_at_each_level_at_the_symbol_in
     f = _shaped(_random(3000))
     info, g, _ = fsk4.eye(f, 0.5)
     radius = fsk4.view_radius(fsk4.eye(f, None)[0]["levels_hz"])
-    counts = np.array(fsk4.eye_density(g, info["phase"], radius))
+    counts = np.array(fsk4.eye_density(g, info["instants"], radius))
     assert counts.shape == (fsk4.DENSITY_ROWS, fsk4.DENSITY_COLS)
     assert counts.sum() <= (info["symbols"] + 2) * fsk4.DENSITY_COLS and counts.min() >= 0
     step = 2 * radius / fsk4.DENSITY_ROWS
@@ -123,6 +123,7 @@ def test_the_ber_estimate_counts_the_coded_bits_of_each_kind_of_frame():
         {"kind": "stream", "bit_errors": 0},
         {"kind": "EOT"},
     ]
-    rate, bits = fsk4.ber_estimate(frames)
+    rate, bits, counted = fsk4.ber_estimate(frames)
+    assert counted == 3
     assert bits == 368 + 2 * 272 and rate == pytest.approx(4 / bits)
-    assert fsk4.ber_estimate([{"kind": "EOT"}]) == (None, 0)
+    assert fsk4.ber_estimate([{"kind": "EOT"}]) == (None, 0, 0)

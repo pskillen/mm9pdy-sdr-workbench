@@ -39,9 +39,9 @@ columns are empty for them (when no key-up has one, the columns are absent). In 
 - `fsk4_mode` is `4fsk` for data and `preamble` for a steady 2400 Hz tone.
 - For `4fsk`, `fsk4_outer_hz` and `fsk4_inner_hz` are the deviations through a matched filter, where an ideal M17
   signal reads 2400 and 800, and `fsk4_ratio` is inner over outer (0.333 ideal). `fsk4_eye_open` near 1 is a clean
-  eye; near 0 or below, the symbols overlap. `fsk4_m17_src` and `fsk4_m17_dst` are the callsigns it decoded.
+  eye; near 0 or below, the symbols overlap. `fsk4_m17_src` and `fsk4_m17_dst` are the callsigns it decoded. In the CSV, text that a spreadsheet could read as a formula is written with a leading `'`, so the destination `@ALL` appears as `'@ALL`: strip one leading `'` when comparing (`results.json` has the real text). Numbers are never quoted.
 - `fsk4_ber_est` is the M17 decoder's own estimate of the raw bit error rate. It is an estimate: it **under-reads on a
-  poor link**, because the decoder discards frames it had to correct heavily. Compare `fsk4.values.m17_frames` with
+  poor link**, because the decoder discards frames it had to correct heavily. It is a lower bound, and `fsk4_ber_frames` says how many frames it covers: 0.0 over a handful of frames proves little. Compare `fsk4.values.m17_frames` with
   `m17_frames_expected` in `results.json`.
 - **The preamble rule.** The M17 preamble is +3, -3 alternating symbols: after the filter it is a near-pure 2400 Hz
   tone. At the correct +-2400 Hz outer deviation it peaks at about 3.4 kHz raw (the square root of 2 times 2400)

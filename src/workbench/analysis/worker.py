@@ -101,6 +101,7 @@ EYE_VALUES = (
     "m17_dst",
     "m17_lsf_crc_ok",
     "ber_est",
+    "ber_frames",
     "preamble_raw_peak_hz",
     "preamble_raw_rms_hz",
     "preamble_matched_hz",
@@ -351,6 +352,8 @@ def _offload_series(result: dict, staging: revs.Staging, n: int, folder: str = "
     name = f"{folder}/k{n:02d}.json"
     (staging.path / name).write_text(json.dumps(result), encoding="utf-8")
     light = {key: value for key, value in result.items() if key not in ("density", "table")}
+    if folder == "fsk4":
+        light["units"] = {}  # the whole result has them; this keeps the light copy well under 2 KB
     return {**light, "series": [], "series_file": name}
 
 

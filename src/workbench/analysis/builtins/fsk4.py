@@ -21,7 +21,7 @@ SHA256 = source_sha256(__file__)
 MAX_ANALYSED_S = 10.0  # the eyes, the M17 decode and H(f) never read more than this much of a key-up
 MIN_S = 0.29  # a shorter key-up is not analysed (0.3 s less the detector window rounding: a 0.3 s burst gets in)
 RATE_TOLERANCE_HZ = 48.0
-MIN_LINE = 15.0  # how far the 4800 Bd clock line must stand above the spectrum's median
+MIN_LINE = 10.0  # how far the 4800 Bd clock line must stand above the spectrum's median
 PREAMBLE_SHARE = 0.10  # under this share of symbols near zero, the key-up is the preamble tone
 PROTOCOLS = ("auto", "m17", "dmr", "nxdn96")
 NOMINAL = {"m17": (2400.0, 800.0), "nxdn96": (2400.0, 800.0), "dmr": (1944.0, 648.0)}
@@ -53,6 +53,7 @@ UNITS = {
     "m17_frames_expected": "frames",
     "ber_est": "fraction",
     "ber_bits": "bits",
+    "ber_frames": "frames",
     "h_gain_hz_per_outer_1k": "Hz",
     "h_db_35hz": "dB",
     "h_db_300hz": "dB",
@@ -68,6 +69,13 @@ PREAMBLE_NOTE = (
     "Preamble: a near-pure 2400 Hz tone. At the correct +-2400 Hz outer deviation it peaks at about 3.4 kHz raw "
     "and reads about 2400 Hz as RMS or matched: judge the outer level from those, not from the raw peak."
 )
+PREAMBLE_NO_PROTOCOL_NOTE = (
+    "No protocol: a preamble has no frame to decode, so set `analysers.fsk4.options.protocol` (for example m17) "
+    "to compare its level with a nominal."
+)
+TWO_LEVEL = "two-level or unknown 4800 Bd signal (not a 2400 Hz preamble tone)"
+TONE_BAND_HZ = (2250.0, 2550.0)
+TONE_SHARE = 0.8
 NO_PROTOCOL_NOTE = (
     "No protocol: decode found no M17 sync and the project sets none, so there is no nominal to compare with."
 )
@@ -97,9 +105,25 @@ def gate(audio: KeyAudio) -> tuple[Skipped | None, float, float, int]:
     if len(x) < MIN_S * audio.rate:
         return Skipped(f"too short ({len(x) / audio.rate:.2f} s)"), 0.0, 0.0, len(x)
     rate, line = dsp.sym_rate(x, audio.rate)
-    if abs(rate - dsp.BAUD) > RATE_TOLERANCE_HZ or line < MIN_LINE:
+    if abs(rate - dsp.BAUD) > RATE_TOLERANCE_HZ:
         return Skipped(f"no 4800 Bd symbol clock (strongest line {rate:.0f} Hz)"), rate, line, len(x)
+    if line < MIN_LINE:
+        return (
+            Skipped(f"4800 Bd clock line too weak ({line:.0f} x the median, needs {MIN_LINE:.0f})"),
+            rate,
+            line,
+            len(x),
+        )
     return None, rate, line, len(x)
+
+
+def _is_tone(core: np.ndarray) -> bool:
+    """At least 80 % of the power within 150 Hz of 2400 Hz: the M17 preamble, or any such steady tone."""
+    spectrum = np.abs(np.fft.rfft(core * np.hanning(len(core)))) ** 2
+    freq = np.fft.rfftfreq(len(core), 1 / dsp.F4)
+    near = (freq >= TONE_BAND_HZ[0]) & (freq <= TONE_BAND_HZ[1])
+    total = float(spectrum.sum())
+    return total > 0 and float(spectrum[near].sum()) / total >= TONE_SHARE
 
 
 def _decode(full: np.ndarray, analysed_s: float) -> dict:
@@ -108,7 +132,7 @@ def _decode(full: np.ndarray, analysed_s: float) -> dict:
     kinds = [frame["kind"] for frame in frames]
     first = next((frame for frame in frames if frame["kind"] == "LSF"), None)
     lich = (result.get("lich_lsf") or [None])[0]
-    ber, bits = dsp.ber_estimate(frames)
+    ber, bits, counted = dsp.ber_estimate(frames)
     return {
         "m17_sync_found": bool(result["sync_found"]),
         "m17_frames": len(frames),
@@ -125,6 +149,7 @@ def _decode(full: np.ndarray, analysed_s: float) -> dict:
         "m17_lich_dst": lich.get("destination") if lich else None,
         "ber_est": _clean(ber, 5),
         "ber_bits": bits,
+        "ber_frames": counted,
     }
 
 
@@ -176,10 +201,13 @@ def run(
     offset, full = dsp.front_end(bb)
     core = full[dsp.TRIM : -dsp.TRIM]
     say(0.1)
-    views = {}
-    for step, (name, alpha) in enumerate(VIEWS):
-        views[name] = dsp.eye(core, alpha)
+    made = {}
+    slope = None  # the matched view is measured first: it finds the clock drift and the other views follow it
+    for step, (name, alpha) in enumerate(sorted(VIEWS, key=lambda view: view[1] != 0.5)):
+        made[name] = dsp.eye(core, alpha, slope)
+        slope = made[name][0]["slope"] if slope is None else slope
         say(0.1 + 0.15 * (step + 1))
+    views = {name: made[name] for name, _ in VIEWS}
     matched, _, symbols = views["rrc0.5"]
     share = dsp.inner_share(symbols)
     preamble = share < PREAMBLE_SHARE
@@ -200,6 +228,10 @@ def run(
         notes.append(f"Only the first {MAX_ANALYSED_S:g} s of the key-up was analysed.")
     if near_gap:
         notes.append(GAP_NOTE)
+    if abs(rate - dsp.BAUD) > 0.1:
+        notes.append(f"The symbol clock reads {rate:.2f} Hz, not 4800: the transmitter or the dongle clock is off.")
+    if preamble and not _is_tone(core):
+        return Skipped(TWO_LEVEL)
     if preamble:
         tone = dsp.preamble_levels(core)
         values.update(
@@ -231,7 +263,7 @@ def run(
                     "dx": 1 / dsp.SPS,
                     "y0": -view_radius,
                     "dy": 2 * view_radius / dsp.DENSITY_ROWS,
-                    "counts": dsp.eye_density(g, info["phase"], view_radius),
+                    "counts": dsp.eye_density(g, info["instants"], view_radius),
                 }
             )
             level = [_clean(v, 1) for v in info["levels_hz"]]
@@ -266,10 +298,16 @@ def run(
     say(0.6)
     values.update(_decode(full, analysed_s))
     say(0.8)
+    if values["ber_est"] is not None and (
+        values["m17_frames"] < 0.8 * values["m17_frames_expected"] or values["ber_bits"] < 2000
+    ):
+        notes.append(
+            f"BER covers {values['ber_frames']} of {values['m17_frames_expected']} frames; the true rate is higher."
+        )
     resolved = protocol if protocol in NOMINAL else ("m17" if values["m17_sync_found"] else None)
     values["protocol"] = resolved
     if resolved is None:
-        notes.append(NO_PROTOCOL_NOTE)
+        notes.append(PREAMBLE_NO_PROTOCOL_NOTE if preamble else NO_PROTOCOL_NOTE)
     else:
         nominal_outer, nominal_inner = NOMINAL[resolved]
         values["nominal_outer_hz"] = nominal_outer

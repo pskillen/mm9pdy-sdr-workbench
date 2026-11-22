@@ -44,6 +44,7 @@ FSK4_COLUMNS = (
     ("fsk4_m17_src", "m17_src"),
     ("fsk4_m17_dst", "m17_dst"),
     ("fsk4_ber_est", "ber_est"),
+    ("fsk4_ber_frames", "ber_frames"),
     ("fsk4_preamble_raw_peak_hz", "preamble_raw_peak_hz"),
     ("fsk4_preamble_raw_rms_hz", "preamble_raw_rms_hz"),
     ("fsk4_preamble_matched_hz", "preamble_matched_hz"),
@@ -98,6 +99,8 @@ def _cell(value) -> str:
     """A CSV cell. Text that a spreadsheet would read as a formula (it starts with = + - @ or a control character,
     and marker labels and decoded text are not ours to trust) gets a leading quote."""
     text = "" if value is None else str(value)
+    if not isinstance(value, str):
+        return text  # a number is never a formula: -0.1 stays numeric
     return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
 
 
