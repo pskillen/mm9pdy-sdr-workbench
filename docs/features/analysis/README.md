@@ -67,7 +67,7 @@ is never cut off; `--only` copies the previous clips over when it keeps the prev
 | `spectra` | key-up | 1.0.0 | packed RF and audio spectrograms (series kind `spectrogram`) |
 | `audio` | key-up | 1.0.0 | a 48 kHz WAV clip (`clip`, `duration_s`) |
 | `fsk2` | key-up | 1.0.0 | a generic 2-FSK decode under a [decode profile](../../reference/decode-profile.md): sync, CRC, bit rate, tones, `fields` |
-| `fsk4` | key-up | 1.0.0 | 4FSK eyes, levels, M17 decode, BER estimate, H(f); [details](fsk4.md) |
+| `fsk4` | key-up | 1.1.0 | 4FSK eyes, levels, M17 decode, BER estimate, H(f), with a flag for a closed eye; [details](fsk4.md) |
 
 Definitions are in [levels.md](levels.md), [fsk4.md](fsk4.md) and next to each analyser (`analysis/builtins/*.md`). `levels`,
 `fsk2` and `fsk4` cast no verdict: a pass or fail is a project's threshold test. `fsk2` is generic: the UV-5R messaging frame

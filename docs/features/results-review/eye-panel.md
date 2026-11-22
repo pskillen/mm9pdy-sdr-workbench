@@ -29,6 +29,13 @@ It is an [analyser card](../plugins/cards.md): the common header (`fsk4`, a **BU
   observation, not a class.
 - **Symbol rate and carrier**: "4800.0 Bd · carrier −114 Hz · 9735 symbols · 2.0 s analysed". A note appears when the
   rate reads more than 0.1 Hz off 4800 (the clock is tracked through the key-up).
+- **A closed eye is flagged.** When the analyser says the symbol decisions cannot be trusted (`decisions_reliable`
+  false: the matched eye SNR is under 6 dB), an **Unreliable** line under the headline gives its reason in plain words
+  ("The eye is too closed to trust the symbol decisions: its SNR is 3.0 dB, under 6 dB … H(f), the fitted outer and
+  inner levels and the ratio … are not measurements"). The headline starts "Levels unreliable (closed eye)", the Outer,
+  Inner and Ratio rows of the figures table are struck through and grey, the "vs nominal" line and the fitted yellow
+  ticks are left out, and H(f) is greyed and hatched, titled "not a measurement", with no figures under it. Eyes, the
+  histogram, opening, SNR and the M17 block are still drawn: they do not depend on the decisions.
 - **Symbol histogram** (matched view): the distribution of the symbol values in kHz, four clusters, with the nominal levels dashed.
 - **H(f)**: the FM path's frequency response against ideal M17 RRC, 10 Hz to 3.6 kHz on a log axis (the estimate's last points at the 4 kHz edge are not drawn), −20 to +6 dB, 0 dB
   dashed. Points where the coherence is under 0.5 are drawn faintly. Under it the gain at 1 kHz and the response at
@@ -73,7 +80,8 @@ that states its content ("Matched eye, RRC alpha 0.5: open 0.98, levels ±2402 a
 
 ## In the results list and Compare
 
-- The list's **Eye** column (desktop) reads "±2402 / ±803 · 0.98" (matched outer, inner, opening), "pre 2412" for a
+- The list's **Eye** column (desktop) reads "±2402 / ±803 · 0.98" (matched outer, inner, opening; "· closed eye,
+  unreliable" is added when the decisions are not trusted), "pre 2412" for a
   preamble key-up (its tooltip gives the raw peak, RMS and matched figures) and "—" with no result.
 - The **Decode** cell shows "M17 MM9PDY → @ALL · LSF ok" (green when the LSF CRC is ok, "LSF CRC fail" otherwise) when
   the M17 decode found sync and the FSK decoder found none; otherwise the FSK text is unchanged. The phone keeps it.
@@ -82,11 +90,11 @@ that states its content ("Matched eye, RRC alpha 0.5: open 0.98, levels ±2402 a
   and no difference. A voice pair has the same rows as before.
 
 Browser checks: `tests/e2e/test_eye_panel.py` and `tests/test_web_eye.py`; screenshots with
-`scripts/demo_shot.py eye-take3`, `eye-preamble` and `eye-real`.
+`scripts/demo_shot.py eye-take3`, `eye-preamble`, `eye-real` and `eye-closed` (the closed-eye state).
 
 ## Known gaps
 
-- Compare shows the eye figures, not the eyes side by side.
+- Compare shows the eye figures, not the eyes side by side, and does not mark a closed eye.
 - The card does not say why a key-up has no eye: a key-up the analyser turned away (not 4800 Bd, or a two-level
   signal) has no `fsk4` result and the reason is only in the run's `fsk4.json`.
 - No transmit-shaping class name beyond the raw-wider-than-matched note, and no occupied bandwidth.

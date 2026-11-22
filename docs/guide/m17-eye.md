@@ -33,6 +33,10 @@ Tap a row. Under the lanes and the decode panel is the **Eye** card.
 - **Callsigns and BER.** "M17 · MM9PDY → @ALL · LSF CRC ok" is the link setup frame decoded. The frame count against
   the expected shows whether it got everything. The bit error estimate is counted from the bits the decoder
   corrected, so frames it could not decode are left out: a poor link reads low, so look at the frame count too.
+- **A closed eye is flagged.** When the eyes are shut (the card says "Unreliable" and the reason) the symbols the
+  analyser decided are too often wrong. The fitted outer and inner levels and the ratio are struck through and H(f) is
+  greyed and hatched: none of them is a measurement then. Open the eye first (a flatter audio path, more signal,
+  a lower clip share) before you read them.
 - **Droop (H(f)).** The response plot shows how the radio's FM path treats frequencies, in dB against 1 kHz. Flat
   from about 300 Hz to 2.4 kHz is a clean path; a fall at the ends is the path rolling off. Faint parts of the line
   are where the measurement is not trustworthy. H(f) is measured against ideal M17 filtering, so a transmitter that

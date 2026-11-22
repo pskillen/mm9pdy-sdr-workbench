@@ -57,9 +57,9 @@ name, then an `input_<name>` column for each typed field bound to a key-up. A ma
 spreadsheet does not run it as a formula (`results.json` keeps the real text; a destination such as `@ALL` is
 written `'@ALL`; numbers are never quoted, so `-0.1` stays numeric).
 
-When any key-up has an `fsk4` result, thirteen more columns follow, before any tag columns: `fsk4_mode,
+When any key-up has an `fsk4` result, fourteen more columns follow, before any tag columns: `fsk4_mode,
 fsk4_outer_hz,fsk4_inner_hz,fsk4_ratio,fsk4_eye_open,fsk4_eye_snr_db,fsk4_m17_src,fsk4_m17_dst,fsk4_ber_est,fsk4_ber_frames,
-fsk4_preamble_raw_peak_hz,fsk4_preamble_raw_rms_hz,fsk4_preamble_matched_hz`. A run with no 4FSK key-up keeps the
+fsk4_preamble_raw_peak_hz,fsk4_preamble_raw_rms_hz,fsk4_preamble_matched_hz,fsk4_decisions_reliable`. A run with no 4FSK key-up keeps the
 header above exactly. Key-ups without an `fsk4` result leave these cells empty.
 
 | Column | Meaning |
@@ -79,6 +79,7 @@ header above exactly. Key-ups without an `fsk4` result leave these cells empty.
 | `fsk4_eye_open`, `fsk4_eye_snr_db` | How open the matched eye is (1 is fully open, 0 or below closed) and its SNR |
 | `fsk4_m17_src`, `fsk4_m17_dst` | Callsigns from the M17 link setup frame, when the decoder found one |
 | `fsk4_ber_est`, `fsk4_ber_frames` | The M17 decoder's own pre-error-correction bit error estimate and the number of frames it covers. It is a **lower bound**: the decoder drops frames it cannot decode (15 or more corrected bits, a failed link setup CRC, no sync) and those leave no trace, so a poor link under-reads, and 0.0 over a few frames is not a perfect link. Compare the frame count with `m17_frames_expected` in `results.json` |
+| `fsk4_decisions_reliable` | `true` when the symbol decisions can be trusted, `false` on a closed eye (the matched eye SNR is under 6 dB). When `false`, `fsk4_outer_hz`, `fsk4_inner_hz` and `fsk4_ratio` are **not measurements** (they are fitted to symbols that were decided wrongly) and `results.json` has no `h_*` values. Empty for a preamble key-up |
 | `fsk4_preamble_raw_peak_hz`, `fsk4_preamble_raw_rms_hz`, `fsk4_preamble_matched_hz` | Preamble mode only. Read the outer level from the RMS or matched figure, not the raw peak (see [fsk4](../features/analysis/fsk4.md#reading-the-preamble-t5)) |
 
 ## power_snr.csv

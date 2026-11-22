@@ -27,13 +27,19 @@ decided). A table-based BER belongs in a project's own analyser once project ana
 3. **Three views.** The **raw** discriminator, a **matched** unit-energy root-raised-cosine filter (alpha 0.5, the M17
    pulse) and an alpha 0.2 filter. Each gets four levels (1-D k-means), the symbol phase that fits them best (followed through the key-up by a straight line through the best phase of each half second, measured on the matched view, so a clock tens of ppm off 4800 Bd keeps the eye open; a note appears when the rate reads more than 0.1 Hz off), the outer
    and inner deviation, the ratio, the eye SNR and the worst eye opening.
-4. **Mode.** If under 10 % of the matched symbols sit near zero (`inner_share`), the key-up is the **preamble**
-   (alternating +3, -3); otherwise it is **4fsk**.
-5. **M17 decode.** `dsp/m17.py` on the untrimmed signal: link setup frame sync, callsigns, CRC, frame counts, and
+4. **Mode.** If at least 80 % of the key-up's power sits within 150 Hz of 2400 Hz (the tone test) it is the
+   **preamble** (alternating +3, -3), whatever the eye looks like: a closed eye spreads a tone's sampled values, so the
+   share of symbols near zero (`inner_share`) no longer reads small, and a real T5 key-up (`inner_share` 0.48) was
+   called 4fsk by that test alone. A key-up with under 10 % of its matched symbols near zero that is not a tone is a
+   two-level signal and is skipped. Otherwise it is **4fsk**.
+5. **Can the decisions be trusted?** (4fsk mode) The fitted outer and inner levels, the ratio and H(f) are
+   decision-directed. The matched eye SNR decides: under 6 dB the result carries `decisions_reliable: false` and a
+   plain reason (see [Reliability](#reliability-on-a-closed-eye)).
+6. **M17 decode.** `dsp/m17.py` on the untrimmed signal: link setup frame sync, callsigns, CRC, frame counts, and
    `ber_est`.
-6. **H(f)** (4fsk mode, 0.4 s or more). The matched view decides the symbols, the ideal M17 baseband is rebuilt from
+7. **H(f)** (4fsk mode, 0.4 s or more; no figures when the decisions are unreliable). The matched view decides the symbols, the ideal M17 baseband is rebuilt from
    them, and the transfer function is estimated at 48 kHz (4096-point segments), normalised at 1 kHz.
-7. **Density.** One 96 by 80 histogram per view of every trace of 2 symbols (symbol instant at x = 0), from -R to +R
+8. **Density.** One 96 by 80 histogram per view of every trace of 2 symbols (symbol instant at x = 0), from -R to +R
    hertz, with R at least 3600 and 1.5 times the raw view's outer level, rounded up to 100. Counted in blocks, so the
    traces are never all in memory at once. The page applies its own log scale.
 
@@ -45,6 +51,47 @@ pulse overshoots between symbols. A transmitter that shapes for a plain discrimi
 than the matched one (the M17 capture `m17-155000` does). The alpha 0.2 view and the three openings are kept side by
 side (`eye_open_raw`, `eye_open`, `eye_open_rrc02`) ; `fsk4` does not classify transmit shaping.
 
+## Reliability on a closed eye
+
+H(f), the fitted outer and inner levels and the ratio all start from the symbols the matched view **decided**. On a
+closed eye those decisions are wrong too often and the figures describe the wrong symbols. On the first real bench
+project (the D890 M17 take 3, five closed-eye bursts) 47 % of the symbols were wrong against the transmitted table; the
+analyser read outer 1450 Hz for a true 2400, and H(f) -3 dB at 300 Hz where the true path was -15 dB.
+
+The gate is the **matched eye SNR**: `eye_snr_db` under **6 dB** (`MIN_DECISION_SNR_DB`) sets `decisions_reliable` false
+and `decisions_reason` to a plain sentence, which is also a note. Then:
+
+- H(f) gives no `h_*` values; the `response` series stays but carries `"unreliable": true` so a page can draw it greyed.
+- `outer_hz`, `inner_hz`, `ratio` and the table's fitted levels are still reported (they say how the eye looks) but are
+  **not measurements**. The card strikes them through; `keyups.csv` has `fsk4_decisions_reliable`.
+- `ber_est` and the M17 decode do not depend on the decisions and are untouched.
+
+Why 6 dB and not the eye opening (about 0.3): the opening is a 1st-to-99th-percentile worst case. The lossy synthetic
+burst opens only 0.25 yet decides its symbols correctly and gives a true H(f) (-2.9 dB at 35 Hz against the channel's
+-2.4); the real clipped `m17-154528` opens 0.31 with an eye SNR of 7.2 dB and decodes 77 frames. The eye SNR separates
+the cases that mislead:
+
+| Case | Eye opening | Eye SNR | M17 frames | H(f) against the known channel |
+| --- | --- | --- | --- | --- |
+| Ideal synthetic burst | 0.98 | 40 dB | 50 | exact |
+| Lossy synthetic (3 kHz low-pass, 30 Hz high-pass) | 0.25 | 9.0 dB | 49 | 35 Hz within 0.5 dB |
+| Real `m17-154528` | 0.31 | 7.2 dB | 77 | not known |
+| Low-passed at 2.2 kHz | 0.14 | 7.6 dB | 48 | exact |
+| High-passed at 60 Hz | 0.03 | 6.0 dB | 25 | 100 Hz within 1 dB |
+| High-passed at 100 Hz | 0.03 | 5.0 dB | 0 | 100 Hz reads -6.2 dB, true -9.6 |
+| High-passed at 150 Hz | 0.03 | 4.7 dB | 0 | 100 Hz reads -8.5 dB, true -12.8 |
+| High-passed at 600 Hz | 0.02 | 3.4 dB | 0 | 300 Hz reads +0.5 dB, true -5.8 |
+| Real D890 take 3, five bursts | 0.02 | 2.6 to 3.1 dB | 0 | 300 Hz reads -3 dB, true -15 |
+
+Above 6 dB, H(f) held within about 1 dB of the channel in every case swept; at 5 dB and below the low end reads several
+dB too flat. 6 dB is also about one symbol in thirty wrong if the error were Gaussian, and a closed eye is far worse.
+
+**Clipping does not explain the closed eye.** The take-3 run clipped about 5 % of the samples in each key-up (9 % in the
+T5 key-up). A hard-clipped FM carrier keeps its zero crossings: an ideal burst with 38 to 77 % of its samples clipped still
+reads outer 2402 Hz, eye SNR 40 dB, and decodes all 50 frames. The closed eye is the radio's audio path (a high-pass
+removes the low end that holds the symbols' DC and slow content), which a synthetic burst through a 100 to 600 Hz
+high-pass reproduces. Clipping only matters through the key-up's clip warning.
+
 ## Reading the preamble (T5)
 
 The M17 preamble is +3, -3 alternating symbols: after the RRC filter it is a near-pure 2400 Hz tone. At the correct
@@ -53,7 +100,7 @@ Hz as RMS or through the matched filter**. Judge the outer level from the RMS or
 peak: a 3.4 kHz raw peak on the preamble is correct, not 40 % over.
 
 On the synthetic preamble at +-2400 Hz the analyser reads raw peak 3490 Hz, raw RMS 2408 Hz and matched 2412 Hz. The
-`levels` analyser on the same key-up reads `peak_dev_hz` 3479. A key-up in preamble mode must be a tone (at least 80 % of its power within 150 Hz of 2400 Hz); a two-level 4800 Bd signal is skipped as "two-level or unknown 4800 Bd signal". A steady 2400 Hz audio tone passes the gate with a strong 4800 Hz line (the squared tone's second harmonic) and reads as a preamble, by design. Under `protocol: auto` a preamble gets no protocol (it has no frame to decode), so set the project's `protocol` (for example `m17`) to get `outer_vs_nominal_pct`. In preamble mode there are no eyes, ratio or H(f), and `outer_hz` repeats the matched level.
+`levels` analyser on the same key-up reads `peak_dev_hz` 3479. A key-up is a preamble when it is a tone (at least 80 % of its power within 150 Hz of 2400 Hz); the tone test is enough on its own. A two-level 4800 Bd signal that is not a tone is skipped as "two-level or unknown 4800 Bd signal". On the real take-3 key-up 6 (1.38 s, peak 2398 to 2402 Hz) the preamble reads RMS 1268 and matched 1477 Hz against a transmitted 2400: that radio's audio path sags a 2.4 kHz tone to 0.62. A steady 2400 Hz audio tone passes the gate with a strong 4800 Hz line (the squared tone's second harmonic) and reads as a preamble, by design. Under `protocol: auto` a preamble gets no protocol (it has no frame to decode), so set the project's `protocol` (for example `m17`) to get `outer_vs_nominal_pct`. In preamble mode there are no eyes, ratio or H(f), and `outer_hz` repeats the matched level.
 
 ## Values
 
@@ -61,7 +108,7 @@ See the sidecar for the list. Summary: always `mode`, `symbol_rate_hz`, `symbol_
 `inner_share`, `symbols`, `analysed_s`, `outer_hz`; in 4fsk mode `inner_hz`, `ratio`, `eye_snr_db`, `eye_open`,
 `eye_open_raw`, `eye_open_rrc02`; in preamble mode `preamble_raw_peak_hz`, `preamble_raw_rms_hz`,
 `preamble_matched_hz`; `protocol` with `nominal_outer_hz`, `nominal_inner_hz` and the signed percentage differences;
-`m17_*` for the decode with `ber_est`, `ber_bits` and `ber_frames`; `h_*` for H(f). Series: `histogram`, `response`, `coherence`
+`decisions_reliable` and `decisions_reason` (4fsk mode); `m17_*` for the decode with `ber_est`, `ber_bits` and `ber_frames`; `h_*` for H(f) (left out when the decisions are unreliable). Series: `histogram`, `response`, `coherence`
 (x-y). `table`: one row per view. `density`: `raw`, `rrc0.5`, `rrc0.2`. Values are scalars or short strings.
 
 **The protocol** is the project's `analysers.fsk4.options.protocol` (`auto`, `m17`, `dmr`, `nxdn96`; see the
@@ -72,6 +119,15 @@ none otherwise, and with none the nominal comparison is left out and a note says
 
 **H(f)** is measured against ideal M17 RRC: a transmitter that shapes its symbols differently shows that shaping here
 as response.
+
+**Reading low by about 2 % on the outer level.** An analyser that reads an ideal lab burst through the 48 kHz
+`keyup.audio` can come out 2 % low (2351 Hz for 2400) while `fsk4` reads 2402. The demodulation is not at fault. The cause is
+removing the **median** of the key-up: the median of a 4-level signal is anywhere between its two inner levels, 369 Hz
+from zero on the lab burst, and a gain fitted after that reads 2350 (the mean of the symbols, 155 Hz off, reads 2384).
+With nothing removed the same track reads 2401. The channel low-pass (flat to 15 kHz), the one-sample discriminator
+(+0.4 % at 2.4 kHz) and the uint8 noise floor (the reading is the same at 20 to 90 dB) are not the cause. `fsk4` removes the
+median in its front end but centres on the mean of its four fitted levels afterwards, so it is not affected. See the
+[analyser contract](../../reference/analyser-contract.md).
 
 ## Storage
 
@@ -87,6 +143,8 @@ a second check). All through the worker's own path.
 
 | Capture | Measured |
 | --- | --- |
+| Real D890 take 3, key-ups 1 to 5 (closed-eye bursts, 5 % clipped) | eye SNR 2.6 to 3.1 dB, open 0.02, `decisions_reliable` false, no M17 frames, no `h_*` values |
+| Real D890 take 3, key-up 6 (T5, 1.38 s) | preamble, RMS 1268, matched 1477 Hz (called `4fsk` before the tone test was made sufficient) |
 | Synthetic ideal lab burst (`m17_lab_capture`, 240 kS/s) | matched 2402 / 803 Hz, ratio 0.334, eye open 0.98 (raw 0.34, alpha 0.2 0.84), eye SNR 40 dB, MM9PDY to @ALL, CRC ok, 50 frames, `ber_est` 0 of 13,424 bits, H(f) flat within 0.1 dB to 3 kHz |
 | Synthetic ideal preamble | raw peak 3490, raw RMS 2408, matched 2412 Hz |
 | Synthetic lossy burst (3 kHz low-pass, 30 Hz high-pass) | matched 2274 / 741 Hz, eye open 0.25, 49 frames, `ber_est` 0.0098, H(f) -2.9 dB at 35 Hz, -0.4 dB at 2400 Hz, -2.9 dB at 3 kHz |
@@ -95,7 +153,7 @@ a second check). All through the worker's own path.
 | Generic `fsk4_burst` at `outer_hz` 1944 | matched 1944 / 648 Hz, ratio 0.333 |
 
 `m17-154528` is a regression fixture, not a reference radio: about 20 % of the whole capture's samples are clipped. The
-real fixtures are `tests/fixtures/iq/m17-154528.*` and `m17-155000.*`, cut by `make_fixtures.py`. Each trim keeps more
+real fixtures are `tests/fixtures/iq/m17-154528.*` and `m17-155000.*`, cut by `make_fixtures.py`, and two gzipped slices of the D890 take-3 run (`d890-take3-t5`, `d890-take3-burst`, together about 0.56 MB), cut by `make_take3_fixtures.py`. Each trim keeps more
 than 20 % quiet windows (the detector's floor is the 20th percentile of window power). The synthetic transmitter
 (`workbench.sdk.synthetic.fsk4_burst` and `m17_lab_capture`) takes a lab burst table as an argument;
 `tests/fixtures/m17/lab-burst.npz` holds the D890 lab tables as a test input only.
@@ -123,6 +181,9 @@ The Inspector draws the eyes, levels, M17 decode and H(f): see [the eye card](..
 - 4800 Bd only; NXDN48 (2400 Bd) is not measured.
 - DMR bursts are not split in time, so a DMR eye is smeared by the gaps between bursts.
 - No classification of transmit shaping, and no occupied bandwidth.
+- The gate is one number (eye SNR 6 dB), chosen from synthetic channels and two real captures; a path that closes the eye
+  in a way not tried (heavy noise, multipath) is not covered. Compare and the results list show the figures with a
+  "closed eye" mark but do not hide them.
 - No BER against a known transmitted vector (a project analyser, once project analysers run).
 - An M17 transmission in clipped, noisy or drifting conditions may decode partly or not at all; `ber_est` then
   under-reads (it is a lower bound, see above).

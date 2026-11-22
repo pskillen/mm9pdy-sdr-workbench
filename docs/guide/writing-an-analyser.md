@@ -41,6 +41,10 @@ Mean absolute deviation of the demodulated signal from its median, over the key-
 verdict against the option `max_hz` (default 3000).
 ```
 
+The median in this example is fine for a steady tone or a 2-level signal. For 4-level FSK (M17, DMR) it can sit
+hundreds of hertz from the true centre, so a level fitted after removing it reads about 2 % low: remove the mean of the
+fitted levels instead.
+
 Switch it on and set its options in `project.json`; an analyser with no entry runs with no options:
 
 ```json

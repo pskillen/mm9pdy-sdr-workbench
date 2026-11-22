@@ -54,6 +54,12 @@ and the percentage off nominal, the M17 frame counts, and H(f), the FM path's re
 shaping, as `h_db_35hz`, `h_db_300hz`, `h_db_2400hz` and `h_db_3000hz` (negative means droop). H(f) shows a
 transmitter's own pulse shaping as response too, so read it as a comparison between runs, not an absolute fault.
 
+**Check `decisions_reliable` first.** H(f), the fitted outer and inner levels and the ratio are worked out from the
+symbols the analyser decided. When the eye is too closed (matched eye SNR under 6 dB) many of those decisions are
+wrong: `decisions_reliable` is `false`, `decisions_reason` says why in words, there are no `h_*` values, and the levels
+and ratio must not be quoted as measurements (a real closed-eye burst read outer 1450 Hz for a true 2400 and H(f) -3 dB
+at 300 Hz for a true -15 dB). `keyups.csv` has the flag as `fsk4_decisions_reliable`.
+
 ## Other files
 
 The capture itself is `<run>/iq.u8` (unsigned 8-bit I/Q pairs; `run.json` gives the sample rate and frequency). Each

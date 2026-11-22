@@ -43,7 +43,7 @@ All of it lives in `workbench.sdk` (`Keyup`, `Capture`, `Context`); the docstrin
 | `keyup.core` | `(start, stop)` indices into `keyup.iq` of the detected span (context excluded) |
 | `keyup.iq_u8` | The same span as a read-only `np.memmap` of the raw interleaved uint8 I, Q (centre 127.5, channel not shifted) |
 | `keyup.iq_chunks(seconds)` | A generator of complex64 chunks of the span (at most 4 M samples each), channel at DC, phase continuous |
-| `keyup.audio` | float32 instantaneous frequency in hertz at 48 kHz: the span through a 15 kHz low-pass and `resample_poly`, then the phase step between samples. This is the demodulation the built-ins use. Needs `"audio"` in `NEEDS`. The channel's own offset is not removed (see `keyup.values["levels"]["offset_hz"]`) |
+| `keyup.audio` | float32 instantaneous frequency in hertz at 48 kHz: the span through a 15 kHz low-pass and `resample_poly`, then the phase step between samples. This is the demodulation the built-ins use. Needs `"audio"` in `NEEDS`. The channel's own offset is not removed (see `keyup.values["levels"]["offset_hz"]`). Do not remove the **median** from a 4-level FSK key-up: the median of four levels sits anywhere between the two inner levels (369 Hz off on the lab burst), and a gain fitted after that reads about 2 % low. Remove the mean of the fitted levels, or fit the offset with the gain |
 | `keyup.audio_core` | `(start, stop)` indices into `keyup.audio` of the detected span |
 | `ctx.sample_rate`, `ctx.audio_rate` | The capture's rate; 48000 |
 | `ctx.channel_hz`, `ctx.bandwidth_hz`, `ctx.offset_hz` | The run's frequency; the channel width (the project's `bandwidth_hz`, 12 500 by default; it will follow a `bandwidth` tag when timelines exist); the dongle's tuning offset |
