@@ -44,14 +44,16 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   clipping and a summary of sample gaps. Each run saves I/Q and capture metadata together.
 - Follow the live FFT, waterfall, SNR and **ON AIR** band while recording. Stamp numbered or free-text markers
   and see completed key-ups as they arrive. The phone has a dedicated **Live** tab.
+- Stop a run and get a key-up results list: time, length, level, SNR, offset, peak and RMS deviation, with a
+  `silent` flag on a carrier that carries no audio (a dead microphone or a faulty modulator) and a warning
+  when samples clipped. **Analyse now** gives a provisional list while still recording.
 - Try the recorder without hardware with `sdr-workbench serve --demo`. The demo source writes synthetic I/Q
   at the selected sample rate.
 
 ## Planned features
 
 - Channel set-up with presets (frequency, bandwidth, gain, PPM, markers).
-- Per-transmission results: timing, level, SNR, offset, peak and RMS deviation, stacked RF and audio spectrograms,
-  playable audio.
+- Per-transmission detail: stacked RF and audio spectrograms and playable audio.
 - Configurable data-burst decoding (2-FSK frame profiles).
 - Side-by-side comparison of two transmissions.
 - A capture library: label, notes, search, re-analyse, export, delete.

@@ -41,6 +41,16 @@ when you are outside a text field. To stamp your own label, enter it in **Marker
 **Add marker**. Check **Key-ups this run** after a transmission ends for its capture time, duration and
 the last marker set before it started. The live timing is provisional.
 
+## Read the results of a run
+
+Stopping a run starts an analysis. When it finishes a toast says "Results updated (rev N)". Choose **Show** to
+list the run's key-ups: time, length, level, SNR, offset, peak and RMS deviation. A **silent** badge marks a
+carrier whose audio deviation is under 10 Hz RMS (a transmitter sending no voice), and **clipped** warns that the
+receiver saturated: lower the gain. **Analyse now** during a recording gives a provisional list from the samples so
+far, and **Re-analyse** repeats the analysis of a stopped run. The list only changes when you press **Show** on a
+newer revision. On the desktop the list takes over the left column; **New run** brings the controls back. On a
+phone the list is on the **Results** tab.
+
 ## Pair a phone
 
 1. Start the workbench with `sdr-workbench serve --lan <address>`, using the computer's private LAN address.

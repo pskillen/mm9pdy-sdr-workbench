@@ -53,9 +53,37 @@ threshold test.
 Two real UV-5R Mini and GD77 captures are committed under `tests/fixtures/iq/` (trimmed from longer recordings by
 `make_fixtures.py`) with regression tests that pin the measured values. See [levels.md](levels.md#fixtures).
 
+## The server and the page
+
+The analysis lane (`server/analysis_lane.py`) runs one worker at a time, with at most one queued job per run. It
+starts a full pass when a run stops, and **Analyse now** (or `POST /api/runs/current/analyse` with `{"now": true}`)
+runs a provisional pass over the bytes written so far. The lane spawns the worker with `--no-point`, then records
+the new revision in `run.json` itself and prunes old ones, so the server is the only `run.json` writer. A worker
+crash becomes a `job` error and leaves the previous revision current.
+
+The socket carries `job` progress (and a `jobs` state part) and `results {run, rev, keyups, provisional, changed}`
+messages, never result bodies. The page fetches a revision once through `web/results-cache.js` (cached by
+project, run and revision; frozen objects) and shows a "Results updated (rev N): Show" toast. Nothing on screen
+changes until **Show**. A run recorded in this browser session never loads results by itself; a run opened later
+shows its current revision on load.
+
+| Route | Returns |
+| --- | --- |
+| `POST /api/runs/{project}/{id}/analyse` | 202; body `{now?, threshold_db?}`. `now` is for a run still recording |
+| `GET /api/runs/{project}/{id}/revs/{rev}/summary` | `summary.json` |
+| `GET .../revs/{rev}/keyups/{n}` | `{n, results: {levels: result}}` |
+| `GET .../revs/{rev}/capture` | the detector's result and series |
+
+`current` replaces `{project}/{id}` for the active or latest run. Revision responses are immutable
+(`Cache-Control: private, max-age=31536000, immutable`).
+
+After **Show** on a stopped run the desktop Bench switches to a review layout: the results list takes the left
+column, the live column steps aside, and the band offers **Re-analyse** and **New run**.
+
 ## Known gaps
 
-- Nothing starts the worker yet: the server does not run it after Stop, and the page has no results list.
 - Spectrograms, audio clips, FSK decoding and export are not part of this pass.
 - Analysers are the two built-ins; project analysers and tests come later.
 - The channel width for the offset centroid (12.5 kHz) and the silent threshold (10 Hz) are not yet project options.
+- The Inspector panel (per-key-up plots from the revision API) is empty; the list shows summary values only.
+- A mid-run revision is replaced, not appended to: each Show swaps the whole list.
