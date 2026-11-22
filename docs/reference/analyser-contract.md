@@ -109,7 +109,7 @@ numpy scalars and arrays and tuples are converted. A key outside this list is an
 | `verdict` | `{status, reason, refs?}`; build it with `verdict()` |
 | `notes` | Text, at most 500 characters each |
 | `images` | At most **8**, each `{file, caption}`. `file` is a plain name (letters, digits, `.`, `_`, `-`) ending `.png` or `.svg`, a regular file the analyser wrote in `ctx.out_dir` (not a link), at most **2 MB**. A PNG must start with the PNG signature; an SVG must be an SVG and is refused if it holds a `script` or `foreignObject` element (prefixed or not), `javascript:`, `on...=` attributes or entity references. That check is defence in depth: the page's content policy allows no inline script. At most 2000 files and 64 MB in all may be left in the output folders |
-| `density` | The same as a built-in's: at most 8 entries, each at most **256 by 256** cells, `dx` and `dy` above 0, equal-length rows of non-negative integers. Stored now; drawn by a later change |
+| `density` | The same as a built-in's: at most 8 entries, each at most **256 by 256** cells, `dx` and `dy` above 0, equal-length rows of non-negative integers. Drawn on the analyser's card as a density plot (axes in your own units) |
 | the whole result | At most **2 MB (2,097,152 bytes)** as JSON, images apart |
 
 Anything over a limit makes that key-up's result `error` with the reason in plain words; the other key-ups carry on.

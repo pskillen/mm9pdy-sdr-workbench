@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 
 import pytest
@@ -14,6 +15,7 @@ from scripts.demo_shot import (
     inspect_keyup,
     open_cards_keyup,
     open_shell,
+    record_and_show,
     start_server,
     watch_errors,
 )
@@ -35,7 +37,7 @@ def test_every_result_renders_a_card_and_an_error_card_sits_beside_ok_ones(brows
             errors = watch_errors(page)
             open_shell(page, server)
             card_error_scene(page, server)  # opens the frame's key-up with every lane drawn (the helper waits for 7)
-            for name in ("levels", "spectra", "audio", "fsk2"):
+            for name in ("levels", "fsk2", "spectra", "audio"):
                 expect(card(page, name)).to_have_attribute("data-status", "ok")
                 expect(card(page, name).locator(".badge-builtin")).to_have_text("built-in")
             expect(card(page, "card_demo")).to_have_attribute("data-status", "ok")
@@ -68,6 +70,17 @@ def test_card_values_plots_images_table_and_notes(browser, tmp_path):
             )
             expect(demo.locator('.acard-plot[data-series="level"]')).to_have_count(0)
             expect(demo.locator(".acard-table tbody tr")).to_have_count(3)
+            # The plug-in's own density is drawn: many distinct colours on its canvas.
+            colours = page.evaluate(
+                """() => {
+                  const c = document.querySelector('.inspector [data-density="spread"] canvas');
+                  const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+                  const seen = new Set();
+                  for (let i = 0; i < d.length; i += 4) seen.add(d[i] << 16 | d[i + 1] << 8 | d[i + 2]);
+                  return seen.size;
+                }"""
+            )
+            assert colours > 20, colours
             expect(demo.locator(".acard-notes .badge-inferred")).to_have_text("inferred")
             expect(demo.locator(".acard-verdict")).to_have_attribute(
                 "title", "gain falls 14 dB by 3 kHz; at most 10 dB wanted"
@@ -200,13 +213,69 @@ def test_the_project_view_shows_each_analysers_last_self_test(browser, tmp_path)
             done = subprocess.run(
                 [*server.cli, "selftest", str(folder)], capture_output=True, text=True, timeout=120, check=False
             )
+            assert done.returncode == 0, done.stdout + done.stderr
             page.reload()
-            (
-                expect(
-                    page.locator(".project-view li.card", has_text="fsk_frame_timing").locator('[data-selftest="pass"]')
-                ).to_contain_text("self-test passed", timeout=10_000),
-                done.stdout + done.stderr,
-            )
+            expect(
+                page.locator(".project-view li.card", has_text="fsk_frame_timing").locator('[data-selftest="pass"]')
+            ).to_contain_text("self-test passed", timeout=10_000)
             assert not errors
+        finally:
+            page.close()
+
+
+LONG_LOG = "\n".join(["boom: it broke"] + [f"log line {i}" for i in range(1, 61)])
+
+
+def _inject_failure(page):
+    def patch(route):
+        body = route.fetch().json()
+        body["results"]["noisy"] = {
+            "name": "noisy",
+            "version": "1.0.0",
+            "source": "plugin",
+            "scope": "keyup",
+            "status": "error",
+            "values": {},
+            "units": {},
+            "series": [],
+            "notes": [],
+            "error": LONG_LOG,
+        }
+        route.fulfill(json=body)
+
+    page.route(re.compile(r"/keyups/\d+$"), patch)
+
+
+def test_an_error_card_keeps_only_the_last_40_lines_of_the_log(browser, tmp_path):
+    with start_server(projects=_scene_projects("cards", tmp_path)) as server:
+        page = browser.new_page(viewport=DESKTOP)
+        try:
+            _inject_failure(page)
+            open_shell(page, server)
+            results, lanes = open_cards_keyup(page, server)
+            inspect_keyup(page, results, frame_row(results), lanes)
+            tail = card(page, "noisy").locator(".acard-tail")
+            expect(card(page, "noisy").locator("summary")).to_have_text("Last 40 lines of its log")
+            lines = tail.inner_text().split("\n")
+            assert len(lines) == 40 and lines[-1] == "log line 60" and lines[0] == "log line 21", lines[:2]
+        finally:
+            page.close()
+
+
+def test_the_error_tail_is_collapsed_on_a_phone(browser, tmp_path):
+    with start_server(projects=_scene_projects("cards", tmp_path)) as server:
+        page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        try:
+            _inject_failure(page)
+            open_shell(page, server)
+            server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
+            results = record_and_show(page, server, 12)
+            frame_row(results).click()
+            error = card(page, "noisy").locator(".acard-error")
+            expect(error).to_be_visible(timeout=15_000)
+            expect(error.locator("details")).not_to_have_attribute("open", "")
+            expect(error.locator(".acard-tail")).not_to_be_visible()
+            error.locator("summary").click()
+            expect(error.locator(".acard-tail")).to_be_visible()
         finally:
             page.close()

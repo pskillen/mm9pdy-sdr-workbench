@@ -91,10 +91,9 @@ export function EyePanel({ result, run, rev, onRerun }) {
 
   const card = (extra, children) => html`<${AnalyserCard} result=${result} builtin className="eye-panel" label="Eye diagram" run=${run} rev=${rev} onRerun=${onRerun} extra=${extra}>${children}<//>`;
   if (!usable) {
-    const said = result.status === "timeout" ? "ran out of time" : "did not finish";
     const notes = result.notes ?? [];
     return card(null, html`
-      <p class="live-muted" role="alert">${failed ? `The eye analysis ${said} for this key-up.` : "This key-up has no eye figures."}</p>
+      <p class="live-muted" role="alert">This key-up has no eye figures.</p>
       ${notes.length > 0 && html`<ul class="eye-notes">${notes.map((note) => html`<${Note} key=${note} text=${note} />`)}</ul>`}`);
   }
   const figures = !preamble && result.table ? figureRows(result) : null;

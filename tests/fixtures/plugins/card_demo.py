@@ -34,6 +34,12 @@ _SVG = (
 )
 
 
+def _density() -> list[list[int]]:
+    """A 20 by 24 histogram in the analyser's own units (x from 100, y from 0.2): not hertz, not symbols."""
+    ys, xs = np.mgrid[0:20, 0:24]
+    return np.round(80 * np.exp(-(((xs - 12) / 5.0) ** 2 + ((ys - 9) / 3.0) ** 2))).astype(int).tolist()
+
+
 def analyse(keyup, ctx):
     (ctx.out_dir / "gradient.png").write_bytes(_png(96, 48))
     (ctx.out_dir / "trend.svg").write_text(_SVG, encoding="utf-8")
@@ -57,6 +63,7 @@ def analyse(keyup, ctx):
         ],
         "table": {"columns": ["band", "level dB"], "rows": [["low", -12.5], ["mid", -3.1], ["high", -18.0]]},
         "verdict": verdict("warn", "gain falls 14 dB by 3 kHz; at most 10 dB wanted", refs=["peak_level"]),
+        "density": [{"name": "spread", "x0": 100.0, "dx": 5.0, "y0": 0.2, "dy": 0.05, "counts": _density()}],
         "notes": ["Measured on the channel at DC.", "inferred"],
         "images": [
             {"file": "gradient.png", "caption": "A test gradient"},

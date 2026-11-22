@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { drawDensity } from "../plots/density.js";
 import { drawXY } from "../plots/xy.js";
 import { revisionPath } from "../results-cache.js";
+import { analysisJob } from "../state.js";
 
 const html = htm.bind(h);
 const TAIL_LINES = 40;
@@ -34,7 +35,7 @@ export async function rerunAnalyser(run, name) {
   }
 }
 
-export function number(value) {
+function number(value) {
   if (typeof value !== "number") return String(value);
   if (Number.isInteger(value)) return value.toLocaleString("en-GB").replace("-", "−");
   const rounded = Math.abs(value) >= 100 ? Math.round(value * 10) / 10 : Math.round(value * 1000) / 1000;
@@ -74,8 +75,14 @@ function XYPlot({ series }) {
   const data = plotted(series);
   useEffect(() => {
     if (!canvas.current || !data) return undefined;
+    const finite = data.y.filter((v) => typeof v === "number" && Number.isFinite(v));
+    const lo = finite.length ? Math.min(...finite) : 0;
+    const hi = finite.length ? Math.max(...finite) : 1;
+    const pad = (hi - lo) * 0.05 || Math.abs(hi) * 0.05 || 1;
     const mount = drawXY(canvas.current, { x: data.x, y: data.y }, {
       kind: "line",
+      yMin: lo - pad,
+      yMax: hi + pad,
       xLabel: data.xUnit ?? "",
       yLabel: series.unit ?? "",
       label: `${series.name}: ${series.unit || "value"} against ${data.xUnit || "x"}`,
@@ -93,7 +100,7 @@ function DensityPlot({ entry }) {
   const canvas = useRef(null);
   useEffect(() => {
     if (!canvas.current) return undefined;
-    const mount = drawDensity(canvas.current, entry, { label: `${entry.name} density plot` });
+    const mount = drawDensity(canvas.current, entry, { label: `${entry.name} density plot`, plain: true });
     return () => mount.destroy();
   }, [entry]);
   return html`<figure class="acard-plot acard-density" data-density=${entry.name}>
@@ -134,13 +141,30 @@ function Notes({ notes }) {
 }
 
 // `error` is the reason, then (when the analyser's process wrote any) the end of its log. Message: the first line.
-export function splitError(error) {
+export function splitError(error, plain = null) {
   const lines = String(error ?? "").split("\n");
+  const raw = /^(Traceback|\s*File ")/.test(lines[0]);
+  if (raw && plain) return { message: plain, tail: lines.filter((line) => line !== "").slice(-TAIL_LINES) };
   const message = lines[0] || "It failed";
   return { message, tail: lines.slice(1).filter((line, i, all) => line !== "" || i < all.length - 1).slice(-TAIL_LINES) };
 }
 
-export function RerunButton({ name, onRerun, state, setState }) {
+export function RerunButton({ name, run, onRerun, state, setState }) {
+  // Progress only: when the analysis job for this run ends (done or failed) the button is free again.
+  useEffect(() => {
+    if (state !== "queued") return undefined;
+    let first = true;
+    let seen = false;
+    const give = setTimeout(() => setState(null), 120_000);
+    const stop = analysisJob.subscribe((job) => {
+      if (first) { first = false; return; }
+      const mine = job && job.run === run;
+      if (mine) seen = true;
+      if (mine && job.status === "error") setState({ error: job.error || "The re-run failed. Try again." });
+      else if ((mine && job.status === "done") || (!mine && seen)) setState(null);
+    });
+    return () => { clearTimeout(give); stop(); };
+  }, [state]);
   if (!onRerun) return null;
   const busy = state === "queued";
   return html`<button type="button" class="acard-rerun" disabled=${busy} onClick=${async () => {
@@ -166,7 +190,10 @@ export function AnalyserCard({ result, builtin = false, run, rev, lanes = [], co
   const plots = series.filter((item) => plotted(item));
   const images = result.images ?? [];
   const notes = result.notes ?? [];
-  const { message, tail } = failed ? splitError(result.error) : { message: "", tail: [] };
+  const looksRaw = /^(Traceback|\s*File ")/.test(String(result.error ?? ""));
+  const { message, tail } = failed ? splitError(result.error, looksRaw ? notes[0] : null) : { message: "", tail: [] };
+  // On a failed card the notes still show, minus the one used as the message and a plug-in's echo of its own reason.
+  const failNotes = failed ? notes.filter((note, i) => !(looksRaw && i === 0) && !note.endsWith(message)) : [];
   const rerunning = rerun === "queued";
   const head = html`<h4 class="acard-name">${result.name}</h4>
       <span class=${"badge " + (builtin ? "badge-builtin" : "badge-custom")} title=${builtin ? "Built into the workbench" : "This project's own analyser"}>${builtin ? "built-in" : "custom"}</span>
@@ -183,9 +210,10 @@ export function AnalyserCard({ result, builtin = false, run, rev, lanes = [], co
         <summary>Last ${tail.length} line${tail.length === 1 ? "" : "s"} of its log</summary>
         <pre class="acard-tail" tabindex="0">${tail.join("\n")}</pre>
       </details>`}
+      ${failNotes.length > 0 && html`<ul class="decode-notes">${failNotes.map((note, i) => html`<li key=${i}>${note}</li>`)}</ul>`}
     </div>`}
     ${(failed || stale) && onRerun && html`<div class="acard-actions">
-      <${RerunButton} name=${result.name} onRerun=${onRerun} state=${rerun} setState=${setRerun} />
+      <${RerunButton} name=${result.name} run=${run} onRerun=${onRerun} state=${rerun} setState=${setRerun} />
       ${rerunning && html`<span class="acard-progress" role="status">Queued. A "Results updated" notice appears when it is done; this card changes when you press Show.</span>`}
       ${rerun?.error && html`<span class="acard-progress" role="alert">${rerun.error}</span>`}
     </div>`}

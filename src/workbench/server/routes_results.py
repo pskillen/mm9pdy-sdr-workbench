@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from starlette.responses import FileResponse, JSONResponse
 
 from workbench.analysis import plugins, revs
+from workbench.server.auth import STRICT_CSP
 from workbench.store.export import DOWNLOADS
 from workbench.store.paths import PathError, inside
 from workbench.store.runs import RunRef
@@ -158,7 +159,7 @@ _PLUGIN = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _PART = re.compile(r"k\d{2,}|capture")
 # An image is only ever the source of an <img>. Opened on its own, an SVG may run nothing and load nothing. The auth
 # middleware keeps this policy in place of the page's own (server/auth.py).
-_IMAGE_POLICY = {"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"}
+_IMAGE_POLICY = {"Content-Security-Policy": STRICT_CSP}
 _IMAGE_TYPES = {".png": "image/png", ".svg": "image/svg+xml"}
 
 

@@ -19,6 +19,8 @@ SECURITY_HEADERS = {
         "img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'"
     ),
 }
+# The one policy a route may set for itself: a file that may load or run nothing (a plug-in's SVG).
+STRICT_CSP = "default-src 'none'; style-src 'unsafe-inline'"
 _SECURITY_NAMES = {name.lower().encode() for name in SECURITY_HEADERS}
 _NOT_PAIRED = "Not paired: open the pairing link from `sdr-workbench pair`"
 _WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
@@ -45,8 +47,8 @@ class AuthMiddleware:
                 own = [v for k, v in message.get("headers", []) if k.lower() == b"content-security-policy"]
                 headers = [(k, v) for k, v in message.get("headers", []) if k.lower() not in _SECURITY_NAMES]
                 security = SECURITY_HEADERS
-                if own and own[0].startswith(b"default-src 'none'"):  # a stricter policy a route set for its file
-                    security = {**SECURITY_HEADERS, "Content-Security-Policy": own[0].decode()}
+                if own and own[0] == STRICT_CSP.encode():  # only this exact policy; any other is replaced by the app's
+                    security = {**SECURITY_HEADERS, "Content-Security-Policy": STRICT_CSP}
                 digest = scope.get("state", {}).get("import_map_hash")
                 if message["type"] == "http.response.start" and message["status"] == 200 and digest:
                     policy = SECURITY_HEADERS["Content-Security-Policy"]

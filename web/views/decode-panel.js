@@ -1,5 +1,6 @@
 import htm from "htm";
 import { h } from "preact";
+import { AnalyserCard } from "./analyser-card.js";
 
 const html = htm.bind(h);
 
@@ -21,7 +22,7 @@ function shown(value) {
 }
 
 // The fsk2 analyser's result for one key-up (`{values, notes, status}`) as props. Reads no live signal.
-export function DecodePanel({ result }) {
+export function DecodePanel({ result, run, rev, onRerun }) {
   if (!result) {
     return html`<section class="decode-panel" aria-label="Decode"><h3>Decode</h3><p class="live-muted">No decode for this key-up.</p></section>`;
   }
@@ -29,13 +30,9 @@ export function DecodePanel({ result }) {
   const inferred = v.profile_status === "inferred";
   const fields = Object.entries(v.fields ?? {});
   const notes = (result.notes ?? []).filter((note) => note !== "inferred");
-  return html`<section class="decode-panel" aria-label="Decode">
-    <h3>
-      <span>fsk2</span>
-      ${v.profile && html`<span class="decode-profile">${v.profile}</span>`}
-      ${inferred && html`<span class="badge badge-inferred" title="Decoded with a profile nobody has verified against a real capture yet">inferred</span>`}
-    </h3>
-    ${result.status && result.status !== "ok" && html`<p class="live-muted" role="alert">This analyser reported: ${result.status}.</p>`}
+  const extra = html`${v.profile && html`<span class="decode-profile">${v.profile}</span>`}
+      ${inferred && html`<span class="badge badge-inferred" title="Decoded with a profile nobody has verified against a real capture yet">inferred</span>`}`;
+  return html`<${AnalyserCard} result=${result} builtin className="decode-card" label="Decode" run=${run} rev=${rev} onRerun=${onRerun} extra=${extra}>
     ${!v.sync_found && html`<p class="decode-reason">No sync${v.reason ? `: ${v.reason}` : ""}</p>`}
     ${v.sync_found && html`<p class=${"decode-verdict " + (v.crc_ok ? "decode-ok" : "decode-bad")}>
       ${v.crc_ok ? `CRC ok${v.crc ? ` (${v.crc})` : ""}` : "Sync word found, CRC failed"}
@@ -57,5 +54,5 @@ export function DecodePanel({ result }) {
     ${v.payload_hex && html`<div class="decode-block"><h4>Payload</h4><pre>${wrapHex(v.payload_hex)}</pre></div>`}
     ${v.text_stripped && html`<div class="decode-block"><h4>Text</h4><pre>${v.text_stripped}</pre></div>`}
     ${notes.length > 0 && html`<ul class="decode-notes">${notes.map((note) => html`<li key=${note}>${note}</li>`)}</ul>`}
-  </section>`;
+  <//>`;
 }

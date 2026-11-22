@@ -15,7 +15,7 @@ const MARGIN_S = 0.2;
 const CLIP_WARNING = 0.01;
 // The server keeps the two newest revisions; an older one on screen can lose its files.
 export const REPLACED = "These results were replaced by a newer analysis. Press Show on the \"Results updated\" notice to see them.";
-const BUILTIN_CARDS = ["levels", "spectra", "audio", "fsk2"];
+const BUILTIN_CARDS = ["levels", "spectra", "audio"]; // fsk2 is the Decode card
 const SKIPS_INPUT = new Set(["INPUT", "TEXTAREA", "SELECT", "BUTTON", "SUMMARY", "A"]);
 
 function number(value, digits = 1) {
@@ -226,7 +226,7 @@ export function Inspector({ revision, n, run, onBack, onStep }) {
         <div class="lane lane-axis"><div class="lane-label"><span>s from start</span></div><canvas ref=${canvases.axis} aria-label="Time axis"></canvas></div>
         <div class="playhead-layer" aria-hidden="true"><div class="playhead" ref=${playhead} hidden></div></div>
       </div>
-      <${DecodePanel} result=${results.fsk2} />
+      <${DecodePanel} result=${results.fsk2} run=${run} rev=${rev} onRerun=${rerun} />
       ${results.fsk4 && html`<${EyePanel} result=${results.fsk4} run=${run} rev=${rev} onRerun=${rerun} />`}
       <section class="analysers" aria-label="Analysers">
         ${BUILTIN_CARDS.filter((name) => results[name]).map((name) => html`<${AnalyserCard} key=${name} result=${results[name]} builtin compact run=${run} rev=${rev} onRerun=${rerun} />`)}

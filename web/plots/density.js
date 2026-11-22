@@ -26,6 +26,10 @@ export function densityToRgba(counts, palette) {
   return { width, height, pixels };
 }
 
+function number(value) {
+  return String(Number(value.toPrecision(3))).replace("-", "−");
+}
+
 function kilo(hz) {
   const k = hz / 1000;
   const text = Math.abs(k) < 0.05 ? "0" : Math.abs(k) >= 10 || Number.isInteger(k) ? k.toFixed(0) : k.toFixed(1);
@@ -33,7 +37,8 @@ function kilo(hz) {
 }
 
 // `levels`: the view's four fitted levels (Hz); `nominal`: `[outer, inner]` (Hz) or null; `label`: the aria text.
-export function drawDensity(canvas, density, { levels = [], nominal = null, label = "" } = {}) {
+// `plain`: an analyser's own density in whatever units it chose: no symbol-instant line, no Hz scaling, numbers as given.
+export function drawDensity(canvas, density, { levels = [], nominal = null, label = "", plain = false } = {}) {
   if (label) canvas.setAttribute("aria-label", label);
   const { x0, dx, y0, dy, counts } = density;
   const rows = counts.length;
@@ -78,7 +83,7 @@ export function drawDensity(canvas, density, { levels = [], nominal = null, labe
 
     // The symbol instant at x = 0, a faint solid line.
     ctx.save();
-    ctx.globalAlpha = 0.35;
+    ctx.globalAlpha = plain ? 0 : 0.35;
     const zero = Math.round(px(0)) + 0.5;
     ctx.beginPath();
     ctx.moveTo(zero, top);
@@ -101,8 +106,11 @@ export function drawDensity(canvas, density, { levels = [], nominal = null, labe
       ctx.stroke();
     });
     ctx.restore();
-    marks.forEach((y) => ctx.fillText(kilo(y), left - 4, py(y)));
-    if (!marks.length) [yTop, 0, y0].forEach((y) => ctx.fillText(kilo(y), left - 4, Math.min(Math.max(py(y), top + 5), top + h - 5)));
+    const yText = plain ? number : kilo;
+    marks.forEach((y) => ctx.fillText(yText(y), left - 4, py(y)));
+    if (!marks.length) {
+      (plain ? [yTop, y0] : [yTop, 0, y0]).forEach((y) => ctx.fillText(yText(y), left - 4, Math.min(Math.max(py(y), top + 5), top + h - 5)));
+    }
 
     // The view's own four fitted levels: short solid ticks at the right edge.
     ctx.save();
@@ -120,14 +128,14 @@ export function drawDensity(canvas, density, { levels = [], nominal = null, labe
     // The x axis in symbols: one before the symbol instant, the instant, one after.
     ctx.textBaseline = "top";
     ctx.textAlign = "left";
-    ctx.fillText("−1 sym", left, top + h + 4);
-    if (w >= 120) {
+    ctx.fillText(plain ? number(x0) : "−1 sym", left, top + h + 4);
+    if (w >= 120 && !plain) {
       ctx.textAlign = "center";
       ctx.fillText("0", px(0), top + h + 4);
     }
     ctx.textAlign = "right";
-    ctx.fillText("+1 sym", left + w, top + h + 4);
+    ctx.fillText(plain ? number(x1) : "+1 sym", left + w, top + h + 4);
     ctx.textAlign = "right";
-    ctx.fillText("kHz", left - 4, 1);
+    if (!plain) ctx.fillText("kHz", left - 4, 1);
   });
 }

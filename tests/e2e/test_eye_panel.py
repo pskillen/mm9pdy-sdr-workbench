@@ -273,7 +273,18 @@ def test_the_eye_switch_moves_with_the_arrow_keys(browser, take3_server):
         page.close()
 
 
-@pytest.mark.parametrize("fsk4", [{"status": "error", "values": {}, "notes": ["boom"]}, {"status": "ok"}])
+@pytest.mark.parametrize(
+    "fsk4",
+    [
+        {
+            "status": "error",
+            "values": {},
+            "notes": ["The eye analysis failed: no usable symbols"],
+            "error": 'File "fsk4.py", line 9, in run\nValueError: bad',
+        },
+        {"status": "ok"},
+    ],
+)
 def test_a_failed_or_empty_fsk4_result_shows_a_short_card_and_the_page_survives(browser, take3_server, fsk4):
     page = browser.new_page(viewport=DESKTOP)
 
@@ -291,6 +302,15 @@ def test_a_failed_or_empty_fsk4_result_shows_a_short_card_and_the_page_survives(
         expect(card(page)).not_to_contain_text("No M17 sync")
         expect(card(page)).not_to_contain_text("No protocol")
         assert page.locator(".inspector .eye-panel canvas").count() == 0
+        if fsk4["status"] == "error":
+            # The error block holds the plain reason (not the traceback line) and the log lines under it.
+            block = card(page).locator(".acard-error")
+            expect(block).to_be_visible()
+            expect(block.locator("p")).to_have_text("The eye analysis failed: no usable symbols")
+            expect(block.locator(".acard-tail")).to_contain_text("ValueError: bad")
+            expect(card(page).get_by_role("button", name="Re-run")).to_be_visible()
+        else:
+            expect(card(page)).to_contain_text("This key-up has no eye figures.")
         assert not errors, errors
     finally:
         page.close()

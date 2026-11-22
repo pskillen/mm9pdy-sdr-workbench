@@ -12,15 +12,15 @@ reads no live signal, and a new revision elsewhere never changes it until **Show
   badge; a missing value is a dash.
 - **Plots:** each series with an `x` list (an x-y series) is a small plot with axis labels and units. A series with
   `t0` and `dt` that the analyser does not name in `LANES` is drawn the same way against seconds. A `density` entry
-  is drawn like an eye (the eye palette, row 0 at `y0`).
+  is drawn like an eye (the eye palette, row 0 at `y0`), with plain numeric axis labels in your own units.
 - **Images** the analyser wrote, inline with their captions. Click one to enlarge it, again to shrink it. Images are
   only ever an `<img>`, never inlined, so an SVG cannot run anything.
 - A **table**, its **notes** (the note `inferred` becomes the *inferred* badge) and, if the analyser has lanes, a line
   saying which series are drawn there.
 
-The built-in analysers `levels`, `spectra`, `audio` and `fsk2` are a **single line** each (name, badge, version,
-status): open one to see its values. Their numbers are already in the tiles, the lanes and the Decode panel. The
-`fsk4` eye card is the same card with the [eye content](../results-review/eye-panel.md) as its body. Below them come
+The built-in analysers `levels`, `spectra` and `audio` are a **single line** each (name, badge, version, status): open
+one to see its values. Their numbers are already in the tiles and the lanes. `fsk2` is the **Decode** card and `fsk4` the
+[Eye card](../results-review/eye-panel.md): the same card, with the decode or the eye content as its body. Below them come
 the project's own analysers, alphabetically.
 
 Capture-scope analysers (one result for the whole run) show on a **Run** card above the key-up list.
