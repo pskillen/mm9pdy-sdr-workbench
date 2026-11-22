@@ -546,11 +546,57 @@ dialog form { margin: 0; }
 .badge-silent { border-color: var(--danger); color: var(--danger); background: var(--error-panel); }
 .badge-clip { border-color: var(--band-on-air); color: var(--band-on-air); }
 .badge-provisional { color: var(--accent); border-color: var(--accent); }
+.badge-inferred { color: var(--muted); border-style: dashed; }
+.results-list td.decode { white-space: normal; min-width: 11em; }
+.results-list td.decode-ok { color: var(--connected); font-weight: 650; }
+.results-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.export-menu { position: relative; flex: none; }
+.export-menu summary {
+  list-style: none;
+  cursor: pointer;
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--chip);
+  color: var(--ink);
+  font: 600 12px var(--font);
+}
+.export-menu summary::-webkit-details-marker { display: none; }
+.export-menu ul {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 5;
+  margin: 4px 0 0;
+  padding: 4px;
+  min-width: 190px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: 0 8px 24px #0003;
+}
+.export-menu li { margin: 0; padding: 0; line-height: 1.2; }
+.export-menu a {
+  display: block;
+  padding: 7px 10px;
+  white-space: nowrap;
+  border-radius: 6px;
+  color: var(--ink);
+  text-decoration: none;
+  font: 12px var(--mono);
+}
+.export-menu a:hover, .export-menu a:focus-visible { background: var(--chip); }
 
 @media (max-width: 700px) {
   .toast { bottom: calc(70px + env(safe-area-inset-bottom)); left: 12px; right: 12px; max-width: none; }
   .toast button { min-height: 44px; }
   .results-list .minor { display: none; }
+  .export-menu summary { min-height: 44px; }
+  .export-menu a { padding: 12px 10px; }
 }
 
 .bench-column[hidden] { display: none; }

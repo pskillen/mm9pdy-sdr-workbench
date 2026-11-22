@@ -56,7 +56,7 @@ export function Results() {
   return html`<section class="panel results-panel" aria-label="Results">
     <h2>Results</h2>
     <div class="results-body">
-      ${ready && html`<${ResultsList} summary=${loaded.summary} />`}
+      ${ready && html`<${ResultsList} summary=${loaded.summary} run=${wanted.run} />`}
       ${failed && html`<p class="live-muted" role="alert">Could not load these results. Try Re-analyse.</p>`}
       ${!ready && !failed && html`<p class="live-muted">${idle}</p>`}
     </div>

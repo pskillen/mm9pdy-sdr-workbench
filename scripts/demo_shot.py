@@ -203,22 +203,44 @@ def live_shot_is_valid(page: Page, *, on_air: bool) -> bool:
     return not on_air or all(signal_rows(page)[:4])
 
 
-def analysed_scene(page: Page, server: DemoServer) -> None:
-    """Record the fixture capture for about 14 s, stop, wait for the toast and show the analysed results."""
+def record_and_show(page: Page, server: DemoServer, seconds: float):
+    """Record for `seconds`, stop, wait for the toast and press Show. Returns the Results region."""
     phone = page.viewport_size["width"] <= 700
     band = page.get_by_role("region", name="Recording status")
     server.start_run()
     expect(band.get_by_role("button", name="Stop", exact=True)).to_be_enabled(timeout=10_000)
-    page.wait_for_timeout(13_000)
+    page.wait_for_timeout(int(seconds * 1000))
     server.stop_run()
     toast = page.get_by_role("status").filter(has_text="Results updated")
     expect(toast).to_be_visible(timeout=30_000)
     toast.get_by_role("button", name="Show").click()
     if phone:
         page.get_by_role("navigation", name="Views").get_by_role("link", name="Results", exact=True).click()
-    results = page.get_by_role("region", name="Results", exact=True)
+    return page.get_by_role("region", name="Results", exact=True)
+
+
+def analysed_scene(page: Page, server: DemoServer) -> None:
+    """Record the fixture capture for about 13 s, stop, wait for the toast and show the analysed results."""
+    results = record_and_show(page, server, 13)
     expect(results.locator("tbody tr")).to_have_count(2)
     expect(results.locator(".badge-silent")).to_have_count(1)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def decoded_scene(page: Page, server: DemoServer) -> None:
+    """Record the default demo source (a voice burst, then a 1200 bit/s 44-byte frame) for 12 s and show the decode."""
+    results = record_and_show(page, server, 12)
+    rows = results.locator("tbody tr")
+    expect(rows.first).to_be_visible()
+    decoded = results.locator("td.decode-ok").first
+    expect(decoded).to_contain_text("FSK 1200 · CRC ok · seq 3")
+    expect(decoded.locator(".badge-inferred")).to_have_text("inferred")
+    expect(results.locator(".export-menu summary")).to_have_text("Export")
+    results.locator(".export-menu summary").click()
+    expect(results.locator(".export-menu a")).to_have_count(4)
+    expect(results.locator(".export-menu a").first).to_be_visible()
+    results.locator(".export-menu summary").click()  # close it again: the picture is about the decode column
+    expect(results.locator(".export-menu a").first).to_be_hidden()
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
@@ -245,6 +267,7 @@ LIVE_SCENES = {
     "live-on-air": lambda page, server: live_scene(page, server, on_air=True),
 }
 FIXTURE_SCENES = {"analysed": analysed_scene}
+DEMO_SCENES = {"decoded": decoded_scene}  # run on the built-in demo source, not the fixture capture
 _FIXTURE_IQ = _ROOT / "tests" / "fixtures" / "iq" / "uv5r-131941.u8"
 _LAYOUTS = (
     ("desktop-light.png", 1440, 900, "light"),
@@ -255,7 +278,7 @@ _LAYOUTS = (
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("scene", choices=[*SCENES, *LIVE_SCENES, *FIXTURE_SCENES])
+    parser.add_argument("scene", choices=[*SCENES, *LIVE_SCENES, *FIXTURE_SCENES, *DEMO_SCENES])
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
 
@@ -295,8 +318,8 @@ def main() -> None:
                                 break
                         else:
                             raise RuntimeError(f"{name}: the burst ended before the screenshot, three times")
-                    elif args.scene in FIXTURE_SCENES:
-                        FIXTURE_SCENES[args.scene](page, server)
+                    elif args.scene in FIXTURE_SCENES or args.scene in DEMO_SCENES:
+                        {**FIXTURE_SCENES, **DEMO_SCENES}[args.scene](page, server)
                         page.screenshot(path=args.out / name)
                     else:
                         SCENES[args.scene](page)

@@ -61,7 +61,9 @@ def _load(directory: Path, name: str):
 def _keyup_files(directory: Path) -> dict[str, dict]:
     """Every revision file that holds a `keyups` map, by file name."""
     found = {}
-    for path in sorted(directory.glob("*.json")):
+    # Built-ins in their usual order, then any other analyser's file by name.
+    order = {f"{name}.json": index for index, name in enumerate(("levels", "spectra", "audio", "fsk2"))}
+    for path in sorted(directory.glob("*.json"), key=lambda p: (order.get(p.name, len(order)), p.name)):
         body = _load(directory, path.name)
         if isinstance(body, dict) and isinstance(body.get("keyups"), dict) and path.name != "summary.json":
             found[path.name] = body["keyups"]

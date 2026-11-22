@@ -1,7 +1,7 @@
 import pytest
 from playwright.sync_api import expect
 
-from scripts.demo_shot import open_shell, start_server, watch_errors
+from scripts.demo_shot import decoded_scene, open_shell, start_server, watch_errors
 from tests.conftest import FIXTURES
 
 pytestmark = pytest.mark.e2e
@@ -78,6 +78,22 @@ def test_stopped_run_lists_keyups_and_flags_the_dead_carrier(browser, fixture_se
         band.get_by_role("button", name="New run").click()
         expect(page.get_by_role("region", name="Live", exact=True)).to_be_visible()
         expect(page.get_by_role("region", name="Run", exact=True).get_by_role("button", name="Start")).to_be_enabled()
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_the_demo_frame_shows_its_decode_and_the_export_menu(browser, server):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    try:
+        errors = watch_errors(page)
+        open_shell(page, server)
+        decoded_scene(page, server)
+        results = page.get_by_role("region", name="Results", exact=True)
+        assert results.locator("td.decode", has_text="no sync").count() >= 1
+        results.locator(".export-menu summary").click()
+        link = results.locator(".export-menu a", has_text="keyups.csv")
+        assert link.get_attribute("href").endswith("/export/keyups.csv")
         assert not errors, errors
     finally:
         page.close()

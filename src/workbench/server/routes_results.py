@@ -5,9 +5,10 @@ from typing import Annotated
 from fastapi import APIRouter, Request
 from fastapi import Path as PathParam
 from pydantic import BaseModel, Field
-from starlette.responses import JSONResponse
+from starlette.responses import FileResponse, JSONResponse
 
 from workbench.analysis import revs
+from workbench.store.export import DOWNLOADS
 from workbench.store.paths import PathError, inside
 from workbench.store.runs import RunRef
 
@@ -119,3 +120,39 @@ def keyup(
     if not results:
         return _error("That revision is not available", 404)
     return JSONResponse({"n": n, "results": results}, headers=_headers(project))
+
+
+@router.get("/api/runs/current/revs/{rev}/clips/{n}.wav")
+@router.get("/api/runs/{project}/{run}/revs/{rev}/clips/{n}.wav")
+def clip(
+    request: Request, rev: Rev, n: Annotated[int, PathParam(ge=1)], project: str = "current", run: str | None = None
+):
+    ref = _resolve(request, project, run)
+    if isinstance(ref, JSONResponse):
+        return ref
+    try:
+        path = inside(revs.rev_dir(ref.dir, rev), Path("clips") / f"k{n:02d}.wav")
+    except PathError:
+        return _error("That clip is not available", 404)
+    if not path.is_file():
+        return _error("That clip is not available", 404)
+    return FileResponse(path, media_type="audio/wav", headers=_headers(project))
+
+
+@router.get("/api/runs/current/export/{name}")
+@router.get("/api/runs/{project}/{run}/export/{name}")
+def download(request: Request, name: str, project: str = "current", run: str | None = None):
+    """The export files, the capture and run.json as downloads. Only these names are served."""
+    ref = _resolve(request, project, run)
+    if isinstance(ref, JSONResponse):
+        return ref
+    if name not in DOWNLOADS:
+        return _error("That file is not available", 404)
+    try:
+        path = inside(ref.dir, Path(name) if name in ("iq.u8", "run.json") else Path("export") / name)
+    except PathError:
+        return _error("That file is not available", 404)
+    if not path.is_file():
+        return _error("That file is not available yet. Analyse the run first.", 404)
+    types = {".json": "application/json", ".csv": "text/csv; charset=utf-8", ".u8": "application/octet-stream"}
+    return FileResponse(path, media_type=types[path.suffix], filename=f"{ref.id}-{name}", headers=_NO_STORE)
