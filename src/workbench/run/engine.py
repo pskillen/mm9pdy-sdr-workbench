@@ -36,10 +36,11 @@ _UP_NEXT = 3
 class RunError(ValueError):
     """A request the engine cannot do. The message is in plain words; `status` is the HTTP code."""
 
-    def __init__(self, message: str, status: int = 409, fields: dict | None = None):
+    def __init__(self, message: str, status: int = 409, fields: dict | None = None, *, stale: bool = False):
         super().__init__(message)
         self.status = status
         self.fields = fields or {}
+        self.stale = stale  # the press was for a step that is no longer the active one
 
 
 @dataclass
@@ -318,7 +319,7 @@ class RunEngine:
             self._drain()
             run = self._run
             if run is None or run.phase != "running" or run.cur is None or run.cur["uid"] != uid:
-                raise RunError(_NO_STEP)
+                raise RunError(_NO_STEP, stale=True)
             inst = run.cur
             step = run.step(inst["step_id"])
             self._device = str(body.get("device") or "")[:40] if verb == "input" else ""
@@ -603,6 +604,7 @@ class RunEngine:
             ],
             "tags": run.tags.current,
             "recording": {"window_state": run.window, "stop_at": run.stop_at},
+            "now": self.now(),  # the server's wall clock, so a browser can count timers against it
         }
 
     def view(self) -> dict | None:

@@ -530,6 +530,23 @@ def test_a_latest_keyup_input_takes_a_key_up_picked_on_the_page_instead(tmp_path
     engine, recorder, _, _, store = make_engine(tmp_path, steps)
     ref = engine.start(None, "t")
     recorder.keyups = [{"t0": 1.0, "t1": 2.0}, {"t0": 4.0, "t1": 6.0}]
+    for bad in ("nonsense", -1, True, float("nan")):  # present but unusable: refused, as `pick` does
+        with pytest.raises(RunError) as refused:
+            press(engine, "input", {"values": {"rx": "Good"}, "keyup_t": bad})
+        assert refused.value.status == 400 and "keyup_t" in refused.value.fields
     press(engine, "input", {"values": {"rx": "Good"}, "keyup_t": 1.5})  # the earlier key-up, picked
-    press(engine, "input", {"values": {"rx": "Bad"}, "keyup_t": "nonsense"})  # unusable: the latest one
+    press(engine, "input", {"values": {"rx": "Bad"}})  # absent: the latest one
     assert [i["t"] for i in store.read(ref)["inputs"]] == [1.5, 5.0]
+
+
+def test_a_press_for_a_step_that_moved_on_is_stale_and_other_refusals_are_not(tmp_path):
+    steps = [{"id": "t1", "block": "timer", "seconds": 30, "text": "Wait"}]
+    engine, _, _, _, _ = make_engine(tmp_path, steps)
+    engine.start(None, "t")
+    with pytest.raises(RunError) as late:
+        engine.command("gone#1", "next", {})
+    assert late.value.stale
+    with pytest.raises(RunError) as early:
+        engine.command("t1#1", "next", {})  # the timer has not been started
+    assert early.value.status == 409 and not early.value.stale
+    assert isinstance(engine.view()["now"], float)
