@@ -3,8 +3,9 @@ import { h, render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { libraryNotice, selectedKeyup, shownResults } from "./state.js";
 import { Compare } from "./views/compare.js";
+import { ProjectView } from "./views/project.js";
 import { Runs } from "./views/runs.js";
-import { Bench, Panel, Shell } from "./views/shell.js";
+import { Bench, Shell } from "./views/shell.js";
 import { connect, phoneWidth } from "./ws.js";
 
 const html = htm.bind(h);
@@ -26,7 +27,7 @@ const views = new Map([
   ["bench", Bench],
   ["live", Bench],
   ["results", Bench],
-  ["project", () => html`<${Panel} title="Project" />`],
+  ["project", ProjectView],
   ["runs", Runs],
   ["compare", Compare],
 ]);

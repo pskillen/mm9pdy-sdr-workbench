@@ -4,6 +4,7 @@
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -512,6 +513,33 @@ def project_chip_scene(page: Page, server: DemoServer) -> None:
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
+def project_view_scene(page: Page, server: DemoServer) -> None:
+    """The UV-5R example project is current and its Timelines section is open: the pins line, the section list (an
+    accordion on a phone) and the timeline as a step list with its groups."""
+    server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
+    page.goto(f"{server.base_url}/#/project?section=timelines")
+    page.reload()
+    expect(page.get_by_role("region", name="Project pins")).to_contain_text("uv5rmini-mod 0.9.2-rc.1")
+    expect(page.get_by_text("Bench 2: Radio A, then Radio B")).to_be_visible(timeout=10_000)
+    expect(page.get_by_text("Msg Test closed: key up on voice").first).to_be_visible()
+    if page.viewport_size["width"] <= 700:  # the accordion: bring the open section up under the band
+        page.get_by_role("link", name="Timelines").scroll_into_view_if_needed()
+        page.evaluate("window.scrollBy(0, 150)")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def project_mismatch_scene(page: Page, server: DemoServer) -> None:
+    """A copy of the UV-5R project that asks for workbench >=9,<10 (registered in its place): the pins line turns
+    amber with the read-only banner, over the Overview."""
+    server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
+    page.goto(f"{server.base_url}/#/project?section=overview")
+    page.reload()
+    pins = page.get_by_role("region", name="Project pins")
+    expect(pins).to_contain_text("Read-only")
+    expect(page.get_by_text("the project opens read-only")).to_be_visible(timeout=10_000)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 _RUN_WITH_GAPS = {
     "id": "demo-with-gaps",
     "state": "stopped",
@@ -542,7 +570,11 @@ FIXTURE_SCENES = {
     "runs-open": runs_open_scene,
     "compare": compare_scene,
 }
-PROJECT_SCENES = {"project-chip": project_chip_scene}  # on the demo source with the example projects registered
+PROJECT_SCENES = {
+    "project-chip": project_chip_scene,
+    "project-view": project_view_scene,
+    "project-mismatch": project_mismatch_scene,
+}  # on the demo source with the example projects registered
 DEMO_SCENES = {
     "decoded": decoded_scene,
     "inspector-fsk": inspector_fsk_scene,
@@ -551,6 +583,19 @@ _FIXTURE_IQ = _ROOT / "tests" / "fixtures" / "iq" / "uv5r-131941.u8"
 _EXAMPLE_PROJECTS = tuple(
     _ROOT / "tests" / "fixtures" / "projects" / name for name in ("uv5r-mini-messaging", "dm32-m17-rx", "broken")
 )
+
+
+def _scene_projects(scene: str, scratch: Path) -> tuple[Path, ...]:
+    if scene == "project-mismatch":  # the UV-5R project, made for a workbench that does not exist yet
+        folder = scratch / "uv5r-mini-messaging"
+        shutil.copytree(_EXAMPLE_PROJECTS[0], folder, ignore=shutil.ignore_patterns("__pycache__"))
+        manifest = json.loads((folder / "project.json").read_text(encoding="utf-8"))
+        manifest["workbench"] = ">=9,<10"
+        (folder / "project.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        return (folder,)
+    return _EXAMPLE_PROJECTS if scene in PROJECT_SCENES else ()
+
+
 _LAYOUTS = (
     ("desktop-light.png", 1440, 900, "light"),
     ("desktop-dark.png", 1440, 900, "dark"),
@@ -567,10 +612,11 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     busy = args.scene == "dongle-busy"
     with (
+        TemporaryDirectory(prefix="sdr-workbench-projects-") as scratch,
         start_server(
             demo_fail="busy" if busy else None,
             demo_iq=_FIXTURE_IQ if args.scene in FIXTURE_SCENES else None,
-            projects=_EXAMPLE_PROJECTS if args.scene in PROJECT_SCENES else (),
+            projects=_scene_projects(args.scene, Path(scratch)),
         ) as server,
         sync_playwright() as playwright,
     ):
