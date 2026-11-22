@@ -71,7 +71,7 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   `power_snr.csv`, so an agent can read results without a browser. See
   [reading results without a browser](docs/guide/agents-reading-results.md).
 - Work in projects: a folder with a versioned `project.json` (frequencies, dongle settings, tags, markers, decode
-  profiles, and timelines, tests and actions that are stored and checked but not run yet; its own analysers do run).
+  profiles, and timelines, tests and actions that are stored and checked; timelines run and its own analysers do too).
   `sdr-workbench validate <folder>` lists every problem with a fix, `sdr-workbench projects add <folder>` registers
   it, and the header's project chip picks the current project. Runs start under it with its frequency and dongle
   settings and keep a snapshot of it. See [writing a project](docs/guide/writing-a-project.md).
@@ -84,13 +84,16 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   and the built-ins' values. Its values, series, tables, images and verdict are checked, stored in the revision and
   marked stale when the file or `VERSION` changes; a crash in it never hides another result. `sdr-workbench selftest
   <folder>` runs every analyser's own test on synthetic IQ. See [writing an analyser](docs/guide/writing-an-analyser.md).
+- Run a project's timeline: pick it in the Run card's **Run** select and walk its steps (prompts, timers, typed
+  answers, tags, analyse) from any paired browser. Recording follows the timeline's window, each key-up carries the
+  tags in force when it started, and Skip, Redo and Abort (with a reason) work from any browser without
+  double-advancing. The built-in Demo project has a short timeline to try. See [timelines](docs/features/timelines/README.md).
 - Try the recorder without hardware with `sdr-workbench serve --demo`. The demo source writes synthetic I/Q
   at the selected sample rate.
 
 ## Planned features
 
-- Timelines you walk through step by step, project tests, analyser cards with images and plots on the page, and
-  allow-listed actions.
+- Checks and allow-listed actions in timelines, project tests, and analyser cards with images and plots on the page.
 
 ## Hardware
 

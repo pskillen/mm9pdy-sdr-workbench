@@ -40,6 +40,15 @@ If the workbench could not save the recording status, check the recording disk. 
 run's status before starting a new run.
 Use `sdr-workbench serve --demo` to try the controls with synthetic samples.
 
+## Run a timeline
+
+When the current project has timelines, the Run card has a **Run** select: **Free run** (the default) or a timeline.
+Choose one and press **Start**; the frequency comes from the timeline. The card then shows the current step, large,
+with its hint, one main button (**Next**, **Start** for a timer, a button per choice, or **Submit** for a form) and
+**Skip**, **Redo** and **Abort**. Abort asks why. Every paired browser sees the same step and can press its buttons;
+a press that arrives after another browser's is ignored. **Stop** in the state band ends a timeline run as an abort.
+See [timelines](../features/timelines/README.md).
+
 ## Watch and mark a live run
 
 On desktop, **Live** is to the right of **Run**. On a phone, use the **Live** tab for the full waterfall,

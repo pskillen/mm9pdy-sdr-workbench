@@ -18,7 +18,7 @@ created before starting the recorder. A start that saves no samples is discarded
 
 | Field | Meaning |
 | --- | --- |
-| `schema`, `id`, `project`, `kind` | Schema number (1), directory ID, project ID (`default` unless a registered project was current) and run kind (`free`). |
+| `schema`, `id`, `project`, `kind` | Schema number (1), directory ID, project ID (`default` unless a registered project was current) and run kind (`free`, or `timeline` for a run driven by a project's timeline). |
 | `state` | `recording`, `stopped`, `interrupted` or `error`. |
 | `started`, `stopped` | ISO 8601 UTC timestamps. `stopped` is null while the run is active. |
 | `label`, `notes` | Optional run label (at most 200 characters) and notes (4000), defaulting to empty strings. The Runs list edits them with `PATCH /api/runs/{project}/{id}`. |
@@ -38,11 +38,33 @@ created before starting the recorder. A start that saves no samples is discarded
 A gap entry is `{at_s, missing_samples}`, giving its capture-clock time in seconds and missing I/Q pairs.
 The run's final byte count comes from the file even when the last snapshot predates a crash.
 
+## Timeline keys in run.json
+
+A timeline run (`kind: "timeline"`, folder ID `YYYYMMDD-HHMMSS-<timeline id>`) adds these keys. The run engine writes
+them as the run goes; the analysis worker reads them to bind each final key-up. See
+[timelines](../features/timelines/README.md).
+
+| Key | Meaning |
+| --- | --- |
+| `timeline_id`, `timeline` | The timeline's id, and `{id, name, frequency, recording}` with `recording` as `{from, to, stop_after_s, max_s}`. |
+| `steps` | One entry per step instance: `{uid, step_id, attempt, block, status, t_start, t_end, wall_start, wall_end, reason?, expect?, timer_end?}`. `uid` is `<step_id>#<attempt>`; `status` is `pending`, `active`, `done`, `skipped`, `failed`, `overridden` (an attempt ended by a redo) or `aborted`. `t_start` / `t_end` are seconds on the capture clock, null before recording starts; `wall_*` are Unix seconds. A redo inserts attempt n+1 right after attempt n. |
+| `tags_timeline` | `[{t, wall, tags, source}]`: the full tag set in force from `t` (null: from the start of the capture), and what set it (a step uid or `marker:<key>`). |
+| `inputs` | `[{step_uid, bind, t, values, at, device}]`. `bind` is `keyup` (`t` is the midpoint of the key-up it belongs to, seconds) or `run` (`t` is null); `at` is ISO 8601 UTC. |
+| `superseded` | `[{attempt_uid, t_from, t_to}]`: capture-clock spans of attempts a redo ended. A key-up that started inside one is superseded. |
+| `restored` | Start times (`t0`) of superseded key-ups the owner put back. |
+| `verdict` | `{aborted: <reason>}` when the run was aborted. The tests phase adds `computed` and `override` beside it; the engine never overwrites them. |
+
+Key-ups in `analysis/rev-N/summary.json` gain `tags`, `step` (the uid active when the key-up started), `marker`,
+`superseded` (bool) and `input` (the typed values bound to it, `{}` when none). A free run's key-ups get empty tags,
+no step, `superseded: false` and no input.
+
+An armed recorder writes `rec.json` with `state: "armed"` (and no samples) until the window opens.
+
 ## rec.json
 
 | Field | Meaning |
 | --- | --- |
-| `state`, `source` | Child state (`recording`, `stopped` or `error`) and actual source (`librtlsdr`, `rtl_sdr` or `demo`). |
+| `state`, `source` | Child state (`armed`, `recording`, `stopped` or `error`) and actual source (`librtlsdr`, `rtl_sdr` or `demo`). |
 | `samples`, `expected_samples` | I/Q pairs received and expected by the monotonic capture clock. |
 | `first_buffer_unix`, `first_buffer_samples`, `elapsed_s` | Unix seconds when the first buffer arrived (null without samples), the I/Q pairs it held, and monotonic seconds since that arrival. Marker times add the first buffer's duration so they share the sample clock that key-ups use. |
 | `clip_frac_1s`, `clip_samples` | Fraction of bytes clipped in the latest counter window and cumulative count of clipped bytes. |

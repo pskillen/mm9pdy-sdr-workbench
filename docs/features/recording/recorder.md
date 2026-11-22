@@ -19,6 +19,14 @@ diagnostics to `rtl.log` through stderr. The default librtlsdr path skips the fi
 settles and selects the nearest supported tuner setting for manual gain. When the library cannot load, the child
 runs `rtl_sdr` with a fixed argument vector and reads its stdout in the same buffer format.
 
+A timeline run starts the child with `--armed`. Armed, it opens the device and starts reading at once, writes
+`rec.json` with `state: "armed"` on the first buffer, and then discards every buffer until it receives `SIGUSR1`
+(sent to the child only, never its process group, so an `rtl_sdr` grandchild is left alone). From the next buffer it
+writes samples, and the counters, the first-buffer timestamp and the capture clock start there. `SIGTERM` still stops it,
+armed or not. The controller waits for the armed state before `Start` returns: a dongle that is busy or missing makes
+the start fail with that message and leaves no run folder. The demo source keeps its place in the scene while armed,
+so the scene begins when the window opens. See [timelines](../timelines/README.md).
+
 The child writes I/Q bytes to `iq.u8` and atomically replaces `rec.json` on the first buffer, about once per
 second and on exit. The first buffer's Unix timestamp anchors marker times. The monotonic elapsed clock drives
 the expected sample count and the gap check. The expected count includes the first buffer's samples plus the

@@ -30,7 +30,8 @@ The same names (and `iq.u8`, the capture, and `run.json`) are served as download
 
 - `run`: the run's identity and settings, copied from `run.json`.
 - `rev`, `provisional`: the analysis revision, and whether it covers only the bytes written so far.
-- `keyups[]`: `n`, `t0`, `t1` and `length_s` in seconds on the capture clock; `tags` (empty until tags exist);
+- `keyups[]`: `n`, `t0`, `t1` and `length_s` in seconds on the capture clock; `tags` (the tags in force when it started; empty for a free run); `step` (the step uid active then, or null),
+  `superseded` (a redo set it aside) and `input` (typed values bound to it, `{}` when none);
   `marker`, the label of the nearest marker at or before the key-up's start, or null; `after_gap` and `near_gap`
   (see [analysis](../features/analysis/README.md)); and `values`, one entry per key-up analyser (`levels`,
   `spectra`, `audio`, `fsk2`, and `fsk4` for a key-up that looks like 4800 Bd 4FSK) holding that analyser's scalar
@@ -42,8 +43,9 @@ The same names (and `iq.u8`, the capture, and `run.json`) are served as download
 ## keyups.csv
 
 Header: `n,t0_s,length_s,marker,level_db,snr_db,offset_hz,peak_dev_hz,rms_dev_audio_hz,silent,clip_frac,fsk_crc_ok,fsk_text`.
-One row per key-up. Empty cells are unknown. If any key-up carries tags, a `tag_<name>` column follows for each tag
-name. A marker or decoded text that starts with `=`, `+`, `-` or `@` is written with a leading `'` so a
+One row per key-up. Empty cells are unknown. If any key-up carries a step or is superseded, `step,superseded`
+columns follow (after the fsk4 columns, if any). If any key-up carries tags, a `tag_<name>` column follows for each tag
+name, then an `input_<name>` column for each typed field bound to a key-up. A marker or decoded text that starts with `=`, `+`, `-` or `@` is written with a leading `'` so a
 spreadsheet does not run it as a formula (`results.json` keeps the real text; a destination such as `@ALL` is
 written `'@ALL`; numbers are never quoted, so `-0.1` stays numeric).
 

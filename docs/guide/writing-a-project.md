@@ -81,8 +81,53 @@ Register the folder and open the **Project** tab: that page is what the owner se
 - The **pins line** under the state band says whether the project was made for this workbench version (green) or
   not (amber: the project opens read-only, with the reason) and shows the firmware you pinned as shown only.
 
+## Writing a timeline
+
+A timeline file is a list of steps the owner walks through at the bench. The workbench shows one step at a time
+and waits for the owner: nothing moves on by itself, so write each step as one thing to do.
+
+```json
+{"name": "Bench 1", "frequency": "main",
+ "recording": {"from": "start", "to": "end", "max_s": 600},
+ "steps": [
+   {"id": "ra", "block": "set-tags", "text": "Radio A transmits", "tags": {"radio": "A"}},
+   {"id": "kv", "block": "set-tags", "text": "Voice rows", "silent": true, "tags": {"kind": "voice"}},
+   {"id": "v1", "block": "prompt", "group": "Voice", "text": "Key up on voice", "expect": {"keyups": 1}},
+   {"id": "w", "block": "timer", "seconds": 5, "text": "Let the receiver settle"},
+   {"id": "rx", "block": "input", "bind": "latest-keyup", "text": "What did Radio B show?",
+    "fields": [{"name": "rx", "type": "choice", "options": ["Good", "Bad", "Drop"]}]},
+   {"id": "an", "block": "analyse", "text": "Analyse the run"}
+ ]}
+```
+
+- **Pick the block that matches the job.** `prompt` asks for an action and waits for **Next**; `timer` is a prompt
+  with a countdown (display only); `set-tags` sets tags (`silent` for a bookkeeping step, `choose` to ask);
+  `input` collects typed values; `analyse` analyses what has been captured so far. `check` and `action` are not run
+  yet, and a timeline that uses them will not start.
+- **Tags describe the key-ups that follow.** A key-up carries the tags in force when it started, so put the
+  `set-tags` step before the step that makes the transmission. Markers with `tags` set tags too, from the moment
+  they are pressed. Declare every value under `tags` in `project.json`. The `bandwidth` tag changes the channel
+  width the key-up is measured in.
+- **Bind an input to the right key-up.** `latest-keyup` takes the latest key-up heard when the form is sent (so
+  place the input right after the step that keys up); `pick` lets the owner choose from the key-ups heard; `run`
+  belongs to the whole run (a results screen, a counter).
+- **Set the recording window.** By default recording runs from Start to the end of the last step. Name a step in
+  `from` to start later (the dongle is still opened at Start, so a busy dongle shows up before any radio work) and a
+  step in `to` with `stop_after_s` to stop a few seconds after it opens. `max_s` is a ceiling, not the planned length.
+- **Use `group` for sections** and `hint` for the second line. Groups only label and collapse steps; they do not
+  loop. Loops, repeat counts and parameter tables come after the first release: for now unroll them, one step per
+  repeat, and give each repeat the same `group`.
+- **`text` and `hint` take placeholders** (`{firmware}`, `{run_id}`, and any declared tag name), filled for display
+  only. Write `{{` and `}}` for literal braces.
+- The owner can **Skip** a step, **Redo** it (key-ups from the redone attempt are kept but set aside until restored)
+  or **Abort** the run with a reason. Design steps so any of those is safe.
+
+The built-in **Demo project** is a small working example.
+
 ## What runs today
 
 Free runs under the project (its frequency, dongle settings and markers), its decode profiles in the analysis of
-every run, and the options for the built-in `levels` analyser. Your own analysers run on every key-up. Timelines, actions and tests are
-read and validated but do not run yet, so a project can be written ahead of them.
+every run, and the options for the built-in `levels` analyser. Your own analysers run on every key-up. Timelines of
+prompts, timers, inputs, set-tags and analyse steps run (see [timelines](../features/timelines/README.md));
+`check` and `action` steps, and project tests, are read and validated but do not run yet, so a project can be
+written ahead of them.
