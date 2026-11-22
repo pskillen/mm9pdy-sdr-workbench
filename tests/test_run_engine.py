@@ -471,3 +471,35 @@ def test_a_second_run_cannot_start_while_one_is_going(tmp_path):
     with pytest.raises(RunError) as busy:
         engine.start(None, "t")
     assert busy.value.status == 409
+
+
+def test_a_snapshot_that_cannot_be_read_stops_the_armed_recorder(tmp_path, monkeypatch):
+    engine, recorder, _, hub, store = make_engine(tmp_path, [prompt("a")])
+    real = store.read
+    calls = []
+
+    def flaky(ref):
+        if not calls:
+            calls.append(ref)
+            raise OSError("disk went away")
+        return real(ref)
+
+    monkeypatch.setattr(store, "read", flaky)
+    with pytest.raises(RunError) as failed:
+        engine.start(None, "t")
+    assert failed.value.status == 409 and recorder.stopped == 1 and not recorder.recording
+    assert hub.parts.get("run") is None  # no half-started run is shown
+
+
+def test_a_marker_that_arrives_late_is_inserted_in_time_order():
+    from workbench.run.tags import TagState, tags_at
+
+    state = TagState()
+    state.apply({"radio": "A"}, None, 1, "ra#1")
+    state.apply({"radio": "B"}, 10.0, 3, "rb#1")
+    state.apply({"kind": "voice"}, 8.0, 4, "marker:1")  # pressed at 8 s, reported after the step at 10 s
+    assert [e["source"] for e in state.timeline] == ["ra#1", "marker:1", "rb#1"]
+    assert tags_at(state.timeline, 9.0) == {"radio": "A", "kind": "voice"}
+    assert tags_at(state.timeline, 10.5) == {"radio": "B", "kind": "voice"}  # the later step's own change still wins
+    assert state.current == {"radio": "B", "kind": "voice"}
+    assert tags_at(state.timeline, 7.0) == {"radio": "A"}

@@ -167,9 +167,14 @@ class RunEngine:
                 raise RunError(_LATER)
             ref = self.recorder.start(req, timeline_id)
             # What the run really holds is its own snapshot, not what the folder says a moment later.
-            snap = self.store.read(ref)["project_snapshot"]
-            timeline = Timeline.model_validate(snap["timelines"][timeline_id])
-            expects = (snap["manifest"].get("firmware") or {}).get("expects") or ""
+            try:
+                snap = self.store.read(ref)["project_snapshot"]
+                timeline = Timeline.model_validate(snap["timelines"][timeline_id])
+                expects = (snap["manifest"].get("firmware") or {}).get("expects") or ""
+            except Exception:  # noqa: BLE001 - whatever went wrong, the armed recorder must not be left running
+                with suppress(Exception):
+                    self.recorder.stop()
+                raise RunError("Could not read the run that was just started. Try again.") from None
             run = _Run(ref, timeline_id, timeline, expects, [])
             run.steps = [self._instance(step, 1, "pending") for step in timeline.steps]
             run.attempts = {step.id: 1 for step in timeline.steps}

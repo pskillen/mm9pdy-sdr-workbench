@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from workbench.run import record as keys
 from workbench.run.tags import tags_at
-from workbench.store.export import _marker
+from workbench.store.export import nearest_marker
 
 
 def _list(record: dict, name: str) -> list:
@@ -38,7 +38,7 @@ def bind_keyup(record: dict, t0: float, t1: float) -> dict:
     return {
         "tags": tags_at(timeline, t0),
         "step": step,
-        "marker": _marker(marks, t0),
+        "marker": nearest_marker(marks, t0),
         "superseded": superseded,
         "input": values,
     }

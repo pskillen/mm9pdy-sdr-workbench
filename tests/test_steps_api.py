@@ -283,3 +283,23 @@ def test_an_armed_recorder_that_is_stopped_before_the_signal_keeps_nothing(arm):
     process.send_signal(signal.SIGTERM)
     assert process.wait(timeout=5) == 0
     assert iq.stat().st_size == 0
+
+
+def test_waiting_for_the_dongle_does_not_hold_the_recording_lock(rig, monkeypatch):
+    from workbench.server.recording import RecordingController
+
+    real = RecordingController._await_armed
+
+    def slow(self, active):
+        time.sleep(1.5)
+        return real(self, active)
+
+    monkeypatch.setattr(RecordingController, "_await_armed", slow)
+    with ThreadPoolExecutor(1) as pool:
+        starting = pool.submit(lambda: rig.post("/api/runs", json={"timeline": "t"}))
+        time.sleep(0.4)
+        began = time.monotonic()
+        assert rig.get("/api/runs/current").status_code == 200  # a state read does not wait for the dongle
+        assert rig.post("/api/runs", json={}).status_code == 409  # and a second start is told one is going
+        assert time.monotonic() - began < 1.0
+        assert starting.result().status_code == 200

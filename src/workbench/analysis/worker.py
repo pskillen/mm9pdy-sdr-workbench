@@ -23,7 +23,7 @@ from workbench.analysis.result import make_result
 from workbench.analysis.stream import detect
 from workbench.profiles import ProfileError, resolve_profile
 from workbench.project.loader import discover_analysers
-from workbench.store.export import _marker, write_export
+from workbench.store.export import nearest_marker, write_export
 
 PER_KEYUP = ("levels", "spectra", "audio", "fsk2", "fsk4")
 ANALYSERS = ("detector", *PER_KEYUP)
@@ -438,7 +438,7 @@ def _plugin_keyup(keyup, det, by_name: dict, marks: list[dict], bound: dict | No
         "near_gap": keyup.near_gap,
         "tags": bound.get("tags", {}),
         "step": bound.get("step"),
-        "marker": bound["marker"] if "marker" in bound else _marker(marks, keyup.t0),
+        "marker": bound["marker"] if "marker" in bound else nearest_marker(marks, keyup.t0),
         "input": bound.get("input", {}),
         "values": {
             name: found[n]["values"]

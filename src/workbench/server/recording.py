@@ -90,6 +90,7 @@ class _Active:
     armed: bool = False  # opened and reading, writing nothing until `begin_window`
     keep_empty: bool = False  # a timeline run keeps its run.json even if no sample was ever written
     abandoned: bool = False  # `start` gave up on it: the watcher must leave it alone
+    arming: bool = False  # `start` is still waiting for the dongle: the watcher leaves a dead recorder to it
 
 
 @dataclass
@@ -257,184 +258,193 @@ class RecordingController:
     def start(self, req: RunRequest, timeline_id: str | None = None) -> RunRef:
         """Start a recording. With `timeline_id` the run is a timeline run: its frequency and length ceiling come
         from the timeline, and the recorder starts *armed*: it opens the dongle now (so a busy dongle fails here,
-        before any run folder is kept) and writes nothing until `begin_window`."""
+        before any run folder is kept) and writes nothing until `begin_window`. The wait for the dongle happens outside
+        the recording lock, so status, markers and Stop stay responsive while it opens."""
         with self._lock:
-            if self._active is not None:
-                raise RecordingError(_BUSY)
-            if self._pending_finish is not None and not self._save_finish():
-                raise RecordingError(_SAVE_FAILED)
-            try:
-                project = self.projects.refresh_current()
-            except ProjectError as error:
-                raise RecordingError(str(error)) from None
-            reason = compatibility(project.manifest)
-            if reason:
-                raise RecordingError(f"This project is read-only: it was {reason}")
-            defaults = self._defaults_for(project)
-            timeline = None
-            if timeline_id is not None:
-                timeline = project.timelines.get(timeline_id)
-                if timeline is None:
-                    raise RecordingError(f"This project has no timeline called {timeline_id!r}")
-                chosen = next(item for item in project.manifest.frequencies if item.id == timeline.frequency)
-                defaults = {**defaults, "frequency_hz": float(chosen.hz)}
-            settings = RunRequest.model_validate(
-                {
-                    "frequency": defaults["frequency_hz"],
-                    "gain": defaults["gain"],
-                    "digital_agc": defaults["digital_agc"],
-                    "ppm": defaults["ppm"],
-                    "sample_rate": defaults["sample_rate"],
-                    **req.model_dump(exclude_none=True),
-                }
-            )
-            rate = settings.sample_rate
-            frequency = settings.frequency
-            offset = defaults["offset_hz"]
-            tune = round(frequency - offset)
-            if not 0 < tune <= 0xFFFFFFFF:
-                raise RecordingError("The tuning offset puts the dongle frequency out of range")
-            gain = settings.gain
-            warnings = []
-            if gain == 0:
-                gain = "auto"
-                warnings.append(_GAIN_ZERO)
-
-            try:
-                disk = self._disk(for_start=True)
-                ensure_room(OVERHEAD_BYTES + 2, cap=disk["cap"], used=disk["used"], free_bytes=disk["free"])
-            except DiskCapError as exc:
-                self._publish("error", error=str(exc))
-                raise
-            except OSError:
-                raise RecordingError("Could not check free space on the recording disk") from None
-            room = min(disk["cap"] - disk["used"], disk["free"]) - OVERHEAD_BYTES
-            max_s = settings.max_s if timeline is None else min(settings.max_s, timeline.recording.max_s)
-            max_samples = min(max_s * rate, room // 2)
-            recorder_warnings = [*warnings, _NO_DIGITAL_AGC] if self.source == "rtl_sdr" else warnings
-            ref = self.store.create(
-                project.id,
-                "free" if timeline is None else "timeline",
-                {
-                    **({} if timeline is None else {"timeline_id": timeline_id}),
-                    "label": " ".join(settings.label.splitlines()).strip(),
-                    "frequency_hz": frequency,
-                    "tune_hz": tune,
-                    "dongle": {
-                        "gain": gain,
-                        "digital_agc": settings.digital_agc,
-                        "ppm": settings.ppm,
-                        "sample_rate": rate,
-                        "offset_hz": offset,
-                    },
-                    "recorder": {"source": self.source, "warnings": recorder_warnings},
-                    "workbench": version.describe(),
-                    "project_snapshot": snapshot(project),
-                    "firmware": project.manifest.firmware.model_dump(exclude_none=True)
-                    if project.manifest.firmware
-                    else None,
-                    "project_hash": project.content_hash,
-                },
-            )
-            argv = [
-                sys.executable,
-                "-I",
-                "-m",
-                "workbench.recorder",
-                "--source",
-                self.source,
-                "--freq",
-                str(tune),
-                "--rate",
-                str(rate),
-                "--gain",
-                str(gain),
-                "--ppm",
-                str(settings.ppm),
-                "--dagc",
-                "on" if settings.digital_agc else "off",
-                "--max-samples",
-                str(max_samples),
-                "--wait-for-start",
-            ]
-            if timeline is not None:
-                argv.append("--armed")
-            if self.source == "demo":
-                argv.extend(["--offset", str(offset)])
-                if self.demo_iq is not None:
-                    argv.extend(["--demo-iq", str(self.demo_iq)])
-            iq = self.store.path(ref, "iq.u8")
-            argv.append(str(iq))
-            process = None
-            try:
-                with self.store.path(ref, "rtl.log").open("xb") as log:
-                    process = subprocess.Popen(
-                        argv,
-                        start_new_session=True,
-                        stdin=subprocess.PIPE,
-                        stderr=log,
-                    )
-                with process.stdin:
-                    self.store.update(
-                        ref,
-                        recorder={
-                            "source": self.source,
-                            "warnings": recorder_warnings,
-                            "pid": process.pid,
-                            "pgid": process.pid,
-                        },
-                    )
-                    process.stdin.write(b"\x01")
-            except OSError:
-                if process is not None:
-                    process.kill()
-                    process.wait()
-                error = "Could not start the recorder"
-                self.on_exit(_Active(ref, process, self.source, gain, rate, warnings, max_samples), 1, error=error)
-                raise RecordingError(error) from None
-
-            active = _Active(
-                ref,
-                process,
-                self.source,
-                gain,
-                rate,
-                warnings,
-                max_samples,
-                marker_labels={marker.key: marker.label for marker in project.manifest.markers},
-                marker_tags={marker.key: dict(marker.tags) for marker in project.manifest.markers if marker.tags},
-                armed=timeline is not None,
-                keep_empty=timeline is not None,
-            )
-            self._active = active
-            try:
-                active.live = LiveTail(
-                    iq,
-                    rate,
-                    offset,
-                    self.hub,
-                    KeyupDetector(),
-                    lambda: self.store.read(ref)["marks"],
-                    lambda t0: self.keyup_context(ref, t0) if self.keyup_context else {},
-                )
-                active.live.start(f"{ref.project}/{ref.id}")
-                active.watcher = Thread(target=self._watch, args=(active,), name="recorder-watcher", daemon=True)
-                active.watcher.start()
-            except (RuntimeError, OSError):
-                # Nothing is watching the child yet, so stop and reap it before giving up.
-                self._signal(active, signal.SIGKILL)
-                process.wait()
-                self._active = None
-                error = "Could not start the recorder"
-                self.on_exit(active, 1, error=error)
-                raise RecordingError(error) from None
-            self._publish("starting", active=active)
-            if active.armed:
-                failure = self._await_armed(active)
+            ref, active = self._begin(req, timeline_id)
+        if active is not None:
+            failure = self._await_armed(active)
+            with self._lock:
+                active.arming = False
                 if failure is not None:
                     self._abandon(active, failure)
                     raise RecordingError(failure)
-            return ref
+        return ref
+
+    def _begin(self, req: RunRequest, timeline_id: str | None):
+        """The locked part of `start`. Returns the run and, for a timeline run, the armed recorder to wait for."""
+        if self._active is not None:
+            raise RecordingError(_BUSY)
+        if self._pending_finish is not None and not self._save_finish():
+            raise RecordingError(_SAVE_FAILED)
+        try:
+            project = self.projects.refresh_current()
+        except ProjectError as error:
+            raise RecordingError(str(error)) from None
+        reason = compatibility(project.manifest)
+        if reason:
+            raise RecordingError(f"This project is read-only: it was {reason}")
+        defaults = self._defaults_for(project)
+        timeline = None
+        if timeline_id is not None:
+            timeline = project.timelines.get(timeline_id)
+            if timeline is None:
+                raise RecordingError(f"This project has no timeline called {timeline_id!r}")
+            chosen = next(item for item in project.manifest.frequencies if item.id == timeline.frequency)
+            defaults = {**defaults, "frequency_hz": float(chosen.hz)}
+        settings = RunRequest.model_validate(
+            {
+                "frequency": defaults["frequency_hz"],
+                "gain": defaults["gain"],
+                "digital_agc": defaults["digital_agc"],
+                "ppm": defaults["ppm"],
+                "sample_rate": defaults["sample_rate"],
+                **req.model_dump(exclude_none=True),
+            }
+        )
+        rate = settings.sample_rate
+        frequency = settings.frequency
+        offset = defaults["offset_hz"]
+        tune = round(frequency - offset)
+        if not 0 < tune <= 0xFFFFFFFF:
+            raise RecordingError("The tuning offset puts the dongle frequency out of range")
+        gain = settings.gain
+        warnings = []
+        if gain == 0:
+            gain = "auto"
+            warnings.append(_GAIN_ZERO)
+
+        try:
+            disk = self._disk(for_start=True)
+            ensure_room(OVERHEAD_BYTES + 2, cap=disk["cap"], used=disk["used"], free_bytes=disk["free"])
+        except DiskCapError as exc:
+            self._publish("error", error=str(exc))
+            raise
+        except OSError:
+            raise RecordingError("Could not check free space on the recording disk") from None
+        room = min(disk["cap"] - disk["used"], disk["free"]) - OVERHEAD_BYTES
+        max_s = settings.max_s if timeline is None else min(settings.max_s, timeline.recording.max_s)
+        max_samples = min(max_s * rate, room // 2)
+        recorder_warnings = [*warnings, _NO_DIGITAL_AGC] if self.source == "rtl_sdr" else warnings
+        ref = self.store.create(
+            project.id,
+            "free" if timeline is None else "timeline",
+            {
+                **({} if timeline is None else {"timeline_id": timeline_id}),
+                "label": " ".join(settings.label.splitlines()).strip(),
+                "frequency_hz": frequency,
+                "tune_hz": tune,
+                "dongle": {
+                    "gain": gain,
+                    "digital_agc": settings.digital_agc,
+                    "ppm": settings.ppm,
+                    "sample_rate": rate,
+                    "offset_hz": offset,
+                },
+                "recorder": {"source": self.source, "warnings": recorder_warnings},
+                "workbench": version.describe(),
+                "project_snapshot": snapshot(project),
+                "firmware": project.manifest.firmware.model_dump(exclude_none=True)
+                if project.manifest.firmware
+                else None,
+                "project_hash": project.content_hash,
+            },
+        )
+        argv = [
+            sys.executable,
+            "-I",
+            "-m",
+            "workbench.recorder",
+            "--source",
+            self.source,
+            "--freq",
+            str(tune),
+            "--rate",
+            str(rate),
+            "--gain",
+            str(gain),
+            "--ppm",
+            str(settings.ppm),
+            "--dagc",
+            "on" if settings.digital_agc else "off",
+            "--max-samples",
+            str(max_samples),
+            "--wait-for-start",
+        ]
+        if timeline is not None:
+            argv.append("--armed")
+        if self.source == "demo":
+            argv.extend(["--offset", str(offset)])
+            if self.demo_iq is not None:
+                argv.extend(["--demo-iq", str(self.demo_iq)])
+        iq = self.store.path(ref, "iq.u8")
+        argv.append(str(iq))
+        process = None
+        try:
+            with self.store.path(ref, "rtl.log").open("xb") as log:
+                process = subprocess.Popen(
+                    argv,
+                    start_new_session=True,
+                    stdin=subprocess.PIPE,
+                    stderr=log,
+                )
+            with process.stdin:
+                self.store.update(
+                    ref,
+                    recorder={
+                        "source": self.source,
+                        "warnings": recorder_warnings,
+                        "pid": process.pid,
+                        "pgid": process.pid,
+                    },
+                )
+                process.stdin.write(b"\x01")
+        except OSError:
+            if process is not None:
+                process.kill()
+                process.wait()
+            error = "Could not start the recorder"
+            self.on_exit(_Active(ref, process, self.source, gain, rate, warnings, max_samples), 1, error=error)
+            raise RecordingError(error) from None
+
+        active = _Active(
+            ref,
+            process,
+            self.source,
+            gain,
+            rate,
+            warnings,
+            max_samples,
+            marker_labels={marker.key: marker.label for marker in project.manifest.markers},
+            marker_tags={marker.key: dict(marker.tags) for marker in project.manifest.markers if marker.tags},
+            armed=timeline is not None,
+            arming=timeline is not None,
+            keep_empty=timeline is not None,
+        )
+        self._active = active
+        try:
+            active.live = LiveTail(
+                iq,
+                rate,
+                offset,
+                self.hub,
+                KeyupDetector(),
+                lambda: self.store.read(ref)["marks"],
+                lambda t0: self.keyup_context(ref, t0) if self.keyup_context else {},
+            )
+            active.live.start(f"{ref.project}/{ref.id}")
+            active.watcher = Thread(target=self._watch, args=(active,), name="recorder-watcher", daemon=True)
+            active.watcher.start()
+        except (RuntimeError, OSError):
+            # Nothing is watching the child yet, so stop and reap it before giving up.
+            self._signal(active, signal.SIGKILL)
+            process.wait()
+            self._active = None
+            error = "Could not start the recorder"
+            self.on_exit(active, 1, error=error)
+            raise RecordingError(error) from None
+        self._publish("starting", active=active)
+        return ref, (active if active.armed else None)
 
     def _await_armed(self, active: _Active) -> str | None:
         """Wait until the armed recorder says it is reading the dongle. Returns why not, in plain words."""
@@ -450,7 +460,13 @@ class RecordingController:
         return _NOT_ARMED
 
     def _abandon(self, active: _Active, why: str) -> None:
-        """A start that failed after the folder was made: stop everything and leave no run folder."""
+        """A start that failed after the folder was made: stop everything and leave no run folder. A recorder the
+        owner stopped while it was opening is finished the normal way instead (and its short record is kept)."""
+        if active.stop_at is not None:
+            rc = active.process.wait()
+            self._active = None
+            self.on_exit(active, rc)
+            return
         active.abandoned = True
         self._signal(active, signal.SIGKILL)
         active.process.wait()
@@ -534,7 +550,7 @@ class RecordingController:
             error = "Could not read the recording status"
 
         with self._lock:
-            if active.abandoned:
+            if active.abandoned or active.arming:
                 return
             try:
                 if rc != 0:

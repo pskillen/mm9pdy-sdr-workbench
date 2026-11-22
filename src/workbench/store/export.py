@@ -90,7 +90,7 @@ def _keyup_files(directory: Path) -> dict[str, dict]:
     return found
 
 
-def _marker(marks: list[dict], t0: float) -> str | None:
+def nearest_marker(marks: list[dict], t0: float) -> str | None:
     earlier = [mark for mark in marks if isinstance(mark.get("t"), int | float) and mark["t"] <= t0]
     return max(earlier, key=lambda mark: mark["t"])["label"] if earlier else None
 
@@ -134,7 +134,7 @@ def build_results(run_dir: Path, rev: int) -> dict:
                 "step": row.get("step"),
                 "superseded": bool(row.get("superseded")),
                 "input": row.get("input") or {},
-                "marker": _marker(marks, row["t0"]),
+                "marker": nearest_marker(marks, row["t0"]),
                 "after_gap": row.get("after_gap", False),
                 "near_gap": row.get("near_gap", False),
                 "values": values,
