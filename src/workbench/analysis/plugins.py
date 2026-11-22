@@ -285,10 +285,12 @@ def _descendants() -> list[int]:
     return found
 
 
-def kill_descendants() -> None:
-    """SIGKILL everything running below the worker (the plug-in, what it started, what escaped its group) and reap it."""
+def kill_descendants(keep: frozenset[int] | set[int] = frozenset()) -> None:
+    """SIGKILL everything running below this process except the pids in `keep` (the children it already had), and
+    reap it. `run_plugin` passes the children that existed before it started, so a caller that has a server or a browser
+    of its own (a test, a future in-process caller) only loses what the plug-in created."""
     for _ in range(3):  # a process can fork between the scan and the kill
-        pids = _descendants()
+        pids = [pid for pid in _descendants() if pid not in keep]
         if not pids:
             return
         for pid in pids:
@@ -449,6 +451,7 @@ def run_plugin(
     out_root = scratch / "out"
     out_root.mkdir(parents=True)
     _become_subreaper()
+    existing = frozenset(_descendants())  # not ours to kill
     logs = rev_dir / "logs"
     logs.mkdir(exist_ok=True)
     log = logs / f"{block.name}.log"
@@ -517,7 +520,7 @@ def run_plugin(
                     break
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(process.pid, signal.SIGKILL)  # anything the analyser left running in its group
-        kill_descendants()  # and anything that left the group with setsid
+        kill_descendants(existing)  # and anything that left the group with setsid
     _shrink_log(log)
     log_tail = _tail(log)
     try:

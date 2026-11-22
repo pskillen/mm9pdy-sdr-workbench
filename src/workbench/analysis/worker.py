@@ -504,6 +504,7 @@ def _run_plugins(
             "run_dir": str(run_dir),
             "project_dir": str(project_dir),
         }
+        before = frozenset(plugins._descendants())
         try:
             run = plugins.run_plugin(
                 block,
@@ -528,7 +529,7 @@ def _run_plugins(
             reason = f"The analyser could not be run: {type(error).__name__}"
             rows[name] = {"status": "error", "version": block.version, "error": reason, "stale": None}
             errors += 1
-            plugins.kill_descendants()
+            plugins.kill_descendants(before)
     return errors
 
 

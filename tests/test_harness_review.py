@@ -97,6 +97,25 @@ def test_a_child_that_left_its_group_is_killed_at_the_timeout(tmp_path):
     assert not alive(pid)
 
 
+def test_a_child_the_caller_already_had_survives_a_plugin_run(tmp_path):
+    import subprocess
+
+    bystander = subprocess.Popen(["sleep", "300"])  # like a server or browser a fixture started
+    other = subprocess.Popen(["sleep", "300"], start_new_session=True)
+    try:
+        run, _ = direct(tmp_path, "escaper")
+        pid = run["results"]["1"]["values"]["pid"]
+        deadline = time.monotonic() + 3
+        while alive(pid) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert not alive(pid), "what the plug-in started is still killed"
+        assert bystander.poll() is None and other.poll() is None, "the caller's own children are untouched"
+    finally:
+        for child in (bystander, other):
+            child.kill()
+            child.wait()
+
+
 def test_writing_too_much_to_the_output_folder_is_an_error(tmp_path):
     run, out = direct(tmp_path, "writes_much")
     assert all("wrote too much" in item["error"] for item in run["results"].values())
