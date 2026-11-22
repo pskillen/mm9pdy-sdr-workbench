@@ -200,9 +200,12 @@ def test_editing_the_project_mid_run_changes_nothing_for_that_run(tmp_path):
             edit_manifest(folder, lambda m: m.update(description="edited while recording"))
             assert client.get("/api/projects/uv5r-mini-messaging").json()["changed_on_disk"] is True
             assert [row["current"] for row in client.get("/api/projects").json()][1] is True
-            while True:
+            # An earlier project update (from starting the run) may still be queued; wait for the one with the edit.
+            deadline = time.monotonic() + 10
+            update = {}
+            while time.monotonic() < deadline:
                 update = ws.receive_json().get("state", {})
-                if "project" in update:
+                if update.get("project", {}).get("value", {}).get("changed_on_disk") is True:
                     break
             assert update["project"]["value"]["changed_on_disk"] is True
 
