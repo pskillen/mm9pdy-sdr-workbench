@@ -40,8 +40,9 @@ that needs them is `unrated` ("needs input.rx; nothing was typed for it") and on
 ## How a verdict is rolled up
 
 - **Key-up:** the worst vote wins (`fail` over `warn` over `unrated` over `pass`), and its source and reason are
-  kept. So pass votes plus an `unrated` one give `unrated` (a test that could not judge never lets a key-up read as a
-  pass), while a `warn` or `fail` still wins over `unrated`. Nothing voted: `unrated`, "no tests apply". A project's
+  kept. So pass votes plus an `unrated` *test* vote give `unrated` (a test that could not judge never lets a key-up read
+  as a pass), while a `warn` or `fail` still wins over `unrated`. An analyser's own `unrated` ("no frame sync")
+  is shown but does not outrank a pass; it decides only when nothing else judged. Nothing voted: `unrated`, "no tests apply". A project's
   own analyser that returns a `verdict` votes too, with the analyser as the source.
 - **Run (computed):** the worst key-up verdict, or a run-scope Python test's, by the same order, with its source and
   the key-up it came from. A run whose key-ups are pass and unrated is `unrated`. A key-up a redo set aside (superseded) casts no vote and is invisible to the run helpers. If the run was aborted

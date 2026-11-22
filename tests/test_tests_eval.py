@@ -148,6 +148,18 @@ def test_unrated_never_counts_as_a_pass_and_never_hides_a_warn_or_fail():
     assert verdicts.worse("unrated", "pass") and verdicts.worse("warn", "unrated") and verdicts.worse("pass", None)
 
 
+def test_an_analysers_unrated_does_not_outrank_a_pass_but_a_tests_does():
+    analyser = Vote("fsk", "analyser", verdict="unrated", reason="no frame sync")
+    assert roll_up([analyser, Vote("t", "test", verdict="pass")])["verdict"] == "pass"
+    assert roll_up([analyser, Vote("t", "test", verdict="warn")])["verdict"] == "warn"
+    alone = roll_up([analyser])
+    assert alone["verdict"] == "unrated" and alone["reason"] == "no frame sync"  # nothing else judged
+    both = roll_up(
+        [analyser, Vote("t", "test", verdict="unrated", reason="no input"), Vote("p", "test", verdict="pass")]
+    )
+    assert both["verdict"] == "unrated" and both["source"] == "t"
+
+
 def test_nothing_voted_is_unrated_and_errors_are_not_verdicts():
     assert roll_up([]) == {"verdict": "unrated", "source": None, "reason": "no tests apply", "sources": [], "refs": []}
     only_error = roll_up([Vote("a", "test", status="error", reason="boom")])
@@ -505,8 +517,8 @@ def test_a_free_run_with_no_tags_gets_only_the_tests_that_apply_everywhere(tmp_p
     assert {v["source"] for v in body["keyups"]["1"]["votes"] if v["kind"] == "test"} == {
         "on-frequency"
     }  # voice/data tests need tags
-    # on-frequency passes, but the fsk_frame_timing analyser found no frame in a voice key-up: pass + unrated
-    assert body["keyups"]["1"]["verdict"]["verdict"] == "unrated"
+    # on-frequency passes; the fsk_frame_timing analyser's own unrated ("no frame sync") does not outrank it
+    assert body["keyups"]["1"]["verdict"]["verdict"] == "pass"
 
 
 # -- the UV-5R fixture capture --------------------------------------------------------------------------------------

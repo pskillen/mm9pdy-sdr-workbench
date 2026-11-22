@@ -5,8 +5,9 @@ A *verdict* is about the radio: `pass < warn < fail`, plus `unrated` ("could not
 error; it never becomes a verdict about the radio.
 
 Roll-up: the worst vote wins, and its source and reason are kept ("fail: seq-increments: seq 14, expected 13").
-`unrated` ranks between `pass` and `warn`: a test that could not judge never counts as a pass (pass + unrated is
-`unrated`) and never hides a warn or a fail. Nothing voted: `unrated`, "no tests apply".
+`unrated` ranks between `pass` and `warn`: a *test* that could not judge never counts as a pass (pass + unrated is
+`unrated`) and never hides a warn or a fail. An analyser's own `unrated` ("nothing to measure here") does not outrank
+a pass; it decides only when nothing else judged. Nothing voted: `unrated`, "no tests apply".
 """
 
 from __future__ import annotations
@@ -51,7 +52,10 @@ def roll_up(votes: list[Vote] | list[dict]) -> dict:
     """`{verdict, source, reason, sources}` of a list of votes (`Vote` or their dicts). `sources` holds every vote
     that has the winning verdict; `source` and `reason` are the first of them."""
     rows = [vote.as_dict() if isinstance(vote, Vote) else vote for vote in votes]
-    judged = [row for row in rows if row.get("status") == "ok" and row.get("verdict") in _RANK]
+    ok = [row for row in rows if row.get("status") == "ok" and row.get("verdict") in _RANK]
+    judged = [row for row in ok if not (row["verdict"] == "unrated" and row.get("kind") == "analyser")]
+    if not judged:
+        judged = ok  # only analyser unrated votes: keep their reason
     if not judged:
         reason = "could not judge: every vote was an error" if rows else "no tests apply"
         return {"verdict": "unrated", "source": None, "reason": reason, "sources": [], "refs": []}
