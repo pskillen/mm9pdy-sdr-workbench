@@ -193,3 +193,32 @@ def test_profiling_capture_smoke(make_run, analyse):
     summary, _, detector = analyse(make_run(data, sample_rate=1_024_000, offset_hz=60_000))
     assert detector["status"] == "ok"
     assert summary["errors"] == 0
+
+
+def test_a_long_keyup_at_1_024_msps_is_measured_whole_in_bounded_memory(make_run, capsys):
+    fs = 1_024_000
+    folder = make_run(np.zeros(0, np.uint8), sample_rate=fs, name="longkeyup")
+    with open(folder / "iq.u8", "wb") as out:
+        for index in range(4):
+            synthetic.noise(2, fs=fs, sigma=1.0, seed=300 + index).tofile(out)
+        for index in range(20):
+            piece = synthetic.tone_burst(2.0, 0.0, 200.0, 2500.0, 1000.0, amp=50, fs=fs, seed=400 + index)
+            piece.tofile(out)
+        for index in range(4):
+            synthetic.noise(2, fs=fs, sigma=1.0, seed=310 + index).tofile(out)
+    tracemalloc.start()
+    try:
+        analyse_run(folder, 1)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    capsys.readouterr()
+    assert peak < 150 * 1024 * 1024, f"peak {peak / 1e6:.0f} MB"
+    root = folder / "analysis/rev-1"
+    result = json.loads((root / "levels.json").read_text())["keyups"]["1"]
+    values = result["values"]
+    assert values["length_s"] == pytest.approx(40.0, abs=0.2)
+    assert values["peak_dev_hz"] == pytest.approx(2500, rel=0.05)
+    assert values["silent"] is False
+    assert not any("first 60 s" in note for note in result["notes"])
+    assert len(result["series"][1]["y"]) == pytest.approx(40 / 0.02, rel=0.02)
