@@ -18,7 +18,7 @@ created before starting the recorder. A start that saves no samples is discarded
 
 | Field | Meaning |
 | --- | --- |
-| `schema`, `id`, `project`, `kind` | Schema number (1), directory ID, project ID (`default`) and run kind (`free`). |
+| `schema`, `id`, `project`, `kind` | Schema number (1), directory ID, project ID (`default` unless a registered project was current) and run kind (`free`). |
 | `state` | `recording`, `stopped`, `interrupted` or `error`. |
 | `started`, `stopped` | ISO 8601 UTC timestamps. `stopped` is null while the run is active. |
 | `label`, `notes` | Optional run label (at most 200 characters) and notes (4000), defaulting to empty strings. The Runs list edits them with `PATCH /api/runs/{project}/{id}`. |
@@ -26,6 +26,9 @@ created before starting the recorder. A start that saves no samples is discarded
 | `dongle` | Requested settings with `gain` in dB or `"auto"`, `digital_agc` as a boolean, `ppm`, `sample_rate` in samples/s and `offset_hz`. |
 | `recorder` | `source` and `warnings` array. Updated after the child exits to reflect any fallback. New runs also store the recorder `pid` and process group `pgid` for recovery. |
 | `workbench` | `version` and `git_sha` (null when unavailable). |
+| `project_snapshot` | The project as it was when the run started: `{schema, path, builtin, content_hash, manifest, timelines, files}`, where `files` maps each block file's relative path to its SHA-256. The analysis worker reads decode profiles, options and the project folder from it. See [project format](project-format.md). |
+| `firmware` | The manifest's `firmware` block (`{name, expects, commit?, note?}`) or null. |
+| `project_hash` | The project's content hash (the SHA-256 over the sorted `files` map). |
 | `marks` | Array of `{t, key, label, nonce}` objects. `t` is seconds from the first buffer. `key` may be null. The nonce deduplicates retries. |
 | `error` | Plain-words terminal error or null. |
 | `bytes`, `seconds`, `samples` | Final I/Q file size, duration calculated from file size and sample rate, and count of I/Q pairs. |

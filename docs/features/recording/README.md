@@ -3,7 +3,8 @@
 **Status:** In progress
 
 A free run captures one stream of unsigned I/Q samples into its own folder under
-`runs/default/`. There is one shared recorder. Start a run on **Bench** or **Steps**,
+`runs/<project>/` (`runs/default/` unless a [project](../projects/README.md) is current, whose frequency and dongle
+settings the form starts with, and which the run snapshots). There is one shared recorder. Start a run on **Bench** or **Steps**,
 and use **Stop** in the state band to end it. The band shows **REC** and switches
 between **LISTENING** and **ON AIR** during capture. After a clean stop it returns to **IDLE** and shows
 **STOPPED** with the saved run's size and duration.

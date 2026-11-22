@@ -10,9 +10,12 @@ pairing and signing out devices. See the [browser guide](../../guide/browser.md)
 - `web/app.js` registers hash routes. Desktop has Bench, Project, Runs and Compare. At widths up to 700 px the
   bottom bar offers Steps, Live, Results, Project and Runs. A route may carry a query: `#/runs?open=<project>/<id>`
   shows a past run and `#/compare?a=...&b=...` a comparison (see [results review](../results-review/README.md)).
-  Project is still a placeholder.
-- The phone header fits on one row. It shows the app name, connection status, Demo chip in demo mode and device
-  menu. The project name appears at the top of that menu. Pair phone is available in the desktop header.
+  The Project view is still a placeholder.
+- The desktop header carries the **project chip** (`web/views/project-chip.js`): the current project's name, a
+  read-only or "changed on disk" badge and the firmware pin, and a menu of registered projects. The phone header
+  fits on one row: app name, connection status, Demo chip in demo mode and device menu. The project name, its
+  pins and a **Switch project** select are at the top of that menu. Pair phone is available in the desktop header.
+  See [projects](../projects/README.md).
 - The Bench shows the recording state band above two rows. Run and Live share the upper row in a 60/40 split,
   with Results and Inspector below (in review the live columns step aside and the two share the width, about
   60/40). On a phone the state band sticks to the top while scrolling and the selected
@@ -56,7 +59,9 @@ Before the event loop drains those publications, the buffer keeps the latest upd
 | `resume` | Browser to server | Last known sequences in `seq`. The server replies with a fresh `hello` snapshot. |
 | `library` | Server to browser | `{change, runs}` after a run was renamed, deleted or cleared; the Runs list refreshes on it (see [library](../results-review/library.md)). It carries no results. |
 
-The `server` part has build details and the demo flag. The `presence` part holds a `devices` list with each
+The `server` part has build details and the demo flag. The `project` part describes the current project (id, name,
+read-only flag and reason, firmware pin, frequencies, markers and `changed_on_disk`); see
+[projects](../projects/README.md). The `presence` part holds a `devices` list with each
 socket's ID, label, connection time (`since`) and heartbeat time (`last_seen`). Presence updates on connect,
 identification and disconnect, and refreshes every five seconds. Token rotation closes sockets bearing the
 revoked token with code 4401 on the one-second token check. See [LAN access](../lan-access/README.md) for
@@ -78,5 +83,5 @@ run `.venv/bin/python scripts/demo_shot.py shell --out <directory>`.
 
 ## Known gaps
 
-Project is a placeholder region. Results, the Inspector, Runs and Compare are described in
+The Project view is a placeholder region; the header chip is the only project control. Results, the Inspector, Runs and Compare are described in
 [results review](../results-review/README.md).

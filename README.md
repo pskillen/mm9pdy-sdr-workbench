@@ -64,13 +64,17 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
 - Export a run: after each analysis the run's `export/` folder holds `results.json`, `keyups.csv` and
   `power_snr.csv`, so an agent can read results without a browser. See
   [reading results without a browser](docs/guide/agents-reading-results.md).
+- Work in projects: a folder with a versioned `project.json` (frequencies, dongle settings, tags, markers, decode
+  profiles, and timelines, tests and actions that are stored and checked ahead of the phases that run them).
+  `sdr-workbench validate <folder>` lists every problem with a fix, `sdr-workbench projects add <folder>` registers
+  it, and the header's project chip picks the current project. Runs start under it with its frequency and dongle
+  settings and keep a snapshot of it. See [writing a project](docs/guide/writing-a-project.md).
 - Try the recorder without hardware with `sdr-workbench serve --demo`. The demo source writes synthetic I/Q
   at the selected sample rate.
 
 ## Planned features
 
-- Channel set-up with presets (frequency, bandwidth, gain, PPM, markers).
-- Your own decode profiles per project.
+- A Project view, timelines you walk through step by step, custom analysers and tests, and allow-listed actions.
 
 ## Hardware
 

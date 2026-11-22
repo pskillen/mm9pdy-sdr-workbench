@@ -1,0 +1,138 @@
+# Project format (schema 1)
+
+A project is a folder with a versioned `project.json`. `sdr-workbench validate <folder>` checks it and lists every
+problem with a fix. The whole schema is accepted today, timelines and actions included; the workbench runs the
+parts it knows how to run (free runs under a project, decode profiles, built-in analyser options) and keeps the rest
+for later. Unknown keys are errors everywhere.
+
+## Folder layout
+
+```text
+my-project/
+  project.json                 the manifest (required)
+  README.md                    free text for people; never part of the project's hash
+  timelines/rxa.json           one file per timeline named in `timelines`
+  analysers/measure.py         a custom analyser ...
+  analysers/measure.md         ... and its sidecar description (required)
+  analysers/measure_test.py    its unit test on synthetic IQ (not a block; the workbench does not run it)
+  tests/seq_increments.py      a python test named in `tests` ...
+  tests/seq_increments.md      ... and its sidecar (required)
+  decode-profiles/name@2.json  the project's own decode profiles
+```
+
+Nothing in the folder is ever imported or run when the project loads. Analyser files are read as text: the loader
+takes `VERSION` from the source with `ast` and nothing else.
+
+## `project.json`
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `schema` | `1` | Anything else is an error. |
+| `id` | slug `^[a-z0-9][a-z0-9-]{0,63}$` | The runs folder name; unique among registered projects. `default` is the built-in project. |
+| `name`, `description?` | text | |
+| `workbench` | version range, e.g. `">=0.1,<0.2"` | Tested against the release part of the running version (`0.1.0.dev0` counts as `0.1.0`). Outside the range the project loads **read-only**. |
+| `firmware?` | `{name, expects, commit?, note?}` | Shown on the page, copied into every `run.json`; `{firmware}` in a template is `expects`. Recorded, never checked by the workbench. |
+| `frequencies[]` | `{id, label, hz, bandwidth_hz}` | At least one; ids unique; 24 MHz to 1.7 GHz. The first is the one runs start on. |
+| `dongle?` | `{gain_db, digital_agc?, ppm?, sample_rate?, offset_hz?}` | Overrides the config's dongle defaults for runs under this project. See below. |
+| `tags?` | `{name: {values: [...]} or {pattern: "regex"}}` | Names are `^[a-z][a-z0-9_]*$` and must not be a placeholder name. `bandwidth` is reserved: numeric Hz `values` only. |
+| `markers?` | `[{key: "1".."9", label, tags?: {name: value}}]` | Keys unique; marker tags must be declared. |
+| `decode_profiles?` | `["name@version"]` | Default `["bk4819-2fsk@1"]`. Resolved project, then shared, then built in. |
+| `analysers?` | `{name: {enabled?, options?, timeout_s?}}` | `name` is a built-in (`detector`, `levels`, `spectra`, `audio`, `fsk2`) or a file in `analysers/`. Built-ins always run; `enabled: false` is a warning there. `timeout_s` 1 to 600. |
+| `tests?` | list | `{id, kind: "threshold", applies?, pass, warn?, why?}` or `{id, kind: "python", file, applies?}`. Expressions are stored as text; a later phase evaluates them. |
+| `results_table?` | `{group_by: [tag...], columns: [...]}` | Columns: `sent`, `on_air`, `decoded`, `verdict`, or `{id, label, count}` where `count` is an expression counting matching key-ups. |
+| `timelines?` | `{id: "timelines/x.json"}` | Paths stay inside the project folder. |
+| `actions?` | `{id: {kind, argv, cwd?, env?, timeout_s?, results?}}` | The allow-list; see below. |
+
+`applies` (on a test): `{tags?: {name: value}, steps?: [step id or glob], markers?: [label], scope?: "keyup" | "run"}`.
+
+### Dongle block and gain
+
+`gain_db` is a number (0 to 50) or `"auto"`, the tuner's automatic gain. A bare `0` is read as `"auto"` and
+`validate` warns: "gain 0 is automatic gain, not 0 dB; the profiling captures clipped 21–27 % of samples this way".
+`"auto"` itself gets a softer warning to watch the clipped share. `sample_rate` is 225001 to 300000 or 900001 to
+3200000 S/s (default 240000); `ppm` is -200 to 200.
+
+### Options of built-in analysers
+
+`analysers.levels.options` takes `silent_rms_hz` (the RMS deviation below which a key-up is `silent`, default 10)
+and `bandwidth_hz` (the width of the channel the offset centroid is measured in). When `bandwidth_hz` is not given,
+the run's frequency `bandwidth_hz` is used (12500 for the default project).
+
+### Actions
+
+```json
+"send6": {"kind": "action", "cwd": "{project_dir}", "env": ["LAB_SRC"], "timeout_s": 120,
+          "argv": ["python3", "-I", "tools/send.py", "--repeat", "6"]}
+```
+
+- `kind` is `check` (read-only; exit 0 means OK) or `action`.
+- `argv` is a list, never a string, and is never run through a shell. `env` holds variable **names**, read from the
+  server's environment when an action starts; a value never appears in a project.
+- `results: {name, path}` names a JSON file the action writes; `path` must be under `{run_dir}`.
+- Nothing runs actions yet; the format is fixed now so projects can be written ahead of it.
+
+## Timeline files
+
+```json
+{"name": "L3 RX-A", "frequency": "hotspot",
+ "recording": {"from": "boot", "to": "back", "stop_after_s": 5, "max_s": 300},
+ "steps": [ ... ]}
+```
+
+`frequency` is a frequency id. `recording` defaults to `{"from": "start", "to": "end", "stop_after_s": 0,
+"max_s": 3600}`; `from` and `to` are `start` / `end` or step ids of this timeline. Every step has `id` (unique in the
+file), `block`, `text`, and optionally `hint` and `group` (groups are display only).
+
+| Block | Extra fields |
+| --- | --- |
+| `prompt` | `expect?: {keyups: n}` |
+| `timer` | `seconds` (1 to 3600) |
+| `input` | `fields[]: {name, type: choice \| text \| int \| number, options?, required?}`, `bind: latest-keyup \| pick \| run`. A `choice` field needs `options`. |
+| `set-tags` | `tags: {...}` (set them) **or** `choose: {name: [values]}` (ask), `silent?: true`. Values must be declared under `tags`. |
+| `check` | `action`: the id of a `kind: check` action |
+| `action` | `action`: the id of a `kind: action` action; `confirm?`; `cue_s?` (number >= 0, a target tick on the running clock); `cue_text?` (at most 20 characters, the tick's label, only with `cue_s`) |
+| `analyse` | `analysers?: [...]`, `tests?: [...]` |
+
+The catalogue is fixed: a project cannot add block kinds. `cue_s` and `cue_text` exist on `action` steps only; on any
+other block they are unknown keys.
+
+### Placeholders
+
+In `argv`, `cwd`, a step's `text` and `hint`, and an action step's `confirm`: `{run_dir}`, `{run_id}`,
+`{project_dir}`, `{step}`, `{capture}`, `{firmware}`, and any declared tag name. `{{` and `}}` write a literal brace.
+Anything else in braces is an error.
+
+## What `validate` checks
+
+Each finding is `{where, message, fix}`; an *error* means the project cannot work as written, a *warning* means it
+works but probably is not what was meant. Exit status is 0 when there are no errors and 1 otherwise;
+`validate --json` prints `{path, ok, errors, warnings}`.
+
+Errors:
+
+- JSON that does not parse, a wrong `schema`, an unknown key, a wrong type or value anywhere in `project.json` or a
+  timeline file (every problem in a file is listed at once);
+- duplicate ids (frequencies, marker keys, tests, steps, results columns); a frequency outside 24 MHz to 1.7 GHz;
+- `sample_rate` outside the dongle's ranges, `ppm` outside -200 to 200, gain outside 0 to 50;
+- a tag value that is not declared (in `set-tags`, markers or `applies`), an undeclared tag in `group_by`;
+  `bandwidth` with a pattern or non-numeric value; a tag named like a placeholder;
+- a timeline `frequency` or `recording.from`/`to` that does not exist; a `check` step pointing at an `action` action
+  or the other way round; an unknown action, analyser or test in a step;
+- a missing `.md` sidecar for an analyser or python test, a missing python test file, a path outside the folder;
+- a decode profile that does not resolve, or a project-local profile that does not parse;
+- an unknown placeholder; `argv[0]` that is not an executable file (a `~` or relative path is resolved against
+  `cwd`, itself relative to the project folder) or not a bare name on `PATH`; a `cwd` that is not a folder;
+  `results.path` not under `{run_dir}`; an environment name outside `^[A-Z_][A-Z0-9_]*$`;
+- an analyser entry that is neither a built-in nor a file, or an unknown `levels` option.
+
+Warnings: gain 0 or `"auto"`, `workbench` range that excludes the running version (the project opens read-only),
+a shell with `-c` as `argv[0]`, an analyser with no `VERSION`, `enabled: false` on a built-in, a test `applies.steps`
+glob that matches nothing.
+
+## What a run keeps
+
+A run under a project writes into `run.json`: `project_snapshot` (the manifest, the timelines, `path`, `builtin`,
+`content_hash` and `files`, the SHA-256 of every block file), `firmware` (the manifest's block, or null) and
+`project_hash`. Editing the folder afterwards changes nothing for that run. Block files are `project.json`, the
+timeline files, `analysers/*.py` and `*.md`, python tests and their sidecars, and `decode-profiles/*.json`; the
+`README.md` is not one.

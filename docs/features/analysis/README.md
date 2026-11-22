@@ -110,7 +110,8 @@ hidden on a provisional list) while the run is still recording.
 
 ## Known gaps
 
-- Project analysers, project-local decode profiles and tests come later (the worker already takes `--project-dir`).
+- Project analysers and tests come later. A run's own project already supplies its decode profiles (project folder first)
+  and the `levels` options; see [projects](../projects/README.md).
 - `spectra` packs 160 columns by merging whole groups of bins, so the RF spectrogram ends near +9.9 kHz, not +12.5 kHz
   (the prototype's packing; `f1` says where).
 - `fsk2` departs from the prototype in one way: when the prototype's bit-clock search finds a sync word but no
@@ -119,7 +120,8 @@ hidden on a provisional list) while the run is still recording.
   is reported as before. No real capture holds a sync word yet, so a real decode is still unproven.
 - `fsk2` searches only the first 20 s of a key-up, and `spectra` and `audio` stop at 120 s.
 - `power_snr.csv` times sit on the detector's 20 ms grid, up to 10 ms earlier than the prototype's.
-- The channel width for the offset centroid (12.5 kHz) and the silent threshold (10 Hz) are not yet project options.
+- The channel width for the offset centroid and the silent threshold are project options (`analysers.levels.options`,
+  defaulting to the run's frequency bandwidth, 12.5 kHz, and 10 Hz); the `bandwidth` tag does not set them yet.
 - The noise floor is the 20th percentile of window power, so a key-up covering more than about 80 % of a capture
   finds nothing. Revisit with the threshold options.
 - Gaps are located only to the second (see `near_gap`).

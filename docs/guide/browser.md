@@ -8,8 +8,14 @@ On desktop, **Bench** shows Run, Live, Results and Inspector together. **Project
 have their own views. On a phone, use the bottom tabs to move between **Steps**, **Live**, **Results**,
 **Project** and **Runs**. The free-run controls are in **Run** on the desktop and **Steps** on a phone.
 
-On a phone, the header shows **Connected** when the page is ready. Open **Device options** (⋯) to see the
-current project.
+The header shows the current project. On desktop, click its name to see the registered projects and pick one; the
+list shows each project's folder and why one cannot be opened. On a phone, open **Device options** (⋯) and use
+**Switch project**. Every browser follows the choice, and it is kept when the server restarts. You cannot switch
+while a run is recording. A project that needs another workbench version is marked **read-only** and cannot start
+a run; **changed on disk** means the project's files were edited since it was loaded, and the next run uses the
+edit. To write and register a project, see [writing a project](writing-a-project.md).
+
+On a phone, the header shows **Connected** when the page is ready.
 
 ## Record a free run
 
