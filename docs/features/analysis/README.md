@@ -28,7 +28,9 @@ key-ups does not raise the peak.
 
 `--upto-bytes B` analyses only the first `B` bytes (a provisional revision, for "analyse now" during a recording)
 and `--threshold-db` changes the 10 dB detection threshold. `--only NAME` runs one analyser (the detector always
-runs, as it defines the key-ups) and carries the other analyser's file over from the current revision.
+runs, as it defines the key-ups) and carries the other analyser's file over from the current revision; `NAME` may
+also be one of the project's own analysers (`--plugin-memory-bytes` sets their memory limit; see
+[plugins](../plugins/README.md)).
 `--no-point` writes the revision but leaves `run.json` for the caller to update. `--profile name@version`
 (repeatable; default `bk4819-2fsk@1`) lists the decode profiles `fsk2` tries, `--project-dir` and `--data-dir` say
 where to look for them (project, then shared, then built-in), and `--no-export` skips the export folder.
@@ -115,8 +117,9 @@ hidden on a provisional list) while the run is still recording.
 
 ## Known gaps
 
-- Project analysers and tests come later. A run's own project already supplies its decode profiles (project folder first)
-  and the `levels` options; see [projects](../projects/README.md).
+- Project tests come later. A run's own project supplies its decode profiles (project folder first), the `levels`
+  options and its own analysers, which run after the built-ins in their own processes; see [plugins](../plugins/README.md)
+  and [projects](../projects/README.md).
 - `spectra` packs 160 columns by merging whole groups of bins, so the RF spectrogram ends near +9.9 kHz, not +12.5 kHz
   (the prototype's packing; `f1` says where).
 - `fsk2` departs from the prototype in one way: when the prototype's bit-clock search finds a sync word but no
@@ -133,7 +136,8 @@ hidden on a provisional list) while the run is still recording.
 - Gaps are located only to the second (see `near_gap`).
 - The phone has no review layout: it keeps its tabs and shows the list on **Results**.
 - A hung worker is stopped after three minutes without a progress line, and a worker orphaned by a killed
-  server is killed when the next server starts, but analysers do not yet have a per-analyser time limit
-  (`status: timeout` is not produced).
-- `keyups/{n}` returns every analyser file in the revision that holds a `keyups` map, but only the built-ins exist.
+  server is killed when the next server starts. A project's own analysers have a time limit each (`timeout_s`, and
+  `status: timeout`); the built-ins have none.
+- `keyups/{n}` returns every analyser file in the revision that holds a `keyups` map, and each of the project's own
+  analysers' whole result from `plugins/`.
 - A mid-run revision is replaced, not appended to: each Show swaps the whole list.

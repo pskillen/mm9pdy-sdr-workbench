@@ -71,7 +71,7 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   `power_snr.csv`, so an agent can read results without a browser. See
   [reading results without a browser](docs/guide/agents-reading-results.md).
 - Work in projects: a folder with a versioned `project.json` (frequencies, dongle settings, tags, markers, decode
-  profiles, and timelines, tests and actions that are stored and checked but not run yet).
+  profiles, and timelines, tests and actions that are stored and checked but not run yet; its own analysers do run).
   `sdr-workbench validate <folder>` lists every problem with a fix, `sdr-workbench projects add <folder>` registers
   it, and the header's project chip picks the current project. Runs start under it with its frequency and dongle
   settings and keep a snapshot of it. See [writing a project](docs/guide/writing-a-project.md).
@@ -79,12 +79,18 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   rendered notes, decode profiles, timelines as step lists, actions (argv, and which environment names are set) and
   files. A line under the state band says whether the project was made for this workbench and which firmware it
   expects; the free-run card offers the project's frequencies. See [the Project view](docs/features/projects/project-view.md).
+- Write a project's own analyser: `analysers/<name>.py` and a note, run on every key-up beside the built-ins in
+  its own process with time, memory and file limits, and a small SDK that hands it the IQ, the demodulated audio
+  and the built-ins' values. Its values, series, tables, images and verdict are checked, stored in the revision and
+  marked stale when the file or `VERSION` changes; a crash in it never hides another result. `sdr-workbench selftest
+  <folder>` runs every analyser's own test on synthetic IQ. See [writing an analyser](docs/guide/writing-an-analyser.md).
 - Try the recorder without hardware with `sdr-workbench serve --demo`. The demo source writes synthetic I/Q
   at the selected sample rate.
 
 ## Planned features
 
-- A Project view, timelines you walk through step by step, custom analysers and tests, and allow-listed actions.
+- Timelines you walk through step by step, project tests, analyser cards with images and plots on the page, and
+  allow-listed actions.
 
 ## Hardware
 

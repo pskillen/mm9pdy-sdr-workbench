@@ -14,7 +14,7 @@ my-project/
   timelines/rxa.json           one file per timeline named in `timelines`
   analysers/measure.py         a custom analyser ...
   analysers/measure.md         ... and its sidecar description (required)
-  analysers/measure_test.py    its unit test on synthetic IQ (not a block; the workbench does not run it)
+  analysers/measure_test.py    its unit test on synthetic IQ (not a block; `sdr-workbench selftest` runs it)
   tests/seq_increments.py      a python test named in `tests` ...
   tests/seq_increments.md      ... and its sidecar (required)
   decode-profiles/name@2.json  the project's own decode profiles
@@ -37,7 +37,7 @@ takes `VERSION` from the source with `ast` and nothing else.
 | `tags?` | `{name: {values: [...]} or {pattern: "regex"}}` | Names are `^[a-z][a-z0-9_]*$` and must not be a placeholder name. `bandwidth` is reserved: numeric Hz `values` only. |
 | `markers?` | `[{key: "1".."9", label, tags?: {name: value}}]` | Keys unique; marker tags must be declared. |
 | `decode_profiles?` | `["name@version"]` | Default `["bk4819-2fsk@1"]`. Resolved project, then shared, then built in. |
-| `analysers?` | `{name: {enabled?, options?, timeout_s?}}` | `name` is a built-in (`detector`, `levels`, `spectra`, `audio`, `fsk2`, `fsk4`) or a file in `analysers/`. Built-ins always run; `enabled: false` is a warning there. `timeout_s` 1 to 600. |
+| `analysers?` | `{name: {enabled?, options?, timeout_s?, references?}}` | `name` is a built-in (`detector`, `levels`, `spectra`, `audio`, `fsk2`, `fsk4`) or a file in `analysers/`. Built-ins always run; `enabled: false` is a warning there. `timeout_s` 1 to 600. |
 | `tests?` | list | `{id, kind: "threshold", applies?, pass, warn?, why?}` or `{id, kind: "python", file, applies?}`. Expressions are stored as text; they are not evaluated yet. |
 | `results_table?` | `{group_by: [tag...], columns: [...]}` | Columns: `sent`, `on_air`, `decoded`, `verdict`, or `{id, label, count}` where `count` is an expression counting matching key-ups. |
 | `timelines?` | `{id: "timelines/x.json"}` | Paths stay inside the project folder. |
@@ -51,6 +51,15 @@ takes `VERSION` from the source with `ast` and nothing else.
 `validate` warns: "gain 0 is automatic gain, not 0 dB; the profiling captures clipped 21–27 % of samples this way".
 `"auto"` itself gets a softer warning to watch the clipped share. `sample_rate` is 225001 to 300000 or 900001 to
 3200000 S/s (default 240000); `ppm` is -200 to 200.
+
+### A custom analyser's settings
+
+`analysers.<name>.options` is free-form and reaches the analyser as `ctx.options`. `timeout_s` (1 to 600, default 60)
+bounds the analyser's whole job. `references` is `{name: path}`: project files the analyser reads with
+`ctx.reference(name)`, such as a lab table of the vector a radio transmitted. Each path is relative to the project
+folder, must stay inside it with no symbolic link on the way, name a plain file and be at most 64 MB;
+`validate` reports a bad one. The files are part of the project hash and of each result's stale check. Built-in
+analysers take no references. See the [analyser contract](analyser-contract.md).
 
 ### Options of built-in analysers
 

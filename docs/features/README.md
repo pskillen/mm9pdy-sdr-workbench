@@ -8,4 +8,5 @@
 | [live-view](live-view/README.md) | Live RF plots, ON AIR, markers and completed key-ups | In progress |
 | [results-review](results-review/README.md) | Results list, capture overview, the inspector, the runs library and compare | In progress |
 | [projects](projects/README.md) | Project folders: `project.json` format, registration, validate, the current project and run snapshots | In progress |
+| [plugins](plugins/README.md) | A project's own analysers: the SDK, the isolated harness, stale results and self-tests | In progress |
 | [analysis](analysis/README.md) | Streaming analysis worker, key-up detection, levels, spectra, clips, FSK decode, export and revisions | In progress |

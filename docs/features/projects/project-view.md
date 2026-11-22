@@ -41,7 +41,7 @@ open. The open section is in the address (`#/project?section=timelines`), so a r
 | Overview | Name, description, id, folder, schema, workbench range, the validation report (every error and warning with its fix), and the rendered `README.md`. |
 | Frequencies | Id, label, frequency and bandwidth of each; the `dongle` block, with a warning when gain is automatic (the tuner's AGC can clip). |
 | Tags and markers | Each declared tag and its allowed values or pattern; markers 1 to 9 with their labels and tags. |
-| Analysers | The five built-ins (badge **built-in**, always on, version and scope; the text loads when one is opened), then the project's own: version, enabled, options, timeout, its rendered `.md` and **self-test: not run**. |
+| Analysers | The five built-ins (badge **built-in**, always on, version and scope; the text loads when one is opened), then the project's own: version, enabled, options, timeout, its rendered `.md` and **self-test: not run** (`GET /api/projects/{id}` carries the last `sdr-workbench selftest` result as `selftest`; the page does not show it yet). |
 | Tests | Each test's id, kind, what it applies to, the `pass` and `warn` expressions or the python file, its `why`, and a python test's rendered `.md`. |
 | Decode profiles | Each `name@version` the project names, where it resolves from (this project, the shared folder, built in, or not found) and its status (inferred or verified). |
 | Timelines | Each timeline as a step list: its frequency and recording window, display groups collapsed (the first open), a block icon, the text, the hint and the block's own facts (timer seconds, expected key-ups, `cue_s` and `cue_text`, the action it runs, tags set, input fields). |
@@ -76,7 +76,7 @@ The `project` state part also carries `workbench` (the range) for the pins line.
 
 ## Known gaps
 
-- Self-test results are not shown (the slot says "not run" until the analyser harness fills it).
+- Self-test results are not shown (the slot says "not run"; the API has the last result).
 - The pins line says "shown only" for the firmware pin; a passing check step will add "checked by ... at ..." later.
 - Timelines are read, not run: there is no run rail yet, so the step list is the only place they show.
 - The step list's collapsed groups are static; there is no "current step" until timelines run.

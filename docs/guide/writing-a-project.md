@@ -42,7 +42,7 @@ edit. Then pick the project in the header's project chip (or the device menu on 
 | `project.json` | The manifest. Required. |
 | `README.md` | What this project is for, in plain words, for the next person. |
 | `timelines/*.json` | Step lists, named in `timelines`. |
-| `analysers/name.py` and `name.md` | Your own measurement code and a description of what it returns. The `.md` is required; a `name_test.py` with a test on synthetic IQ is good practice (the workbench does not run it). |
+| `analysers/name.py` and `name.md` | Your own measurement code and a description of what it returns. The `.md` is required; a `name_test.py` with a test on synthetic IQ is run by `sdr-workbench selftest`. See [writing an analyser](writing-an-analyser.md). |
 | `tests/name.py` and `name.md` | Python pass/fail checks named in `tests`, each with a sidecar. |
 | `decode-profiles/name@2.json` | Your own decode profiles (see the [decode profile reference](../reference/decode-profile.md)). |
 
@@ -84,5 +84,5 @@ Register the folder and open the **Project** tab: that page is what the owner se
 ## What runs today
 
 Free runs under the project (its frequency, dongle settings and markers), its decode profiles in the analysis of
-every run, and the options for the built-in `levels` analyser. Timelines, actions, custom analysers and tests are
+every run, and the options for the built-in `levels` analyser. Your own analysers run on every key-up. Timelines, actions and tests are
 read and validated but do not run yet, so a project can be written ahead of them.

@@ -27,9 +27,12 @@ Every analyser returns one JSON object. `workbench.analysis.result.validate` che
 | `density` | Optional list of 2-D histograms for the page to draw like a spectrogram: `{name, x0, dx, y0, dy, counts[][]}`. `counts[row][column]` is a non-negative integer count of the cell starting at `x0 + column*dx` and `y0 + row*dy` (row 0 at `y0`, so a page draws it with `y0` at the bottom). The units belong to the analyser: `fsk4` uses symbols on x (-1 to +1, the symbol instant at 0) and hertz on y. At most 256 by 256 cells, `x0`, `dx`, `y0`, `dy` finite with `dx` and `dy` above 0, every row the same length. The key is absent unless the analyser sets it |
 | `verdict` | Null for the built-ins. A project's test fills it in |
 | `notes` | Plain-words remarks (a clipped key-up, a truncated measurement) |
+| `images`, `source`, `rev`, `profiles`, `references` | Only on a project's own analyser's result, with `source: "plugin"`: its images (`{file, caption, path}`, `path` inside the revision), the revision, the decode profiles and the SHA-256 of each reference file. Its `verdict` is `{status, reason, refs?}`. A read of a result may also show status `stale` with a `stale` reason. See the [analyser contract](analyser-contract.md) |
 
 `fsk4` uses x-y series for its `histogram` (`x` in hertz, `y` in symbols), `response` (hertz, dB) and `coherence`, a
 `table` of its three views, and `density` for the eyes (see [fsk4](../features/analysis/fsk4.md)).
+
+A project's own analysers store their results under `analysis/rev-N/plugins/` (see the [plug-ins feature](../features/plugins/README.md)).
 
 Capture-scope results are stored as `analysis/rev-N/<name>.json`; key-up results as
 `analysis/rev-N/<name>.json` holding `{"keyups": {"<n>": result}}`. See the

@@ -37,7 +37,7 @@ The same names (and `iq.u8`, the capture, and `run.json`) are served as download
   `values` and its `status`. Series (the deviation trace,
   the spectrograms) are not exported; read them from the revision API.
 - `analysers[]`: each analyser's name, version, source SHA-256 and status (`error` if it failed for any key-up).
-- Verdicts are not exported yet: built-in analysers cast none.
+- A project's own analysers (see [plugins](../features/plugins/README.md)) appear in `values` and `analysers[]` too, by their name, and their `values` entry also carries their `verdict` (`{status, reason, refs?}` or null). `keyups.csv` has no columns for them. Built-in analysers cast no verdict.
 
 ## keyups.csv
 
