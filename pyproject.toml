@@ -9,7 +9,7 @@ requires-python = ">=3.12"
 dependencies = ["fastapi", "uvicorn[standard]", "numpy", "scipy", "segno", "pydantic", "packaging", "markdown-it-py"]
 
 [project.optional-dependencies]
-dev = ["pytest", "httpx", "ruff", "playwright"]
+dev = ["pytest", "pytest-xdist", "httpx", "ruff", "playwright"]
 
 [project.scripts]
 sdr-workbench = "workbench.cli:main"
