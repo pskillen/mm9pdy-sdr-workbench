@@ -522,9 +522,6 @@ def project_view_scene(page: Page, server: DemoServer) -> None:
     expect(page.get_by_role("region", name="Project pins")).to_contain_text("uv5rmini-mod 0.9.2-rc.1")
     expect(page.get_by_text("Bench 2: Radio A, then Radio B")).to_be_visible(timeout=10_000)
     expect(page.get_by_text("Msg Test closed: key up on voice").first).to_be_visible()
-    if page.viewport_size["width"] <= 700:  # the accordion: bring the open section up under the band
-        page.get_by_role("link", name="Timelines").scroll_into_view_if_needed()
-        page.evaluate("window.scrollBy(0, 150)")
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
