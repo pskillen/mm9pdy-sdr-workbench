@@ -74,6 +74,27 @@ function SignalPlots({ phone, live }) {
   </div>`;
 }
 
+// The three numbers that set the gain, large enough to read from across the bench: the channel's level against full
+// scale, the SNR and the share of I/Q bytes that clipped in the last second. Shown while recording.
+function Readout({ label, unit, value, text, warn }) {
+  return html`<div class=${"readout" + (warn ? " readout-warn" : "")} data-readout=${label}>
+    <span class="readout-label">${label}</span>
+    <strong class="readout-value">${value == null ? "—" : text}</strong>
+    <span class="readout-unit">${unit}</span>
+  </div>`;
+}
+
+function LiveReadouts({ live, clip }) {
+  const snr = live && (waterfallFrames.value.at(-1)?.snr ?? live.snr_db);
+  const level = live?.level_dbfs;
+  const tidy = (number, digits) => number.toFixed(digits).replace("-", "−");
+  return html`<div class="readouts" role="group" aria-label="Live levels">
+    <${Readout} label="RX level" unit="dBFS" value=${level} text=${level == null ? "" : tidy(level, 1)} />
+    <${Readout} label="SNR" unit="dB" value=${snr} text=${snr == null ? "" : tidy(snr, 1)} />
+    <${Readout} label="Clip 1 s" unit="%" value=${clip} text=${clip == null ? "" : tidy(clip * 100, 1)} warn=${clip > .01} />
+  </div>`;
+}
+
 function SnrMeter({ live }) {
   // The newest row carries its own SNR, so the meter moves with the plots. State only adds the run peak.
   const snr = live && (waterfallFrames.value.at(-1)?.snr ?? live.snr_db);
@@ -105,11 +126,12 @@ export function Live({ phone }) {
   return html`<section class="panel live-panel" aria-label="Live">
     <h2>Live</h2>
     <div class="live-content">
+      ${active && html`<${LiveReadouts} live=${live} clip=${recorder?.clip_frac_1s} />`}
       <${SignalPlots} phone=${phone} live=${live} />
       <${SnrMeter} live=${live} />
       ${(active || stopped) && html`<div class="live-warnings">
         ${settings?.gain === "auto" && html`<span>Automatic gain</span>`}
-        ${clip > .01 && html`<strong>Clip ${(clip * 100).toFixed(1)}%</strong>`}
+        ${!active && clip > .01 && html`<strong>Clip ${(clip * 100).toFixed(1)}%</strong>`}
       </div>`}
       <${Markers} key=${run} run=${run} enabled=${canMark} phone=${phone}
         markers=${parts.project?.value.markers ?? EMPTY_MARKERS} />

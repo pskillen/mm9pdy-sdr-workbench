@@ -7,7 +7,7 @@ from typing import Protocol
 
 import numpy as np
 
-from workbench.dsp.core import live_row
+from workbench.dsp.core import level_dbfs, live_row
 from workbench.live_detect import KeyupDetector
 
 _COLUMNS = 140
@@ -69,7 +69,7 @@ class LiveTail:
     def start(self, run: str | None = None) -> None:
         self.hub.reset_waterfall(run)
         self.hub.publish_state("onair", {"on": False, "t": 0.0})
-        self._publish_live(None, None, _MIN_HZ, _MAX_HZ)
+        self._publish_live(None, None, _MIN_HZ, _MAX_HZ, None)
         self._started = True
         self._thread.start()
 
@@ -144,7 +144,7 @@ class LiveTail:
 
         self._detect(raw, end, snr, power, t)
         self._peak_snr = snr if self._peak_snr is None else max(snr, self._peak_snr)
-        self._publish_live(snr, power, f0, f1)
+        self._publish_live(snr, power, f0, f1, level_dbfs(power, len(raw) // 2, self.sample_rate))
 
     def _detect(self, raw: np.ndarray, end: int, snr: float, power: float, t: float) -> None:
         # A long FFT smears brief bursts across hop boundaries at lower rates.
@@ -194,12 +194,13 @@ class LiveTail:
             self._keyups.append(keyup)
         self.hub.publish("keyup", keyup)
 
-    def _publish_live(self, snr, power, f0, f1) -> None:
+    def _publish_live(self, snr, power, f0, f1, level_dbfs) -> None:
         self.hub.publish_state(
             "live",
             {
                 "snr_db": snr,
                 "power_db": power,
+                "level_dbfs": level_dbfs,
                 "peak_snr_db": self._peak_snr,
                 "f0": f0,
                 "f1": f1,

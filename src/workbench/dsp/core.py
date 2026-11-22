@@ -165,6 +165,19 @@ def _band_masks(nfft: int, sample_rate: int):
     return sig, noise
 
 
+def level_dbfs(power_db: float, n_samples: int, sample_rate: int) -> float:
+    """The channel's level in dBFS from `live_row`'s in-channel power, for a window of `n_samples` complex samples.
+
+    `live_row`'s power is the mean per-bin power of an unnormalised Hann-windowed FFT over the ±6.25 kHz channel. The
+    sum over those bins, divided by `nfft * sum(window**2)` (Parseval), is the mean power of the channel in counts
+    squared, and a full-scale complex tone (|x| = 127.5 counts) reads 0 dBFS."""
+    nfft = 4096 if n_samples >= 4096 else 1024
+    sig, _ = _band_masks(nfft, sample_rate)
+    window = np.hanning(nfft)
+    gain_db = 10 * np.log10(sig.sum() / (nfft * float((window**2).sum())))
+    return round(float(power_db + gain_db - 20 * np.log10(127.5)), 1)
+
+
 def snr_trace(raw: np.ndarray, sample_rate: int, offset_hz: float, progress=None) -> dict:
     """SNR and in-channel power, one point every 20 ms."""
     hop = int(round(0.02 * sample_rate))

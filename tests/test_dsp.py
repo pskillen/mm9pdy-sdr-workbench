@@ -119,6 +119,16 @@ class TestDsp(unittest.TestCase):
         self.assertLess(abs(snr_q), 4, snr_q)
         self.assertGreater(snr_c, snr_q + 12, (snr_q, snr_c))
 
+    def test_level_dbfs_reads_a_tone_against_full_scale(self):
+        n = 4096
+        phase = 2 * np.pi * 50_000 * np.arange(n) / FS  # the channel's offset: the tone sits at DC after the shift
+        for amplitude, expected in ((127.0, -0.1), (63.75, -6.0), (12.75, -20.0)):
+            raw = np.empty(2 * n, dtype=np.uint8)
+            raw[0::2] = np.round(127.5 + amplitude * np.cos(phase) - 0.5 * (amplitude < 127))
+            raw[1::2] = np.round(127.5 + amplitude * np.sin(phase) - 0.5 * (amplitude < 127))
+            _, _, _, _, power, _ = dsp.live_row(raw, FS, 50_000, 0, None)
+            self.assertAlmostEqual(dsp.level_dbfs(power, n, FS), expected, delta=0.7, msg=(amplitude, power))
+
 
 if __name__ == "__main__":
     unittest.main()

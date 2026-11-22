@@ -64,6 +64,7 @@ def test_growing_capture_publishes_waterfall_and_keyup(tmp_path, rate):
     assert state[1]["f0"] == pytest.approx(-25_000, abs=800)
     assert state[1]["f1"] == pytest.approx(25_000, abs=800)
     assert state[1]["peak_snr_db"] > state[1]["snr_db"]
+    assert -80 < state[1]["level_dbfs"] < 0  # the channel's level against full scale, from the same window
 
 
 def test_stop_with_final_size_skips_most_of_a_long_backlog(tmp_path):
