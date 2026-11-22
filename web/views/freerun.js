@@ -45,6 +45,7 @@ export function CaptureControls({ children }) {
   const [edits, setEdits] = useState({});
   const [attempt, setAttempt] = useState(null);
   const [pending, setPending] = useState(false);
+  const [stopPending, setStopPending] = useState(false);
   const [issue, setIssue] = useState("");
   const [editingError, setEditingError] = useState(null);
 
@@ -102,9 +103,11 @@ export function CaptureControls({ children }) {
   };
 
   async function post(path, fallback, body) {
-    if (!connected || pending) return;
+    // Stop has its own flag: it must work while a Start still waits for the recorder's first buffer.
+    const isStop = path.endsWith("/stop");
+    if (!connected || (isStop ? stopPending : pending)) return;
     setIssue("");
-    setPending(true);
+    (isStop ? setStopPending : setPending)(true);
     try {
       const response = await fetch(path, {
         method: "POST",
@@ -125,7 +128,7 @@ export function CaptureControls({ children }) {
     } catch {
       setIssue(fallback);
     } finally {
-      setPending(false);
+      (isStop ? setStopPending : setPending)(false);
     }
   }
 
@@ -149,7 +152,7 @@ export function CaptureControls({ children }) {
   }
 
   const capture = {
-    connected, recording, recorder, error, state, active, current, defaults, attempt, form, issue, pending, readOnly,
+    connected, recording, recorder, error, state, active, current, defaults, attempt, form, issue, pending, stopPending, readOnly,
     loadFailed, retryLoad: () => { setLoadFailed(false); setReload(reload + 1); },
     edit: (name, value) => setEdits((previous) => ({ ...previous, [name]: value })),
     start,

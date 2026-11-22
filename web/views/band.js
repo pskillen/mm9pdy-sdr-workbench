@@ -24,7 +24,7 @@ function mhz(hz) {
 }
 
 export function Band({ phone }) {
-  const { active, analyse, attempt, connected, current, defaults, error, issue, pending, recorder, recording,
+  const { active, analyse, attempt, connected, current, defaults, error, issue, pending, recorder, stopPending, recording,
     showError, state, stop } = useCapture();
   const job = analysisJob.value;
   const failed = state === "error";
@@ -88,7 +88,7 @@ export function Band({ phone }) {
         onClick=${() => analyse(false)}>Re-analyse</button>`}
       ${stopped && !phone && shownResults.value?.run === runKey && html`<button type="button" class="primary"
         onClick=${() => { shownResults.value = null; }}>New run</button>`}
-      ${active && html`<button type="button" disabled=${!connected || pending || state === "stopping"}
+      ${active && html`<button type="button" disabled=${!connected || stopPending || state === "stopping"}
         onClick=${stop}>${state === "stopping" ? "Stopping…" : "Stop"}</button>`}
     </div>
   </section>
