@@ -75,8 +75,9 @@ function SignalPlots({ phone, live }) {
 }
 
 function SnrMeter({ live }) {
-  const snr = live?.snr_db;
-  const peak = live?.peak_snr_db;
+  // The newest row carries its own SNR, so the meter moves with the plots. State only adds the run peak.
+  const snr = live && (waterfallFrames.value.at(-1)?.snr ?? live.snr_db);
+  const peak = live?.peak_snr_db == null ? null : Math.max(live.peak_snr_db, snr ?? -Infinity);
   const position = (db) => Math.min(100, Math.max(0, db * 2));
   return html`<div class="snr">
     <span>SNR</span>

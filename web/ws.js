@@ -8,7 +8,12 @@ function decodeWaterfall(buffer) {
   if (buffer.byteLength !== 153) return null;
   const frame = new DataView(buffer);
   if (frame.getUint8(0) !== 1) return null;
-  return { seq: frame.getUint32(1, true), t: frame.getFloat32(5, true), bins: new Uint8Array(buffer, 13) };
+  return {
+    seq: frame.getUint32(1, true),
+    t: frame.getFloat32(5, true),
+    snr: frame.getInt16(9, true) / 100,
+    bins: new Uint8Array(buffer, 13),
+  };
 }
 
 function restoreWaterfall(encoded) {
