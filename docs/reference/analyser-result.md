@@ -22,6 +22,7 @@ Every analyser returns one JSON object. `workbench.analysis.result.validate` che
 | `status` | `ok`, `error` or `timeout`. A non-ok result carries `error`, a plain-words message or the end of a traceback |
 | `values`, `units` | Named scalars (numbers, booleans or null) and the unit of each that has one |
 | `series` | Plots. Time series: `{name, unit, t0, dt, y[], zones?}` with `t0` and `dt` in seconds on the capture clock. x-y series: `{name, unit, x[], x_unit, y[]}` with `x` the same length as `y`. A `y` entry may be null where there is no data. `zones` are shaded bands `{lo, hi, label}` in the series unit |
+| `series` (spectrogram) | A packed spectrogram: `{name, kind: "spectrogram", t0, dt, f0, f1, db: [low, high], rows[][]}`. `rows[i][j]` is an 8-bit level (0-255, scaled between `db[0]` and `db[1]` decibels) at time `t0 + i*dt` seconds and frequency `f0 + j*(f1 - f0)/(columns - 1)` hertz. It has no `unit` or `y` |
 | `table` | Optional `{columns[], rows[][]}` |
 | `verdict` | Null for the built-ins. A project's test fills it in |
 | `notes` | Plain-words remarks (a clipped key-up, a truncated measurement) |

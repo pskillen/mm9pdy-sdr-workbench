@@ -47,14 +47,20 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
 - Stop a run and get a key-up results list: time, length, level, SNR, offset, peak and RMS deviation, with a
   `silent` flag on a carrier that carries no audio (a dead microphone or a faulty modulator) and a warning
   when samples clipped. **Analyse now** gives a provisional list while still recording.
+- Read a data burst: each key-up is tried against a decode profile (the built-in `bk4819-2fsk@1`, a 2-FSK frame
+  with sync word, length and CRC) and the list shows "FSK 1200 · CRC ok · seq 3" or "no sync", marked **inferred**
+  until a profile is verified. Each key-up also gets spectrograms and a WAV clip for the inspector to come.
+- Export a run: after each analysis the run's `export/` folder holds `results.json`, `keyups.csv` and
+  `power_snr.csv`, so an agent can read results without a browser. See
+  [reading results without a browser](docs/guide/agents-reading-results.md).
 - Try the recorder without hardware with `sdr-workbench serve --demo`. The demo source writes synthetic I/Q
   at the selected sample rate.
 
 ## Planned features
 
 - Channel set-up with presets (frequency, bandwidth, gain, PPM, markers).
-- Per-transmission detail: stacked RF and audio spectrograms and playable audio.
-- Configurable data-burst decoding (2-FSK frame profiles).
+- Per-transmission detail: stacked RF and audio spectrograms and playable audio (the data is analysed already).
+- Your own decode profiles per project.
 - Side-by-side comparison of two transmissions.
 - A capture library: label, notes, search, re-analyse, export, delete.
 

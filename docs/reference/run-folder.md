@@ -11,7 +11,8 @@ created before starting the recorder. A start that saves no samples is discarded
 | `rec.json` | The recorder child's latest counter snapshot. It may be absent before the first buffer or stale after a crash. |
 | `rtl.log` | Recorder stderr. |
 | `results/` | Directory reserved for later phases (timeline test results). |
-| `analysis/rev-N/` | Immutable analysis revisions (the newest two); `run.json` `analysis.current_rev` names the current one. See [analysis](../features/analysis/README.md). |
+| `analysis/rev-N/` | Immutable analysis revisions (the newest two); `run.json` `analysis.current_rev` names the current one. A revision holds the analyser JSON files and `clips/k<nn>.wav`, one WAV per key-up. See [analysis](../features/analysis/README.md). |
+| `export/` | `results.json`, `keyups.csv` and `power_snr.csv`, rewritten after every analysis revision. See [export](export.md). |
 
 ## run.json
 

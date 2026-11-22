@@ -49,7 +49,13 @@ carrier whose audio deviation is under 10 Hz RMS (a transmitter sending no voice
 receiver saturated: lower the gain. **after gap** and **near gap** mark key-ups next to a stretch of lost samples; a near-gap key-up may have a glitch at its end. **Analyse now** during a recording gives a provisional list from the samples so
 far, and **Re-analyse** repeats the analysis of a stopped run. The list only changes when you press **Show** on a
 newer revision. On the desktop the list takes over the left column; **New run** brings the controls back. On a
-phone the list is on the **Results** tab.
+phone the list is on the **Results** tab, which shows fewer columns.
+
+The **Decode** column reads a data burst: "FSK 1200 · CRC ok · seq 3" when a frame decoded, "no sync" when
+no frame was found (voice always reads "no sync"). The **inferred** badge means the frame format has not been
+confirmed against a real capture yet, so treat a decode as a strong hint. The **Export** menu downloads
+`results.json`, `keyups.csv`, `power_snr.csv` or the IQ capture; the same results are written to the run's `export/`
+folder for scripts and agents to read (see [reading results without a browser](agents-reading-results.md)).
 
 ## Pair a phone
 

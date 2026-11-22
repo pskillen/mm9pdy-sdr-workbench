@@ -16,12 +16,18 @@ a memory map, the baseband is never kept, and only small 10 ms and 20 ms series 
    gaps under 60 ms. No key-up spans the cut the recorder reported for a gap, and key-ups after the first gap are
    marked `after_gap`. The recorder notices a gap up to a second late, so a key-up ending within a second before a
    cut is marked `near_gap`: its end may be discontinuous.
-3. **Measure.** For each key-up the `levels` built-in demodulates just that key-up (plus 200 ms either side).
+3. **Measure.** For each key-up `levels` demodulates just that key-up (plus 200 ms either side), and `spectra`,
+   `audio` and `fsk2` share one 48 kHz baseband of the same span (`analysis/keyup_audio.py`; a key-up longer
+   than 120 s is cut there, with a note).
+4. **Export.** The worker rewrites the run's `export/` folder as its last step (see
+   [export](../../reference/export.md)).
 
 `--upto-bytes B` analyses only the first `B` bytes (a provisional revision, for "analyse now" during a recording)
 and `--threshold-db` changes the 10 dB detection threshold. `--only NAME` runs one analyser (the detector always
 runs, as it defines the key-ups) and carries the other analyser's file over from the current revision.
-`--no-point` writes the revision but leaves `run.json` for the caller to update.
+`--no-point` writes the revision but leaves `run.json` for the caller to update. `--profile name@version`
+(repeatable; default `bk4819-2fsk@1`) lists the decode profiles `fsk2` tries, `--project-dir` and `--data-dir` say
+where to look for them (project, then shared, then built-in), and `--no-export` skips the export folder.
 
 ## Revisions
 
@@ -33,12 +39,15 @@ pointed at. Revisions are immutable.
 
 | File in `rev-N/` | Content |
 | --- | --- |
-| `summary.json` | `{rev, provisional, upto_bytes, keyups: [{n, t0, t1, length_s, after_gap, near_gap, values}], errors}` for lists |
+| `summary.json` | `{rev, provisional, upto_bytes, keyups: [{n, t0, t1, length_s, after_gap, near_gap, values, decode}], errors}` for lists; `decode` is a short `fsk2` summary or null |
 | `detector.json` | One [analyser result](../../reference/analyser-result.md): floor, threshold, key-up table, `power`, `snr` and `clip_frac` series |
-| `levels.json` | `{keyups: {"1": result, ...}}`, one analyser result per key-up number |
+| `levels.json`, `spectra.json`, `audio.json`, `fsk2.json` | `{keyups: {"1": result, ...}}`, one analyser result per key-up number |
+| `clips/k01.wav`, ... | One WAV per key-up, written by `audio` and named by its `clip` value |
 | `meta.json` | Revision number, provisional flag and byte limit |
 
-An analyser that raises gets `status: "error"` and the end of its traceback; the others still run.
+An analyser that raises gets `status: "error"` and the end of its traceback; the others still run. The clips live
+inside the revision, so a re-analysis writes the new revision's clips beside the old ones and a clip that is playing
+is never cut off; `--only` copies the previous clips over when it keeps the previous `audio.json`.
 
 ## Built-in analysers
 
@@ -47,8 +56,13 @@ An analyser that raises gets `status: "error"` and the end of its traceback; the
 | `detector` | capture | 1.1.0 | key-up times, noise floor, power, SNR and clipping series |
 | `levels` | key-up | 1.1.0 | level, SNR, offset (centroid and median), peak and RMS deviation, `silent`, clip share, deviation and SNR series |
 
-Definitions are in [levels.md](levels.md). `levels` casts no verdict: a dead-carrier pass or fail is a project's
-threshold test.
+| `spectra` | key-up | 1.0.0 | packed RF and audio spectrograms (series kind `spectrogram`) |
+| `audio` | key-up | 1.0.0 | a 48 kHz WAV clip (`clip`, `duration_s`) |
+| `fsk2` | key-up | 1.0.0 | a generic 2-FSK decode under a [decode profile](../../reference/decode-profile.md): sync, CRC, bit rate, tones, `fields` |
+
+Definitions are in [levels.md](levels.md) and next to each analyser (`analysis/builtins/*.md`). `levels` and
+`fsk2` cast no verdict: a pass or fail is a project's threshold test. `fsk2` is generic: the UV-5R messaging frame
+(`bk4819-2fsk@2`) is a project's own profile and does not ship with the workbench.
 
 ## Fixtures
 
@@ -73,8 +87,10 @@ shows its current revision on load.
 | --- | --- |
 | `POST /api/runs/{project}/{id}/analyse` | 202; body `{now?, threshold_db?}`. `now` is for a run still recording |
 | `GET /api/runs/{project}/{id}/revs/{rev}/summary` | `summary.json` |
-| `GET .../revs/{rev}/keyups/{n}` | `{n, results: {levels: result}}` |
+| `GET .../revs/{rev}/keyups/{n}` | `{n, results: {levels: result, spectra: result, audio: result, fsk2: result}}` |
 | `GET .../revs/{rev}/capture` | the detector's result and series |
+| `GET .../revs/{rev}/clips/{n}.wav` | the key-up's WAV clip (`audio/wav`) |
+| `GET /api/runs/{project}/{id}/export/{name}` | a download (`Content-Disposition: attachment`): `results.json`, `keyups.csv`, `power_snr.csv`, `iq.u8` or `run.json`; any other name is 404 |
 
 `current` replaces `{project}/{id}` for the active or latest run. Revision responses are immutable
 (`Cache-Control: private, max-age=31536000, immutable`) at their own `{project}/{id}` URL; the `current`
@@ -83,10 +99,23 @@ alias answers `no-store` because it names a different run over time.
 After **Show** on a stopped run the desktop Bench switches to a review layout: the results list takes the left
 column, the live column steps aside, and the band offers **Re-analyse** and **New run**.
 
+The results list has a **Decode** column ("FSK 1200 · CRC ok · seq 3", or "no sync") with an **inferred** badge
+until the decode profile is verified, and an **Export** menu with the three export files and the IQ capture. On a
+phone the length, level, SNR, offset and RMS columns are hidden to make room for the decode.
+
 ## Known gaps
 
-- Spectrograms, audio clips, FSK decoding and export are not part of this pass.
-- Analysers are the two built-ins; project analysers and tests come later.
+- The inspector, audio player and decode panel that read spectra, clips and decodes arrive later; the list shows
+  summary values and the decode only.
+- Project analysers, project-local decode profiles and tests come later (the worker already takes `--project-dir`).
+- `spectra` packs 160 columns by merging whole groups of bins, so the RF spectrogram ends near +9.9 kHz, not +12.5 kHz
+  (the prototype's packing; `f1` says where).
+- `fsk2` inherits the prototype's bit-clock estimate: a synthetic 128-byte frame at 1200 bit/s finds its sync word
+  but not its CRC (it reads 1227 bit/s), and a perfect 450 bit/s square wave of a 44- or 128-byte frame likewise.
+  The other rates and lengths decode.
+- `fsk2` searches only the first 20 s of a key-up, and `spectra` and `audio` stop at 120 s.
+- `power_snr.csv` takes `power_db` from the detector's 10 ms window power (dB of the 48 kHz baseband power), not
+  the prototype's in-channel power at each 20 ms step.
 - The channel width for the offset centroid (12.5 kHz) and the silent threshold (10 Hz) are not yet project options.
 - The noise floor is the 20th percentile of window power, so a key-up covering more than about 80 % of a capture
   finds nothing. Revisit with the threshold options.
@@ -96,5 +125,4 @@ column, the live column steps aside, and the band offers **Re-analyse** and **Ne
   server is killed when the next server starts, but analysers do not yet have a per-analyser time limit
   (`status: timeout` is not produced).
 - `keyups/{n}` returns every analyser file in the revision that holds a `keyups` map, but only the built-ins exist.
-- The Inspector panel (per-key-up plots from the revision API) is empty; the list shows summary values only.
 - A mid-run revision is replaced, not appended to: each Show swaps the whole list.
