@@ -97,6 +97,7 @@ export function CaptureControls({ children }) {
     sample_rate: defaults.sample_rate,
     max_s: 3600,
     label: "",
+    timeline: "", // "" is a free run
     ...edits,
   };
 
@@ -130,7 +131,7 @@ export function CaptureControls({ children }) {
 
   function start() {
     if (!form || !connected || pending || active) return;
-    const { gain_mode, ...settings } = form;
+    const { gain_mode, timeline, ...settings } = form;
     const body = {
       ...settings,
       frequency: settings.frequency.trim(),
@@ -138,6 +139,11 @@ export function CaptureControls({ children }) {
       ppm: Number(settings.ppm),
       max_s: Number(settings.max_s),
     };
+    // A timeline run tunes to the timeline's own frequency and keeps to its recording window.
+    if (timeline) {
+      delete body.frequency;
+      body.timeline = timeline;
+    }
     setAttempt(body);
     post("/api/runs", "Could not start the recording. Try again.", body);
   }
@@ -179,11 +185,26 @@ function Channel({ frequencies, form, edit, input }) {
   </select></label>`;
 }
 
+// Free run, or one of the current project's timelines. A timeline that uses checks or actions cannot start yet.
+function TimelineChoice({ timelines, form, edit }) {
+  return html`<label class="run-timeline">Run <select aria-label="Timeline" value=${form.timeline}
+    onChange=${(event) => edit("timeline", event.currentTarget.value)}>
+    <option value="">Free run</option>
+    ${timelines.map((item) => html`<option key=${item.id} value=${item.id} disabled=${!item.runnable}>${item.name}${
+      item.runnable ? "" : " (needs checks or actions: a later version)"}</option>`)}
+  </select></label>`;
+}
+
 export function FreeRun() {
   const { active, connected, defaults, edit, editSettings, error, form, loadFailed, pending,
     readOnly, recording, retryLoad, showError, start, state } = useCapture();
   const frequencyInput = useRef(null);
   const frequencies = serverState.value.project?.value.frequencies ?? [];
+  const timelines = serverState.value.project?.value.timelines ?? [];
+  const run = serverState.value.run?.value;
+  // While a timeline run is going, the step card has the Run column.
+  if (run && run.state !== "ended" && !showError) return null;
+  const chosen = timelines.find((item) => item.id === form?.timeline);
 
   return html`<section class="panel run-panel" aria-label="Run">
     <h2>Run</h2>
@@ -194,12 +215,14 @@ export function FreeRun() {
       ${loadFailed && html`<button type="button" disabled=${!connected} onClick=${retryLoad}>Reload settings</button>`}
     </div>`}
     ${!showError && form && html`<div class="run-content">
-      <h3>Free run</h3>
+      <h3>${chosen ? chosen.name : "Free run"}</h3>
       <form onSubmit=${(event) => { event.preventDefault(); start(); }}>
         <fieldset disabled=${active || pending}>
-          ${frequencies.length > 0 && html`<${Channel} frequencies=${frequencies} form=${form} edit=${edit} input=${frequencyInput} />`}
-          <label>Frequency <input ref=${frequencyInput} type="text" spellcheck="false" required value=${form.frequency}
-            onInput=${(event) => edit("frequency", event.currentTarget.value)} /></label>
+          ${timelines.length > 0 && html`<${TimelineChoice} timelines=${timelines} form=${form} edit=${edit} />`}
+          ${!chosen && frequencies.length > 0 && html`<${Channel} frequencies=${frequencies} form=${form} edit=${edit} input=${frequencyInput} />`}
+          ${!chosen && html`<label>Frequency <input ref=${frequencyInput} type="text" spellcheck="false" required value=${form.frequency}
+            onInput=${(event) => edit("frequency", event.currentTarget.value)} /></label>`}
+          ${chosen && html`<p class="field-hint">The timeline sets the frequency and how long it records.</p>`}
           <label>Gain <select aria-label="Gain" value=${form.gain_mode}
             onChange=${(event) => edit("gain_mode", event.currentTarget.value)}>
             <option value="auto">Auto</option><option value="manual">Manual</option>

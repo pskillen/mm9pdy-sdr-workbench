@@ -23,7 +23,7 @@ def test_pick_a_project_from_the_header(browser):
 
             chip(page).click()
             menu = page.locator(".project-menu")
-            expect(menu.get_by_role("button")).to_have_count(4)
+            expect(menu.get_by_role("button")).to_have_count(5)  # default, demo and the three registered
             expect(menu.get_by_role("button", name="Default project")).to_have_attribute("aria-current", "true")
             broken = menu.get_by_role("button", name="Broken demo")
             expect(broken).to_be_disabled()

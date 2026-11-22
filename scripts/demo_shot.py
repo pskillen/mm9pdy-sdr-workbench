@@ -484,6 +484,70 @@ def compare_scene(page: Page, server: DemoServer) -> None:
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
+def reset_run(server: DemoServer) -> None:
+    """Leave no run going, so each layout's scene starts its own."""
+    run = server.api("GET", "/api/runs/current")
+    if run and run["state"] == "recording":
+        server.stop_run()
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            run = server.api("GET", "/api/runs/current")
+            if run["state"] != "recording":
+                break
+            time.sleep(0.1)
+
+
+def start_demo_timeline(page: Page, server: DemoServer):
+    """Choose the demo project, then Start its timeline from the page. Returns the step card."""
+    reset_run(server)
+    server.api("POST", "/api/projects/current", {"id": "demo"})
+    new_run = page.get_by_role("button", name="New run", exact=True)  # an earlier run's results fill the page
+    if new_run.is_visible():
+        new_run.click()
+    run = page.get_by_role("region", name="Run", exact=True)
+    expect(run.get_by_label("Timeline")).to_be_visible(timeout=10_000)
+    run.get_by_label("Timeline").select_option("demo")
+    run.get_by_role("button", name="Start", exact=True).click()
+    card = page.get_by_role("region", name="Run steps")
+    expect(card.get_by_text("Radio A is the transmitter")).to_be_visible(timeout=10_000)
+    return card
+
+
+def step_prompt_scene(page: Page, server: DemoServer) -> None:
+    """The demo timeline at its voice prompt: the step count, the large text, the hint, Next, Skip, Redo and Abort,
+    with the tags set so far."""
+    card = start_demo_timeline(page, server)
+    card.get_by_role("button", name="Next", exact=True).click()
+    expect(card.get_by_text("Key up on voice", exact=True)).to_be_visible(timeout=10_000)
+    dismiss_toast(page)
+    band = page.get_by_role("region", name="Recording status")
+    expect(band.get_by_text("REC", exact=True)).to_be_visible(timeout=10_000)  # samples are being kept
+    expect(card.get_by_text("Step 3 of 7")).to_be_visible()
+    expect(card.get_by_label("Tags in force")).to_contain_text("radio: A")
+    expect(card.get_by_label("Tags in force")).to_contain_text("kind: voice")
+    for name in ("Next", "Skip", "Redo", "Abort"):
+        expect(card.get_by_role("button", name=name, exact=True)).to_be_enabled()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def step_aborted_scene(page: Page, server: DemoServer) -> None:
+    """The demo timeline aborted with a reason after some recording: the reason, and Analyse offered."""
+    card = start_demo_timeline(page, server)
+    card.get_by_role("button", name="Next", exact=True).click()
+    expect(card.get_by_text("Key up on voice", exact=True)).to_be_visible(timeout=10_000)
+    page.wait_for_timeout(2500)  # a few seconds of samples, so there is something to analyse
+    dismiss_toast(page)
+    card.get_by_role("button", name="Abort", exact=True).click()
+    card.get_by_label("Why are you stopping?").fill("Radio B fell off the bench")
+    card.get_by_role("button", name="Abort run", exact=True).click()
+    expect(card.get_by_text("Run aborted", exact=True)).to_be_visible(timeout=10_000)
+    expect(card.get_by_text("Reason: Radio B fell off the bench")).to_be_visible()
+    expect(card.get_by_role("button", name="Analyse", exact=True)).to_be_visible(timeout=15_000)
+    page.wait_for_timeout(1500)
+    dismiss_toast(page)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 def inspector_fsk_scene(page: Page, server: DemoServer) -> None:
     """The default demo source: open the FSK key-up and read its decode."""
     results = record_and_show(page, server, 12)
@@ -741,6 +805,8 @@ EYE_SCENES = {
 DEMO_SCENES = {
     "decoded": decoded_scene,
     "inspector-fsk": inspector_fsk_scene,
+    "step-prompt": step_prompt_scene,
+    "step-aborted": step_aborted_scene,
 }  # run on the built-in demo source, not the fixture capture
 _FIXTURE_IQ = _ROOT / "tests" / "fixtures" / "iq" / "uv5r-131941.u8"
 _ECHO_IQ = _ROOT / "tests" / "fixtures" / "iq" / "m17-155000.u8"

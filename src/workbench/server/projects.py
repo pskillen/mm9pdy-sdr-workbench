@@ -207,6 +207,16 @@ class ProjectManager:
             "firmware": manifest.firmware.model_dump(exclude_none=True) if manifest.firmware else None,
             "frequencies": [item.model_dump(exclude_none=True) for item in manifest.frequencies],
             "markers": [item.model_dump(exclude_none=True) for item in manifest.markers],
+            "timelines": [
+                {
+                    "id": key,
+                    "name": timeline.name,
+                    "steps": len(timeline.steps),
+                    # Checks and actions arrive with a later version, so such a timeline cannot start yet.
+                    "runnable": not any(step.block in ("check", "action") for step in timeline.steps),
+                }
+                for key, timeline in project.timelines.items()
+            ],
             "changed_on_disk": self._changed,
         }
 

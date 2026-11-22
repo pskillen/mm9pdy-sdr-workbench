@@ -1170,3 +1170,33 @@ table.grid .num { text-align: right; padding-right: 14px; font-variant-numeric: 
   .acard-plots { grid-template-columns: minmax(0, 1fr); }
   .acard-rerun { min-height: 44px; }
 }
+
+/* The step card: a timeline run's current step in the Run column. */
+.rstep-body { display: grid; gap: 10px; padding: 12px; min-width: 0; }
+.rstep-body > p { margin: 0; }
+.rstep-count { color: var(--muted); font: 600 11px var(--mono); letter-spacing: .04em; }
+.rstep-text { font-size: 20px; font-weight: 700; line-height: 1.25; }
+.rstep-hint { color: var(--muted); }
+.rstep-timer { font: 700 44px/1 var(--mono); color: var(--accent); }
+.rstep-timer small { font-size: 16px; color: var(--muted); }
+.rstep-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.rstep-actions .primary { min-width: 96px; }
+.rstep-form, .rstep-abort, .rstep-choose { display: grid; gap: 8px; }
+.rstep-form label, .rstep-abort label { display: grid; gap: 4px; font-weight: 650; text-transform: capitalize; }
+.rstep-abort label { text-transform: none; }
+.rstep-form input, .rstep-form select, .rstep-abort input {
+  width: 100%; min-width: 0; min-height: 34px; padding: 6px 8px; border: 1px solid var(--line);
+  border-radius: 6px; background: var(--panel-alt); color: var(--ink); font: 500 13px var(--mono);
+}
+.rstep-choices { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.rstep-choice-name { min-width: 56px; color: var(--muted); font-weight: 650; }
+.rstep-error { margin: 0; color: var(--danger); font-weight: 600; text-transform: none; }
+.rstep-reason { color: var(--danger); font-weight: 650; }
+.rstep-next { margin: 0; padding: 8px 12px; border-top: 1px solid var(--line); color: var(--muted); }
+.rstep-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0 12px 12px; }
+@media (max-width: 700px) {
+  .rstep-body button { min-height: 44px; }
+  .rstep-form input, .rstep-form select, .rstep-abort input { min-height: 40px; font-size: 16px; }
+  .rstep-text { font-size: 18px; }
+}
+.run-content label.run-timeline { grid-column: 1 / -1; }
