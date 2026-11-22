@@ -329,6 +329,7 @@ def analyse_run(
             rev,
             plugins.Limits(**({"memory_bytes": plugin_memory_bytes} if plugin_memory_bytes else {})),
             plugin_rows,
+            provisional=provisional,
         )
     files["summary.json"] = {
         "rev": rev,
@@ -444,7 +445,21 @@ def _plugin_keyup(keyup, det, by_name: dict, marks: list[dict]) -> dict:
 
 
 def _run_plugins(
-    det, files, keyups, record, run_dir, iq, staging, project_dir, custom, only, profiles, rev, limits, rows
+    det,
+    files,
+    keyups,
+    record,
+    run_dir,
+    iq,
+    staging,
+    project_dir,
+    custom,
+    only,
+    profiles,
+    rev,
+    limits,
+    rows,
+    provisional=False,
 ) -> int:
     """Run the project's own analysers (or carry the old results over) and fill `rows`, the summary's `plugins`.
     Returns how many of their results are not ok."""
@@ -457,7 +472,9 @@ def _run_plugins(
     errors = 0
     wanted = [name for name in custom if settings.get(name, {}).get("enabled", True)]
     for index, name in enumerate(wanted):
-        if only is not None and only != name:
+        if (only is not None and only != name) or provisional:
+            # A mid-run (provisional) revision does not run the project's analysers (they would compete with the
+            # recorder); it carries the last results over, if any.
             row = _carry_plugin(run_dir, staging.path, name)
             if row is not None:
                 rows[name] = {**row, "stale": None}
@@ -487,25 +504,31 @@ def _run_plugins(
             "run_dir": str(run_dir),
             "project_dir": str(project_dir),
         }
-        run = plugins.run_plugin(
-            block,
-            run_dir,
-            staging.path,
-            [_plugin_keyup(k, det, by_name, marks) for k in det.keyups] if block.scope == "keyup" else [],
-            ctx_base,
-            block.timeout_s,
-            limits,
-            iq_path=iq,
-            total_samples=det.total_samples,
-            capture=capture,
-            context={"rev": rev, "profiles": list(profiles)},
-            progress=lambda frac, name=name: emit("plugins", 0.999, name=name, plugin_frac=round(frac, 2)),
-            project_dir=project_dir,
-        )
-        rows[name] = plugins.write_results(staging.path, block, run)
-        errors += sum(result["status"] != "ok" for result in run["results"].values())
-        if not run["results"] and run["status"] != "ok":
+        try:
+            run = plugins.run_plugin(
+                block,
+                run_dir,
+                staging.path,
+                [_plugin_keyup(k, det, by_name, marks) for k in det.keyups] if block.scope == "keyup" else [],
+                ctx_base,
+                block.timeout_s,
+                limits,
+                iq_path=iq,
+                total_samples=det.total_samples,
+                capture=capture,
+                context={"rev": rev, "profiles": list(profiles)},
+                progress=lambda frac, name=name: emit("plugins", 0.999, name=name, plugin_frac=round(frac, 2)),
+                project_dir=project_dir,
+            )
+            rows[name] = plugins.write_results(staging.path, block, run)
+            errors += sum(result["status"] != "ok" for result in run["results"].values())
+            if not run["results"] and run["status"] != "ok":
+                errors += 1
+        except Exception as error:  # noqa: BLE001 - one analyser must never sink the built-ins' results
+            reason = f"The analyser could not be run: {type(error).__name__}"
+            rows[name] = {"status": "error", "version": block.version, "error": reason, "stale": None}
             errors += 1
+            plugins.kill_descendants()
     return errors
 
 

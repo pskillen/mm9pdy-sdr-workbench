@@ -26,7 +26,10 @@ NOTE_MAX = 500
 VERDICTS = ("pass", "warn", "fail", "unrated")
 OUTPUT_KEYS = ("values", "units", "series", "table", "verdict", "notes", "images", "density")
 _PNG = b"\x89PNG\r\n\x1a\n"
-_SVG_UNSAFE = re.compile(rb"<\s*script|<\s*foreignObject|javascript:|\bon[a-z]+\s*=", re.IGNORECASE)
+_SVG_UNSAFE = re.compile(
+    rb"<\s*(?:[\w.-]+:)?(?:script|foreignObject)|javascript:|\bon[a-z]+\s*=|&#|&(?:colon|tab|newline);",
+    re.IGNORECASE,
+)
 _FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
 
@@ -192,7 +195,7 @@ def check_image(out_dir: Path, name: str) -> Path:
         if b"<svg" not in head[:4096].lower():
             _fail(f"image {name} is not an SVG file")
         if _SVG_UNSAFE.search(head):
-            _fail(f"image {name} holds script or an event handler, which an SVG may not")
+            _fail(f"image {name} holds script, an event handler or an entity reference, which an SVG may not")
     return path
 
 

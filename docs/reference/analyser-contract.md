@@ -108,7 +108,7 @@ numpy scalars and arrays and tuples are converted. A key outside this list is an
 | `table` | `{columns, rows}`; every row has one cell per column; cells are scalars as for `values` |
 | `verdict` | `{status, reason, refs?}`; build it with `verdict()` |
 | `notes` | Text, at most 500 characters each |
-| `images` | At most **8**, each `{file, caption}`. `file` is a plain name (letters, digits, `.`, `_`, `-`) ending `.png` or `.svg`, a regular file the analyser wrote in `ctx.out_dir` (not a link), at most **2 MB**. A PNG must start with the PNG signature; an SVG must be an SVG and may not hold `<script>`, `<foreignObject>`, `javascript:` or `on...=` attributes |
+| `images` | At most **8**, each `{file, caption}`. `file` is a plain name (letters, digits, `.`, `_`, `-`) ending `.png` or `.svg`, a regular file the analyser wrote in `ctx.out_dir` (not a link), at most **2 MB**. A PNG must start with the PNG signature; an SVG must be an SVG and is refused if it holds a `script` or `foreignObject` element (prefixed or not), `javascript:`, `on...=` attributes or entity references. That check is defence in depth: the page's content policy allows no inline script. At most 2000 files and 64 MB in all may be left in the output folders |
 | `density` | The same as a built-in's: at most 8 entries, each at most **256 by 256** cells, `dx` and `dy` above 0, equal-length rows of non-negative integers. Stored now; drawn by a later change |
 | the whole result | At most **2 MB (2,097,152 bytes)** as JSON, images apart |
 
@@ -140,7 +140,9 @@ worker, looping over the key-ups.
 | File size | `RLIMIT_FSIZE` 64 MB |
 | Environment | only `PATH`, `HOME` (the scratch directory), `LANG`, `PYTHONHASHSEED=0`, `OMP_NUM_THREADS=1` |
 | Where | cwd is a scratch directory under the revision being built, deleted afterwards; stdout and stderr go to `logs/<name>.log` in the revision (the last 40 lines are shown with an error) |
-| If the worker dies | the analyser is killed with it (`PR_SET_PDEATHSIG`) |
+| If the worker dies | the analyser is killed with it (`PR_SET_PDEATHSIG`); a child it started that left the process group is killed when the job ends |
+| Error text | at most 4000 characters |
+| Mid-run analysis | a provisional (Analyse now) revision does not run the project's analysers; it carries the last results over |
 
 The network is not blocked. This is robustness, not a sandbox: an analyser is project code written by the owner's
 agents and runs as the owner's user. No HTTP endpoint accepts code; an analyser is only ever a file in a registered

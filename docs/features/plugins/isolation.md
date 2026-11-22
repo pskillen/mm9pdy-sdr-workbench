@@ -14,7 +14,9 @@ python -I -m workbench.sdk.harness <scratch>/block.py <scratch>/in.json <scratch
 
 - `-I`: no `PYTHON*` variables, no user site, no current directory on `sys.path`. The analyser sees the workbench's
   Python and nothing beside its own file.
-- A new session and process group (so a timeout or a kill reaches children the analyser started), cwd the scratch
+- A new session and process group (so a timeout or a kill reaches children the analyser started; the worker is also
+  a child subreaper, so a child that left the group with `setsid` is found by its parentage under the worker and
+  killed when the analyser ends or times out), cwd the scratch
   directory, stdin closed, stdout and stderr in `logs/<name>.log`.
 - `setrlimit` in the child before it runs, soft equal to hard so it cannot raise them: address space, CPU, open files,
   file size, and core dumps off. `PR_SET_PDEATHSIG` kills it if the worker dies.
@@ -35,7 +37,11 @@ The parent therefore:
   size, density size, total size);
 - checks each image itself: a plain file name, inside that key-up's own output directory with `inside()` (no `..`, no
   absolute path, no symbolic link on the way or as the file), a regular file, at most 2 MB, the right first bytes, and
-  for an SVG no script or event handler; only then does it copy the file into the revision;
+  for an SVG no `script` or `foreignObject` element (prefixed or not), event handler, `javascript:` or entity
+  reference (defence in depth: the page's content policy, which allows no inline script, is the real guard);
+  only then does it copy the file into the revision;
+- bounds every error text to 4000 characters, whatever the analyser raised or forged, and refuses a job that left more
+  than 2000 files or 64 MB in its output folders;
 - turns a crash, a signal, a timeout, a missing `out.json` or a missing key-up into an `error` or `timeout` for that
   key-up with a plain reason and the end of the log.
 
@@ -56,7 +62,10 @@ and no endpoint accepts code.
 ## Not covered
 
 - Network access, other processes, anything the owner's user can read or write.
-- Many processes at once: there is no `RLIMIT_NPROC`.
+- Many processes at once: there is no `RLIMIT_NPROC` (it is per user, so any value low enough to stop a fork bomb
+  would also limit the owner's own session) and `RLIMIT_AS` is per process. Nor is the number or total size of files
+  an analyser writes outside its output folders (each file is at most 64 MB); only `ctx.out_dir` is counted.
+  A process that escapes by double-forking is killed with the rest at the end of the job, not while it runs.
 - A plug-in that sleeps in a thread through the timeout is still stopped by it (the whole group is killed); one that
   burns CPU is stopped by the wall clock first.
 - A project naming its own interpreter (a later change).

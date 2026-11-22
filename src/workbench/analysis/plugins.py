@@ -82,12 +82,24 @@ class Block:
         return {"version": self.version, "sha256": self.sha256, "references": dict(self.reference_sha256)}
 
 
+_HASHES: dict[tuple[str, int, int], str] = {}
+
+
 def _sha256(path: Path) -> str:
+    """SHA-256 of a file, remembered by (path, size, mtime) so a request that only compares fingerprints does not read
+    a 64 MB reference file again."""
+    info = path.stat()
+    key = (str(path), info.st_size, info.st_mtime_ns)
+    if key in _HASHES:
+        return _HASHES[key]
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(1 << 20), b""):
             digest.update(chunk)
-    return digest.hexdigest()
+    if len(_HASHES) > 256:
+        _HASHES.clear()
+    _HASHES[key] = digest.hexdigest()
+    return _HASHES[key]
 
 
 def _literals(source: str) -> dict:
@@ -244,6 +256,49 @@ def _limiter(limits: Limits, timeout_s: float) -> Callable[[], None]:
     return apply
 
 
+def _become_subreaper() -> None:
+    """PR_SET_CHILD_SUBREAPER: a process that outlives its parent (and left the process group with setsid) is handed
+    to this process instead of to init, so `kill_descendants` can still find it."""
+    with contextlib.suppress(OSError, AttributeError):
+        ctypes.CDLL(None, use_errno=True).prctl(36, 1)
+
+
+def _descendants() -> list[int]:
+    """Every process below this one, by parent pid from /proc, whatever session or group it is in."""
+    parents: dict[int, int] = {}
+    for entry in os.scandir("/proc"):
+        if not entry.name.isdigit():
+            continue
+        try:
+            stat = Path(entry.path, "stat").read_text()
+            parents[int(entry.name)] = int(stat.rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
+    found: list[int] = []
+    queue = [os.getpid()]
+    while queue:
+        parent = queue.pop()
+        for pid, ppid in parents.items():
+            if ppid == parent and pid not in found:
+                found.append(pid)
+                queue.append(pid)
+    return found
+
+
+def kill_descendants() -> None:
+    """SIGKILL everything running below the worker (the plug-in, what it started, what escaped its group) and reap it."""
+    for _ in range(3):  # a process can fork between the scan and the kill
+        pids = _descendants()
+        if not pids:
+            return
+        for pid in pids:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(pid, signal.SIGKILL)
+        for pid in pids:
+            with contextlib.suppress(ChildProcessError, OSError):
+                os.waitpid(pid, 0)
+
+
 def _stop(process: subprocess.Popen) -> None:
     """SIGTERM the process group, SIGKILL it `KILL_GRACE_S` later."""
     with contextlib.suppress(ProcessLookupError, PermissionError):
@@ -271,12 +326,15 @@ def _shrink_log(log: Path) -> None:
             log.write_bytes(data)
 
 
-def _describe_exit(code: int, log_tail: str, limits: Limits, timeout_s: float) -> str:
+def _describe_exit(code: int, log_tail: str, limits: Limits, timeout_s: float, elapsed_s: float = 0.0) -> str:
     if code < 0:
         signal_number = -code
         name = signal.Signals(signal_number).name if signal_number in signal.valid_signals() else str(signal_number)
-        if signal_number in (signal.SIGXCPU, signal.SIGKILL):
-            return f"Stopped after using more than {int(timeout_s) + limits.cpu_margin_s} s of CPU time ({name})"
+        cpu = int(timeout_s) + limits.cpu_margin_s
+        if signal_number == signal.SIGXCPU or (signal_number == signal.SIGKILL and elapsed_s >= cpu - 0.5):
+            return f"Stopped after using more than {cpu} s of CPU time ({name})"
+        if signal_number == signal.SIGKILL:
+            return "Killed by SIGKILL (the system's out-of-memory killer, or a kill from outside)"
         if signal_number == signal.SIGXFSZ:
             return f"Stopped for writing a file larger than {limits.fsize_bytes // 2**20} MB"
         return f"The analyser's process was killed by {name}"
@@ -307,7 +365,15 @@ def _result(block: Block, scope: str, context: dict, **parts) -> dict:
     return validate(result)
 
 
+ERROR_MAX_CHARS = 4000
+
+
 def failure(block: Block, scope: str, context: dict, status: str, reason: str) -> dict:
+    """An error or timeout result. The reason is cut to `ERROR_MAX_CHARS` (keeping the end, where a traceback says
+    what happened), so no analyser can fill every result and every response with text."""
+    reason = str(reason)
+    if len(reason) > ERROR_MAX_CHARS:
+        reason = "..." + reason[-ERROR_MAX_CHARS:]
     return _result(
         block, scope, context, status=status, error=reason, notes=[f"{block.name}: {reason.splitlines()[0]}"]
     )
@@ -318,7 +384,7 @@ def _read_entries(out_json: Path, partial: Path) -> tuple[dict | None, dict[str,
     managed to write before it stopped."""
     try:
         body = json.loads(out_json.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except Exception:  # noqa: BLE001 - forged JSON can be deep (RecursionError) or huge; any failure is "no out.json"
         body = None
     if isinstance(body, dict):
         if isinstance(body.get("fatal"), str):
@@ -335,8 +401,8 @@ def _read_entries(out_json: Path, partial: Path) -> tuple[dict | None, dict[str,
     for line in lines:
         try:
             item = json.loads(line)
-        except ValueError:
-            continue  # the last line of a killed child may be cut short
+        except Exception:  # noqa: BLE001, S112 - cut short by a kill, or hostile (too deep): skip the line
+            continue
         if isinstance(item, dict) and "n" in item:
             entries[str(item["n"])] = {key: value for key, value in item.items() if key != "n"}
         elif isinstance(item, dict) and isinstance(item.get("capture"), dict):
@@ -382,6 +448,7 @@ def run_plugin(
     shutil.rmtree(scratch, ignore_errors=True)
     out_root = scratch / "out"
     out_root.mkdir(parents=True)
+    _become_subreaper()
     logs = rev_dir / "logs"
     logs.mkdir(exist_ok=True)
     log = logs / f"{block.name}.log"
@@ -420,7 +487,6 @@ def run_plugin(
             scratch.parent.rmdir()
         return {"scope": scope, "status": "error", "results": everything("error", str(error)), "error": str(error)}
 
-    results: dict[str, dict] = {}
     timed_out = False
     exit_code = 0
     with log.open("ab") as log_handle:
@@ -450,10 +516,73 @@ def run_plugin(
                     exit_code = process.returncode
                     break
         with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(process.pid, signal.SIGKILL)  # anything the analyser left running
+            os.killpg(process.pid, signal.SIGKILL)  # anything the analyser left running in its group
+        kill_descendants()  # and anything that left the group with setsid
     _shrink_log(log)
     log_tail = _tail(log)
+    try:
+        return _finish(
+            block,
+            scope,
+            context,
+            wanted,
+            out_root,
+            out_json,
+            rev_dir,
+            scratch,
+            log_tail,
+            exit_code,
+            timed_out,
+            timeout_s,
+            limits,
+            started,
+        )
+    except Exception as error:  # noqa: BLE001 - nothing the plug-in wrote may stop the analysis
+        reason = f"The result could not be read: {type(error).__name__}"
+        shutil.rmtree(scratch, ignore_errors=True)
+        return {"scope": scope, "status": "error", "results": everything("error", reason), "error": reason}
+
+
+OUT_MAX_BYTES = 64 * 1024 * 1024  # everything an analyser may leave in its ctx.out_dir directories, in all
+OUT_MAX_FILES = 2000
+
+
+def _out_usage(out_root: Path) -> tuple[int, int]:
+    files = size = 0
+    for path in out_root.rglob("*"):
+        files += 1
+        with contextlib.suppress(OSError):
+            size += path.lstat().st_size
+        if files > OUT_MAX_FILES:
+            break
+    return files, size
+
+
+def _finish(
+    block,
+    scope,
+    context,
+    wanted,
+    out_root,
+    out_json,
+    rev_dir,
+    scratch,
+    log_tail,
+    exit_code,
+    timed_out,
+    timeout_s,
+    limits,
+    started,
+) -> dict:
+    def everything(status: str, reason: str) -> dict:
+        return {key: failure(block, scope, context, status, reason) for key in wanted}
+
+    results: dict[str, dict] = {}
     fatal, entries, _meta = _read_entries(out_json, out_json.with_name("out.json.partial"))
+    files, size = _out_usage(out_root)
+    if files > OUT_MAX_FILES or size > OUT_MAX_BYTES:
+        reason = f"It wrote too much to ctx.out_dir (limits: {OUT_MAX_FILES} files, {OUT_MAX_BYTES // 2**20} MB in all)"
+        fatal = {"fatal": reason}
     if fatal is not None:
         reason = fatal["fatal"]
         results = everything("error", reason)
@@ -463,7 +592,7 @@ def run_plugin(
             gap = f"Took longer than {int(timeout_s)} s and was stopped"
             missing = ("timeout", gap)
         elif exit_code != 0:
-            missing = ("error", _describe_exit(exit_code, log_tail, limits, timeout_s))
+            missing = ("error", _describe_exit(exit_code, log_tail, limits, timeout_s, time.monotonic() - started))
         else:
             missing = ("error", "The analyser finished without giving a result")
         for key in wanted:
@@ -508,8 +637,10 @@ def _accept(block: Block, scope: str, context: dict, key: str, entry: dict, out_
         images = _store_images(output, folder, rev_dir / relative, relative)
         parts = {**output, "images": images}
         return _result(block, scope, context, **parts)
-    except (ValueError, PathError, OSError) as error:
-        return failure(block, scope, context, "error", f"The result was refused: {error}")
+    except Exception as error:  # noqa: BLE001 - the entry is the child's: any way it can break is a refusal
+        if isinstance(error, ValueError | PathError | OSError):
+            return failure(block, scope, context, "error", f"The result was refused: {error}")
+        return failure(block, scope, context, "error", f"The result was refused ({type(error).__name__})")
 
 
 # --- storing -----------------------------------------------------------------------------------------------------

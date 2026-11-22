@@ -7,6 +7,7 @@ when one fails or the file holds none, 2 for a usage error. `sdr-workbench selft
 
 from __future__ import annotations
 
+import importlib.util
 import sys
 import unittest
 from pathlib import Path
@@ -19,9 +20,18 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     path = Path(args[0]).resolve()
     sys.path.insert(0, str(path.parent))
+    analyser = path.stem.removesuffix("_test")
     try:
+        if analyser in sys.modules:
+            # The analyser is named like a module that is already imported (`random`): load the project's file by path
+            # under that name, so the test's own `import <name>` gets it, not the other module.
+            spec = importlib.util.spec_from_file_location(analyser, path.parent / f"{analyser}.py")
+            if spec is not None and spec.loader is not None:
+                module = importlib.util.module_from_spec(spec)
+                sys.modules[analyser] = module
+                spec.loader.exec_module(module)
         suite = unittest.defaultTestLoader.loadTestsFromName(path.stem)
-    except (ImportError, SyntaxError) as error:
+    except (ImportError, SyntaxError, OSError) as error:
         print(f"Could not load {path.name}: {type(error).__name__}: {error}")
         return 1
     if suite.countTestCases() == 0:

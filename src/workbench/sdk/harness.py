@@ -179,7 +179,15 @@ _NAME = ["analyser"]  # set from in.json so a traceback names the project's file
 
 
 def _failure(error: BaseException, memory_bytes: int) -> str:
-    """The plain-words reason an analyser's own call failed."""
+    """The plain-words reason an analyser's own call failed, at most `ERROR_CHARS` long (the end is kept)."""
+    text = _reason(error, memory_bytes)
+    return text if len(text) <= ERROR_CHARS else "..." + text[-ERROR_CHARS:]
+
+
+ERROR_CHARS = 4000
+
+
+def _reason(error: BaseException, memory_bytes: int) -> str:
     if isinstance(error, MemoryError):
         return f"Ran out of memory (the limit is {memory_bytes // 2**20} MiB). {_tail(error, 3)}"
     if isinstance(error, SdkError) or (isinstance(error, ValueError) and not _from_plugin(error)):

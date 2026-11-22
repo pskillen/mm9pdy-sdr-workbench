@@ -46,6 +46,7 @@ and logs forward.
 - A key-up that raises, times out or breaks a limit is that key-up's `error` or `timeout`; the others, the other
   analysers and every built-in result are unaffected. A plug-in that dies mid-run keeps the key-ups it finished.
 - `error` in the revision's count: each non-ok plug-in result adds one to `summary.json` `errors`.
+- A provisional (Analyse now, mid-run) revision does not run the analysers; it carries the last results over.
 - Results are checked when the worker stores them and again in the worker (the child's `out.json` is not trusted).
 - Options, timeout and references come from the run's project snapshot; the code that runs is the file in the project
   folder when the analysis runs.
