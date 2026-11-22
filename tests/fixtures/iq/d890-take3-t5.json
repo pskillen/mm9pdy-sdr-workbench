@@ -1,0 +1,9 @@
+{
+  "source": "d890-m17-take3/20261122-194439-free/iq.u8",
+  "what": "key-up 6: the M17 preamble, a 2400 Hz tone, 1.38 s",
+  "trim_start_s": 90.75,
+  "trim_end_s": 92.85,
+  "sample_rate": 240000,
+  "offset_hz": 50000,
+  "frequency_hz": 433950000.0
+}

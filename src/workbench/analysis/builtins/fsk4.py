@@ -14,7 +14,7 @@ from workbench.dsp import fsk4 as dsp
 from workbench.dsp import m17
 
 NAME = "fsk4"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 
@@ -23,6 +23,7 @@ MIN_S = 0.29  # a shorter key-up is not analysed (0.3 s less the detector window
 RATE_TOLERANCE_HZ = 48.0
 MIN_LINE = 10.0  # how far the 4800 Bd clock line must stand above the spectrum's median
 PREAMBLE_SHARE = 0.10  # under this share of symbols near zero, the key-up is the preamble tone
+MIN_DECISION_SNR_DB = 6.0  # under this matched eye SNR the symbol decisions are not trusted (see `reliability`)
 PROTOCOLS = ("auto", "m17", "dmr", "nxdn96")
 NOMINAL = {"m17": (2400.0, 800.0), "nxdn96": (2400.0, 800.0), "dmr": (1944.0, 648.0)}
 VIEWS = (("raw", None), ("rrc0.5", 0.5), ("rrc0.2", 0.2))
@@ -60,6 +61,10 @@ UNITS = {
     "h_db_2400hz": "dB",
     "h_db_3000hz": "dB",
 }
+UNRELIABLE_PLAIN = (
+    "H(f), the fitted outer and inner levels and the ratio are worked out from those decisions, so they are "
+    "unreliable here and are not measurements."
+)
 GAP_NOTE = "Samples may be missing near the end of this key-up; the eye may be smeared."
 HF_NOTE = (
     "H(f) is measured against ideal M17 RRC: a transmitter that shapes its symbols differently shows that "
@@ -126,6 +131,23 @@ def _is_tone(core: np.ndarray) -> bool:
     return total > 0 and float(spectrum[near].sum()) / total >= TONE_SHARE
 
 
+def reliability(eye_snr_db: float | None) -> tuple[bool, str | None]:
+    """Can the symbol decisions be trusted? H(f), the fitted levels and the ratio are decision-directed: they rebuild
+    the ideal signal from the symbols the matched view decided, so on a closed eye they describe the wrong symbols.
+
+    The test is the matched eye's SNR (the closest level gap over twice the RMS error): under `MIN_DECISION_SNR_DB`
+    (6 dB, about one symbol in thirty wrong if the error were Gaussian, and in practice far worse) it fails. The
+    eye opening (a 1st to 99th percentile measure) is stricter than the decisions need, so it is not the test.
+    Returns (reliable, a plain reason or None)."""
+    if eye_snr_db is not None and math.isfinite(eye_snr_db) and eye_snr_db >= MIN_DECISION_SNR_DB:
+        return True, None
+    reading = f"{eye_snr_db:.1f} dB" if eye_snr_db is not None and math.isfinite(eye_snr_db) else "unknown"
+    return False, (
+        f"The eye is too closed to trust the symbol decisions: its SNR is {reading}, under {MIN_DECISION_SNR_DB:g} dB, "
+        f"so many symbols are decided wrongly. {UNRELIABLE_PLAIN}"
+    )
+
+
 def _decode(full: np.ndarray, analysed_s: float) -> dict:
     result = m17.inspect(signal.resample_poly(full, 1, 4).astype(np.float32), dsp.IN_RATE)
     frames = result["frames"]
@@ -153,7 +175,7 @@ def _decode(full: np.ndarray, analysed_s: float) -> dict:
     }
 
 
-def _response(full: np.ndarray) -> tuple[dict, list[dict]]:
+def _response(full: np.ndarray, reliable: bool = True) -> tuple[dict, list[dict]]:
     fr, h, coh, ref = dsp.dd_response(full)
     db = 20 * np.log10(np.maximum(h, 1e-6))
     band = (fr > H_BAND[0]) & (fr <= H_BAND[1])
@@ -179,6 +201,9 @@ def _response(full: np.ndarray) -> tuple[dict, list[dict]]:
         },
         {"name": "coherence", "unit": "", "x_unit": "Hz", "x": x, "y": [_clean(v, 3) for v in coh[band]]},
     ]
+    if not reliable:  # the curve stays for the page to draw hatched; no number from it is a measurement
+        series[0]["unreliable"] = True
+        values = {}
     return values, series
 
 
@@ -210,7 +235,8 @@ def run(
     views = {name: made[name] for name, _ in VIEWS}
     matched, _, symbols = views["rrc0.5"]
     share = dsp.inner_share(symbols)
-    preamble = share < PREAMBLE_SHARE
+    tone = _is_tone(core)
+    preamble = tone or share < PREAMBLE_SHARE  # a clean tone is a preamble even when a closed eye fooled inner_share
     values: dict = {
         "mode": "preamble" if preamble else "4fsk",
         "symbol_rate_hz": _clean(rate, 2),
@@ -230,7 +256,7 @@ def run(
         notes.append(GAP_NOTE)
     if abs(rate - dsp.BAUD) > 0.1:
         notes.append(f"The symbol clock reads {rate:.2f} Hz, not 4800: the transmitter or the dongle clock is off.")
-    if preamble and not _is_tone(core):
+    if preamble and not tone:
         return Skipped(TWO_LEVEL)
     if preamble:
         tone = dsp.preamble_levels(core)
@@ -253,6 +279,11 @@ def run(
             eye_open_rrc02=_clean(views["rrc0.2"][0]["eye_open"], 3),
         )
         view_radius = dsp.view_radius(views["raw"][0]["levels_hz"])
+        reliable, reason = reliability(matched["eye_snr_db"])
+        values["decisions_reliable"] = reliable
+        values["decisions_reason"] = reason
+        if reason:
+            notes.append(reason)
         density = []
         rows = []
         for name, (info, g, _) in views.items():
@@ -318,7 +349,7 @@ def run(
     centres, counts = dsp.histogram(symbols, view_radius)
     series.append({"name": "histogram", "unit": "symbols", "x_unit": "Hz", "x": centres, "y": counts})
     if not preamble and len(core) >= H_MIN_S * dsp.F4:
-        response_values, response_series = _response(full)
+        response_values, response_series = _response(full, values["decisions_reliable"])
         values.update(response_values)
         series = [*response_series, *series]
         notes.append(HF_NOTE)

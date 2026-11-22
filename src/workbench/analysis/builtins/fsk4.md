@@ -1,4 +1,4 @@
-# fsk4 1.0.0
+# fsk4 1.1.0
 
 Key-up scope. Measures a key-up that looks like **4-level FSK at 4800 symbols/s** (M17, DMR, NXDN96): the eye, the
 four levels, an M17 decode and the FM path's response. It reads the signal and compares nothing with a known
@@ -14,8 +14,8 @@ transmitted vector (it is reference-free).
   filter. Each view gets four fitted levels, the best symbol phase, and an eye. The symbol clock is followed through the key-up (a straight line through the best phase of each half second), so a clock tens of ppm off 4800 Bd keeps its eye open; a note says when the measured rate is more than 0.1 Hz off 4800. The matched view is the headline: an
   ideal M17 signal reads **+-2400 Hz outer and +-800 Hz inner** there. The raw view reads higher (about +-2.6 kHz on an
   ideal signal) because the RRC pulse overshoots between symbols.
-- **Two modes.** If under 10 % of the matched symbols sit near zero, the key-up is the **preamble** (alternating +3,
-  -3: a near-pure 2400 Hz tone); otherwise it is **4fsk**. A preamble must also be a tone (at least 80 % of its power within 150 Hz of 2400 Hz); a two-level 4800 Bd signal that is not gets no result (skipped as "two-level or unknown 4800 Bd signal"). A steady 2400 Hz audio tone reads as a preamble.
+- **Two modes.** A key-up is the **preamble** (alternating +3, -3: a near-pure 2400 Hz tone) when at least 80 % of its power sits within 150 Hz of 2400 Hz (the tone test, enough on its own, so a closed eye cannot hide a preamble), or when under 10 % of the matched symbols sit near zero; otherwise it is **4fsk**. Under 10 % near zero without the tone is a two-level 4800 Bd signal and gets no result (skipped as "two-level or unknown 4800 Bd signal"). A steady 2400 Hz audio tone reads as a preamble.
+- **Can the decisions be trusted?** H(f), the fitted outer and inner levels and the ratio are **decision-directed**: they work from the symbols the matched view decided. On a closed eye many of those decisions are wrong, so the figures describe the wrong symbols. When the matched eye SNR is under 6 dB the result is flagged `decisions_reliable: false` with a plain reason, H(f) gives no figures, and its curve is marked `unreliable`.
 
 ## Reading T5 (the preamble)
 
@@ -29,7 +29,7 @@ peak: a 3.4 kHz raw peak on a preamble is correct, not 40 % over.
 Always: `mode` (`4fsk` or `preamble`), `symbol_rate_hz`, `symbol_line` (the clock line's prominence), `carrier_offset_hz`,
 `inner_share` (the share of symbols near zero), `symbols`, `analysed_s`, `outer_hz`.
 
-4fsk mode (from the matched view, in hertz): `outer_hz`, `inner_hz`, `ratio` (inner over outer, 0.333 on an ideal M17
+4fsk mode (from the matched view, in hertz): `decisions_reliable` (true, or false on a closed eye: the eye SNR is under 6 dB) and `decisions_reason` (null, or the plain reason; it is also one of the notes). When false, `outer_hz`, `inner_hz`, `ratio` and the fitted levels in the table are still given but are **not measurements**, and the `h_*` values are left out. `outer_hz`, `inner_hz`, `ratio` (inner over outer, 0.333 on an ideal M17
 signal), `eye_snr_db` (the closest level gap over twice the RMS error), `eye_open` (the worst of the three gaps: 1 is
 fully open, 0 or below is closed), and for the other views `eye_open_raw` and `eye_open_rrc02`. When the raw eye is
 open wider than the matched one, the transmitter shapes for a plain discriminator. The `table` holds all three views.
@@ -48,7 +48,7 @@ M17 decode (both modes, through `dsp/m17.py` on the untrimmed key-up): `m17_sync
 
 H(f) (4fsk mode, at least 0.4 s): the FM path's frequency response, decision-directed. The matched view decides the
 symbols, the ideal M17 baseband is rebuilt from them, and the transfer function between the two is estimated at 48 kHz.
-Series `response` (dB, normalised to 1 kHz) and `coherence`, 5 Hz to 4 kHz; values `h_gain_hz_per_outer_1k` (hertz of
+When `decisions_reliable` is false there are no `h_*` values and the `response` series carries `"unreliable": true`: the curve is kept so a page can draw it greyed, not as a measurement. Series `response` (dB, normalised to 1 kHz) and `coherence`, 5 Hz to 4 kHz; values `h_gain_hz_per_outer_1k` (hertz of
 deviation per outer symbol at 1 kHz) and `h_db_35hz`, `h_db_300hz`, `h_db_2400hz`, `h_db_3000hz`. **H(f) is measured
 against ideal M17 RRC:** a transmitter that shapes its symbols differently shows that shaping here as response.
 

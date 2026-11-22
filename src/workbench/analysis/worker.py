@@ -96,6 +96,7 @@ EYE_VALUES = (
     "ratio",
     "eye_open",
     "eye_snr_db",
+    "decisions_reliable",
     "protocol",
     "m17_sync_found",
     "m17_src",

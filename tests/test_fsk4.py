@@ -37,7 +37,7 @@ def test_ideal_take_3_gives_one_4fsk_result_and_one_preamble_result(ideal):
     _, results, skipped = ideal
     assert skipped == {} and sorted(results) == ["1", "2"]
     assert results["1"]["values"]["mode"] == "4fsk" and results["2"]["values"]["mode"] == "preamble"
-    assert all(r["status"] == "ok" and r["name"] == "fsk4" and r["version"] == "1.0.0" for r in results.values())
+    assert all(r["status"] == "ok" and r["name"] == "fsk4" and r["version"] == "1.1.0" for r in results.values())
 
 
 def test_ideal_burst_levels_and_eyes(ideal):

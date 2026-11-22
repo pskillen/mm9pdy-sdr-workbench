@@ -51,6 +51,10 @@ FSK4_COLUMNS = (
     ("fsk4_preamble_raw_peak_hz", "preamble_raw_peak_hz"),
     ("fsk4_preamble_raw_rms_hz", "preamble_raw_rms_hz"),
     ("fsk4_preamble_matched_hz", "preamble_matched_hz"),
+    (
+        "fsk4_decisions_reliable",
+        "decisions_reliable",
+    ),  # false: H(f), the fitted levels and the ratio are not measurements
 )
 RUN_FIELDS = ("project", "id", "label", "started", "frequency_hz", "dongle", "workbench")
 
@@ -226,7 +230,9 @@ def keyups_csv(results: dict) -> str:
         ]
         if with_fsk4:
             eye = keyup["values"].get("fsk4", {}).get("values", {})
-            row.extend(eye.get(value) for _, value in FSK4_COLUMNS)
+            row.extend(
+                _flag(eye.get(value)) if value == "decisions_reliable" else eye.get(value) for _, value in FSK4_COLUMNS
+            )
         if with_run:
             row.extend([keyup.get("step"), _flag(bool(keyup.get("superseded")))])
         row.extend(keyup["tags"].get(name) for name in tags)
