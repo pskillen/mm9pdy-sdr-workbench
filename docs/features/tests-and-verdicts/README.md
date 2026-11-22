@@ -30,8 +30,8 @@ that needs them is `unrated` ("needs input.rx; nothing was typed for it") and on
 
 ## Verdicts and statuses are different things
 
-- A **verdict** is about the radio: `pass < warn < fail`, plus `unrated` ("could not judge", which never counts as a
-  pass).
+- A **verdict** is about the radio: `pass < unrated < warn < fail`. `unrated` means "could not judge", and it never
+  counts as a pass.
 - A **status** (`ok`, `error`, `timeout`) is about the analyser or the test. An `error` is counted, never a verdict:
   a crashed test, an analyser that raised, or a test file that returns something the checks refuse. A threshold test
   that reads a value an errored analyser did not give is `unrated` with the reason ("needs fsk2.crc_ok; fsk2
@@ -39,12 +39,12 @@ that needs them is `unrated` ("needs input.rx; nothing was typed for it") and on
 
 ## How a verdict is rolled up
 
-- **Key-up:** the worst rated vote wins (a fail over a warn over a pass), and its source and reason are kept. `unrated`
-  votes are kept for display but only decide when nothing rated voted, so a test that could not judge neither passes a
-  key-up nor hides a real result. Nothing voted: `unrated`, "no tests apply". A project's own analyser that returns a
-  `verdict` votes too, with the analyser as the source.
-- **Run (computed):** the worst key-up verdict, or a run-scope Python test's, with its source and the key-up it came
-  from. A key-up a redo set aside (superseded) casts no vote and is invisible to the run helpers. If the run was aborted
+- **Key-up:** the worst vote wins (`fail` over `warn` over `unrated` over `pass`), and its source and reason are
+  kept. So pass votes plus an `unrated` one give `unrated` (a test that could not judge never lets a key-up read as a
+  pass), while a `warn` or `fail` still wins over `unrated`. Nothing voted: `unrated`, "no tests apply". A project's
+  own analyser that returns a `verdict` votes too, with the analyser as the source.
+- **Run (computed):** the worst key-up verdict, or a run-scope Python test's, by the same order, with its source and
+  the key-up it came from. A run whose key-ups are pass and unrated is `unrated`. A key-up a redo set aside (superseded) casts no vote and is invisible to the run helpers. If the run was aborted
   (`run.json` `verdict.aborted`) the computed verdict reads `aborted: <reason>`.
 - **Run (override):** `POST /api/runs/{project}/{id}/verdict {status, note}` (the note is required) records your own verdict with the time and
   the device label. It is shown as "set by you" beside the computed one, which is never changed, and it survives every

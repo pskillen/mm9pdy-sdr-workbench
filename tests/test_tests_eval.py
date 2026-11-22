@@ -139,10 +139,13 @@ def test_roll_up_takes_the_worst_rated_vote_with_its_source():
     }
 
 
-def test_unrated_never_counts_as_a_pass_and_never_hides_a_rated_vote():
+def test_unrated_never_counts_as_a_pass_and_never_hides_a_warn_or_fail():
     assert roll_up([Vote("a", "test", verdict="unrated", reason="r")])["verdict"] == "unrated"
-    assert roll_up([Vote("a", "test", verdict="unrated"), Vote("b", "test", verdict="pass")])["verdict"] == "pass"
+    mixed = roll_up([Vote("a", "test", verdict="unrated", reason="could not judge"), Vote("b", "test", verdict="pass")])
+    assert mixed["verdict"] == "unrated" and mixed["source"] == "a" and mixed["reason"] == "could not judge"
     assert roll_up([Vote("a", "test", verdict="unrated"), Vote("b", "test", verdict="warn")])["verdict"] == "warn"
+    assert roll_up([Vote("a", "test", verdict="unrated"), Vote("b", "test", verdict="fail")])["verdict"] == "fail"
+    assert verdicts.worse("unrated", "pass") and verdicts.worse("warn", "unrated") and verdicts.worse("pass", None)
 
 
 def test_nothing_voted_is_unrated_and_errors_are_not_verdicts():
@@ -276,7 +279,10 @@ def test_seq_increments_passes_then_warns_when_the_seq_goes_back_with_no_marker(
         "sources": ["seq-increments"],
         "refs": [2],
     }
-    assert body["run"]["counts"] == {"pass": 2, "warn": 1, "fail": 0, "unrated": 0}
+    # Key-up 1 has nothing to compare with and key-up 2 has nothing typed for rx-matches-air: pass + unrated is
+    # unrated for both, and the run's warn is still the worst.
+    assert body["run"]["counts"] == {"pass": 0, "warn": 1, "fail": 0, "unrated": 2}
+    assert body["keyups"]["1"]["verdict"]["verdict"] == "unrated"
 
 
 def test_a_power_cycled_marker_between_the_sends_makes_the_restart_a_pass(tmp_path, analyse):
@@ -321,9 +327,10 @@ def test_an_errored_analyser_makes_its_tests_unrated_and_counts_as_an_error_not_
         assert votes["seq-increments"]["verdict"] == "unrated"
         assert votes["seq-increments"]["reason"] == "needs fsk2; fsk2 errored"
         assert votes["fsk2"]["status"] == "error" and votes["fsk2"]["verdict"] is None
-        assert body["keyups"][n]["verdict"]["verdict"] == "pass"  # on-frequency still passes; nothing failed
+        # on-frequency still passes, but the tests that could not judge keep it from counting as a pass
+        assert body["keyups"][n]["verdict"]["verdict"] == "unrated"
     assert body["run"]["counts"]["fail"] == 0
-    assert body["run"]["computed"]["status"] == "pass"
+    assert body["run"]["computed"]["status"] == "unrated"
     assert body["run"]["errors"]["analysers"] == 3 and body["run"]["errors"]["tests"] == 0
     assert {e["source"] for e in body["run"]["errors"]["items"]} == {"fsk2"}
     assert summary["errors"] == 3
@@ -340,9 +347,11 @@ def test_a_python_test_that_crashes_is_an_error_and_the_others_carry_on(tmp_path
     crashed = votes_of(body, 2)["seq-increments"]
     assert crashed["status"] == "error" and crashed["verdict"] is None and "ZeroDivisionError" in crashed["reason"]
     assert votes_of(body, 2)["send-decodes"]["verdict"] == "pass"
-    assert body["keyups"]["2"]["verdict"]["verdict"] == "pass"
+    # send-decodes passes but rx-matches-air could not judge (nothing typed): pass + unrated is unrated
+    assert body["keyups"]["2"]["verdict"]["verdict"] == "unrated"
+    assert body["keyups"]["2"]["verdict"]["source"] == "rx-matches-air"
+    assert body["run"]["computed"]["status"] == "unrated"  # an error is counted, never a verdict about the radio
     assert body["run"]["errors"]["tests"] == 3
-    assert body["run"]["computed"]["status"] == "pass"  # an error is counted, never a verdict about the radio
 
 
 def test_a_python_test_returning_junk_is_refused_as_an_error(tmp_path, analyse):
@@ -415,11 +424,13 @@ def test_superseded_keyups_cast_no_vote_and_are_invisible_to_the_run_helpers(tmp
     # key-up 3 compares with key-up 1 now: seq 2 is not 3 + 1
     third = votes_of(body, 3)["seq-increments"]
     assert third["refs"] == [1] and third["verdict"] == "warn"
-    assert body["run"]["counts"] == {"pass": 1, "warn": 1, "fail": 0, "unrated": 0}  # two key-ups counted, not three
+    # two key-ups counted, not three: key-up 1 (nothing to compare with) is unrated, key-up 3 warns
+    assert body["run"]["counts"] == {"pass": 0, "warn": 1, "fail": 0, "unrated": 1}
     # and a superseded key-up's failure never reaches the run verdict
     edit_run(folder, superseded=[{"attempt_uid": "s#1", "t_from": summary["keyups"][2]["t0"] - 0.1, "t_to": 99}])
     worker.retest_run(folder, 3)
-    assert read_tests(folder, 3)["run"]["computed"]["status"] == "pass"
+    # only key-up 1 is left and it could not be compared: the run is unrated, not warn or fail
+    assert read_tests(folder, 3)["run"]["computed"]["status"] == "unrated"
 
 
 def digest(path: Path) -> str:
@@ -494,7 +505,8 @@ def test_a_free_run_with_no_tags_gets_only_the_tests_that_apply_everywhere(tmp_p
     assert {v["source"] for v in body["keyups"]["1"]["votes"] if v["kind"] == "test"} == {
         "on-frequency"
     }  # voice/data tests need tags
-    assert body["keyups"]["1"]["verdict"]["verdict"] == "pass"
+    # on-frequency passes, but the fsk_frame_timing analyser found no frame in a voice key-up: pass + unrated
+    assert body["keyups"]["1"]["verdict"]["verdict"] == "unrated"
 
 
 # -- the UV-5R fixture capture --------------------------------------------------------------------------------------

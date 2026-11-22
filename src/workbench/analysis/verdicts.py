@@ -4,9 +4,9 @@ A *verdict* is about the radio: `pass < warn < fail`, plus `unrated` ("could not
 `timeout`) is about the analysis or test itself. A vote with an error status has no verdict and is counted as an
 error; it never becomes a verdict about the radio.
 
-Roll-up: the worst rated vote wins, and its source and reason are kept ("fail: seq-increments: seq 14, expected 13").
-`unrated` votes are kept for display but only decide when nothing rated voted, so a test that could not judge never
-counts as a pass and never hides a real result. Nothing voted: `unrated`, "no tests apply".
+Roll-up: the worst vote wins, and its source and reason are kept ("fail: seq-increments: seq 14, expected 13").
+`unrated` ranks between `pass` and `warn`: a test that could not judge never counts as a pass (pass + unrated is
+`unrated`) and never hides a warn or a fail. Nothing voted: `unrated`, "no tests apply".
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 
 RATED = ("pass", "warn", "fail")
 VERDICTS = (*RATED, "unrated")
-_RANK = {"pass": 0, "warn": 1, "fail": 2}
+_RANK = {"pass": 0, "unrated": 1, "warn": 2, "fail": 3}
 OVERRIDES = ("pass", "warn", "fail")
 REASON_MAX = 400
 
@@ -51,15 +51,12 @@ def roll_up(votes: list[Vote] | list[dict]) -> dict:
     """`{verdict, source, reason, sources}` of a list of votes (`Vote` or their dicts). `sources` holds every vote
     that has the winning verdict; `source` and `reason` are the first of them."""
     rows = [vote.as_dict() if isinstance(vote, Vote) else vote for vote in votes]
-    rated = [row for row in rows if row.get("status") == "ok" and row.get("verdict") in RATED]
-    if rated:
-        worst = max(_RANK[row["verdict"]] for row in rated)
-        deciding = [row for row in rated if _RANK[row["verdict"]] == worst]
-    else:
-        deciding = [row for row in rows if row.get("status") == "ok" and row.get("verdict") == "unrated"]
-        if not deciding:
-            reason = "could not judge: every vote was an error" if rows else "no tests apply"
-            return {"verdict": "unrated", "source": None, "reason": reason, "sources": [], "refs": []}
+    judged = [row for row in rows if row.get("status") == "ok" and row.get("verdict") in _RANK]
+    if not judged:
+        reason = "could not judge: every vote was an error" if rows else "no tests apply"
+        return {"verdict": "unrated", "source": None, "reason": reason, "sources": [], "refs": []}
+    worst = max(_RANK[row["verdict"]] for row in judged)
+    deciding = [row for row in judged if _RANK[row["verdict"]] == worst]
     first = deciding[0]
     return {
         "verdict": first["verdict"],
@@ -71,7 +68,7 @@ def roll_up(votes: list[Vote] | list[dict]) -> dict:
 
 
 def worse(a: str | None, b: str | None) -> bool:
-    """Whether verdict `a` is worse than `b` (a rated verdict is worse than none; unrated never wins)."""
+    """Whether verdict `a` is worse than `b` (`pass < unrated < warn < fail`; no verdict is below all of them)."""
     return _RANK.get(a or "", -1) > _RANK.get(b or "", -1)
 
 

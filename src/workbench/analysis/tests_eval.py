@@ -440,7 +440,7 @@ def _run_verdict(keyups: dict, run_votes: list[Vote]) -> dict:
         if isinstance(found, dict) and (best is None or worse(found["verdict"], best["status"])):
             best = {**found, "status": found["verdict"], "keyup": int(key)}
     for found in (roll_up(run_votes),) if run_votes else ():
-        if found["verdict"] in RATED and (best is None or worse(found["verdict"], best["status"])):
+        if found["source"] is not None and (best is None or worse(found["verdict"], best["status"])):
             best = {**found, "status": found["verdict"], "keyup": None}
     if best is None or best["status"] == "unrated" and not any(counts[v] for v in RATED):
         reason = best["reason"] if best and best.get("reason") else "no tests apply"

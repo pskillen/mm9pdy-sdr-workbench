@@ -128,7 +128,7 @@ The built-in **Demo project** is a small working example.
 ## Tests
 
 A project's `tests` say what a good key-up looks like. Every key-up gets a verdict (`pass`, `warn`, `fail`, or
-`unrated` when nothing could judge it) from the worst test that applied, with the test's name and reason beside it,
+`unrated` when nothing could judge it) from the worst test that applied (a test that could not judge makes a key-up `unrated` unless another test warns or fails), with the test's name and reason beside it,
 and the run gets one too, which you can override with a note. See
 [tests and verdicts](../features/tests-and-verdicts/README.md).
 
