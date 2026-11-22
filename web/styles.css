@@ -783,7 +783,7 @@ dialog form { margin: 0; }
 /* Eye card (fsk4): three density eyes, the figures, the symbol histogram, H(f) and the M17 decode. */
 .eye-panel { display: grid; gap: 8px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-alt); min-width: 0; }
 .eye-panel > * { margin: 0; min-width: 0; }
-.eye-panel { scroll-margin-top: 8px; }
+.eye-panel { scroll-margin-top: 8px; container-type: inline-size; }
 .eye-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font: 750 13px var(--mono); }
 .eye-mode { color: var(--muted); font-weight: 500; }
 .badge-builtin { font-size: 9.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
@@ -821,6 +821,16 @@ dialog form { margin: 0; }
 .eye-preamble-figures dt { color: var(--muted); font: 10.5px var(--mono); }
 .eye-preamble-figures dd { margin: 0; font: 700 15px var(--mono); }
 .eye-rule { margin: 8px 0 0; padding: 7px 9px; border-left: 3px solid var(--accent); background: var(--panel); font-size: 12.5px; }
+
+/* A card narrower than about 480 px (a phone, or the inspector on a small window) shows one eye at a time. */
+@container (max-width: 480px) {
+  .eye-switch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .eye-switch button { min-height: 44px; font: 650 13px var(--mono); }
+  .eye-switch button.is-on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+  .eye-views { grid-template-columns: minmax(0, 1fr); }
+  .eye-view[data-active="false"] { display: none; }
+  .eye-plots { grid-template-columns: minmax(0, 1fr); }
+}
 
 @media (max-width: 700px) {
   .results-scroll { max-height: none; }
@@ -864,13 +874,7 @@ dialog form { margin: 0; }
   .inspector { padding-bottom: 64px; }
   .player-hint { display: none; }
   .eye-panel { padding: 8px; scroll-margin-top: 112px; }
-  .eye-switch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
-  .eye-switch button { min-height: 44px; font: 650 13px var(--mono); }
-  .eye-switch button.is-on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
-  .eye-views { grid-template-columns: minmax(0, 1fr); }
-  .eye-view[data-active="false"] { display: none; }
   .eye-figures { font-size: 12px; }
-  .eye-plots { grid-template-columns: minmax(0, 1fr); }
   .eye-preamble-figures { gap: 4px; }
   .eye-preamble-figures div { padding: 5px 5px; }
   .eye-preamble-figures dd { font-size: 12.5px; }

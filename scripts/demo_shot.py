@@ -519,7 +519,7 @@ def wait_for_eyes(page: Page, count: int) -> None:
 
 
 def take3_iq(path: Path, *, lossy: bool = False) -> Path:
-    """Write the synthetic D890 take-3 (0.5 s noise, an M17 burst, 0.5 s noise, one second of preamble, then 2 s of noise) as
+    """Write the synthetic D890 take-3 (0.5 s noise, an M17 burst, 0.5 s noise, one second of preamble, then 1.5 s more noise) as
     a u8 IQ file at `path` and return it. The demo recorder loops it: record about 5.2 s, one pass and no more."""
     from workbench.sdk import synthetic
 

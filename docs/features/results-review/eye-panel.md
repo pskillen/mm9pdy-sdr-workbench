@@ -29,8 +29,8 @@ Its heading is `fsk4`, a **BUILT-IN** badge, the mode and the protocol ("4FSK 48
   observation, not a class.
 - **Symbol rate and carrier**: "4800.0 Bd · carrier −114 Hz · 9735 symbols · 2.0 s analysed". A note appears when the
   rate reads more than 0.1 Hz off 4800 (the clock is tracked through the key-up).
-- **Symbol histogram**: the distribution of the symbol values in kHz, four clusters, with the nominal levels dashed.
-- **H(f)**: the FM path's frequency response against ideal M17 RRC, 10 Hz to 4 kHz on a log axis, −20 to +6 dB, 0 dB
+- **Symbol histogram** (matched view): the distribution of the symbol values in kHz, four clusters, with the nominal levels dashed.
+- **H(f)**: the FM path's frequency response against ideal M17 RRC, 10 Hz to 3.6 kHz on a log axis (the estimate's last points at the 4 kHz edge are not drawn), −20 to +6 dB, 0 dB
   dashed. Points where the coherence is under 0.5 are drawn faintly. Under it the gain at 1 kHz and the response at
   35 Hz, 300 Hz, 2.4 kHz and 3 kHz, and the caveat from the analyser: H(f) is measured against ideal M17 RRC, so a
   transmitter that shapes its symbols differently shows that shaping as response. A flat line from about 300 Hz to
@@ -52,15 +52,19 @@ the card's own words:
 > **Preamble (or a steady 2400 Hz tone).** Read the outer deviation from **RMS** or **Matched**. A correct ±2400 Hz M17
 > preamble peaks near ±3.4 kHz raw (√2 × 2400), so a raw peak of about 3.4 kHz is right, not 40 % high.
 
-The symbol histogram (two clusters) and the M17 block follow ("No M17 sync" is normal here). Under `protocol: auto` a
+The symbol histogram (two clusters; its bars depend on the sampling phase, so read the figures above) and the M17 block follow ("No M17 sync" is normal here). Under `protocol: auto` a
 preamble has no protocol, so the "No protocol" note tells you to set `protocol` in the project to get a nominal
 comparison.
 
-## Phone
+## Narrow card and phone
 
-At 700 px and under the card is full width and shows **one eye at a time**, chosen with a segmented switch
-(`Raw`, `α 0.5`, `α 0.2`, a `radiogroup`, α 0.5 first), the eye filling the width. The figures keep three columns in
+Whenever the card is narrower than about 480 px (a phone, or the inspector column on a window under about 1150 px) it is full width and shows **one eye at a time**, chosen with a segmented switch
+(`Raw`, `α 0.5`, `α 0.2`, a `radiogroup` with arrow-key movement, α 0.5 first), the eye filling the width. The figures keep three columns in
 12 px mono; the histogram and H(f) stack. Nothing scrolls sideways.
+
+## A failed analyser
+
+If the `fsk4` result is an error or a timeout the card shows only its heading, a plain-words line and the notes.
 
 ## Canvases
 

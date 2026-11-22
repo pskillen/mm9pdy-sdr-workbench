@@ -124,7 +124,7 @@ hidden on a provisional list) while the run is still recording.
   frames at 1200 bit/s and 44- and 128-byte frames at 450 bit/s that way. Anything it decoded, and every non-decode,
   is reported as before. No real capture holds a sync word yet, so a real decode is still unproven.
 - `fsk2` searches only the first 20 s of a key-up, `fsk4` the first 10 s, and `spectra` and `audio` stop at 120 s.
-- `fsk4` is 4800 Bd only and not drawn on the page yet (the export carries it); see its [known gaps](fsk4.md#known-gaps).
+- `fsk4` is 4800 Bd only (see its [known gaps](fsk4.md#known-gaps)); the Inspector draws it as an [eye card](../results-review/eye-panel.md).
 - `power_snr.csv` times sit on the detector's 20 ms grid, up to 10 ms earlier than the prototype's.
 - The channel width for the offset centroid and the silent threshold are project options (`analysers.levels.options`,
   defaulting to the run's frequency bandwidth, 12.5 kHz, and 10 Hz); the `bandwidth` tag does not set them yet.

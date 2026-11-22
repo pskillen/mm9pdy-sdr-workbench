@@ -33,10 +33,6 @@ function plain(value, digits = 0) {
   return text.replace("-", "−");
 }
 
-function hzText(value) {
-  return value >= 1000 ? `${plain(value / 1000, value % 1000 ? 1 : 0)}k` : plain(value);
-}
-
 // `series`: `{x, y}`. Options: `kind` "bars" | "line"; `logX`; `xMin`, `xMax`, `yMin`, `yMax` (default: the data);
 // `xTicks`, `yTicks` (values; default: nice or log ticks); `xFormat`, `yFormat` (value to text); `xLabel`,
 // `yLabel` (axis captions with units); `refLines` `[{axis: "x" | "y", value, dashed = true}]`; `dimWhere(i)` marks
@@ -171,5 +167,3 @@ export function drawXY(canvas, series, options = {}) {
     ctx.restore();
   });
 }
-
-export { hzText };

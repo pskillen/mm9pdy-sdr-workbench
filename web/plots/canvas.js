@@ -30,6 +30,18 @@ export function mountCanvas(canvas, paint) {
   observer.observe(canvas);
   const scheme = matchMedia("(prefers-color-scheme: dark)");
   scheme.addEventListener("change", redraw);
+  // A window dragged to a screen with another pixel density changes no size: watch the density itself.
+  let density = null;
+  const watchDensity = () => {
+    density?.removeEventListener("change", onDensity);
+    density = matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+    density.addEventListener("change", onDensity);
+  };
+  function onDensity() {
+    watchDensity();
+    redraw();
+  }
+  watchDensity();
   redraw();
   return {
     redraw,
@@ -37,6 +49,7 @@ export function mountCanvas(canvas, paint) {
       dead = true;
       observer.disconnect();
       scheme.removeEventListener("change", redraw);
+      density?.removeEventListener("change", onDensity);
       if (frame) cancelAnimationFrame(frame);
     },
   };

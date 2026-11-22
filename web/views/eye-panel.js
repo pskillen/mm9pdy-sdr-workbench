@@ -38,13 +38,26 @@ function M17Block({ values }) {
 // signal. 4FSK mode draws the three eyes, the figures, the symbol histogram and H(f); preamble mode the three
 // level figures and the reading rule. Both end with the M17 decode.
 export function EyePanel({ result }) {
-  const v = result.values;
+  const v = result.values ?? {};
+  const failed = Boolean(result.status && result.status !== "ok");
+  const usable = !failed && Boolean(v.mode);
   const preamble = v.mode === "preamble";
   const [view, setView] = useState(MATCHED);
   const canvases = useRef({});
+  const onSwitchKey = (event) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const at = VIEWS.findIndex(({ name }) => name === view);
+    const next = VIEWS[(at + step + VIEWS.length) % VIEWS.length].name;
+    setView(next);
+    const buttons = event.currentTarget.querySelectorAll("button");
+    requestAnimationFrame(() => buttons[VIEWS.findIndex(({ name }) => name === next)]?.focus());
+  };
   const bind = (name) => (element) => { canvases.current[name] = element; };
 
   useEffect(() => {
+    if (!usable) return undefined;
     const nominal = nominalLevels(v);
     const mounts = [];
     const eyes = canvases.current;
@@ -59,14 +72,14 @@ export function EyePanel({ result }) {
       const refLines = nominal ? [nominal[0], nominal[1], -nominal[1], -nominal[0]].map((value) => ({ axis: "x", value })) : [];
       mounts.push(drawXY(eyes.histogram, histogram, {
         kind: "bars", refLines, xFormat: (x) => kilo(x), xTicks: [-3000, -2000, -1000, 0, 1000, 2000, 3000].filter((t) => t >= histogram.x[0] && t <= histogram.x.at(-1)),
-        xLabel: "symbol level, kHz", yLabel: "symbols", label: `Symbol histogram, ${preamble ? "two clusters" : "four clusters"}`,
+        xLabel: "symbol level, kHz", yLabel: "symbols", label: `Symbol histogram, matched view, ${preamble ? "two clusters" : "four clusters"}`,
       }));
     }
     const response = named(result.series, "response");
     const coherence = named(result.series, "coherence");
     if (eyes.response && response) {
       mounts.push(drawXY(eyes.response, response, {
-        kind: "line", logX: true, xMin: 10, xMax: 4000, yMin: -20, yMax: 6, yTicks: [-20, -15, -10, -5, 0, 5],
+        kind: "line", logX: true, xMin: 10, xMax: 3600, yMin: -20, yMax: 6, yTicks: [-20, -15, -10, -5, 0, 5],
         refLines: [{ axis: "y", value: 0 }], dimWhere: coherence ? (i) => coherence.y[i] < 0.5 : null,
         xFormat: (x) => (x >= 1000 ? `${x / 1000}k` : String(x)), xLabel: "Hz", yLabel: "dB re 1 kHz",
         label: `H of f, the FM path's response: ${fixed(v.h_db_300hz, 1)} dB at 300 Hz, ${fixed(v.h_db_3000hz, 1)} dB at 3 kHz`,
@@ -75,6 +88,15 @@ export function EyePanel({ result }) {
     return () => mounts.forEach((mount) => mount.destroy());
   }, [result]);
 
+  if (!usable) {
+    const said = result.status === "timeout" ? "ran out of time" : "did not finish";
+    const notes = result.notes ?? [];
+    return html`<section class="eye-panel" aria-label="Eye diagram">
+      <h3 class="eye-head"><span>fsk4</span><span class="badge badge-builtin" title="Built into the workbench">built-in</span></h3>
+      <p class="live-muted" role="alert">${failed ? `The eye analysis ${said} for this key-up.` : "This key-up has no eye figures."}</p>
+      ${notes.length > 0 && html`<ul class="eye-notes">${notes.map((note) => html`<${Note} key=${note} text=${note} />`)}</ul>`}
+    </section>`;
+  }
   const figures = !preamble && result.table ? figureRows(result) : null;
   const vs = vsNominalText(v);
   const notes = otherNotes(result);
@@ -98,8 +120,8 @@ export function EyePanel({ result }) {
       <p class="eye-rule">${t5Text(v)}</p>
     </div>`}
     ${!preamble && result.density && html`
-      <div class="eye-switch" role="radiogroup" aria-label="Eye view">
-        ${VIEWS.map(({ name, short }) => html`<button type="button" role="radio" key=${name} aria-checked=${view === name}
+      <div class="eye-switch" role="radiogroup" aria-label="Eye view" onKeyDown=${onSwitchKey}>
+        ${VIEWS.map(({ name, short }) => html`<button type="button" role="radio" key=${name} aria-checked=${view === name} tabindex=${view === name ? 0 : -1}
           class=${view === name ? "is-on" : ""} onClick=${() => setView(name)}>${short}</button>`)}
       </div>
       <div class="eye-views">
@@ -122,7 +144,7 @@ export function EyePanel({ result }) {
     ${rawWider && html`<p class="eye-help">${RAW_WIDER}</p>`}
     <p class="eye-carrier">${carrierText(v)}</p>
     ${(hasHistogram || hasResponse) && html`<div class="eye-plots">
-      ${hasHistogram && html`<figure class="eye-plot"><figcaption class="eye-title">Symbol histogram</figcaption><canvas ref=${bind("histogram")} role="img"></canvas></figure>`}
+      ${hasHistogram && html`<figure class="eye-plot"><figcaption class="eye-title">Symbol histogram (matched)</figcaption><canvas ref=${bind("histogram")} role="img"></canvas>${preamble && html`<figcaption class="eye-caption">Bars depend on the sampling phase; read the figures above.</figcaption>`}</figure>`}
       ${hasResponse && html`<figure class="eye-plot"><figcaption class="eye-title">H(f), the FM path</figcaption><canvas ref=${bind("response")} role="img"></canvas></figure>`}
     </div>`}
     ${hasResponse && html`<p class="eye-response">${responseText(v)}</p>`}

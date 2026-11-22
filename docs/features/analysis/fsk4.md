@@ -116,12 +116,13 @@ The convolutions use FFT filtering, the first level fit a stride-7 subsample, an
 first 12,000 symbols. There is no progress silence over a view's work: a progress line goes out after each stage, far
 inside the lane's three-minute stall limit.
 
+The Inspector draws the eyes, levels, M17 decode and H(f): see [the eye card](../results-review/eye-panel.md).
+
 ## Known gaps
 
 - 4800 Bd only; NXDN48 (2400 Bd) is not measured.
 - DMR bursts are not split in time, so a DMR eye is smeared by the gaps between bursts.
 - No classification of transmit shaping, and no occupied bandwidth.
 - No BER against a known transmitted vector (a project analyser, once project analysers run).
-- The page does not draw the eyes yet; the export and the keyup route carry everything.
 - An M17 transmission in clipped, noisy or drifting conditions may decode partly or not at all; `ber_est` then
   under-reads (it is a lower bound, see above).

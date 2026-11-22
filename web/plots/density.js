@@ -121,8 +121,10 @@ export function drawDensity(canvas, density, { levels = [], nominal = null, labe
     ctx.textBaseline = "top";
     ctx.textAlign = "left";
     ctx.fillText("−1 sym", left, top + h + 4);
-    ctx.textAlign = "center";
-    ctx.fillText("0", px(0), top + h + 4);
+    if (w >= 120) {
+      ctx.textAlign = "center";
+      ctx.fillText("0", px(0), top + h + 4);
+    }
     ctx.textAlign = "right";
     ctx.fillText("+1 sym", left + w, top + h + 4);
     ctx.textAlign = "right";

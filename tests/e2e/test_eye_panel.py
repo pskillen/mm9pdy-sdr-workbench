@@ -232,3 +232,62 @@ def test_compare_shows_the_eye_rows_with_a_delta_between_an_ideal_and_a_lossy_ta
             assert not errors, errors
         finally:
             page.close()
+
+
+def test_a_narrow_inspector_shows_one_wide_eye_with_the_switch(browser, take3_server):
+    page = browser.new_page(viewport={"width": 1000, "height": 800})
+    try:
+        errors = watch_errors(page)
+        open_shell(page, take3_server)
+        open_row(page, take3_server, 0)
+        switch = card(page).get_by_role("radiogroup", name="Eye view")
+        expect(switch).to_be_visible(timeout=10_000)
+        matched = card(page).locator('.eye-view[data-view="rrc0.5"] canvas')
+        expect(matched).to_be_visible()
+        assert matched.bounding_box()["width"] >= 200
+        expect(card(page).locator('.eye-view[data-view="raw"]')).to_be_hidden()
+        wait_for_eyes(page, 3)
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_the_eye_switch_moves_with_the_arrow_keys(browser, take3_server):
+    page = browser.new_page(viewport=PHONE, is_mobile=True, has_touch=True)
+    try:
+        open_shell(page, take3_server)
+        open_row(page, take3_server, 0)
+        switch = card(page).get_by_role("radiogroup", name="Eye view")
+        switch.get_by_role("radio", name="α 0.5").focus()
+        page.keyboard.press("ArrowRight")
+        expect(switch.get_by_role("radio", name="α 0.2")).to_have_attribute("aria-checked", "true")
+        expect(switch.get_by_role("radio", name="α 0.2")).to_be_focused()
+        page.keyboard.press("ArrowLeft")
+        page.keyboard.press("ArrowLeft")
+        expect(switch.get_by_role("radio", name="Raw")).to_have_attribute("aria-checked", "true")
+        assert switch.locator("button[tabindex='0']").count() == 1
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("fsk4", [{"status": "error", "values": {}, "notes": ["boom"]}, {"status": "ok"}])
+def test_a_failed_or_empty_fsk4_result_shows_a_short_card_and_the_page_survives(browser, take3_server, fsk4):
+    page = browser.new_page(viewport=DESKTOP)
+
+    def patch(route):
+        body = route.fetch().json()
+        body["results"]["fsk4"] = {"name": "fsk4", **fsk4}
+        route.fulfill(json=body)
+
+    try:
+        errors = watch_errors(page)
+        page.route(re.compile(r"/keyups/1$"), patch)
+        open_shell(page, take3_server)
+        open_row(page, take3_server, 0)
+        expect(card(page)).to_be_visible(timeout=10_000)
+        expect(card(page)).not_to_contain_text("No M17 sync")
+        expect(card(page)).not_to_contain_text("No protocol")
+        assert page.locator(".inspector .eye-panel canvas").count() == 0
+        assert not errors, errors
+    finally:
+        page.close()
