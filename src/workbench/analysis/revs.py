@@ -1,0 +1,125 @@
+"""Immutable analysis revisions: `<run>/analysis/rev-<N>/`, written to a temp dir and renamed into place."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+from datetime import UTC, datetime
+from pathlib import Path
+
+from workbench.store.paths import inside
+from workbench.store.runs import write_json
+
+KEEP = 2
+_REV = re.compile(r"rev-(\d+)")
+
+
+def analysis_dir(run_dir: Path) -> Path:
+    return inside(run_dir, Path("analysis"))
+
+
+def rev_dir(run_dir: Path, rev: int) -> Path:
+    return inside(run_dir, Path("analysis") / f"rev-{int(rev)}")
+
+
+def _existing(run_dir: Path) -> list[int]:
+    root = analysis_dir(run_dir)
+    if not root.is_dir():
+        return []
+    found = []
+    for entry in root.iterdir():
+        match = _REV.fullmatch(entry.name)
+        if match and entry.is_dir() and not entry.is_symlink():
+            found.append(int(match.group(1)))
+    return sorted(found)
+
+
+def _read_run(run_dir: Path) -> dict:
+    return json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+
+
+def current(run_dir: Path) -> int | None:
+    """The revision `run.json` points at, or None before the first analysis."""
+    try:
+        rev = _read_run(run_dir).get("analysis", {}).get("current_rev")
+    except (OSError, ValueError):
+        return None
+    return rev if type(rev) is int and rev_dir(run_dir, rev).is_dir() else None
+
+
+def next_rev(run_dir: Path) -> int:
+    try:
+        pointed = _read_run(run_dir).get("analysis", {}).get("current_rev") or 0
+    except (OSError, ValueError):
+        pointed = 0
+    return max([pointed, *_existing(run_dir)]) + 1
+
+
+def write_rev(run_dir: Path, rev: int, files: dict[str, object], *, provisional: bool, upto_bytes: int | None) -> Path:
+    """Write `files` (name -> JSON-able object) as rev-N. Leftover temp dirs from a killed worker are removed first.
+
+    The directory only appears once complete (a rename), so a reader never sees half a revision.
+    """
+    root = analysis_dir(run_dir)
+    root.mkdir(exist_ok=True)
+    for stale in root.glob(".rev-*.tmp"):
+        shutil.rmtree(stale, ignore_errors=True)
+    final = rev_dir(run_dir, rev)
+    if final.exists():
+        raise FileExistsError(f"Revision {rev} already exists")
+    temporary = root / f".rev-{int(rev)}.tmp"
+    temporary.mkdir()
+    try:
+        for name, body in files.items():
+            if "/" in name or name.startswith("."):
+                raise ValueError("Invalid revision file name")
+            write_json(temporary / name, body)
+        (temporary / "meta.json").write_text(
+            json.dumps({"rev": rev, "provisional": provisional, "upto_bytes": upto_bytes}), encoding="utf-8"
+        )
+        os.rename(temporary, final)
+    except BaseException:
+        shutil.rmtree(temporary, ignore_errors=True)
+        raise
+    return final
+
+
+def analysis_block(run_dir: Path, rev: int, *, provisional: bool, upto_bytes: int | None, threshold_db: float) -> dict:
+    """The `run.json` `analysis` object after `rev` becomes current."""
+    try:
+        old = _read_run(run_dir).get("analysis", {})
+    except (OSError, ValueError):
+        old = {}
+    entry = {
+        "rev": rev,
+        "provisional": provisional,
+        "upto_bytes": upto_bytes,
+        "threshold_db": threshold_db,
+        "created": datetime.now(UTC).isoformat(),
+    }
+    revs = [r for r in old.get("revs", []) if r.get("rev") != rev][-(KEEP - 1) :] + [entry]
+    return {
+        "current_rev": rev,
+        "revs": revs,
+        "provisional": provisional,
+        "upto_bytes": upto_bytes,
+        "threshold_db": threshold_db,
+    }
+
+
+def point_run_json(run_dir: Path, block: dict) -> None:
+    """Point `run.json` at a new revision (atomic replace of the whole file)."""
+    record = _read_run(run_dir)
+    record["analysis"] = block
+    write_json(run_dir / "run.json", record)
+
+
+def prune(run_dir: Path, keep: int = KEEP) -> list[int]:
+    """Delete all but the newest `keep` revisions. Call only after the newer one is written and pointed at."""
+    revs = _existing(run_dir)
+    removed = revs[:-keep] if len(revs) > keep else []
+    for rev in removed:
+        shutil.rmtree(rev_dir(run_dir, rev), ignore_errors=True)
+    return removed

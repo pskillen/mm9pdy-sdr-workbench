@@ -1,0 +1,251 @@
+"""Streaming key-up detection over an `iq.u8` file.
+
+The file is read through an `np.memmap` in gap-free chunks, so memory does not depend on the run length. Only the
+small per-window series (10 ms power, 10 ms clip share, 20 ms SNR) are kept; the baseband never is.
+
+Definitions match the bench prototype (`workbench.dsp.core.analyse`): baseband after a 15 kHz lowpass, power in 10 ms
+windows, floor = 20th percentile of window power, hot = floor + `threshold_db`, runs of 5 windows or more, gaps under
+6 windows joined. The audio rate is exactly 48 kHz (`scipy.signal.resample_poly`), not the prototype's integer
+decimation.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass, field
+from fractions import Fraction
+from pathlib import Path
+
+import numpy as np
+from scipy.signal import resample_poly
+
+from workbench.dsp import core
+
+AUDIO_RATE = 48_000
+WINDOW_S = 0.01
+WINDOW_AUDIO = AUDIO_RATE // 100
+MIN_RUN = 5
+JOIN_GAP = 6
+CONTEXT_WINDOWS = 20
+SNR_NFFT = 4096
+MIN_SECONDS = 0.1
+_MAX_CHUNK_SAMPLES = 1_000_000
+_FILTER_PAD = 2048
+
+
+def ratio(sample_rate: int) -> tuple[int, int]:
+    """(up, down) that turn `sample_rate` into exactly 48 kHz."""
+    fraction = Fraction(AUDIO_RATE, int(sample_rate))
+    return fraction.numerator, fraction.denominator
+
+
+def window_raw(sample_rate: int) -> int:
+    """I/Q pairs in one 10 ms window."""
+    return round(sample_rate * WINDOW_S)
+
+
+def check_rate(sample_rate: int) -> None:
+    """The 10 ms window must hold a whole number of input samples per resampler step."""
+    _, down = ratio(sample_rate)
+    if sample_rate < 50_000 or window_raw(sample_rate) % down or sample_rate % 100:
+        raise ValueError(f"Sample rate {sample_rate} S/s is not supported by the analysis")
+
+
+def gap_free_segments(total: int, sample_rate: int, gaps: Sequence[dict]) -> list[tuple[int, int]]:
+    """Split [0, total) at the recorder's gaps. `at_s` is capture-clock time; the file holds no samples for the
+    missing stretch, so its file position is the clock position minus everything missing up to and including it."""
+    cuts = []
+    missing = 0
+    for gap in sorted(gaps, key=lambda g: g["at_s"]):
+        missing += int(gap["missing_samples"])
+        position = round(gap["at_s"] * sample_rate) - missing
+        if 0 < position < total:
+            cuts.append(position)
+    edges = [0, *sorted(set(cuts)), total]
+    return [(a, b) for a, b in itertools.pairwise(edges) if b > a]
+
+
+@dataclass
+class Chunk:
+    segment: int
+    seg_start: int
+    seg_end: int
+    start: int  # first core sample (absolute)
+    stop: int  # end of the core (absolute, exclusive)
+    raw: np.ndarray  # uint8 bytes for [read_start, read_stop), core plus overlap, clipped to the segment
+    read_start: int
+
+
+def iter_chunks(
+    iq_path: Path,
+    sample_rate: int,
+    *,
+    seconds: float = 5.0,
+    overlap_samples: int = _FILTER_PAD + SNR_NFFT,
+    upto_bytes: int | None = None,
+    gaps: Sequence[dict] = (),
+) -> Iterator[Chunk]:
+    """Yield core chunks of each gap-free segment with `overlap_samples` of context either side (clipped to the
+    segment). Cores start on a multiple of the window, SNR hop and resampler step from the segment start."""
+    check_rate(sample_rate)
+    _, down = ratio(sample_rate)
+    unit = math.lcm(down, window_raw(sample_rate), round(0.02 * sample_rate))
+    nbytes = Path(iq_path).stat().st_size
+    if upto_bytes is not None:
+        nbytes = min(nbytes, upto_bytes)
+    total = nbytes // 2
+    if total == 0:
+        return
+    mm = np.memmap(iq_path, dtype=np.uint8, mode="r", shape=(total * 2,))
+    target = max(1, int(min(seconds * sample_rate, _MAX_CHUNK_SAMPLES)) // unit) * unit
+    overlap = -(-overlap_samples // unit) * unit
+    for index, (seg_start, seg_end) in enumerate(gap_free_segments(total, sample_rate, gaps)):
+        start = seg_start
+        while start < seg_end:
+            stop = min(seg_end, start + target)
+            read_start = max(seg_start, start - overlap)
+            read_stop = min(seg_end, stop + overlap)
+            yield Chunk(index, seg_start, seg_end, start, stop, mm[2 * read_start : 2 * read_stop], read_start)
+            start = stop
+    del mm
+
+
+def to_audio(raw: np.ndarray, read_start: int, rate: int, offset_hz: float, lo: int, hi: int) -> np.ndarray:
+    """Complex baseband at exactly 48 kHz for absolute samples [lo, hi).
+
+    `raw` holds bytes from `read_start` onward with context around [lo, hi). `lo - read_start` and `hi - lo` must
+    be multiples of the resampler step except at the end of data, so output sample k sits at input lo + k*down/up.
+    """
+    up, down = ratio(rate)
+    x = core._complex_from(raw, read_start, rate, offset_hz)
+    x = np.convolve(x, core.lowpass(15_000.0, rate), mode="same")
+    y = resample_poly(x, up, down).astype(np.complex64)
+    first = (lo - read_start) * up // down
+    count = -(-(hi - lo) * up // down)
+    return y[first : first + count]
+
+
+def _runs_with_gap_join(hot: np.ndarray) -> list[tuple[int, int]]:
+    spans = [span for span in core._runs(hot) if span[1] - span[0] >= MIN_RUN]
+    return [(a, b) for a, b in core._merge(spans, gap=JOIN_GAP)]
+
+
+@dataclass
+class KeyUp:
+    n: int
+    t0: float
+    t1: float
+    after_gap: bool
+    segment: int
+    w0: int  # first window within the segment
+    w1: int
+
+    @property
+    def length_s(self) -> float:
+        return self.t1 - self.t0
+
+
+@dataclass
+class Detection:
+    sample_rate: int
+    offset_hz: float
+    threshold_db: float
+    floor: float
+    segments: list[tuple[int, int]]
+    keyups: list[KeyUp]
+    power: list[np.ndarray] = field(default_factory=list)  # linear, per segment, 10 ms windows
+    clip: list[np.ndarray] = field(default_factory=list)  # share of clipped bytes, per segment and window
+    snr: list[np.ndarray] = field(default_factory=list)  # dB, 20 ms steps, per segment
+    total_samples: int = 0
+
+    @property
+    def floor_db(self) -> float:
+        return float(10 * np.log10(self.floor))
+
+    def seg_t0(self, segment: int) -> float:
+        return self.segments[segment][0] / self.sample_rate
+
+    def snr_dt(self) -> float:
+        return round(0.02 * self.sample_rate) / self.sample_rate
+
+    def snr_t0(self, segment: int) -> float:
+        return self.seg_t0(segment) + SNR_NFFT / 2 / self.sample_rate
+
+    def snr_between(self, segment: int, t0: float, t1: float) -> tuple[float, list[float]]:
+        """(time of the first point, values) of the SNR trace between two times."""
+        trace = self.snr[segment]
+        dt = self.snr_dt()
+        first = self.snr_t0(segment)
+        i0 = max(0, int(np.floor((t0 - first) / dt)))
+        i1 = min(len(trace), int(np.ceil((t1 - first) / dt)))
+        return first + i0 * dt, (trace[i0:i1].tolist() if i1 > i0 else [])
+
+
+def detect(
+    iq_path: Path,
+    sample_rate: int,
+    offset_hz: float,
+    *,
+    threshold_db: float = 10.0,
+    upto_bytes: int | None = None,
+    gaps: Sequence[dict] = (),
+    seconds: float = 5.0,
+    progress: Callable[[float], None] | None = None,
+) -> Detection:
+    """Find the key-ups in one streaming pass. Raises ValueError for an empty or too short capture."""
+    check_rate(sample_rate)
+    nbytes = Path(iq_path).stat().st_size
+    if upto_bytes is not None:
+        nbytes = min(nbytes, upto_bytes)
+    total = nbytes // 2
+    if total < sample_rate * MIN_SECONDS:
+        raise ValueError("Capture is empty or shorter than 0.1 s.")
+    segments = gap_free_segments(total, sample_rate, gaps)
+    power: list[list[np.ndarray]] = [[] for _ in segments]
+    clip: list[list[np.ndarray]] = [[] for _ in segments]
+    snr: list[list[np.ndarray]] = [[] for _ in segments]
+    win = window_raw(sample_rate)
+    hop = round(0.02 * sample_rate)
+    for chunk in iter_chunks(iq_path, sample_rate, seconds=seconds, upto_bytes=upto_bytes, gaps=gaps):
+        audio = to_audio(chunk.raw, chunk.read_start, sample_rate, offset_hz, chunk.start, chunk.stop)
+        nwin = min(len(audio) // WINDOW_AUDIO, (chunk.stop - chunk.start) // win)
+        p = (np.abs(audio[: nwin * WINDOW_AUDIO]) ** 2).reshape(nwin, WINDOW_AUDIO).astype(np.float64).mean(axis=1)
+        offset = 2 * (chunk.start - chunk.read_start)
+        core_bytes = chunk.raw[offset : offset + 2 * nwin * win]
+        clipped = ((core_bytes == 0) | (core_bytes == 255)).reshape(nwin, 2 * win).sum(axis=1) / (2 * win)
+        power[chunk.segment].append(p)
+        clip[chunk.segment].append(clipped)
+        stop = min(chunk.stop + SNR_NFFT, chunk.seg_end)
+        trace = core.snr_trace(chunk.raw[offset : 2 * (stop - chunk.read_start)], sample_rate, offset_hz)
+        keep = -(-(chunk.stop - chunk.start) // hop)
+        snr[chunk.segment].append(np.asarray(trace["snr_db"][:keep], np.float64))
+        if progress is not None:
+            progress((chunk.stop) / total)
+    empty = np.zeros(0)
+    power_arrays = [np.concatenate(p) if p else empty for p in power]
+    pooled = np.concatenate(power_arrays)
+    if len(pooled) == 0:
+        raise ValueError("Capture is empty or shorter than 0.1 s.")
+    floor = max(float(np.percentile(pooled, 20)), 1e-12)
+    hot_level = floor * 10 ** (threshold_db / 10.0)
+    keyups: list[KeyUp] = []
+    for index, powers in enumerate(power_arrays):
+        t_seg = segments[index][0] / sample_rate
+        for w0, w1 in _runs_with_gap_join(powers > hot_level):
+            keyups.append(
+                KeyUp(len(keyups) + 1, t_seg + w0 * WINDOW_S, t_seg + w1 * WINDOW_S, index > 0, index, int(w0), int(w1))
+            )
+    return Detection(
+        sample_rate,
+        offset_hz,
+        threshold_db,
+        floor,
+        segments,
+        keyups,
+        power_arrays,
+        [np.concatenate(c) if c else empty for c in clip],
+        [np.concatenate(s) if s else empty for s in snr],
+        total,
+    )
