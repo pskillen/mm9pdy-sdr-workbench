@@ -33,7 +33,7 @@ class ResultRow extends Component {
 
   render({ row: { n, t0, length_s, after_gap, near_gap, values, decode } }) {
     return html`<tr data-keyup=${n} class=${values.silent ? "is-silent" : ""}>
-      <td>${n}</td><td>${captureTime(t0)}</td><td class="minor">${length_s.toFixed(2)}</td>
+      <td>${n}</td><td>${captureTime(t0)}</td><td>${length_s.toFixed(2)}</td>
       <td class="minor">${number(values.level_db)}</td><td class="minor">${number(values.snr_db)}</td>
       <td class="minor">${number(values.offset_hz, 0)}</td><td>${number(values.peak_dev_hz, 0)}</td>
       <td class="minor">${number(values.rms_dev_audio_hz)}</td>
@@ -56,10 +56,10 @@ const EXPORTS = [
 ];
 
 // Download links for the run's export folder and capture. The run is "project/id".
-function ExportMenu({ run }) {
+function ExportMenu({ run, provisional }) {
   return html`<details class="export-menu">
     <summary>Export</summary>
-    <ul>${EXPORTS.map(([name, label]) => html`<li key=${name}><a href=${`/api/runs/${run}/export/${name}`} download>${label}</a></li>`)}</ul>
+    <ul>${EXPORTS.filter(([name]) => !(provisional && name === "iq.u8")).map(([name, label]) => html`<li key=${name}><a href=${`/api/runs/${run}/export/${name}`} download>${label}</a></li>`)}</ul>
   </details>`;
 }
 
@@ -70,12 +70,12 @@ export function ResultsList({ summary, run }) {
     <div class="results-top">
       <p class="results-head">Rev ${rev}${provisional && html` <span class="badge badge-provisional">provisional</span>`}
 ${" "}· ${keyups.length} ${keyups.length === 1 ? "key-up" : "key-ups"}</p>
-      ${run && html`<${ExportMenu} run=${run} />`}
+      ${run && html`<${ExportMenu} run=${run} provisional=${provisional} />`}
     </div>
     ${!keyups.length && html`<p class="live-muted">No key-ups found in this recording.</p>`}
     <div class="results-scroll">
       <table hidden=${!keyups.length}>
-        <thead><tr><th scope="col">#</th><th scope="col">Time</th><th scope="col" class="minor">Length s</th>
+        <thead><tr><th scope="col">#</th><th scope="col">Time</th><th scope="col">Length s</th>
           <th scope="col" class="minor">Level dB</th><th scope="col" class="minor">SNR dB</th>
           <th scope="col" class="minor">Offset Hz</th><th scope="col">Peak Hz</th>
           <th scope="col" class="minor">RMS Hz</th><th scope="col">Decode</th><th scope="col">Flags</th></tr></thead>

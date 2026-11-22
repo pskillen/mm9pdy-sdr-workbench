@@ -80,7 +80,10 @@ def _flag(value) -> str:
 
 
 def _cell(value) -> str:
-    return "" if value is None else str(value)
+    """A CSV cell. Text that a spreadsheet would read as a formula (it starts with = + - @ or a control character,
+    and marker labels and decoded text are not ours to trust) gets a leading quote."""
+    text = "" if value is None else str(value)
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
 
 
 def build_results(run_dir: Path, rev: int) -> dict:
@@ -164,19 +167,18 @@ def keyups_csv(results: dict) -> str:
 
 
 def power_snr_csv(detector: dict | None, results: dict) -> str:
-    """One row per 20 ms SNR step: `t_s,power_db,snr_db,transmission`. `power_db` is the detector's 10 ms window
-    power nearest that step; `transmission` is 1 inside a key-up."""
+    """One row per 20 ms SNR step: `t_s,power_db,snr_db,transmission`, the prototype's file. `power_db` is the
+    detector's `channel_power` (in-channel power, the quantity the SNR is computed from); `transmission` is 1 inside
+    a key-up. Steps with no data (a recorder gap) are left out."""
     lines = ["t_s,power_db,snr_db,transmission"]
     series = {s["name"]: s for s in (detector or {}).get("series", [])}
-    snr, power = series.get("snr"), series.get("power")
-    if snr and power:
+    snr, power = series.get("snr"), series.get("channel_power")
+    if snr and power and len(power["y"]) == len(snr["y"]):
         spans = [(k["t0"], k["t1"]) for k in results["keyups"]]
-        for index, value in enumerate(snr["y"]):
-            t = snr["t0"] + index * snr["dt"]
-            slot = round((t - power["t0"]) / power["dt"])
-            level = power["y"][slot] if 0 <= slot < len(power["y"]) else None
+        for index, (value, level) in enumerate(zip(snr["y"], power["y"], strict=True)):
             if value is None or level is None:
                 continue
+            t = snr["t0"] + index * snr["dt"]
             on = any(a <= t <= b for a, b in spans)
             lines.append(f"{t:.3f},{level:.2f},{value:.2f},{1 if on else 0}")
     return "\n".join(lines) + "\n"

@@ -162,6 +162,8 @@ def download(request: Request, name: str, project: str = "current", run: str | N
         path = inside(ref.dir, Path(name) if name in ("iq.u8", "run.json") else Path("export") / name)
     except PathError:
         return _error("That file is not available", 404)
+    if name == "iq.u8" and request.app.state.wb.recording.is_recording(ref):
+        return _error("This run is still recording. Stop it before downloading the capture.", 409)
     if not path.is_file():
         return _error("That file is not available yet. Analyse the run first.", 404)
     types = {".json": "application/json", ".csv": "text/csv; charset=utf-8", ".u8": "application/octet-stream"}

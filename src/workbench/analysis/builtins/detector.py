@@ -8,7 +8,7 @@ from workbench.analysis.result import make_result, make_series, source_sha256
 from workbench.analysis.stream import WINDOW_S, Detection
 
 NAME = "detector"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 SCOPE = "capture"
 SHA256 = source_sha256(__file__)
 
@@ -34,6 +34,7 @@ def run(det: Detection) -> dict:
     power_db = [10 * np.log10(np.maximum(p, 1e-12)) for p in det.power]
     p_t0, p_y = _grid(det, power_db, WINDOW_S, det.seg_t0, 2)
     c_t0, c_y = _grid(det, det.clip, WINDOW_S, det.seg_t0, 4)
+    cp_t0, cp_y = _grid(det, det.channel_power, det.snr_dt(), det.snr_t0, 2)
     s_t0, s_y = _grid(det, det.snr, det.snr_dt(), det.snr_t0, 1)
     rows = [[k.n, round(k.t0, 2), round(k.t1, 2), round(k.length_s, 2), k.after_gap, k.near_gap] for k in det.keyups]
     return make_result(
@@ -53,6 +54,7 @@ def run(det: Detection) -> dict:
             make_series("power", "dB", p_t0, WINDOW_S, p_y),
             make_series("snr", "dB", s_t0, det.snr_dt(), s_y),
             make_series("clip_frac", "fraction", c_t0, WINDOW_S, c_y),
+            make_series("channel_power", "dB", cp_t0, det.snr_dt(), cp_y),
         ],
         table={"columns": ["n", "t0_s", "t1_s", "length_s", "after_gap", "near_gap"], "rows": rows},
     )

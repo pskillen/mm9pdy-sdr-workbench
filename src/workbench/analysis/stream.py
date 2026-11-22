@@ -164,6 +164,7 @@ class Detection:
     power: list[np.ndarray] = field(default_factory=list)  # linear, per segment, 10 ms windows
     clip: list[np.ndarray] = field(default_factory=list)  # share of clipped bytes, per segment and window
     snr: list[np.ndarray] = field(default_factory=list)  # dB, 20 ms steps, per segment
+    channel_power: list[np.ndarray] = field(default_factory=list)  # dB in the channel, same 20 ms steps as `snr`
     total_samples: int = 0
 
     @property
@@ -212,6 +213,7 @@ def detect(
     power: list[list[np.ndarray]] = [[] for _ in segments]
     clip: list[list[np.ndarray]] = [[] for _ in segments]
     snr: list[list[np.ndarray]] = [[] for _ in segments]
+    chan: list[list[np.ndarray]] = [[] for _ in segments]
     win = window_raw(sample_rate)
     hop = round(0.02 * sample_rate)
     for chunk in iter_chunks(iq_path, sample_rate, seconds=seconds, upto_bytes=upto_bytes, gaps=gaps):
@@ -227,6 +229,7 @@ def detect(
         trace = core.snr_trace(chunk.raw[offset : 2 * (stop - chunk.read_start)], sample_rate, offset_hz)
         keep = -(-(chunk.stop - chunk.start) // hop)
         snr[chunk.segment].append(np.asarray(trace["snr_db"][:keep], np.float64))
+        chan[chunk.segment].append(np.asarray(trace["power_db"][:keep], np.float64))
         if progress is not None:
             progress((chunk.stop) / total)
     empty = np.zeros(0)
@@ -254,5 +257,6 @@ def detect(
         power_arrays,
         [np.concatenate(c) if c else empty for c in clip],
         [np.concatenate(s) if s else empty for s in snr],
-        total,
+        total_samples=total,
+        channel_power=[np.concatenate(c) if c else empty for c in chan],
     )

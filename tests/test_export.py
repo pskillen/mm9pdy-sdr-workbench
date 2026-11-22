@@ -228,3 +228,46 @@ def test_download_and_clip_routes(tmp_path):
         decoded = [k["decode"] for k in summary["keyups"] if k["decode"] and k["decode"]["crc_ok"]]
         assert decoded and decoded[0]["seq"] == 3 and decoded[0]["profile"] == "bk4819-2fsk@1"
         assert decoded[0]["inferred"] is True and decoded[0]["bit_rate_nominal"] == 1200
+
+
+def test_power_db_is_the_in_channel_power_of_the_bench_trace(make_run):
+    from workbench.dsp import core
+
+    iq = _scene()
+    folder = make_run(iq)
+    analyse_run(folder, 1)
+    timeline = core.analyse(iq, {"sample_rate": 240_000, "offset_hz": 50_000.0})["timeline"]
+    rows = _rows(folder, "power_snr.csv")
+    count = min(len(rows), len(timeline["power_db"])) - 5
+    assert count > 100
+    ours = np.array([float(r["power_db"]) for r in rows[:count]])
+    assert ours == pytest.approx(np.array(timeline["power_db"][:count]), abs=0.05)
+    assert np.array([float(r["snr_db"]) for r in rows[:count]]) == pytest.approx(
+        np.array(timeline["snr_db"][:count]), abs=0.1
+    )
+
+
+def test_text_a_spreadsheet_would_run_as_a_formula_is_quoted(make_run):
+    from workbench.store.export import _cell
+
+    quoted = [_cell(v) for v in ("=1+1", "+x", "-x", "@sum", "plain", None, 3)]
+    assert quoted == ["'=1+1", "'+x", "'-x", "'@sum", "plain", "", "3"]
+    folder = make_run(_scene())
+    record = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+    record["marks"] = [{"t": 0.1, "key": None, "label": "=HYPERLINK(1)", "nonce": "a"}]
+    (folder / "run.json").write_text(json.dumps(record), encoding="utf-8")
+    analyse_run(folder, 1)
+    assert _rows(folder, "keyups.csv")[0]["marker"] == "'=HYPERLINK(1)"
+    assert _results(folder)["keyups"][0]["marker"] == "=HYPERLINK(1)"  # JSON keeps the real label
+
+
+def test_the_capture_cannot_be_downloaded_while_it_is_still_being_written(tmp_path):
+    with make_client(tmp_path) as client:
+        authorize(client)
+        ref = client.post("/api/runs", json={}).json()
+        wait_for_run(client, lambda run: run["rec"] and run["rec"]["samples"] >= 240_000)
+        url = f"/api/runs/{ref['project']}/{ref['id']}/export/iq.u8"
+        assert client.get(url).status_code == 409
+        client.post("/api/runs/current/stop")
+        wait_for_run(client, lambda run: run["state"] == "stopped")
+        assert client.get(url).status_code == 200

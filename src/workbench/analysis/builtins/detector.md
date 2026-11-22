@@ -1,4 +1,4 @@
-# detector 1.1.0
+# detector 1.2.0
 
 Capture scope. Finds the key-ups (transmissions) in a recording and reports the capture's small series.
 
@@ -13,5 +13,5 @@ Capture scope. Finds the key-ups (transmissions) in a recording and reports the 
   real discontinuity lies up to a second before the cut and its exact place is not recoverable: a key-up that ends
   within that second before a cut carries `near_gap`.
 - Series: `power` (dB, 10 ms), `snr` (dB, 20 ms; mean power within +/-6.25 kHz of the channel against the 15-25 kHz
-  side bins), `clip_frac` (share of raw bytes at 0 or 255 per 10 ms). Stretches lost to a gap are null.
+  side bins), `clip_frac` (share of raw bytes at 0 or 255 per 10 ms), `channel_power` (dB, 20 ms, the in-channel power the SNR is computed from: the prototype's `power_db`). Stretches lost to a gap are null.
 - No baseband is kept: memory is bounded by the chunk size, whatever the run length.

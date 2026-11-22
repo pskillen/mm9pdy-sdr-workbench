@@ -204,3 +204,34 @@ def test_the_keyup_route_puts_the_series_back(tmp_path):
         found = client.get(f"{base}/keyups/1").json()["results"]["spectra"]
         assert [s["name"] for s in found["series"]] == ["rf", "af"]
         assert "series_file" not in found
+
+
+def test_the_caps_on_a_long_keyup_say_so_at_1_mega_sample_per_second(make_run, monkeypatch, capsys):
+    import tracemalloc
+
+    from workbench.analysis import keyup_audio
+    from workbench.analysis.builtins import fsk2
+
+    # The real caps are 120 s and 20 s; shrink them so the test stays quick. The logic is the same.
+    monkeypatch.setattr(keyup_audio, "MAX_KEYUP_S", 3.0)
+    monkeypatch.setattr(fsk2, "MAX_ANALYSED_S", 1.0)
+    fs = 1_024_000
+    burst = synthetic.tone_burst(6.0, 2.0, 100.0, 2000.0, 300.0, amp=50, fs=fs, seed=5)
+    folder = make_run(burst, sample_rate=fs, name="fast")
+    tracemalloc.start()
+    try:
+        analyse_run(folder, 1)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    capsys.readouterr()
+    assert peak < 400_000_000, peak
+    root = folder / "analysis" / "rev-1"
+    notes = {
+        n: json.loads((root / f"{n}.json").read_text())["keyups"]["1"]["notes"] for n in ("spectra", "audio", "fsk2")
+    }
+    assert any("first 3 s" in note for note in notes["spectra"])
+    assert any("first 3 s" in note for note in notes["audio"])
+    assert any("first 1 s" in note for note in notes["fsk2"])
+    with wave.open(str(root / "clips" / "k01.wav")) as clip:
+        assert clip.getnframes() / 48_000 == pytest.approx(3.4, abs=0.1)
