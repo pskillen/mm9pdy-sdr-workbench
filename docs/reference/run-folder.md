@@ -38,7 +38,7 @@ The run's final byte count comes from the file even when the last snapshot preda
 | --- | --- |
 | `state`, `source` | Child state (`recording`, `stopped` or `error`) and actual source (`librtlsdr`, `rtl_sdr` or `demo`). |
 | `samples`, `expected_samples` | I/Q pairs received and expected by the monotonic capture clock. |
-| `first_buffer_unix`, `elapsed_s` | Unix seconds at the first buffer (null without samples) and monotonic seconds since that buffer. |
+| `first_buffer_unix`, `first_buffer_samples`, `elapsed_s` | Unix seconds when the first buffer arrived (null without samples), the I/Q pairs it held, and monotonic seconds since that arrival. Marker times add the first buffer's duration so they share the sample clock that key-ups use. |
 | `clip_frac_1s`, `clip_samples` | Fraction of bytes clipped in the latest counter window and cumulative count of clipped bytes. |
 | `gaps` | Array of `{at_s, missing_samples}` entries. |
 | `digital_agc`, `error` | Whether the librtlsdr recorder requested digital AGC, and the child's plain-words error or null. |

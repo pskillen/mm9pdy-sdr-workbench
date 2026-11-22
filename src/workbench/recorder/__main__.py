@@ -48,6 +48,7 @@ def main():
     source = args.source
     error = None
     first_buffer_unix = None
+    first_buffer_samples = None
     last_save = None
 
     def save(state):
@@ -58,6 +59,7 @@ def main():
                 "source": source,
                 **counters.snapshot(),
                 "first_buffer_unix": first_buffer_unix,
+                "first_buffer_samples": first_buffer_samples,
                 "digital_agc": source == "librtlsdr" and args.dagc == "on",
                 "error": error,
             },
@@ -67,7 +69,7 @@ def main():
         with args.output.open("wb", buffering=0) as iq:
 
             def write(data: bytes) -> int:
-                nonlocal first_buffer_unix, last_save
+                nonlocal first_buffer_unix, first_buffer_samples, last_save
                 limit = (args.max_samples - counters.samples) * 2
                 data = data[: min(len(data) // 2 * 2, limit)]
                 if not data:
@@ -79,6 +81,7 @@ def main():
                 counters.on_buffer(data, now)
                 if first_buffer_unix is None:
                     first_buffer_unix = time.time() - (time.monotonic() - now)
+                    first_buffer_samples = len(data) // 2
                 if last_save is None or now - last_save >= 1:
                     save("recording")
                     last_save = now

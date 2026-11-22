@@ -501,6 +501,10 @@ class RecordingController:
                 raise RecordingError("Wait for the recorder to receive samples before adding a marker")
             labels = {marker["key"]: marker["label"] for marker in self.project["markers"]}
             label = req.text or labels.get(req.key) or (f"Marker {req.key}" if req.key else "Marker")
+            # first_buffer_unix is when the first buffer arrived, after its samples were taken, so the
+            # capture clock was already that buffer's duration old. Key-ups use this same sample clock.
+            lead = (rec.get("first_buffer_samples") or 0) / active.rate
             return self.store.add_mark(
-                active.ref, {"t": max(0, time.time() - first), "key": req.key, "label": label, "nonce": req.nonce}
+                active.ref,
+                {"t": max(0, time.time() - first + lead), "key": req.key, "label": label, "nonce": req.nonce},
             )

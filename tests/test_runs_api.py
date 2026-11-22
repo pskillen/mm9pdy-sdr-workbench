@@ -98,6 +98,19 @@ def test_start_mark_stop_and_read_demo(client, tmp_path):
     assert client.post("/api/runs/current/stop").status_code == 409
 
 
+def test_marker_time_includes_the_first_buffers_duration(client):
+    authorize(client)
+    assert client.post("/api/runs", json={}).status_code == 200
+    rec = wait_for_run(client, lambda run: run and run["rec"] and run["rec"]["first_buffer_unix"])["rec"]
+    lead = rec["first_buffer_samples"] / 240_000
+    assert lead > 0.05
+    before = time.time() - rec["first_buffer_unix"] + lead
+    mark = client.post("/api/runs/current/markers", json={"nonce": "clock"}).json()
+    after = time.time() - rec["first_buffer_unix"] + lead
+    assert before <= mark["t"] <= after
+    assert client.post("/api/runs/current/stop").status_code == 204
+
+
 @pytest.mark.parametrize(
     "body",
     [
