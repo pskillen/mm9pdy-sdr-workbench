@@ -40,15 +40,43 @@ class DemoServer:
             if response.status != 204:
                 raise RuntimeError(f"Could not stop demo recording (HTTP {response.status})")
 
-    def start_run(self) -> None:
+    def start_run(self, label: str = "Demo free run") -> None:
         request = Request(
             f"{self.base_url}/api/runs",
-            data=b'{"label":"Demo free run"}',
+            data=json.dumps({"label": label}).encode(),
             headers={"Authorization": f"Bearer {self.token()}", "Content-Type": "application/json"},
         )
         with urlopen(request, timeout=5) as response:
             if response.status != 200:
                 raise RuntimeError(f"Could not start demo recording (HTTP {response.status})")
+
+    def api(self, method: str, path: str, body: object = None):
+        """A token-authenticated call to the demo server. Returns the parsed JSON body, or None for no body."""
+        request = Request(
+            f"{self.base_url}{path}",
+            method=method,
+            data=None if body is None else json.dumps(body).encode(),
+            headers={"Authorization": f"Bearer {self.token()}", "Content-Type": "application/json"},
+        )
+        with urlopen(request, timeout=10) as response:
+            text = response.read()
+        return json.loads(text) if text else None
+
+    def runs(self) -> list[dict]:
+        return self.api("GET", "/api/runs")
+
+    def record_run(self, seconds: float, label: str, *, timeout: float = 60) -> dict:
+        """Record for `seconds`, stop, and wait until the automatic analysis has finished. Returns the library row."""
+        self.start_run(label)
+        time.sleep(seconds)
+        self.stop_run()
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            row = next((row for row in self.runs() if row["label"] == label), None)
+            if row and row["state"] == "stopped" and row["current_rev"] is not None and not row["provisional"]:
+                return row
+            time.sleep(0.2)
+        raise RuntimeError(f"The run {label!r} was not analysed in time")
 
 
 @contextmanager
@@ -334,6 +362,68 @@ def inspector_dead_scene(page: Page, server: DemoServer) -> None:
     expect(page.get_by_role("region", name="Inspector", exact=True).locator(".badge-silent")).to_be_visible()
 
 
+LIBRARY_RUNS = (
+    (13, "Quiet voice, squelch 3", "UV-5R Mini, stock antenna, speaking quietly from about 2 m."),
+    (13, "Menu, EXIT, PTT (dead key-up)", "Pressed PTT with no audio, to see how a silent carrier looks."),
+    (4, "Antenna out", ""),
+)
+
+
+def library_rows(server: DemoServer) -> list[dict]:
+    """Three labelled runs of the fixture capture. Made once per server, however many layouts are shot."""
+    for seconds, label, notes in LIBRARY_RUNS:
+        if not any(row["label"] == label for row in server.runs()):
+            row = server.record_run(seconds, label)
+            if notes:
+                server.api("PATCH", f"/api/runs/{row['project']}/{row['id']}", {"notes": notes})
+    return {row["label"]: row for row in server.runs()}
+
+
+def dismiss_toast(page: Page) -> None:
+    """Close a "Results updated" toast left over from recording the library, so it does not cover the picture."""
+    dismiss = page.get_by_role("status").get_by_role("button", name="Dismiss")
+    if dismiss.count():
+        dismiss.click()
+        expect(dismiss).to_have_count(0)
+
+
+def open_runs_view(page: Page) -> None:
+    page.get_by_role("navigation", name="Views").get_by_role("link", name="Runs", exact=True).click()
+    expect(page.get_by_role("region", name="Runs", exact=True)).to_be_visible()
+
+
+def runs_library_scene(page: Page, server: DemoServer) -> None:
+    """Three runs in the library, the first with its notes and files opened under it."""
+    rows = library_rows(server)
+    open_runs_view(page)
+    runs = page.get_by_role("region", name="Runs", exact=True)
+    phone = page.viewport_size["width"] <= 700
+    expect(runs.locator("tr[data-run], article.run-card")).to_have_count(3)
+    first = runs.locator(f'[data-run="default/{rows["Quiet voice, squelch 3"]["id"]}"]')
+    dismiss_toast(page)
+    if not phone:  # a phone card with its notes open is a screen long: the card list is the picture
+        first.get_by_role("button", name="Notes and files").click()
+        expect(runs.get_by_label("Notes")).to_have_value(LIBRARY_RUNS[0][2])
+    expect(runs.locator(".gauge-text")).to_contain_text("used of the")
+    page.evaluate("document.fonts.ready.then(() => true)")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def runs_open_scene(page: Page, server: DemoServer) -> None:
+    """A past run opened from the library: results on the left, the first key-up in the inspector."""
+    rows = library_rows(server)
+    open_runs_view(page)
+    runs = page.get_by_role("region", name="Runs", exact=True)
+    runs.locator(f'[data-run="default/{rows["Quiet voice, squelch 3"]["id"]}"]').get_by_role(
+        "button", name="Open", exact=True
+    ).click()
+    expect(page.get_by_text("not live")).to_be_visible()
+    results = page.get_by_role("region", name="Results", exact=True)
+    expect(results.locator("tbody tr")).to_have_count(2)
+    dismiss_toast(page)
+    inspect_keyup(page, results, results.locator("tbody tr").nth(0))
+
+
 def inspector_fsk_scene(page: Page, server: DemoServer) -> None:
     """The default demo source: open the FSK key-up and read its decode."""
     results = record_and_show(page, server, 12)
@@ -367,6 +457,8 @@ FIXTURE_SCENES = {
     "analysed": analysed_scene,
     "inspector-voice": inspector_voice_scene,
     "inspector-dead": inspector_dead_scene,
+    "runs-library": runs_library_scene,
+    "runs-open": runs_open_scene,
 }
 DEMO_SCENES = {
     "decoded": decoded_scene,

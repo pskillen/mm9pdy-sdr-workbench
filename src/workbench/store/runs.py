@@ -3,6 +3,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -12,7 +13,7 @@ from threading import RLock
 
 from workbench.store.paths import PathError, inside
 
-_SLUG = re.compile(r"[a-z0-9][a-z0-9_-]*")
+SLUG = re.compile(r"[a-z0-9][a-z0-9_-]*")
 
 
 def write_json(path: Path, body: dict) -> None:
@@ -74,14 +75,15 @@ class RunStore:
         self.root = inside(data_dir, Path("runs"))
         self.disk_cap_bytes = disk_cap_bytes
         self._lock = RLock()
+        self._keyup_counts: dict[tuple[str, str, int], int | None] = {}
 
     def project_dir(self, project_id: str) -> Path:
-        if not _SLUG.fullmatch(project_id):
+        if not SLUG.fullmatch(project_id):
             raise PathError("Invalid project ID")
         return inside(self.root.parent, Path("runs") / project_id)
 
     def _dir(self, ref: RunRef) -> Path:
-        if not _SLUG.fullmatch(ref.project) or not _SLUG.fullmatch(ref.id):
+        if not SLUG.fullmatch(ref.project) or not SLUG.fullmatch(ref.id):
             raise PathError("Invalid project or run ID")
         folder = inside(self.root.parent, Path("runs") / ref.project / ref.id)
         if folder != ref.dir:
@@ -90,7 +92,7 @@ class RunStore:
 
     def ref(self, project_id: str, run_id: str) -> RunRef | None:
         """The run's reference when its folder exists, else None. Raises PathError for a bad ID."""
-        if not _SLUG.fullmatch(project_id) or not _SLUG.fullmatch(run_id):
+        if not SLUG.fullmatch(project_id) or not SLUG.fullmatch(run_id):
             raise PathError("Invalid project or run ID")
         folder = inside(self.root.parent, Path("runs") / project_id / run_id)
         if folder.is_symlink() or not folder.is_dir():
@@ -102,7 +104,7 @@ class RunStore:
 
     def create(self, project_id: str, kind: str, fields: dict) -> RunRef:
         slug = "free" if kind == "free" else fields["timeline_id"]
-        if not _SLUG.fullmatch(project_id) or not _SLUG.fullmatch(slug):
+        if not SLUG.fullmatch(project_id) or not SLUG.fullmatch(slug):
             raise PathError("Invalid project or timeline ID")
         now = datetime.now(UTC)
         base = f"{now:%Y%m%d-%H%M%S}-{slug}"
@@ -198,10 +200,10 @@ class RunStore:
         for project in root.iterdir():
             if project_id is not None and project.name != project_id:
                 continue
-            if project.is_symlink() or not project.is_dir() or not _SLUG.fullmatch(project.name):
+            if project.is_symlink() or not project.is_dir() or not SLUG.fullmatch(project.name):
                 continue
             for folder in project.iterdir():
-                if folder.is_symlink() or not folder.is_dir() or not _SLUG.fullmatch(folder.name):
+                if folder.is_symlink() or not folder.is_dir() or not SLUG.fullmatch(folder.name):
                     continue
                 ref = RunRef(project.name, folder.name, folder)
                 try:
@@ -218,6 +220,86 @@ class RunStore:
                 key=lambda record: (record.get("started", ""), record.get("id", "")),
                 reverse=True,
             )
+
+    def _keyups(self, ref: RunRef, rev) -> int | None:
+        """The key-up count of a run's current revision. A revision never changes, so each count is read once."""
+        if type(rev) is not int:
+            return None
+        key = (ref.project, ref.id, rev)
+        if key not in self._keyup_counts:
+            try:
+                path = inside(self._dir(ref), Path("analysis") / f"rev-{rev}" / "summary.json")
+                rows = json.loads(path.read_text(encoding="utf-8")).get("keyups")
+                self._keyup_counts[key] = len(rows) if isinstance(rows, list) else None
+            except (OSError, ValueError, AttributeError, PathError):
+                return None
+        return self._keyup_counts[key]
+
+    def summary(self, ref: RunRef, record: dict) -> dict:
+        """One row of the library: the run's own fields, never its results."""
+        analysis = record.get("analysis")
+        analysis = analysis if isinstance(analysis, dict) else {}
+        rev = analysis.get("current_rev")
+        return {
+            "project": ref.project,
+            "id": ref.id,
+            "kind": record.get("kind"),
+            "label": record.get("label") or "",
+            "notes": record.get("notes") or "",
+            "state": record.get("state"),
+            "error": record.get("error"),
+            "started": record.get("started"),
+            "stopped": record.get("stopped"),
+            "seconds": record.get("seconds") or 0,
+            "bytes": record.get("bytes") or 0,
+            "disk_bytes": folder_bytes(ref.dir),
+            "frequency_hz": record.get("frequency_hz"),
+            "keyups": self._keyups(ref, rev),
+            "current_rev": rev if type(rev) is int else None,
+            "provisional": bool(analysis.get("provisional")),
+            "verdict": None,
+        }
+
+    def search(self, project_id: str | None = None, q: str | None = None) -> list[dict]:
+        """Run summaries, newest first. Every word of `q` must appear in the label, notes, id or frequency."""
+        words = (q or "").lower().split()
+        with self._lock:
+            entries = [
+                (ref, record)
+                for ref, record in self._entries(project_id)
+                if all(
+                    word
+                    in " ".join(
+                        (
+                            record.get("label") or "",
+                            record.get("notes") or "",
+                            ref.id,
+                            _frequency_text(record.get("frequency_hz")),
+                        )
+                    ).lower()
+                    for word in words
+                )
+            ]
+            entries.sort(key=lambda item: (item[1].get("started", ""), item[0].id), reverse=True)
+            return [self.summary(ref, record) for ref, record in entries]
+
+    def delete(self, ref: RunRef) -> None:
+        """Remove a run's folder. A run that is still recording cannot be deleted."""
+        with self._lock:
+            if self.read(ref).get("state") == "recording":
+                raise RunBusyError("This run is still recording. Stop it before deleting it.")
+            shutil.rmtree(self._dir(ref))
+            self._keyup_counts = {key: n for key, n in self._keyup_counts.items() if key[:2] != (ref.project, ref.id)}
+
+    def clear(self, project_id: str | None = None) -> list[RunRef]:
+        """Delete every run (of one project, or all). Refuses when any of them is still recording."""
+        with self._lock:
+            entries = list(self._entries(project_id))
+            if any(record.get("state") == "recording" for _, record in entries):
+                raise RunBusyError("A run is still recording. Stop it before clearing the library.")
+            for ref, _ in entries:
+                self.delete(ref)
+            return [ref for ref, _ in entries]
 
     def recover(self) -> None:
         with self._lock:
@@ -240,3 +322,25 @@ class RunStore:
                     samples=nbytes // 2,
                     seconds=nbytes // 2 / rate if rate else 0,
                 )
+
+
+class RunBusyError(ValueError):
+    """A run cannot be deleted or cleared while it records or is being analysed."""
+
+
+def _frequency_text(hz) -> str:
+    return f"{hz / 1e6:.3f} MHz {int(hz)} Hz" if isinstance(hz, int | float) and hz > 0 else ""
+
+
+def folder_bytes(folder: Path) -> int:
+    """Disk used by one run folder: regular files only, never following a link."""
+    total = 0
+    for directory, _, files in os.walk(folder):
+        for name in files:
+            try:
+                info = (Path(directory) / name).lstat()
+            except OSError:
+                continue
+            if stat.S_ISREG(info.st_mode):
+                total += info.st_size
+    return total

@@ -15,6 +15,9 @@ export const liveKeyups = signal([]);
 // the toast's Show button copies it to `shownResults`.
 export const resultsNotice = signal(null);
 export const shownResults = signal(null);
+// The newest "library" message (a run was renamed, deleted or cleared, here or in another browser). The Runs list
+// reads it to refresh itself; no result component does.
+export const libraryNotice = signal(null);
 export const analysisJob = computed(() => serverState.value.jobs?.value.analysis ?? null);
 // The key-up open in the inspector: `{run, rev, n, t0, t1, open}`. Not a live signal: only a click, a keypress or a
 // Show changes it. `open` is the phone's "inspector is full width" flag.

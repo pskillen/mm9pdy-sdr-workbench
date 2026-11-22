@@ -6,7 +6,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
 from workbench.config import Config
-from workbench.server import routes_results, routes_runs, routes_static, routes_system, routes_ws
+from workbench.server import routes_library, routes_results, routes_runs, routes_static, routes_system, routes_ws
 from workbench.server.auth import SECURITY_HEADERS, AuthMiddleware
 from workbench.server.runtime import Workbench
 
@@ -30,6 +30,7 @@ def create_app(cfg: Config, *, demo: bool = False, demo_iq: Path | None = None) 
     app.add_middleware(AuthMiddleware, bind=cfg.bind, tokens=wb.tokens)
     app.include_router(routes_system.router)
     app.include_router(routes_runs.router)
+    app.include_router(routes_library.router)
     app.include_router(routes_results.router)
     app.include_router(routes_ws.router)
     app.include_router(routes_static.create_router())

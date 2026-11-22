@@ -1,5 +1,7 @@
 import { batch } from "@preact/signals";
-import { browserId, conn, liveKeyups, liveRun, onAir, resultsNotice, serverState, waterfallFrames } from "./state.js";
+import {
+  browserId, conn, libraryNotice, liveKeyups, liveRun, onAir, resultsNotice, serverState, waterfallFrames,
+} from "./state.js";
 
 export const phoneWidth = matchMedia("(max-width: 700px)");
 const HISTORY_ROWS = 400;
@@ -154,6 +156,8 @@ export function connect() {
           run: `${project}/${id}`, rev: message.rev, keyups: message.keyups,
           provisional: message.provisional, seq: message.seq,
         };
+      } else if (ready && message.type === "library") {
+        libraryNotice.value = { change: message.change, runs: message.runs, seq: message.seq };
       } else if (ready && message.type === "state") {
         seq.state = stateSeq = message.seq;
         const parts = { ...serverState.peek() };

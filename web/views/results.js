@@ -22,7 +22,6 @@ export function Results({ phone }) {
   if (run) seen.current = `${run.project}/${run.id}`;
   const key = seen.current;
   const shown = shownResults.value;
-  const [loaded, setLoaded] = useState(null);
   const job = analysisJob.value;
 
   if (recording?.run) recordedHere.add(`${recording.run.project}/${recording.run.id}`);
@@ -36,6 +35,17 @@ export function Results({ phone }) {
   }, [key, current]);
 
   const wanted = shown && shown.run === key ? shown : null;
+  const busy = job && job.run === key && ["queued", "running"].includes(job.status);
+  let idle = "No results to show yet.";
+  if (busy) idle = "Analysing…";
+  else if (recording?.run) idle = "Results appear when the run stops, or choose Analyse now.";
+  return html`<${ReviewPanels} wanted=${wanted} phone=${phone} idle=${idle} />`;
+}
+
+// The Results and Inspector panels for one analysis revision: `wanted` is `{run: "project/id", rev}` or null, `idle`
+// the sentence to show while there is nothing to list. The bench follows its own run; the Runs view opens any run.
+export function ReviewPanels({ wanted, phone, idle }) {
+  const [loaded, setLoaded] = useState(null);
   useEffect(() => {
     if (!wanted) {
       setLoaded(null);
@@ -54,6 +64,8 @@ export function Results({ phone }) {
   const summary = ready ? loaded.summary : null;
   const summaryRef = useRef(null);
   summaryRef.current = summary;
+  const wantedRef = useRef(null);
+  wantedRef.current = wanted;
 
   // The selection follows a Show to the new revision; it never changes on its own before that.
   const chosen = selectedKeyup.value;
@@ -74,7 +86,7 @@ export function Results({ phone }) {
     if (!row) return;
     // On a phone the open inspector is a step of its own: the browser's Back button returns to the list.
     if (phoneWidth.matches && !selectedKeyup.peek()?.open) history.pushState({ inspector: true }, "");
-    selectedKeyup.value = { run: shownResults.peek().run, rev: current.rev, n, t0: row.t0, t1: row.t1, open: true };
+    selectedKeyup.value = { run: wantedRef.current.run, rev: current.rev, n, t0: row.t0, t1: row.t1, open: true };
   }, []);
   const step = useCallback((delta) => {
     const keyups = summaryRef.current?.keyups ?? [];
@@ -96,10 +108,6 @@ export function Results({ phone }) {
   }, [close]);
   const inspecting = Boolean(phone && selected?.open);
   const failed = wanted && loaded?.key === wanted.run && loaded.error;
-  const busy = job && job.run === key && ["queued", "running"].includes(job.status);
-  let idle = "No results to show yet.";
-  if (busy) idle = "Analysing…";
-  else if (recording?.run) idle = "Results appear when the run stops, or choose Analyse now.";
   return html`
     <section class="panel results-panel" aria-label="Results" hidden=${inspecting}>
       <h2>Results</h2>

@@ -101,6 +101,11 @@ class AnalysisLane:
         self._publish("queued", job)
         return job
 
+    def is_busy(self, ref: RunRef) -> bool:
+        """Whether an analysis of this run is running or waiting."""
+        with self._cond:
+            return (self._active is not None and self._active.ref == ref) or any(job.ref == ref for job in self._queue)
+
     def _loop(self) -> None:
         while True:
             with self._cond:

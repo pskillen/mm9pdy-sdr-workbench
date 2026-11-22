@@ -480,6 +480,20 @@ class RecordingController:
                 return None
             return {**self.store.read(ref), "rec": self._read_rec(ref)}
 
+    def library_changed(self) -> None:
+        """After runs were deleted: point "the last run" at the newest one left."""
+        with self._lock:
+            if self._active is not None or self._pending_finish is not None:
+                return
+            if self._last is not None and not self._last.dir.is_dir():
+                runs = self.store.list()
+                self._last = (
+                    RunRef(runs[0]["project"], runs[0]["id"], self.store.root / runs[0]["project"] / runs[0]["id"])
+                    if runs
+                    else None
+                )
+                self._last_live = None
+
     def current_ref(self) -> RunRef | None:
         with self._lock:
             if self._pending_finish is not None:
