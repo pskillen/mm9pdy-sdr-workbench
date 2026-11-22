@@ -109,7 +109,8 @@ and waits for the owner: nothing moves on by itself, so write each step as one t
   they are pressed. Declare every value under `tags` in `project.json`. The `bandwidth` tag changes the channel
   width the key-up is measured in.
 - **Bind an input to the right key-up.** `latest-keyup` takes the latest key-up heard when the form is sent (so
-  place the input right after the step that keys up); `pick` lets the owner choose from the key-ups heard; `run`
+  place the input right after the step that keys up; the owner can still pick another key-up with "Change
+  key-up…" on the card); `pick` lets the owner choose from the key-ups heard; `run`
   belongs to the whole run (a results screen, a counter).
 - **Set the recording window.** By default recording runs from Start to the end of the last step. Name a step in
   `from` to start later (the dongle is still opened at Start, so a busy dongle shows up before any radio work) and a

@@ -65,8 +65,14 @@ Every step also has **Skip**, **Redo** and **Abort**. `text` and `hint` have the
   active then, and the nearest marker before it. A change made before recording starts counts from the start of the
   capture. The `bandwidth` tag sets the channel width the key-up is measured in.
 - **Input binding stores a time**, not a number: the midpoint of the latest live key-up (`latest-keyup`), of the one
-  the owner picked (`pick`), or no time (`run`). After analysis the final key-up that covers that time takes the
+  the owner picked (`pick`), or no time (`run`). A `latest-keyup` input may also carry `keyup_t`, the midpoint of
+  another key-up the owner picked with "Change key-up…"; it is used instead of the latest one, and a `keyup_t` that is
+  present but not a non-negative number gets **400**. After analysis the final key-up that covers that time takes the
   values as its `input`, whatever number live gave it.
+- **Refusals.** A press for a step that is no longer active gets **409** with `stale: true`; the page ignores it. Any
+  other 409 (such as "Wait for the timer to finish") carries its message and the page shows it.
+- **The clock.** The run state carries `now`, the server's wall clock; the page keeps the difference to its own clock
+  and counts timers against `timer_end` with it, so a phone with a wrong clock still agrees with the server.
 
 ## The state part
 
@@ -83,7 +89,8 @@ Every step also has **Skip**, **Redo** and **Abort**. `text` and `hint` have the
              "choose": null, "expect": {"keyups": 1}, "cue_s": null},
  "up_next": [{"step_id": "wait", "block": "timer", "text": "...", "group": "Voice"}],
  "tags": {"radio": "A", "kind": "voice"},
- "recording": {"window_state": "recording", "stop_at": null}}
+ "recording": {"window_state": "recording", "stop_at": null},
+ "now": 1795000000.4}
 ```
 
 `state` is `running`, `finishing` (every step done, recording still running for `stop_after_s`) or `ended`; then
@@ -105,7 +112,5 @@ keyboard and the above-the-fold rule are in [bench.md](bench.md).
 - Checks and actions (`check`, `action`) arrive with a later version; `analyse` ignores its `analysers` and `tests`.
 - The page has no countdown to the recording window.
 - The state band reads **STARTING** while an armed recorder waits for its window to open.
-- Superseded key-ups are not greyed out in the page, and there is no Restore button yet; the endpoint exists.
-- A `latest-keyup` input also accepts `keyup_t` (the key-up the owner picked in the page); without it the latest key-up is used.
-- `bandwidth` reaches plug-in analysers as the run's first tagged key-up's value; each key-up's own tags are exact.
+- Superseded key-ups are not greyed out in the page, and there is no Restore button yet; the endpoint exists.- `bandwidth` reaches plug-in analysers as the run's first tagged key-up's value; each key-up's own tags are exact.
 - Repeat and loops, parameter tables and dry-run come after the first release: unroll a loop and use `group`.
