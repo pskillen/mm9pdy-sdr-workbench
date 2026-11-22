@@ -106,7 +106,7 @@ is on it:
   is plotted on the card against seconds.
 
   ```python
-  LANES = ["level"]          # the series named "level" gets a lane
+  LANES = ["level"]  # the series named "level" gets a lane
   ```
 
 - `images`: each `{file, caption}` (a PNG or SVG you wrote to `ctx.out_dir`) is shown inline with its caption; click
