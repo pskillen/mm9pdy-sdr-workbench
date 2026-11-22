@@ -43,7 +43,7 @@ def figure(page, key):
     return float(text.replace(",", "").replace("−", "-"))
 
 
-def open_row(page, server, index, *, seconds=4.8):
+def open_row(page, server, index, *, seconds=5.2):
     results = record_and_show(page, server, seconds)
     rows = results.locator("tbody tr")
     expect(rows.first).to_be_visible(timeout=10_000)
@@ -65,7 +65,7 @@ def test_the_burst_shows_three_drawn_eyes_the_figures_and_the_m17_decode(browser
         assert abs(figure(page, "outer_hz") - 2402) <= 20
         assert abs(figure(page, "inner_hz") - 803) <= 20
         assert abs(figure(page, "eye_open") - 0.98) <= 0.03
-        expect(card(page).locator(".eye-headline")).to_contain_text("±2,402 / ±803 Hz")
+        expect(card(page).locator(".eye-headline")).to_contain_text("±2402 / ±803 Hz")
         expect(card(page)).to_contain_text("MM9PDY → @ALL")
         expect(card(page)).to_contain_text("LSF CRC ok")
         expect(card(page).locator(".eye-ber")).to_contain_text("Pre-FEC BER")
@@ -116,3 +116,119 @@ def test_a_voice_key_up_has_no_eye_card(browser, voice_server):
         assert not errors, errors
     finally:
         page.close()
+
+
+def test_the_results_list_has_an_eye_column_and_the_m17_decode(browser, take3_server):
+    page = browser.new_page(viewport=DESKTOP)
+    try:
+        errors = watch_errors(page)
+        open_shell(page, take3_server)
+        results = record_and_show(page, take3_server, 5.2)
+        rows = results.locator("tbody tr")
+        expect(rows).to_have_count(2, timeout=10_000)
+        expect(results.locator("thead th", has_text="Eye")).to_be_visible()
+        expect(rows.nth(0).locator("td.eye-cell")).to_have_text(re.compile(r"^±24\d\d / ±80\d · 0\.9\d$"))
+        expect(rows.nth(1).locator("td.eye-cell")).to_have_text(re.compile(r"^pre 24\d\d$"))
+        expect(rows.nth(1).locator("td.eye-cell")).to_have_attribute("title", re.compile(r"^Preamble: raw peak 3\d{3}"))
+        decode = rows.nth(0).locator("td.decode")
+        expect(decode).to_contain_text("M17 MM9PDY → @ALL")
+        expect(decode).to_have_class(re.compile("decode-ok"))
+        expect(rows.nth(1).locator("td.decode")).to_contain_text("no sync")
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_a_voice_run_has_a_dash_in_the_eye_column(browser, voice_server):
+    page = browser.new_page(viewport=DESKTOP)
+    try:
+        open_shell(page, voice_server)
+        results = record_and_show(page, voice_server, 13)
+        cells = results.locator("tbody td.eye-cell")
+        expect(cells).to_have_count(2)
+        expect(cells.nth(0)).to_have_text("—")
+        expect(cells.nth(1)).to_have_text("—")
+    finally:
+        page.close()
+
+
+def test_the_card_stays_put_until_show_and_then_shows_the_new_revision(browser, take3_server):
+    page = browser.new_page(viewport=DESKTOP)
+    try:
+        errors = watch_errors(page)
+        open_shell(page, take3_server)
+        open_row(page, take3_server, 0)
+        wait_for_eyes(page, 5)
+        panel = page.get_by_role("region", name="Inspector", exact=True)
+        expect(panel.locator(".inspector")).to_have_attribute("data-rev", "1")
+        element = card(page).element_handle()
+        before = card(page).inner_text()
+        band = page.get_by_role("region", name="Recording status")
+        band.get_by_role("button", name="Re-analyse").click()
+        toast = page.get_by_role("status").filter(has_text="Results updated (rev 2)")
+        expect(toast).to_be_visible(timeout=40_000)
+        # Nothing moved: the same card element, the same text, the same revision.
+        expect(panel.locator(".inspector")).to_have_attribute("data-rev", "1")
+        assert card(page).element_handle().evaluate("(a, b) => a === b", element)
+        assert card(page).inner_text() == before
+        toast.get_by_role("button", name="Show").click()
+        expect(panel.locator(".inspector")).to_have_attribute("data-rev", "2")
+        expect(card(page)).to_contain_text("MM9PDY → @ALL", timeout=10_000)
+        wait_for_eyes(page, 5)
+        assert abs(figure(page, "outer_hz") - 2402) <= 20
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_the_phone_shows_one_eye_at_a_time_with_a_switch_and_never_scrolls_sideways(browser, take3_server):
+    page = browser.new_page(viewport=PHONE, is_mobile=True, has_touch=True)
+    try:
+        errors = watch_errors(page)
+        open_shell(page, take3_server)
+        open_row(page, take3_server, 0)
+        switch = card(page).get_by_role("radiogroup", name="Eye view")
+        switch.scroll_into_view_if_needed()
+        expect(switch).to_be_visible()
+        wait_for_eyes(page, 3)  # one eye, the histogram and H(f)
+        matched = card(page).locator('.eye-view[data-view="rrc0.5"]')
+        raw = card(page).locator('.eye-view[data-view="raw"]')
+        expect(matched).to_be_visible()
+        expect(raw).to_be_hidden()
+        assert matched.bounding_box()["width"] > 300
+        expect(switch.get_by_role("radio", name="α 0.5")).to_have_attribute("aria-checked", "true")
+        switch.get_by_role("radio", name="Raw").click()
+        expect(raw).to_be_visible()
+        expect(matched).to_be_hidden()
+        expect(switch.get_by_role("radio", name="Raw")).to_have_attribute("aria-checked", "true")
+        wait_for_eyes(page, 3)  # the raw eye was drawn once it had a size
+        assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_compare_shows_the_eye_rows_with_a_delta_between_an_ideal_and_a_lossy_take(browser, tmp_path):
+    iq = tmp_path / "take3.u8"
+    with start_server(demo_iq=take3_iq(iq)) as server:
+        ideal = server.record_run(5.2, "Ideal path")
+        take3_iq(iq, lossy=True)
+        lossy = server.record_run(5.2, "Lossy path")
+        page = browser.new_page(viewport=DESKTOP)
+        try:
+            errors = watch_errors(page)
+            open_shell(page, server)
+            ref = lambda row: f"{row['project']}/{row['id']}/{row['current_rev']}/1"
+            page.evaluate("hash => { location.hash = hash; }", f"#/compare?a={ref(ideal)}&b={ref(lossy)}")
+            numbers = page.get_by_role("region", name="Numbers")
+            expect(numbers.locator("tr[data-metric=eye_open]")).to_be_visible(timeout=15_000)
+            for key in ("eye_outer_hz", "eye_inner_hz", "eye_ratio", "eye_open", "eye_snr_db", "ber_est"):
+                expect(numbers.locator(f"tr[data-metric={key}]")).to_have_count(1)
+            line = numbers.locator("tr[data-metric=eye_open]")
+            a, b, delta = (line.locator(f".cell-{part}").inner_text() for part in ("a", "b", "delta"))
+            assert float(a.split()[0]) == pytest.approx(0.98, abs=0.03)
+            assert float(b.split()[0]) == pytest.approx(0.25, abs=0.06)
+            assert float(delta.split()[0].replace("−", "-")) == pytest.approx(-0.73, abs=0.06)
+            assert not errors, errors
+        finally:
+            page.close()

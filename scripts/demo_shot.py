@@ -519,19 +519,21 @@ def wait_for_eyes(page: Page, count: int) -> None:
 
 
 def take3_iq(path: Path, *, lossy: bool = False) -> Path:
-    """Write the synthetic D890 take-3 (0.5 s noise, an M17 burst, 0.5 s noise, one second of preamble, noise) as a
-    u8 IQ file at `path` and return it. The demo recorder loops it, so record a little over one pass (4.8 s)."""
+    """Write the synthetic D890 take-3 (0.5 s noise, an M17 burst, 0.5 s noise, one second of preamble, then 2 s of noise) as
+    a u8 IQ file at `path` and return it. The demo recorder loops it: record about 5.2 s, one pass and no more."""
     from workbench.sdk import synthetic
 
     tables = np.load(_ROOT / "tests" / "fixtures" / "m17" / "lab-burst.npz")
     iq = synthetic.m17_lab_capture(
         tables["burst"] / 16384, tables["preamble"] / 16384, path="lossy" if lossy else "ideal"
     )
-    iq.tofile(path)
+    # 1.5 s more noise at the end (the first half second again, three times): the recorder loops the file, so a
+    # recording a little over one pass must end in quiet, not in the start of a second burst.
+    np.concatenate([iq, np.tile(iq[:240_000], 3)]).tofile(path)
     return path
 
 
-def open_eye_keyup(page: Page, server: DemoServer, index: int, *, seconds: float = 4.8, canvases: int) -> None:
+def open_eye_keyup(page: Page, server: DemoServer, index: int, *, seconds: float = 5.2, canvases: int) -> None:
     """Record, show the results, open row `index` and wait for the eye card with `canvases` drawn canvases."""
     results = record_and_show(page, server, seconds)
     rows = results.locator("tbody tr")

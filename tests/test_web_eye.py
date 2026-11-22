@@ -150,10 +150,10 @@ console.log(JSON.stringify([model.eyeSummaryText(four), model.eyeSummaryText(pre
   model.preambleTitle(pre), model.preambleTitle(four)]));
 """)
     assert result == [
-        "±2,402 / ±803 · 0.98",
-        "pre 2,412",
+        "±2402 / ±803 · 0.98",
+        "pre 2412",
         "—",
-        "Preamble: raw peak 3,490, RMS 2,408, matched 2,412 Hz",
+        "Preamble: raw peak 3490, RMS 2408, matched 2412 Hz",
         "",
     ]
 
@@ -180,7 +180,7 @@ def test_figure_rows_from_a_sample_result():
     result = run_module("console.log(JSON.stringify(model.figureRows(SAMPLE)));")
     assert [view["short"] for view in result["views"]] == ["Raw", "α 0.5", "α 0.2"]
     rows = {row["key"]: row["cells"] for row in result["rows"]}
-    assert rows["outer_hz"] == ["2,576", "2,402", "2,363"]
+    assert rows["outer_hz"] == ["2576", "2402", "2363"]
     assert rows["inner_hz"] == ["865", "803", "791"]
     assert rows["ratio"] == ["0.336", "0.334", "0.335"]
     assert rows["eye_snr_db"] == ["8.9", "40.2", "23.6"]
@@ -197,17 +197,17 @@ console.log(JSON.stringify({
   fitted: model.fittedLevels(SAMPLE, "rrc0.5"), notes: model.otherNotes(SAMPLE), caveat: model.caveat(SAMPLE),
 }));
 """)
-    assert result["headline"] == "±2,402 / ±803 Hz · ratio 0.334 · open 0.98"
-    assert result["vs"] == "vs M17 nominal ±2,400 / ±800: +0.1 % / +0.3 %"
-    assert result["carrier"] == "4,800.0 Bd · carrier −114 Hz · 9,735 symbols · 2.0 s analysed"
-    assert result["response"].startswith("Gain at 1 kHz: 2,403 Hz per outer symbol · 35 Hz 0.0 dB")
+    assert result["headline"] == "±2402 / ±803 Hz · ratio 0.334 · open 0.98"
+    assert result["vs"] == "vs M17 nominal ±2400 / ±800: +0.1 % / +0.3 %"
+    assert result["carrier"] == "4800.0 Bd · carrier −114 Hz · 9735 symbols · 2.0 s analysed"
+    assert result["response"].startswith("Gain at 1 kHz: 2403 Hz per outer symbol · 35 Hz 0.0 dB")
     assert result["m17"]["lines"][0] == "M17 · MM9PDY → @ALL · LSF CRC ok · type 0005"
     assert result["m17"]["lines"][1] == "Frames 50 of ~51 (LSF 1, stream 48, EOT)"
     assert result["m17"]["lines"][2] == "LICH: MM9PDY → @ALL"
     assert result["m17"]["ber"].startswith("Pre-FEC BER ≈ 0.00 % (0 of 13,424 bits, 49 frames")
     assert result["nominal"] == [2400.0, 800.0]
     assert result["caption"] == "open 0.34 · 8.9 dB"
-    assert result["label"] == "Matched eye, RRC alpha 0.5: open 0.98, levels ±2,402 and ±803 Hz"
+    assert result["label"] == "Matched eye, RRC alpha 0.5: open 0.98, levels ±2402 and ±803 Hz"
     assert result["fitted"] == [-2401.8, -802.7, 802.5, 2401.9]
     assert result["notes"] == ["BER covers 49 of 51 frames; the true rate is higher."]
     assert result["caveat"].startswith("H(f) is measured against ideal M17 RRC")

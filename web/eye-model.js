@@ -10,10 +10,10 @@ export const VIEWS = [
 
 const num = (value) => typeof value === "number" && Number.isFinite(value);
 
-// 1234.5 -> "1,235"; a real minus sign for negatives; null -> "—".
-export function fixed(value, digits = 0) {
+// 1234.5 -> "1235" ("1,235" with `group`); a real minus sign for negatives; null -> "—".
+export function fixed(value, digits = 0, group = false) {
   if (!num(value)) return "—";
-  const text = value.toLocaleString("en-GB", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  const text = value.toLocaleString("en-GB", { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: group });
   return /^-0(\.0+)?$/.test(text) ? text.slice(1) : text.replace("-", "−");
 }
 
@@ -158,7 +158,7 @@ export function m17Lines(values) {
   let ber = null;
   if (num(values.ber_est) && values.ber_bits > 0) {
     const covered = num(values.ber_frames) ? `, ${values.ber_frames} frames` : "";
-    ber = `Pre-FEC BER ≈ ${fixed(values.ber_est * 100, 2)} % (${fixed(Math.round(values.ber_est * values.ber_bits))} of ${fixed(values.ber_bits)} bits${covered}, decoder estimate, a lower bound)`;
+    ber = `Pre-FEC BER ≈ ${fixed(values.ber_est * 100, 2)} % (${fixed(Math.round(values.ber_est * values.ber_bits), 0, true)} of ${fixed(values.ber_bits, 0, true)} bits${covered}, decoder estimate, a lower bound)`;
   }
   return { found: true, lines, ber };
 }

@@ -1,6 +1,7 @@
 import htm from "htm";
 import { Component, h } from "preact";
 import { useEffect, useRef } from "preact/hooks";
+import { eyeSummaryText, m17Text, preambleTitle } from "../eye-model.js";
 import { captureTime } from "./keyup-strip.js";
 import { Overview } from "./overview.js";
 
@@ -19,7 +20,10 @@ export function decodeText(decode) {
   return parts.join(" · ");
 }
 
-function Decode({ decode }) {
+function Decode({ decode, eye }) {
+  // An M17 key-up the FSK decoder found nothing in reads as its M17 decode (green when the LSF CRC is ok).
+  const m17 = !decode?.sync_found ? m17Text(eye) : null;
+  if (m17) return html`<td class=${"decode" + (eye.m17_lsf_crc_ok ? " decode-ok" : "")}>${m17}</td>`;
   if (!decode) return html`<td class="decode">—</td>`;
   const found = decode.sync_found;
   return html`<td class=${"decode" + (found && decode.crc_ok ? " decode-ok" : "")}>
@@ -33,14 +37,15 @@ class ResultRow extends Component {
     return next.row !== this.props.row || next.selected !== this.props.selected;
   }
 
-  render({ row: { n, t0, length_s, after_gap, near_gap, values, decode }, selected, onSelect }) {
+  render({ row: { n, t0, length_s, after_gap, near_gap, values, decode, eye }, selected, onSelect }) {
     return html`<tr data-keyup=${n} class=${(values.silent ? "is-silent" : "") + (selected ? " is-selected" : "")}
       data-selected=${selected} onClick=${() => onSelect(n)}>
       <td>${n}</td><td>${captureTime(t0)}</td><td>${length_s.toFixed(2)}</td>
       <td class="minor">${number(values.level_db)}</td><td class="minor">${number(values.snr_db)}</td>
       <td class="minor">${number(values.offset_hz, 0)}</td><td>${number(values.peak_dev_hz, 0)}</td>
       <td class="minor">${number(values.rms_dev_audio_hz)}</td>
-      <${Decode} decode=${decode} />
+      <td class="minor eye-cell" title=${preambleTitle(eye)}>${eyeSummaryText(eye)}</td>
+      <${Decode} decode=${decode} eye=${eye} />
       <td><div class="result-flags">
         ${values.silent && html`<span class="badge badge-silent">silent</span>`}
         ${values.clip_frac > CLIP_WARNING && html`<span class="badge badge-clip">clipped ${(values.clip_frac * 100).toFixed(0)} %</span>`}
@@ -100,7 +105,7 @@ ${" "}· ${keyups.length} ${keyups.length === 1 ? "key-up" : "key-ups"}</p>
         <thead><tr><th scope="col">#</th><th scope="col">Time</th><th scope="col">Length s</th>
           <th scope="col" class="minor">Level dB</th><th scope="col" class="minor">SNR dB</th>
           <th scope="col" class="minor">Offset Hz</th><th scope="col">Peak Hz</th>
-          <th scope="col" class="minor">RMS Hz</th><th scope="col">Decode</th><th scope="col">Flags</th></tr></thead>
+          <th scope="col" class="minor">RMS Hz</th><th scope="col" class="minor">Eye</th><th scope="col">Decode</th><th scope="col">Flags</th></tr></thead>
         <tbody>${keyups.map((row) => html`<${ResultRow} key=${row.n} row=${row} selected=${row.n === selected} onSelect=${onSelect} />`)}</tbody>
       </table>
     </div>
