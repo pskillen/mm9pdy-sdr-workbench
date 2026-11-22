@@ -1,0 +1,42 @@
+{
+  "name": "Bench 2: Radio A, then Radio B",
+  "frequency": "msg",
+  "recording": {"from": "start", "to": "end", "max_s": 3600},
+  "steps": [
+    {"id": "ra", "block": "set-tags", "text": "Radio A sends, Radio B receives. 12.5 kHz.", "tags": {"radio": "A", "bandwidth": 12500}},
+    {"id": "kv", "block": "set-tags", "text": "Voice rows", "silent": true, "tags": {"kind": "voice"}},
+    {"id": "v1", "block": "prompt", "group": "A · voice", "text": "Msg Test closed: key up on voice", "hint": "Callsign, about 3 s", "expect": {"keyups": 1}},
+    {"id": "v2", "block": "prompt", "group": "A · voice", "text": "Msg Test closed: key up on voice", "expect": {"keyups": 1}},
+    {"id": "v3", "block": "prompt", "group": "A · voice", "text": "Msg Test closed: key up on voice", "expect": {"keyups": 1}},
+    {
+      "id": "r1",
+      "block": "set-tags",
+      "group": "A · 450/16 · IRQ off",
+      "text": "Open Msg Test: 450 baud, 16 bytes, IRQ Off",
+      "tags": {"kind": "data", "rate": 450, "length": 16, "irq": "off"}
+    },
+    {"id": "s1", "block": "prompt", "group": "A · 450/16 · IRQ off", "text": "Send 1 of 10: re-arm, then key up", "hint": "Send disarms after every frame", "expect": {"keyups": 1}},
+    {
+      "id": "i1",
+      "block": "input",
+      "group": "A · 450/16 · IRQ off",
+      "text": "What did Radio B show?",
+      "bind": "latest-keyup",
+      "fields": [
+        {"name": "rx", "type": "choice", "options": ["Good", "Bad", "Drop"], "required": true},
+        {"name": "text", "type": "text"},
+        {"name": "seq", "type": "int"}
+      ]
+    },
+    {"id": "an1", "block": "analyse", "group": "A · 450/16 · IRQ off", "text": "Check row 450/16, IRQ off"},
+    {"id": "mv-k", "block": "set-tags", "text": "Voice rows", "silent": true, "tags": {"kind": "voice"}},
+    {
+      "id": "mv1",
+      "block": "prompt",
+      "group": "A · voice after a menu",
+      "text": "Press EXIT to leave Msg Test, then key up on voice",
+      "hint": "Today's fault: menu, EXIT, PTT gives a bare carrier",
+      "expect": {"keyups": 1}
+    }
+  ]
+}

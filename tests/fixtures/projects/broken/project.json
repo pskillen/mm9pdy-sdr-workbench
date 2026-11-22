@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "id": "broken-demo",
+  "name": "Broken demo",
+  "workbench": ">=9,<10",
+  "frequencies": [
+    {"id": "main", "label": "Main", "hz": 433400000, "bandwidth_hz": 12500},
+    {"id": "main", "label": "Again", "hz": 5000000, "bandwidth_hz": 12500}
+  ],
+  "dongle": {"gain_db": 0, "ppm": 500, "sample_rate": 500000},
+  "tags": {
+    "radio": {"values": ["A", "B"]},
+    "bandwidth": {"values": ["wide"]},
+    "run_dir": {"values": ["x"]}
+  },
+  "markers": [
+    {"key": "1", "label": "Voice", "tags": {"radio": "C"}},
+    {"key": "1", "label": "Again"}
+  ],
+  "decode_profiles": ["nope@3"],
+  "analysers": {"ghost": {}, "levels": {"enabled": false, "options": {"silent_rms_hz": -5, "loudness": 3}}},
+  "tests": [
+    {"id": "dup", "kind": "threshold", "pass": "levels.level_db > 0"},
+    {"id": "dup", "kind": "python", "file": "tests/missing.py", "applies": {"markers": ["Nothing"], "tags": {"radio": "Z"}}},
+    {"id": "no-sidecar", "kind": "python", "file": "tests/lonely.py"}
+  ],
+  "results_table": {"group_by": ["nope"], "columns": ["sent", "bogus", {"id": "sent", "label": "Sent", "count": "true"}]},
+  "timelines": {"main": "timelines/main.json", "bad": "timelines/bad.json"},
+  "actions": {
+    "missing-exe": {"kind": "action", "argv": ["./nope.sh"]},
+    "not-exec": {"kind": "action", "argv": ["./not-executable.sh"]},
+    "not-on-path": {"kind": "check", "argv": ["no-such-program-anywhere"]},
+    "shelled": {"kind": "action", "argv": ["bash", "-c", "echo hi"]},
+    "elsewhere": {
+      "kind": "action",
+      "argv": ["true", "{nonsense}"],
+      "cwd": "no-such-folder",
+      "results": {"name": "x", "path": "/tmp/x.json"}
+    }
+  }
+}

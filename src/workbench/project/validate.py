@@ -1,0 +1,497 @@
+"""`validate_project`: every problem in a project folder, each with where it is, what is wrong and how to fix it.
+
+Schema and shape problems come from the pydantic models (via `read_project`); this module adds the cross-checks the
+models cannot make: ids that must exist, tag values that must be declared, sidecars, decode profiles, placeholders,
+executables. A problem is an *error* when the project cannot work as written, a *warning* when it works but probably
+is not what the author meant.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import os
+import re
+import shutil
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
+
+from workbench.profiles import ProfileError, load_profile, resolve_profile
+from workbench.project.loader import MANIFEST, Problem, Project, compatibility, read_project
+from workbench.project.schema import (
+    BUILTIN_ANALYSERS,
+    BUILTIN_COLUMNS,
+    PLACEHOLDERS,
+    ActionStep,
+    Analyse,
+    Check,
+    Manifest,
+    SetTags,
+    TagDef,
+    Timeline,
+)
+from workbench.store.paths import PathError, inside
+
+RATE_RANGES = ((225_001, 300_000), (900_001, 3_200_000))
+FREQUENCY_RANGE = (24e6, 1.7e9)
+SHELLS = {"sh", "bash", "zsh", "dash"}
+GAIN_ZERO = "gain 0 is automatic gain, not 0 dB; the profiling captures clipped 21–27 % of samples this way"
+_BRACES = re.compile(r"\{([^{}]*)\}")
+
+
+@dataclass
+class Report:
+    errors: list[Problem] = field(default_factory=list)
+    warnings: list[Problem] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.errors
+
+    def as_dict(self) -> dict:
+        return {
+            "ok": self.ok,
+            "errors": [item.as_dict() for item in self.errors],
+            "warnings": [item.as_dict() for item in self.warnings],
+        }
+
+
+def _number_text(value) -> str:
+    return str(int(value)) if isinstance(value, float) and value.is_integer() else str(value)
+
+
+def _declared(definition: TagDef, value) -> bool:
+    if definition.values is not None:
+        return any(_number_text(item) == _number_text(value) for item in definition.values)
+    return re.fullmatch(definition.pattern or "", _number_text(value)) is not None
+
+
+def unknown_placeholders(text: str, allowed: set[str]) -> list[str]:
+    """Names inside `{...}` that are not in `allowed`. `{{` and `}}` write a literal brace."""
+    plain = text.replace("{{", "").replace("}}", "")
+    return [name for name in _BRACES.findall(plain) if name not in allowed]
+
+
+class _Checker:
+    def __init__(self, project: Project, data_dir: Path | None, version: str | None):
+        self.project = project
+        self.manifest: Manifest = project.manifest
+        self.data_dir = data_dir
+        self.version = version
+        self.report = Report()
+        self.allowed = set(PLACEHOLDERS) | set(self.manifest.tags)
+        self.analyser_names = set(BUILTIN_ANALYSERS) | {item.name for item in project.analysers}
+
+    def error(self, where: str, message: str, fix: str) -> None:
+        self.report.errors.append(Problem(where, message, fix))
+
+    def warn(self, where: str, message: str, fix: str) -> None:
+        self.report.warnings.append(Problem(where, message, fix))
+
+    # -- helpers --
+
+    def duplicates(self, where: str, label: str, ids: list[str], key: str = "id") -> None:
+        singular = {
+            "frequencies": "frequency",
+            "markers": "marker",
+            "tests": "test",
+            "steps": "step",
+            "columns": "column",
+        }
+        seen = set()
+        for item in ids:
+            if item in seen:
+                self.error(
+                    where,
+                    f"Two {label} share the {key} {item!r}",
+                    f"Give each {singular.get(label, label)} its own {key}",
+                )
+            seen.add(item)
+
+    def tag_value(self, where: str, name: str, value) -> None:
+        definition = self.manifest.tags.get(name)
+        if definition is None:
+            self.error(
+                where,
+                f"Tag {name!r} is not declared",
+                f"Add {name!r} under `tags` in {MANIFEST}, or use a declared tag",
+            )
+        elif not _declared(definition, value):
+            shown = definition.values if definition.values is not None else f"pattern {definition.pattern}"
+            self.error(
+                where,
+                f"{value!r} is not a declared value of tag {name!r}",
+                f"Add it to the tag's values ({shown}), or use one of those",
+            )
+
+    def placeholders(self, where: str, text: str | None) -> None:
+        for name in unknown_placeholders(text or "", self.allowed):
+            self.error(
+                where,
+                f"Unknown placeholder {{{name}}}",
+                f"Use one of {', '.join('{' + item + '}' for item in sorted(self.allowed))}, or write {{{{ for a literal brace",
+            )
+
+    # -- manifest --
+
+    def run(self) -> Report:
+        self.compatibility()
+        self.frequencies()
+        self.dongle()
+        self.tags()
+        self.markers()
+        self.profiles()
+        self.analysers()
+        self.tests()
+        self.results_table()
+        self.actions()
+        for key, timeline in self.project.timelines.items():
+            self.timeline(key, timeline)
+        return self.report
+
+    def compatibility(self) -> None:
+        try:
+            SpecifierSet(self.manifest.workbench)
+        except InvalidSpecifier:
+            self.error(
+                f"{MANIFEST}: workbench",
+                f"{self.manifest.workbench!r} is not a version range",
+                'Write a range such as ">=0.1,<0.2"',
+            )
+            return
+        reason = compatibility(self.manifest, self.version)
+        if reason:
+            self.warn(
+                f"{MANIFEST}: workbench",
+                f"{reason}; the project opens read-only",
+                "Update the range, or use a matching workbench",
+            )
+
+    def frequencies(self) -> None:
+        self.duplicates(f"{MANIFEST}: frequencies", "frequencies", [item.id for item in self.manifest.frequencies])
+        low, high = FREQUENCY_RANGE
+        for index, item in enumerate(self.manifest.frequencies):
+            if not low < item.hz < high:
+                self.error(
+                    f"{MANIFEST}: frequencies[{index}].hz",
+                    f"{item.hz:g} Hz is outside what the dongle can tune (24 MHz to 1.7 GHz)",
+                    "Give the frequency in hertz, for example 433400000",
+                )
+
+    def dongle(self) -> None:
+        dongle = self.manifest.dongle
+        if dongle is None:
+            return
+        where = f"{MANIFEST}: dongle"
+        gain = dongle.gain_db
+        if gain == "auto":
+            self.warn(
+                f"{where}.gain_db",
+                "Gain is automatic: the tuner's AGC can clip a strong signal (profiling captures clipped 21-27 % this way)",
+                "Watch the clipped share on the recorder panel; give a manual gain in dB if it clips",
+            )
+        else:
+            if gain == 0:
+                self.warn(f"{where}.gain_db", GAIN_ZERO, 'Write "auto" for automatic gain, or a manual gain above 0 dB')
+            elif not 0 < gain <= 50:
+                self.error(
+                    f"{where}.gain_db", f"Gain {gain} dB is outside 0 to 50", 'Use "auto" or a gain from 0 to 50 dB'
+                )
+        if dongle.ppm is not None and not -200 <= dongle.ppm <= 200:
+            self.error(
+                f"{where}.ppm", f"{dongle.ppm} ppm is outside -200 to 200", "Use the dongle's measured error in ppm"
+            )
+        rate = dongle.sample_rate
+        if rate is not None and not any(low <= rate <= high for low, high in RATE_RANGES):
+            self.error(
+                f"{where}.sample_rate",
+                f"{rate} S/s is not a rate the dongle accepts",
+                "Use 225001 to 300000 or 900001 to 3200000 (240000 is the default)",
+            )
+
+    def tags(self) -> None:
+        for name, definition in self.manifest.tags.items():
+            where = f"{MANIFEST}: tags.{name}"
+            if name in PLACEHOLDERS:
+                self.error(
+                    where, f"{name!r} is a placeholder name", "Rename the tag so it does not hide the placeholder"
+                )
+            if name == "bandwidth":
+                values = definition.values
+                if values is None or any(isinstance(item, str) for item in values):
+                    self.error(
+                        where,
+                        "`bandwidth` is reserved and takes numeric Hz values only",
+                        'Write `"bandwidth": {"values": [12500, 25000]}` with plain numbers, no pattern or text',
+                    )
+
+    def markers(self) -> None:
+        self.duplicates(f"{MANIFEST}: markers", "markers", [item.key for item in self.manifest.markers], "key")
+        for index, marker in enumerate(self.manifest.markers):
+            for name, value in (marker.tags or {}).items():
+                self.tag_value(f"{MANIFEST}: markers[{index}].tags.{name}", name, value)
+
+    def profiles(self) -> None:
+        for index, ref in enumerate(self.manifest.decode_profiles):
+            try:
+                resolve_profile(ref, self.project.dir, self.data_dir)
+            except ProfileError as error:
+                self.error(
+                    f"{MANIFEST}: decode_profiles[{index}]",
+                    str(error),
+                    f"Add decode-profiles/{ref}.json to the project, or name a shared or built-in profile",
+                )
+        for relative in self.project.decode_profile_files:
+            try:
+                load_profile(self.project.dir / relative)
+            except ProfileError as error:
+                self.error(relative, str(error), "Fix the profile (see docs/reference/decode-profile.md)")
+
+    def analysers(self) -> None:
+        for item in self.project.analysers:
+            if item.sidecar is None:
+                self.error(
+                    item.file,
+                    "The analyser has no sidecar description",
+                    f"Write {Path(item.file).with_suffix('.md').as_posix()} saying what it measures and what it returns",
+                )
+            if item.version is None:
+                self.warn(item.file, "The analyser has no VERSION", 'Add a module-level `VERSION = "1.0.0"`')
+        for name, settings in self.manifest.analysers.items():
+            where = f"{MANIFEST}: analysers.{name}"
+            if name not in self.analyser_names:
+                self.error(
+                    where,
+                    f"{name!r} is neither a built-in nor a file in analysers/",
+                    f"Add analysers/{name}.py and analysers/{name}.md, or remove the entry",
+                )
+            elif name in BUILTIN_ANALYSERS and not settings.enabled:
+                self.warn(
+                    where,
+                    "Built-in analysers always run; `enabled: false` is ignored",
+                    "Remove `enabled`, or switch off a custom analyser instead",
+                )
+            if name == "levels":
+                for key, value in settings.options.items():
+                    if key not in ("silent_rms_hz", "bandwidth_hz"):
+                        self.error(
+                            f"{where}.options.{key}",
+                            f"`levels` has no option {key!r}",
+                            "Use `silent_rms_hz` or `bandwidth_hz`",
+                        )
+                    elif isinstance(value, bool) or not isinstance(value, int | float) or value <= 0:
+                        self.error(
+                            f"{where}.options.{key}",
+                            f"{key} must be a positive number",
+                            "Give a number of hertz above 0",
+                        )
+
+    def applies(self, where: str, applies) -> None:
+        if applies is None:
+            return
+        for name, value in (applies.tags or {}).items():
+            self.tag_value(f"{where}.applies.tags.{name}", name, value)
+        labels = {marker.label for marker in self.manifest.markers}
+        for label in applies.markers or []:
+            if label not in labels:
+                self.error(
+                    f"{where}.applies.markers",
+                    f"No marker is labelled {label!r}",
+                    "Use the label of a marker under `markers`",
+                )
+        ids = [step.id for timeline in self.project.timelines.values() for step in timeline.steps]
+        for pattern in applies.steps or []:
+            if not fnmatch.filter(ids, pattern):
+                self.warn(
+                    f"{where}.applies.steps",
+                    f"No timeline step matches {pattern!r}",
+                    "Use a step id or a glob such as `send-*`",
+                )
+
+    def tests(self) -> None:
+        self.duplicates(f"{MANIFEST}: tests", "tests", [item.id for item in self.manifest.tests])
+        for index, test in enumerate(self.manifest.tests):
+            where = f"{MANIFEST}: tests[{index}]"
+            self.applies(where, test.applies)
+            if test.kind != "python":
+                continue
+            try:
+                path = inside(self.project.dir, Path(test.file))
+            except PathError:
+                self.error(
+                    f"{where}.file",
+                    f"{test.file} is outside the project folder",
+                    "Keep test files inside the project folder",
+                )
+                continue
+            if not path.is_file():
+                self.error(f"{where}.file", f"{test.file} does not exist", f"Write {test.file}, or remove the test")
+            if not path.with_suffix(".md").is_file():
+                self.error(
+                    f"{where}.file",
+                    f"{Path(test.file).with_suffix('.md').as_posix()} is missing",
+                    "Write the sidecar describing what the test checks and why",
+                )
+
+    def results_table(self) -> None:
+        table = self.manifest.results_table
+        if table is None:
+            return
+        where = f"{MANIFEST}: results_table"
+        for name in table.group_by:
+            if name not in self.manifest.tags:
+                self.error(
+                    f"{where}.group_by",
+                    f"Tag {name!r} is not declared",
+                    f"Add {name!r} under `tags`, or group by a declared tag",
+                )
+        custom = []
+        for column in table.columns:
+            if isinstance(column, str):
+                if column not in BUILTIN_COLUMNS:
+                    self.error(
+                        f"{where}.columns",
+                        f"{column!r} is not a built-in column",
+                        f"Use one of {', '.join(BUILTIN_COLUMNS)}, or an object with id, label and count",
+                    )
+            else:
+                custom.append(column.id)
+                if column.id in BUILTIN_COLUMNS:
+                    self.error(f"{where}.columns", f"{column.id!r} is a built-in column name", "Pick another id")
+        self.duplicates(f"{where}.columns", "columns", custom)
+
+    def actions(self) -> None:
+        for key, action in self.manifest.actions.items():
+            where = f"{MANIFEST}: actions.{key}"
+            for index, item in enumerate(action.argv):
+                self.placeholders(f"{where}.argv[{index}]", item)
+            self.placeholders(f"{where}.cwd", action.cwd)
+            if action.results is not None:
+                path = action.results.path
+                if not path.startswith("{run_dir}/") or ".." in Path(path).parts:
+                    self.error(
+                        f"{where}.results.path",
+                        f"{path!r} is not under {{run_dir}}",
+                        "Write the path as {run_dir}/something so results land in the run's own folder",
+                    )
+            self.executable(where, action)
+
+    def executable(self, where: str, action) -> None:
+        folder = str(self.project.dir)
+        argv0 = action.argv[0]
+        if Path(argv0).name in SHELLS and "-c" in action.argv[1:]:
+            self.warn(
+                f"{where}.argv[0]",
+                "A shell with -c runs a command string",
+                "Name the program and its arguments as separate argv items",
+            )
+        cwd = None
+        if action.cwd is not None:
+            text = os.path.expanduser(action.cwd.replace("{project_dir}", folder))
+            if "{" not in text:
+                cwd = Path(text) if os.path.isabs(text) else self.project.dir / text
+                if not cwd.is_dir():
+                    self.error(
+                        f"{where}.cwd", f"{action.cwd!r} is not a folder", "Use an existing folder, or {project_dir}"
+                    )
+                    return
+        else:
+            cwd = self.project.dir
+        text = os.path.expanduser(argv0.replace("{project_dir}", folder))
+        if "{" in text:
+            return  # filled in when the action runs
+        if "/" not in text:
+            if shutil.which(text) is None:
+                self.error(
+                    f"{where}.argv[0]",
+                    f"{argv0!r} is not on PATH",
+                    "Give the program's full path, or ./name relative to cwd",
+                )
+            return
+        if cwd is None:
+            return
+        path = Path(text) if os.path.isabs(text) else cwd / text
+        if not (path.is_file() and os.access(path, os.X_OK)):
+            self.error(
+                f"{where}.argv[0]",
+                f"{argv0!r} is not an executable file (looked for {path})",
+                "Fix the path, or make the file executable (chmod +x)",
+            )
+
+    # -- timelines --
+
+    def timeline(self, key: str, timeline: Timeline) -> None:
+        source = self.manifest.timelines[key]
+        frequencies = {item.id for item in self.manifest.frequencies}
+        if timeline.frequency not in frequencies:
+            self.error(
+                f"{source}: frequency",
+                f"No frequency has the id {timeline.frequency!r}",
+                f"Use one of: {', '.join(sorted(frequencies))}",
+            )
+        ids = [step.id for step in timeline.steps]
+        self.duplicates(f"{source}: steps", "steps", ids)
+        recording = timeline.recording
+        for edge, special in (("from", "start"), ("to", "end")):
+            value = recording.from_ if edge == "from" else recording.to
+            if value != special and value not in ids:
+                self.error(
+                    f"{source}: recording.{edge}",
+                    f"No step has the id {value!r}",
+                    f'Use "{special}" or the id of a step in this timeline',
+                )
+        for index, step in enumerate(timeline.steps):
+            where = f"{source}: steps[{index}] ({step.id})"
+            for name in ("text", "hint"):
+                self.placeholders(f"{where}.{name}", getattr(step, name))
+            if isinstance(step, ActionStep):
+                self.placeholders(f"{where}.confirm", step.confirm)
+            if isinstance(step, SetTags):
+                for name, value in (step.tags or {}).items():
+                    self.tag_value(f"{where}.tags.{name}", name, value)
+                for name, values in (step.choose or {}).items():
+                    for value in values:
+                        self.tag_value(f"{where}.choose.{name}", name, value)
+            if isinstance(step, Check | ActionStep):
+                wanted = "check" if isinstance(step, Check) else "action"
+                action = self.manifest.actions.get(step.action)
+                if action is None:
+                    self.error(
+                        f"{where}.action",
+                        f"No action has the id {step.action!r}",
+                        f"Add it under `actions` in {MANIFEST}",
+                    )
+                elif action.kind != wanted:
+                    self.error(
+                        f"{where}.action",
+                        f"{'A check' if wanted == 'check' else 'An action'} step needs an action of kind {wanted!r}, but {step.action!r} is {action.kind!r}",
+                        f"Use a kind={wanted} action, or change the action's kind",
+                    )
+            if isinstance(step, Analyse):
+                for name in step.analysers:
+                    if name not in self.analyser_names:
+                        self.error(
+                            f"{where}.analysers",
+                            f"{name!r} is neither a built-in nor a file in analysers/",
+                            "Name an analyser that exists",
+                        )
+                known = {item.id for item in self.manifest.tests}
+                for name in step.tests:
+                    if name not in known:
+                        self.error(
+                            f"{where}.tests", f"No test has the id {name!r}", f"Add it under `tests` in {MANIFEST}"
+                        )
+
+
+def validate_project(path: str | Path, *, data_dir: Path | None = None, version: str | None = None) -> Report:
+    """Check a project folder and return every problem found. `data_dir` is where shared decode profiles live;
+    `version` is the running workbench version (default: this one)."""
+    project, problems = read_project(path)
+    report = Report(errors=list(problems))
+    if project is None:
+        return report
+    checked = _Checker(project, data_dir, version).run()
+    report.errors += checked.errors
+    report.warnings += checked.warnings
+    return report

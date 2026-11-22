@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "id": "uv5r-mini-messaging",
+  "name": "UV-5R Mini FSK messaging",
+  "description": "Radio A sends 2-FSK messages and voice; Radio B receives. A bench for the UV-5R Mini messaging firmware.",
+  "workbench": ">=0.1,<0.2",
+  "firmware": {"name": "uv5rmini-mod", "expects": "0.9.2-rc.1", "commit": "a1b2c3d", "note": "msg_fsk"},
+  "frequencies": [{"id": "msg", "label": "Messaging", "hz": 433400000, "bandwidth_hz": 12500}],
+  "tags": {
+    "radio": {"values": ["A", "B"]},
+    "kind": {"values": ["voice", "data"]},
+    "rate": {"values": [450, 700, 1200]},
+    "length": {"values": [16, 44, 128]},
+    "irq": {"values": ["off", "on"]},
+    "bandwidth": {"values": [12500, 25000]}
+  },
+  "markers": [
+    {"key": "1", "label": "Voice", "tags": {"kind": "voice"}},
+    {"key": "2", "label": "Armed send", "tags": {"kind": "data"}},
+    {"key": "3", "label": "Power cycled"}
+  ],
+  "decode_profiles": ["bk4819-2fsk@2"],
+  "analysers": {"fsk_frame_timing": {"options": {"min_preamble_bits": 32}}},
+  "tests": [
+    {
+      "id": "voice-has-audio",
+      "kind": "threshold",
+      "applies": {"tags": {"kind": "voice"}},
+      "pass": "levels.rms_dev_audio_hz >= 20 and levels.peak_dev_hz >= 100",
+      "warn": "levels.rms_dev_audio_hz >= 10",
+      "why": "Under 10 Hz RMS in 300 Hz–3 kHz is a dead carrier (fail); under 20 Hz is a quiet voice (warn)"
+    },
+    {"id": "on-frequency", "kind": "threshold", "pass": "abs(levels.offset_hz) < 500"},
+    {"id": "send-decodes", "kind": "threshold", "applies": {"tags": {"kind": "data"}}, "pass": "fsk2.crc_ok == true"},
+    {"id": "seq-increments", "kind": "python", "file": "tests/seq_increments.py", "applies": {"tags": {"kind": "data"}}},
+    {"id": "rx-matches-air", "kind": "python", "file": "tests/rx_matches_air.py", "applies": {"tags": {"kind": "data"}}}
+  ],
+  "results_table": {
+    "group_by": ["radio", "kind", "rate", "length", "irq"],
+    "columns": [
+      "sent",
+      "on_air",
+      "decoded",
+      {"id": "rx_good", "label": "Good", "count": "input.rx == \"Good\""},
+      {"id": "rx_bad", "label": "Bad", "count": "input.rx == \"Bad\""},
+      {"id": "rx_drop", "label": "Drop", "count": "input.rx == \"Drop\""},
+      "verdict"
+    ]
+  },
+  "timelines": {"bench2": "timelines/bench2.json"},
+  "actions": {}
+}

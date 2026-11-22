@@ -5,6 +5,8 @@ import numpy as np
 import pytest
 
 FIXTURES = Path(__file__).parent / "fixtures" / "iq"
+# The example projects hold stub analyser tests (`*_test.py`) that pytest must not collect as this suite's own.
+collect_ignore_glob = ["fixtures/projects/*"]
 
 
 @pytest.fixture

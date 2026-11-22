@@ -1,0 +1,13 @@
+{
+  "name": "Main",
+  "frequency": "elsewhere",
+  "recording": {"from": "start", "to": "nowhere"},
+  "steps": [
+    {"id": "a", "block": "prompt", "text": "Key up {mystery}"},
+    {"id": "a", "block": "set-tags", "text": "Tag it", "tags": {"radio": "C", "colour": "red"}},
+    {"id": "c", "block": "check", "action": "shelled", "text": "A check on an action"},
+    {"id": "d", "block": "action", "action": "not-on-path", "text": "An action on a check"},
+    {"id": "e", "block": "action", "action": "absent", "text": "An action that is not there"},
+    {"id": "f", "block": "analyse", "text": "Analyse", "analysers": ["phantom"], "tests": ["absent-test"]}
+  ]
+}

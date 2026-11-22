@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "id": "dm32-m17-rx",
+  "name": "DM32 M17 RX",
+  "description": "RX-A runs of the DM32 M17 firmware against a hotspot, checked from the radio's own results screen.",
+  "workbench": ">=0.1,<0.2",
+  "firmware": {"name": "dm32-mod", "expects": "7c4f06c", "note": "lab-m17; files/lab_layout.json is this build's layout"},
+  "frequencies": [{"id": "hotspot", "label": "Hotspot TX (DIG 438.8)", "hz": 438800000, "bandwidth_hz": 12500}],
+  "dongle": {"gain_db": "auto", "ppm": 0, "sample_rate": 240000, "offset_hz": 60000},
+  "tags": {"variant": {"values": ["A3-RF", "A1-80"]}},
+  "tests": [
+    {"id": "halves", "kind": "threshold", "applies": {"scope": "run"}, "pass": "input.halves > 0"},
+    {"id": "no-misses", "kind": "threshold", "applies": {"scope": "run"}, "pass": "rx_chain.misses == 0"},
+    {"id": "restore-ok", "kind": "threshold", "applies": {"scope": "run"}, "pass": "input.restore == \"ok\""},
+    {
+      "id": "hp-corner",
+      "kind": "threshold",
+      "applies": {"scope": "run"},
+      "pass": "rx_chain.corner_hz <= 300 and rx_chain.order == 1"
+    }
+  ],
+  "timelines": {"rxa": "timelines/rxa.json"},
+  "actions": {
+    "link-up": {"kind": "check", "argv": ["pgrep", "-f", "m17_bench_refl.py link"], "timeout_s": 5},
+    "tty-present": {"kind": "check", "argv": ["test", "-e", "/dev/ttyUSB0"], "timeout_s": 2},
+    "layout-matches": {
+      "kind": "check",
+      "timeout_s": 2,
+      "argv": ["grep", "-q", "{firmware}", "{project_dir}/files/lab_layout.json"]
+    },
+    "send6": {
+      "kind": "action",
+      "cwd": "{project_dir}",
+      "env": ["LAB_SRC"],
+      "timeout_s": 120,
+      "argv": ["python3", "-I", "tools/lab/bench/m17_bench_refl.py", "send", "--repeat", "6", "--gap", "0"]
+    },
+    "pull": {
+      "kind": "action",
+      "cwd": "{project_dir}",
+      "timeout_s": 180,
+      "argv": [
+        "python3", "-I", "tools/lab/lab_pull.py", "--port", "/dev/ttyUSB0", "--all",
+        "--out", "{run_dir}/pull/{variant}", "--layout", "{project_dir}/files/lab_layout.json"
+      ]
+    },
+    "rx-chain": {
+      "kind": "action",
+      "cwd": "{project_dir}",
+      "timeout_s": 300,
+      "argv": [
+        "python3", "-E", "-s", "tools/lab/bench/rx_chain.py",
+        "--pull", "{run_dir}/pull/{variant}", "--sdr", "{capture}",
+        "--fs", "240000", "--offset-hz", "60000",
+        "--out-dir", "{run_dir}/rx_chain/{variant}",
+        "--workbench-results", "{run_dir}/results/rx_chain.json"
+      ],
+      "results": {"name": "rx_chain", "path": "{run_dir}/results/rx_chain.json"}
+    }
+  }
+}

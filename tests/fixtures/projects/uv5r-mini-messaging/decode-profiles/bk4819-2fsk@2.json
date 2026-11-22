@@ -1,0 +1,18 @@
+{
+  "name": "bk4819-2fsk",
+  "version": 2,
+  "status": "inferred",
+  "modulation": "2fsk",
+  "bit_rates": [450, 700, 1200],
+  "preamble": {"byte": "0x55", "min_bits": 32},
+  "sync": "3072576C",
+  "length": {"field": "frame_len", "one_of": [16, 44, 128], "excludes": "crc"},
+  "crc": [{"name": "ccitt-false", "poly": "0x1021", "init": "0xFFFF", "reflect": false, "over": "frame", "appended_by": "chip"}],
+  "try": {"bit_orders": ["msb", "lsb"], "polarities": ["high_is_1", "high_is_0"], "crc_byte_order": ["be", "le"]},
+  "fields": [
+    {"name": "version", "at": 0, "type": "u8", "expect": 1},
+    {"name": "frame_len", "at": 1, "type": "u8", "note": "total frame length, 16/44/128; not payload length"},
+    {"name": "seq", "at": 2, "type": "u16le", "note": "per sending radio; restarts on power cycle"},
+    {"name": "text", "at": 4, "type": "ascii", "to": "frame_len"}
+  ]
+}

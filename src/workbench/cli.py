@@ -8,6 +8,8 @@ from pathlib import Path
 import segno
 
 from workbench.config import Config, ConfigError, load_config
+from workbench.paths import default_config_path
+from workbench.project import Problem, builtin_projects, read_project, registry, validate_project
 from workbench.secret import SecretError, TokenSource, rotate_token
 from workbench.server.runtime import ServerError, live_address, pairing_url
 
@@ -93,6 +95,59 @@ def _open(args: argparse.Namespace, cfg: Config) -> int:
     return 0
 
 
+def _print_problems(label: str, items: list[Problem]) -> None:
+    for item in items:
+        print(f"{label}  {item.where}")
+        print(f"       {item.message}")
+        print(f"       fix: {item.fix}")
+
+
+def _validate(args: argparse.Namespace, cfg: Config) -> int:
+    report = validate_project(args.path, data_dir=cfg.data_dir)
+    if args.json:
+        print(json.dumps({"path": str(args.path), **report.as_dict()}, indent=2))
+    else:
+        _print_problems("ERROR  ", report.errors)
+        _print_problems("WARNING", report.warnings)
+        counts = f"{len(report.errors)} error(s), {len(report.warnings)} warning(s)"
+        print(f"{args.path}: {'no problems' if not report.errors and not report.warnings else counts}")
+    return 0 if report.ok else 1
+
+
+def _projects(args: argparse.Namespace, cfg: Config) -> int:
+    config_path = args.config if args.config is not None else default_config_path()
+    if args.action == "add":
+        project = registry.add(args.target, config_path)
+        print(f"Registered {project.id}: {project.name} ({project.dir})")
+    elif args.action == "remove":
+        folder = registry.remove(args.target, config_path)
+        print(f"Removed {args.target} ({folder} and its runs are untouched)")
+    else:
+        rows = []
+        for project in builtin_projects():
+            rows.append(
+                {"id": project.id, "name": project.name, "path": str(project.dir), "builtin": True, "problem": None}
+            )
+        for folder in cfg.projects:
+            project, problems = read_project(folder)
+            rows.append(
+                {
+                    "id": project.id if project else folder.name,
+                    "name": project.name if project else "",
+                    "path": str(folder),
+                    "builtin": False,
+                    "problem": None if not problems else f"{problems[0].where}: {problems[0].message}",
+                }
+            )
+        if args.json:
+            print(json.dumps(rows, indent=2))
+        else:
+            for row in rows:
+                tag = "built in" if row["builtin"] else (row["problem"] and f"PROBLEM {row['problem']}") or "ok"
+                print(f"{row['id']:<24} {row['name']:<32} {tag}  {'' if row['builtin'] else row['path']}".rstrip())
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="sdr-workbench")
     parser.add_argument("--config", type=Path, help="path to config.json")
@@ -117,15 +172,29 @@ def build_parser() -> argparse.ArgumentParser:
     server.add_argument("--demo-iq", type=Path, metavar="FILE", help="request a demo IQ file")
     server.set_defaults(handler=_serve)
 
+    validate = commands.add_parser("validate", help="check a project folder and print every problem with a fix")
+    validate.add_argument("path", type=Path, help="the project folder")
+    validate.add_argument("--json", action="store_true", help="print the report as JSON")
+    validate.set_defaults(handler=_validate)
+
+    projects = commands.add_parser("projects", help="list, add or remove registered projects")
+    projects.add_argument("action", choices=("list", "add", "remove"))
+    projects.add_argument("target", nargs="?", help="a project folder (add) or id (remove)")
+    projects.add_argument("--json", action="store_true", help="print the list as JSON")
+    projects.set_defaults(handler=_projects)
+
     browser = commands.add_parser("open", help="open the loopback pairing URL in a browser")
     browser.set_defaults(handler=_open)
     return parser
 
 
 def main(argv=None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "projects" and args.action != "list" and not args.target:
+        parser.error(f"projects {args.action} needs a {'folder' if args.action == 'add' else 'project id'}")
     try:
         return args.handler(args, load_config(args.config, data=args.data))
-    except (ConfigError, SecretError, ServerError, OSError) as exc:
+    except (ConfigError, SecretError, ServerError, registry.RegistryError, OSError) as exc:
         print(exc, file=sys.stderr)
         return 2
