@@ -3,7 +3,9 @@
 The authenticated `/api/ws` feed normally publishes one waterfall frame per 20 ms of captured samples.
 The phone sends `{"type":"wf_every","n":2}` to receive every second live row. The hub accepts 1, 2 or 3
 per connection and defaults to 1. The initial `hello` can arrive before this subscription is applied.
-Later snapshots sample the most recent 40 rows at the requested spacing.
+A client with `n` receives row `r` of the run when `(r - 1) % n == 0`, in the snapshot and in the live stream
+alike. Because a thinned client could otherwise miss the row on which a transmission starts or ends, the hub
+sends the newest row ahead of every `onair` event it has not already delivered.
 
 ## Waterfall frame
 

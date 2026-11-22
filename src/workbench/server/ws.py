@@ -35,10 +35,12 @@ class _Client:
     since: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     last_seen: str = field(init=False)
     wf_every: int = 1
-    wf_skip: int = 0
+    wf_last: int = 0
     pending: deque[Frame] = field(default_factory=deque)
     pending_hello: dict | None = None
     deferred_hello: dict | None = None
+    make_hello: Callable[[], dict] | None = None
+    resync_after_send: bool = False
     ready: asyncio.Event = field(default_factory=asyncio.Event)
     revoked: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -62,7 +64,20 @@ class _Client:
                     await ws.send_json(frame)
                     if frame is self.pending_hello:
                         self.pending_hello = None
+                        if self.resync_after_send:
+                            self._queue_follow_up_hello()
             self.ready.clear()
+
+    def _queue_follow_up_hello(self) -> None:
+        # Rows dropped while the last hello was on the wire left a gap after it.
+        self.resync_after_send = False
+        if self.make_hello is None:
+            return
+        self.pending_hello = hello = self.make_hello()
+        if len(self.pending) < _QUEUE_LIMIT:
+            self.pending.append(hello)
+        else:
+            self.deferred_hello = hello
 
 
 class Hub:
@@ -73,6 +88,7 @@ class Hub:
         self._clients: set[_Client] = set()
         self._seq: dict[str, int] = {}
         self._wf_rows: deque[bytes] = deque(maxlen=_WF_HISTORY)
+        self._wf_count = 0
         self._live_run: str | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._flush: asyncio.TimerHandle | None = None
@@ -146,7 +162,9 @@ class Hub:
 
     def _hello(self, client: _Client) -> dict:
         rows = list(self._wf_rows)[-_WF_HELLO:]
-        rows = rows[:: -client.wf_every][::-1]
+        # Row n of the run is live for this client when (n - 1) % wf_every == 0.
+        first = self._wf_count - len(rows) + 1
+        rows = [row for n, row in enumerate(rows, first) if (n - 1) % client.wf_every == 0]
         return {
             "type": "hello",
             "server": self._server,
@@ -157,17 +175,42 @@ class Hub:
             "wf": [b64encode(row).decode("ascii") for row in rows],
         }
 
-    @staticmethod
-    def _drop_oldest_binary(queue: deque[Frame]) -> bool:
+    def _drop_oldest_binary(self, client: _Client) -> bool:
+        queue = client.pending
+        hello = client.pending_hello
+        # A hello that is no longer queued is on the wire or deferred, so every queued row follows it.
+        after_hello = hello is not None and not any(frame is hello for frame in queue)
         for index, frame in enumerate(queue):
-            if isinstance(frame, bytes):
+            if frame is hello:
+                after_hello = True
+            elif isinstance(frame, bytes):
                 del queue[index]
+                if after_hello:
+                    self._refresh_hello(client)
                 return True
         return False
+
+    def _refresh_hello(self, client: _Client) -> None:
+        """Rows queued behind the pending hello were dropped, so it no longer joins them. Move it to the tail."""
+        hello = client.pending_hello
+        queue = client.pending
+        if hello is client.deferred_hello:
+            client.pending_hello = client.deferred_hello = self._hello(client)
+        elif any(frame is hello for frame in queue):
+            kept = [frame for frame in queue if frame is not hello]
+            queue.clear()
+            queue.extend(kept)
+            client.pending_hello = fresh = self._hello(client)
+            queue.append(fresh)
+        else:
+            # Already on the wire: send one follow-up when it completes.
+            client.resync_after_send = True
 
     def _offer(self, client: _Client, frame: Frame) -> None:
         if client.revoked.is_set():
             return
+        if client.make_hello is None:
+            client.make_hello = partial(self._hello, client)
         binary = isinstance(frame, bytes)
         hello = frame if isinstance(frame, dict) and frame["type"] == "hello" else None
         if hello is not None and client.pending_hello is not None:
@@ -177,9 +220,9 @@ class Hub:
         overflow = len(queue) == _QUEUE_LIMIT
         keep_frame = True
         if overflow:
-            if self._drop_oldest_binary(queue):
+            if self._drop_oldest_binary(client):
                 if hello is None and client.pending_hello is None:
-                    self._drop_oldest_binary(queue)
+                    self._drop_oldest_binary(client)
             elif binary:
                 keep_frame = False
             else:
@@ -205,23 +248,29 @@ class Hub:
     def _broadcast_json(self, kind: str, payload: dict) -> None:
         frame = {**payload, "type": kind, "seq": self._advance(kind)}
         for client in self._clients:
+            if kind == "onair" and self._wf_rows and client.wf_last != self._wf_count:
+                # The transition row must reach a thinned client before its event.
+                client.wf_last = self._wf_count
+                self._offer(client, self._wf_rows[-1])
             self._offer(client, frame)
 
     def _reset_waterfall(self, run: str | None) -> None:
         self._wf_rows.clear()
+        self._wf_count = 0
         self._live_run = run
         for client in self._clients:
-            client.wf_skip = 0
+            client.wf_last = 0
         self._set_state("onair", {"on": False, "t": 0.0})
         self._broadcast_json("wf_reset", {"run": run})
 
     def _broadcast_binary(self, data: bytes) -> None:
         self._advance("wf")
         self._wf_rows.append(data)
+        self._wf_count += 1
         for client in self._clients:
-            if client.wf_skip == 0:
+            if (self._wf_count - 1) % client.wf_every == 0:
+                client.wf_last = self._wf_count
                 self._offer(client, data)
-            client.wf_skip = (client.wf_skip + 1) % client.wf_every
 
     def _set_state(self, part: str, value: dict) -> None:
         if self._state.set(part, value) and self._flush is None:
@@ -278,7 +327,6 @@ class Hub:
                 n = data.get("n")
                 if type(n) is int and n in (1, 2, 3):
                     client.wf_every = n
-                    client.wf_skip = 0
             elif data.get("type") == "resume" and isinstance(data.get("seq"), dict):
                 # A fresh baseline also handles a server restart.
                 self._offer(client, self._hello(client))

@@ -41,7 +41,7 @@ def test_hello_carries_recent_rows_and_only_subscribed_client_is_thinned(tmp_pat
             phone.send_json({"type": "resume", "seq": {}})
             while (hello := phone.receive_json())["type"] != "hello":
                 pass
-            assert [b64decode(row) for row in hello["wf"]] == frames[3:42:2]
+            assert [b64decode(row) for row in hello["wf"]] == frames[2:42:2]
             for frame in frames[42:]:
                 hub.publish_binary(frame)
             hub.publish("done", {})
