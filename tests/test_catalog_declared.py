@@ -123,4 +123,3 @@ def test_declared_options_are_arguments_of_run():
             assert option["name"] in accepted, f"{name} declares option {option['name']} that run() does not take"
     assert {row["name"] for row in fsk4.OPTIONS} == {"protocol"}
     assert fsk4.OPTIONS[0]["choices"] == list(fsk4.PROTOCOLS)
-

@@ -29,6 +29,23 @@ from workbench.store.paths import PathError, inside
 
 PYTHON_TEST_TIMEOUT_S = 30.0
 _SLUG = re.compile(r"[^a-z0-9_]+")
+KINDS = {
+    "threshold": (
+        "A one-line check on values the analysers measured, such as levels.rms_dev_audio_hz >= 20. `pass` gives "
+        "pass, an optional `warn` gives warn, anything else fails; a value that is missing makes it unrated."
+    ),
+    "python": (
+        "A Python file in the project with check(keyup, run), for what one line cannot say: comparing key-ups, "
+        "reading a file. It runs in the same isolated process as a project's own analyser."
+    ),
+}
+# What an expression's first name can mean, besides `expr.ROOTS` (see `make_lookup`).
+NAME_ROOTS = {
+    "<analyser>": "An analyser's values for this key-up: a built-in's (listed in the catalog) or a project analyser's. "
+    "Step into nested values with dots, such as fsk2.fields.seq, and into a list by number, such as fsk2.fields.0.",
+    "<action>": "A results action's values: the action's `results.name`, then the value, such as radio.rssi_dbm. "
+    "A run-scope test reads the run-level values.",
+}
 ERROR_STATUSES = {
     "error": "errored",
     "timeout": "timed out",
