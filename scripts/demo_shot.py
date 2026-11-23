@@ -4,6 +4,7 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -954,6 +955,168 @@ _RUN_WITH_GAPS = {
     "seconds": 800,
     "gaps": [{"at_s": 240, "missing_samples": 24000}, {"at_s": 761, "missing_samples": 48000}],
 }
+
+# -- the results table: a Bench 2 run, seeded through the run store and analysed by the server -----------------------
+
+_BENCH_RUNS: dict[Path, dict] = {}  # one seeded run per server data folder
+
+
+def seed_bench_run(server: DemoServer, project: Path | None = None, *, label: str = "Bench 2 (seeded)") -> dict:
+    """A finished UV-5R Bench 2 run, made once per server: Radio A voice (two heard, a third skipped), Radio A
+    450 / 16 / IRQ off (one send redone, so its first key-up is set aside, then three heard sends answered Good, Bad,
+    Good) and Radio B on the same row (two heard, answered Good and Drop, a third never heard). The capture is
+    synthetic; the tags, steps, inputs and the redo are written into `run.json` the way the run engine writes them,
+    then the server analyses it. Returns the library row."""
+    if server.data in _BENCH_RUNS:
+        return _BENCH_RUNS[server.data]
+    from workbench.profiles import resolve_profile
+    from workbench.project.loader import load_project, snapshot
+    from workbench.sdk import synthetic
+    from workbench.store.runs import RunStore
+
+    project = project or _ROOT / "tests" / "fixtures" / "projects" / "uv5r-mini-messaging"
+    profile = resolve_profile("bk4819-2fsk@2", project, None)
+    rate = 240_000
+    voice_tags = {"radio": "A", "kind": "voice", "bandwidth": 12500}
+    row_tags = {"radio": "A", "kind": "data", "rate": 450, "length": 16, "irq": "off", "bandwidth": 12500}
+    # (step uid, tags that start here, capture or None for a send nobody heard, answer typed for it)
+    plan = [
+        ("v1#1", voice_tags, "voice", None),
+        ("v2#1", None, "voice", None),
+        ("s1#1", row_tags, "frame", None),  # redone: this key-up is set aside
+        ("s1#2", None, "frame", "Good"),
+        ("s2#1", None, "frame", "Bad"),
+        ("s3#1", None, "frame", "Good"),
+        ("s4#1", {**row_tags, "radio": "B"}, "frame", "Good"),
+        ("s5#1", None, "frame", "Drop"),
+        ("s6#1", None, None, None),
+    ]
+    pieces, steps, timeline, inputs, spans = [], [], [], [], []
+    clock = 0.0
+    for index, (uid, tags, kind, answer) in enumerate(plan):
+        if kind == "voice":
+            iq = synthetic.tone_burst(1.0, 0.5, 300.0, 2000.0, 1000.0, amp=50, seed=index + 1)
+        elif kind == "frame":
+            iq = synthetic.fsk_frame(profile, 16, index, 1200, pad=0.5, seed=index + 1)
+        else:
+            iq = synthetic.noise(2.0, fs=rate, sigma=1.2, seed=index + 1)
+        start = clock
+        clock += len(iq) / 2 / rate
+        pieces.append(np.asarray(iq, np.uint8))
+        step_id = uid.split("#")[0]
+        steps.append(
+            {
+                "uid": uid,
+                "step_id": step_id,
+                "attempt": int(uid.split("#")[1]),
+                "block": "prompt",
+                "status": "overridden" if uid == "s1#1" else "done",
+                "t_start": round(start, 3),
+                "t_end": round(clock, 3),
+                "expect": {"keyups": 1},
+            }
+        )
+        if tags is not None:
+            timeline.append(
+                {"t": None if not timeline else round(start, 3), "wall": index, "tags": tags, "source": uid}
+            )
+        if uid == "s1#1":
+            spans.append({"attempt_uid": uid, "t_from": round(start, 3), "t_to": round(clock, 3)})
+        if answer:
+            inputs.append(
+                {
+                    "step_uid": f"i{index}#1",
+                    "bind": "keyup",
+                    "t": round((start + clock) / 2, 3),
+                    "values": {"rx": answer},
+                    "at": "2026-11-23T12:00:00+00:00",
+                    "device": "bench",
+                }
+            )
+    steps.insert(2, {**steps[1], "uid": "v3#1", "step_id": "v3", "status": "skipped", "t_start": steps[1]["t_end"]})
+    steps[2]["t_end"] = steps[1]["t_end"]
+    store = RunStore(server.data, 10**12)
+    ref = store.create("uv5r-mini-messaging", "timeline", {"timeline_id": "bench2"})
+    np.concatenate(pieces).tofile(ref.dir / "iq.u8")
+    store.update(
+        ref,
+        label=label,
+        dongle={"sample_rate": rate, "offset_hz": 50_000},
+        frequency_hz=433_400_000.0,
+        project_snapshot=snapshot(load_project(project)),
+        tags_timeline=timeline,
+        steps=steps,
+        inputs=inputs,
+        superseded=spans,
+        restored=[],
+    )
+    store.finish(ref, None, (ref.dir / "iq.u8").stat().st_size)
+    server.api("POST", f"/api/runs/uv5r-mini-messaging/{ref.id}/analyse", {})
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        row = next((r for r in server.runs() if r["id"] == ref.id), None)
+        if row and row["current_rev"] and row["verdict"]:
+            _BENCH_RUNS[server.data] = row
+            return row
+        time.sleep(0.2)
+    raise RuntimeError("The seeded Bench 2 run was not analysed in time")
+
+
+def open_bench_run(page: Page, server: DemoServer):
+    """Seed the Bench 2 run (once), open it from the Runs address and wait for its table. Returns the Results region."""
+    row = seed_bench_run(server)
+    server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
+    open_shell(page, server)
+    page.evaluate("hash => { location.hash = hash; }", f"#/runs?open={row['project']}/{row['id']}")
+    results = page.get_by_role("region", name="Results", exact=True)
+    expect(results.get_by_role("table", name="Results by tag")).to_be_visible(timeout=15_000)
+    return results
+
+
+def table_by_tag_scene(page: Page, server: DemoServer) -> None:
+    """The finished Bench 2 run: the By tag table with its totals row, one row chosen, its key-ups as tiles."""
+    results = open_bench_run(page, server)
+    expect(results.locator("tbody tr")).to_have_count(3)
+    dismiss_toast(page)
+    page.evaluate("document.fonts.ready.then(() => true)")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def table_row_open_scene(page: Page, server: DemoServer) -> None:
+    """A table row chosen: its key-ups as tiles with what was typed, and the first one open in the inspector."""
+    results = open_bench_run(page, server)
+    phone = page.viewport_size["width"] <= 700
+    results.get_by_role("row", name=re.compile("A · data")).click()
+    expect(results.locator(".tile")).to_have_count(3)
+    if not phone:
+        expect(page.get_by_role("region", name="Inspector").locator("canvas").first).to_be_visible(timeout=15_000)
+        wait_for_lanes(page)
+    dismiss_toast(page)
+    results.locator(".row-tiles").evaluate('node => node.scrollIntoView({ block: "center" })')
+    page.evaluate("document.fonts.ready.then(() => true)")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def superseded_scene(page: Page, server: DemoServer) -> None:
+    """The All key-ups tab: the key-up a Redo set aside is greyed, says which attempt it was, and offers Restore."""
+    results = open_bench_run(page, server)
+    results.get_by_role("tab", name=re.compile("All key-ups")).click()
+    redone = results.locator("tr.is-superseded")
+    expect(redone).to_have_count(1)
+    expect(redone).to_contain_text("attempt 1 (redone)")
+    expect(redone.get_by_role("button", name="Restore")).to_be_visible()
+    dismiss_toast(page)
+    redone.evaluate('node => node.scrollIntoView({ block: "center" })')
+    page.evaluate("document.fonts.ready.then(() => true)")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+RESULTS_SCENES = {
+    "table-by-tag": table_by_tag_scene,
+    "table-row-open": table_row_open_scene,
+    "superseded": superseded_scene,
+}  # a seeded Bench 2 run opened from the Runs view, under the UV-5R project
+
 SCENES = {
     "shell": idle,
     "idle": idle,
@@ -1055,6 +1218,8 @@ def _scene_projects(scene: str, scratch: Path) -> tuple[Path, ...]:
         return (folder,)
     if scene == "project-refresh":
         return _EXAMPLE_PROJECTS[:1]
+    if scene in RESULTS_SCENES:
+        return _EXAMPLE_PROJECTS[:1]
     return _EXAMPLE_PROJECTS if scene in PROJECT_SCENES else ()
 
 
@@ -1079,7 +1244,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "scene",
-        choices=[*SCENES, *LIVE_SCENES, *FIXTURE_SCENES, *EYE_SCENES, *DEMO_SCENES, *PROJECT_SCENES, *VERDICT_SCENES],
+        choices=[
+            *SCENES,
+            *LIVE_SCENES,
+            *FIXTURE_SCENES,
+            *EYE_SCENES,
+            *DEMO_SCENES,
+            *PROJECT_SCENES,
+            *VERDICT_SCENES,
+            *RESULTS_SCENES,
+        ],
     )
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
@@ -1124,7 +1298,14 @@ def main() -> None:
                         else:
                             raise RuntimeError(f"{name}: the burst ended before the screenshot, three times")
                     elif args.scene in (
-                        every := {**FIXTURE_SCENES, **EYE_SCENES, **DEMO_SCENES, **PROJECT_SCENES, **VERDICT_SCENES}
+                        every := {
+                            **FIXTURE_SCENES,
+                            **EYE_SCENES,
+                            **DEMO_SCENES,
+                            **PROJECT_SCENES,
+                            **VERDICT_SCENES,
+                            **RESULTS_SCENES,
+                        }
                     ):
                         every[args.scene](page, server)
                         page.screenshot(path=args.out / name)

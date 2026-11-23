@@ -1,7 +1,8 @@
 import htm from "htm";
 import { Component, h } from "preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { eyeSummaryText, m17Text, preambleTitle } from "../eye-model.js";
+import { supersededText, visibleKeyups } from "../table-model.js";
 import { clipText, isClipped } from "../verdict-model.js";
 import { captureTime } from "./keyup-strip.js";
 import { Overview } from "./overview.js";
@@ -35,14 +36,19 @@ function Decode({ decode, eye }) {
 // A revision is immutable, so a row renders again only for a different row object or a change of selection.
 class ResultRow extends Component {
   shouldComponentUpdate(next) {
-    return next.row !== this.props.row || next.selected !== this.props.selected;
+    return next.row !== this.props.row || next.selected !== this.props.selected || next.onRestore !== this.props.onRestore;
   }
 
-  render({ row: { n, t0, length_s, after_gap, near_gap, values, decode, eye, verdict }, selected, onSelect }) {
-    return html`<tr data-keyup=${n} class=${(values.silent ? "is-silent" : "") + (selected ? " is-selected" : "")}
-      data-selected=${selected} onClick=${() => onSelect(n)}>
+  render({ row: { n, t0, length_s, after_gap, near_gap, values, decode, eye, verdict, superseded, step }, selected, onSelect, onRestore }) {
+    return html`<tr data-keyup=${n} class=${(values.silent ? "is-silent" : "") + (selected ? " is-selected" : "") + (superseded ? " is-superseded" : "")}
+      data-selected=${selected} data-superseded=${superseded ? "true" : undefined} onClick=${() => onSelect(n)}>
       <td>${n}</td><td>${captureTime(t0)}</td><td>${length_s.toFixed(2)}</td>
-      <td class="verdict-cell"><${VerdictChip} status=${verdict?.status ?? null} title=${verdict ? `${verdict.source ?? "no test"}: ${verdict.reason}` : "No verdict"} /></td>
+      <td class="verdict-cell">${superseded
+        ? html`<div class="superseded-cell">
+          <span class="badge badge-superseded" title="A redo set this key-up aside: it is left out of the tests and the table">${supersededText(step)}</span>
+          ${onRestore && html`<button type="button" class="restore-button" data-restore=${n} onClick=${(event) => { event.stopPropagation(); onRestore(t0); }}>Restore</button>`}
+        </div>`
+        : html`<${VerdictChip} status=${verdict?.status ?? null} title=${verdict ? `${verdict.source ?? "no test"}: ${verdict.reason}` : "No verdict"} />`}</td>
       <td class="minor">${number(values.level_db)}</td><td class="minor">${number(values.snr_db)}</td>
       <td class="minor">${number(values.offset_hz, 0)}</td><td>${number(values.peak_dev_hz, 0)}</td>
       <td class="minor">${number(values.rms_dev_audio_hz)}</td>
@@ -82,9 +88,30 @@ function step(keyups, selected, delta) {
 
 // Takes one analysis revision summary (and the run it belongs to) as props and reads no live signal. The selected
 // key-up (a number, or null) and `onSelect(n)` belong to the caller, which decides what a selection opens.
-export function ResultsList({ summary, run, selected = null, onSelect = () => {}, showExport = true }) {
-  const { keyups, rev, provisional } = summary;
+//
+// `only` (a list of key-up numbers) and `filter` (the chip's text) show one results-table row's key-ups; `onClear`
+// shows them all again. A superseded key-up has a Restore button: the run's tests and table are then made again, and
+// the new revision is offered with Show, as ever.
+export function ResultsList({ summary, run, selected = null, onSelect = () => {}, showExport = true, only = null, filter = null, onClear = null }) {
+  const { rev, provisional } = summary;
+  const keyups = visibleKeyups(summary.keyups, only);
   const scroller = useRef(null);
+  const [restoring, setRestoring] = useState(null);
+  const restore = useCallback(async (t0) => {
+    const [project, id] = run.split("/");
+    setRestoring("Restoring…");
+    try {
+      const response = await fetch(`/api/runs/${project}/${id}/keyups/restore`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ t0 }),
+      });
+      const data = await response.json().catch(() => ({}));
+      setRestoring(response.ok ? "Restored. New results follow in a moment; press Show when they are ready." : (data.error || "Could not restore that key-up."));
+    } catch {
+      setRestoring("Could not restore that key-up. Try again.");
+    }
+  }, [run]);
   useEffect(() => {
     scroller.current?.querySelector("tr.is-selected")?.scrollIntoView({ block: "nearest" });
   }, [selected]);
@@ -100,6 +127,8 @@ export function ResultsList({ summary, run, selected = null, onSelect = () => {}
 ${" "}· ${keyups.length} ${keyups.length === 1 ? "key-up" : "key-ups"}</p>
       ${run && showExport && html`<${ExportMenu} run=${run} provisional=${provisional} />`}
     </div>
+    ${filter && html`<p class="filter-chip" role="status"><span class="badge">${filter}</span> <button type="button" class="link-button" onClick=${onClear}>Show all key-ups</button></p>`}
+    ${restoring && html`<p class="live-muted" role="status">${restoring}</p>`}
     ${run && keyups.length > 0 && html`<${Overview} revision=${summary} run=${run} selected=${selected} onSelect=${onSelect} />`}
     ${!keyups.length && html`<p class="live-muted">No key-ups found in this recording.</p>`}
     <div class="results-scroll" ref=${scroller} tabindex="0" role="group" aria-label="Key-ups. Up and down arrows choose one." onKeyDown=${onKeyDown}>
@@ -108,7 +137,7 @@ ${" "}· ${keyups.length} ${keyups.length === 1 ? "key-up" : "key-ups"}</p>
           <th scope="col" class="minor">Level dB</th><th scope="col" class="minor">SNR dB</th>
           <th scope="col" class="minor">Offset Hz</th><th scope="col">Peak Hz</th>
           <th scope="col" class="minor">RMS Hz</th><th scope="col" class="minor">Eye</th><th scope="col">Decode</th><th scope="col">Flags</th></tr></thead>
-        <tbody>${keyups.map((row) => html`<${ResultRow} key=${row.n} row=${row} selected=${row.n === selected} onSelect=${onSelect} />`)}</tbody>
+        <tbody>${keyups.map((row) => html`<${ResultRow} key=${row.n} row=${row} selected=${row.n === selected} onSelect=${onSelect} onRestore=${run ? restore : null} />`)}</tbody>
       </table>
     </div>
   </div>`;

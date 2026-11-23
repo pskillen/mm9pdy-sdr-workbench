@@ -2,13 +2,15 @@ import htm from "htm";
 import { h } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { matchKeyup } from "../match.js";
-import { loadSummary, loadTests } from "../results-cache.js";
+import { loadSummary, loadTable, loadTests } from "../results-cache.js";
+import { filterText, findRow, rowId } from "../table-model.js";
 import { analysisJob, selectedKeyup, shownResults } from "../state.js";
 import { phoneWidth } from "../ws.js";
 import { useCapture } from "./freerun.js";
 import { Inspector } from "./inspector.js";
 import { RunCards } from "./run-cards.js";
 import { ResultsList } from "./results-list.js";
+import { ResultsTabs, RowTiles, StepsTable, TagTable } from "./results-table.js";
 import { RunVerdict } from "./run-verdict.js";
 
 const html = htm.bind(h);
@@ -74,10 +76,30 @@ export function ReviewPanels({ wanted, phone, idle }) {
     return () => { live = false; };
   }, [summary]);
   const tests = summary && votes?.key === `${wanted.run}/${summary.rev}` ? votes.tests : null;
+  // The results table of the revision: a revision made before tables existed has none, and neither does a free run
+  // whose key-ups carry no tags, so those keep the plain list.
+  const [tableState, setTableState] = useState(null);
+  useEffect(() => {
+    setTableState(null);
+    if (!summary) return undefined;
+    let live = true;
+    const key = `${wanted.run}/${summary.rev}`;
+    loadTable(wanted.run, summary.rev).then((table) => live && setTableState({ key, table }), () => live && setTableState({ key, table: null }));
+    return () => { live = false; };
+  }, [summary]);
+  const table = summary && tableState?.key === `${wanted.run}/${summary.rev}` && tableState.table?.group_by?.length ? tableState.table : null;
+  // The tab and the chosen table row belong to the run; a new revision keeps them (the row is found again by its tag
+  // values) and shows its own counts only after Show.
+  const [tab, setTab] = useState({ run: null, id: "tag" });
+  const [rowChoice, setRowChoice] = useState({ run: null, id: null });
+  const tabId = !table ? "all" : tab.run === wanted?.run ? tab.id : "tag";
+  const row = table && rowChoice.run === wanted?.run ? findRow(table, rowChoice.id) : null;
   const summaryRef = useRef(null);
   summaryRef.current = summary;
   const wantedRef = useRef(null);
   wantedRef.current = wanted;
+  const tableRef = useRef(null);
+  tableRef.current = table;
 
   // The selection follows a Show to the new revision; it never changes on its own before that.
   const chosen = selectedKeyup.value;
@@ -118,6 +140,17 @@ export function ReviewPanels({ wanted, phone, idle }) {
     addEventListener("popstate", close);
     return () => removeEventListener("popstate", close);
   }, [close]);
+  const chooseRow = useCallback((chosen) => {
+    setRowChoice({ run: wantedRef.current.run, id: rowId(tableRef.current, chosen) });
+    const first = chosen.keyups[0];
+    if (first != null && !phoneWidth.matches) select(first);
+  }, [select]);
+  const loadSteps = useCallback(async () => {
+    const response = await fetch(`/api/runs/${wantedRef.current.run}/export/run.json`);
+    if (!response.ok) throw new Error("run.json");
+    const record = await response.json();
+    return Array.isArray(record.steps) ? record.steps : [];
+  }, []);
   const inspecting = Boolean(phone && selected?.open);
   const failed = wanted && loaded?.key === wanted.run && loaded.error;
   return html`
@@ -126,7 +159,12 @@ export function ReviewPanels({ wanted, phone, idle }) {
       <div class="results-body">
         ${ready && tests && html`<${RunVerdict} summary=${summary} run=${wanted.run} tests=${tests} onSelect=${select} />`}
         ${ready && html`<${RunCards} summary=${summary} run=${wanted.run} />`}
-        ${ready && html`<${ResultsList} summary=${summary} run=${wanted.run} selected=${selected?.n ?? null} onSelect=${select} showExport=${tests === false} />`}
+        ${ready && table && html`<${ResultsTabs} tab=${tabId} onTab=${(id) => setTab({ run: wanted.run, id })} keyups=${summary.keyups.length} />`}
+        ${ready && table && tabId === "tag" && html`<${TagTable} table=${table} selected=${row ? rowId(table, row) : null} onRow=${chooseRow} />`}
+        ${ready && table && tabId === "tag" && row && html`<${RowTiles} table=${table} row=${row} summary=${summary} tests=${tests || null} selected=${selected?.n ?? null} onSelect=${select} />`}
+        ${ready && table && tabId === "steps" && html`<${StepsTable} loadSteps=${loadSteps} rev=${summary.rev} />`}
+        ${ready && tabId === "all" && html`<${ResultsList} summary=${summary} run=${wanted.run} selected=${selected?.n ?? null} onSelect=${select} showExport=${tests === false}
+          only=${row ? row.keyups : null} filter=${row ? filterText(table, row) : null} onClear=${() => setRowChoice({ run: wanted.run, id: null })} />`}
         ${failed && html`<p class="live-muted" role="alert">Could not load these results. Try Re-analyse.</p>`}
         ${!ready && !failed && html`<p class="live-muted">${idle}</p>`}
       </div>

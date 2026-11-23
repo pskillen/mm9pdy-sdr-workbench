@@ -1379,3 +1379,50 @@ button kbd { display: inline-grid; place-items: center; min-width: 17px; height:
   .rv-actions button, .rv-actions .button-link, .rv-form-actions button, .rv-form select { min-height: 44px; }
   .vote-reads, .vote-why { padding-left: 0; }
 }
+
+/* Results by tag: the tabs, the table, the row's tiles, superseded key-ups. */
+.results-tabs { margin: 0 0 8px; }
+.results-tabs button.on { background: var(--chip); color: var(--ink); box-shadow: inset 0 -3px 0 var(--accent); }
+.results-tabs button { min-height: 36px; padding: 6px 14px; }
+.tab-count { color: var(--muted); font: 600 12px var(--mono); }
+.results-grouped { margin: 0 0 4px; color: var(--muted); font-size: 12px; }
+.table-scroll { max-height: min(46vh, 460px); overflow: auto; }
+.results-table table, .steps-table table { width: 100%; border-spacing: 0; color: var(--ink); font: 12px var(--mono); }
+.results-table th, .results-table td, .steps-table th, .steps-table td { padding: 5px 8px; text-align: left; white-space: nowrap; border-top: 1px solid var(--line); }
+.results-table thead th, .steps-table thead th { position: sticky; top: 0; z-index: 2; background: var(--panel); color: var(--muted); border-top: 0; }
+.results-table th.num, .results-table td.num { text-align: right; }
+.results-table tbody th, .steps-table tbody th, .results-table tfoot th { font-weight: 600; color: var(--ink); background: var(--panel); }
+.results-table .row-head, .steps-table .row-head { position: sticky; left: 0; z-index: 1; background: var(--panel); }
+.results-table thead .row-head, .steps-table thead .row-head { z-index: 3; }
+.results-table tbody tr { cursor: pointer; }
+.results-table tbody tr:hover td, .results-table tbody tr:hover th { background: var(--panel-alt); }
+.results-table tbody tr.is-selected td, .results-table tbody tr.is-selected th { background: var(--chip); box-shadow: inset 0 1px 0 var(--accent), inset 0 -1px 0 var(--accent); }
+.results-table tbody tr.is-selected th { box-shadow: inset 3px 0 0 var(--accent), inset 0 1px 0 var(--accent), inset 0 -1px 0 var(--accent); }
+.results-table tbody tr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.results-table tfoot td, .results-table tfoot th { border-top: 2px solid var(--line); font-weight: 700; position: sticky; bottom: 0; background: var(--panel); }
+.step-status-skipped, .step-status-overridden, .step-status-pending { color: var(--muted); }
+.step-status-failed, .step-status-aborted { color: var(--danger); }
+.row-tiles { margin-top: 10px; }
+.row-tiles h3 { margin: 0 0 6px; font-size: 13px; }
+.row-tiles h3 small { color: var(--muted); font-weight: 500; margin-left: 6px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; }
+.tile { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 48px; padding: 6px 4px; border: 2px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: 12px var(--font); }
+.tile span { color: var(--muted); font-size: 11px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile-pass { border-color: var(--connected); }
+.tile-warn { border-color: var(--warn-line); background: var(--warn-bg); }
+.tile-fail { border-color: var(--danger); background: var(--error-panel); }
+.tile-unrated, .tile-none { border-style: dashed; }
+.tile.is-selected { box-shadow: 0 0 0 2px var(--accent); }
+.results-list tbody tr.is-superseded td { opacity: 0.55; background: var(--panel-alt); }
+.badge-superseded { border-style: dashed; color: var(--muted); }
+.restore-button { min-height: 26px; padding: 0 10px; font-size: 12px; }
+.filter-chip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 6px; }
+.filter-chip .link-button { color: var(--accent); }
+@media (max-width: 700px) {
+  .results-tabs { display: flex; width: 100%; }
+  .results-tabs button { flex: 1; min-height: 44px; padding: 6px 4px; }
+  .table-scroll { max-height: none; }
+  .tile, .restore-button { min-height: 44px; }
+}
+.superseded-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.results-list tr.is-superseded td.verdict-cell { opacity: 1; }

@@ -52,6 +52,12 @@ export function loadTests(run, rev) {
   return load(`${revisionPath(run, rev)}/tests`, "Could not load the verdicts");
 }
 
+// The results table of one revision: `{group_by, columns, rows, totals}`. A revision made before tables existed has
+// none (a 404).
+export function loadTable(run, rev) {
+  return load(`${revisionPath(run, rev)}/table`, "Could not load the results table");
+}
+
 export function clipUrl(run, rev, n) {
   return `${revisionPath(run, rev)}/clips/${n}.wav`;
 }
