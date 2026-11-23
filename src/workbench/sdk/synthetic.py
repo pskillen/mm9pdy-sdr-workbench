@@ -7,7 +7,10 @@ at +rf_hz in the file. `offset_hz` is an extra error on top of that.
 
 from __future__ import annotations
 
+import json
+import os
 from fractions import Fraction
+from pathlib import Path
 
 import numpy as np
 from scipy import signal
@@ -247,6 +250,21 @@ def m17_lab_capture(
     return _fm_iq(f, np.repeat(on8, up), rf_hz, snr_db, np.random.default_rng(seed), fs)
 
 
+SELFTEST_ENV = "WORKBENCH_SELFTEST"  # JSON `{"project_dir": ..., "references": {name: path}}`, set by `selftest`
+BUILTINS = ("levels", "spectra", "audio", "fsk2", "fsk4")
+
+
+def _selftest_context() -> tuple[Path | None, dict[str, Path]]:
+    """The project folder and the analyser's checked references that `sdr-workbench selftest` hands its test process,
+    so `ctx.reference(name)` works in a self-test exactly as it does in a run. Empty outside `selftest`."""
+    try:
+        given = json.loads(os.environ.get(SELFTEST_ENV) or "{}")
+        project = Path(given["project_dir"]) if given.get("project_dir") else None
+        return project, {str(name): Path(path) for name, path in (given.get("references") or {}).items()}
+    except (ValueError, TypeError, AttributeError):
+        return None, {}
+
+
 def make_keyup(
     iq: np.ndarray,
     *,
@@ -255,28 +273,49 @@ def make_keyup(
     offset_hz: float = 50_000.0,
     needs: tuple[str, ...] = ("iq", "audio"),
     options: dict | None = None,
+    references: dict[str, str | Path] | None = None,
+    builtins: tuple[str, ...] = ("levels", "fsk2"),
+    builtin_options: dict[str, dict] | None = None,
     profile: str = "bk4819-2fsk@1",
     threshold_db: float = 10.0,
 ):
     """`(keyup, ctx)` for the `n`-th key-up the workbench detects in synthetic uint8 IQ, built exactly as the harness
-    builds it for a real run, with the built-ins' `levels` and `fsk2` values filled in. This is how an analyser's
-    self-test calls `analyse` without a dongle:
+    builds it for a real run. This is how an analyser's self-test calls `analyse` without a dongle:
 
         iq = synthetic.fsk_frame(profile, 44, 3, 1200)
         keyup, ctx = synthetic.make_keyup(iq)
         result = analyse(keyup, ctx)
 
-    Raises ValueError when there is no such key-up. The temporary capture file lives as long as the key-up."""
+    `builtins` names the built-in analysers whose values fill `keyup.values`, each as `keyup.values["<name>"]` the way
+    a run has it: any of "levels", "spectra", "audio", "fsk2" and "fsk4" (default `("levels", "fsk2")`). An analyser
+    that reads `keyup.values["fsk4"]` passes `builtins=("levels", "fsk4")`. A built-in that gives no result for the
+    key-up (the fsk4 gate turned it away) is left out, as in a run. `builtin_options` gives one built-in its options,
+    for example `{"fsk4": {"protocol": "m17"}}`.
+
+    `references` is `{name: path}`, what `ctx.reference(name)` returns. Inside `sdr-workbench selftest` it defaults to
+    the analyser's `references` from project.json (and `ctx.project_dir` is the project folder), so a test calls
+    `ctx.reference("table")` without knowing the folder layout. Pass `references` to override.
+
+    Raises ValueError when there is no such key-up, a built-in is unknown, or a reference is not a file. The temporary
+    capture file lives as long as the key-up."""
     import tempfile
-    from pathlib import Path
 
     from workbench.analysis import keyup_audio
-    from workbench.analysis.builtins import fsk2, levels
+    from workbench.analysis.builtins import audio, fsk2, fsk4, levels, spectra
     from workbench.analysis.stream import detect
     from workbench.profiles import resolve_profile
     from workbench.sdk import harness
     from workbench.sdk.types import AUDIO_RATE, Context
 
+    unknown = [name for name in builtins if name not in BUILTINS]
+    if unknown:
+        raise ValueError(f"unknown built-in analyser {unknown[0]!r}; the choices are {', '.join(BUILTINS)}")
+    project_dir, given = _selftest_context()
+    if references is not None:
+        given = {name: Path(path) for name, path in references.items()}
+    for name, path in given.items():
+        if not path.is_file():
+            raise ValueError(f"reference {name!r}: {path} is not a file")
     folder = tempfile.TemporaryDirectory(prefix="workbench-selftest-")
     path = Path(folder.name) / "iq.u8"
     np.asarray(iq, np.uint8).tofile(path)
@@ -284,10 +323,24 @@ def make_keyup(
     if not 1 <= n <= len(det.keyups):
         raise ValueError(f"the synthetic capture holds {len(det.keyups)} key-up(s), not {n}")
     found = det.keyups[n - 1]
-    values = {
-        "levels": levels.run(det, found, path)["values"],
-        "fsk2": fsk2.run(keyup_audio.load(det, found, path), [resolve_profile(profile)])["values"],
-    }
+    extra = builtin_options or {}
+    loaded = None
+    values: dict = {}
+    for name in builtins:
+        if name == "levels":
+            result = levels.run(det, found, path, **extra.get("levels", {}))
+        else:
+            loaded = loaded or keyup_audio.load(det, found, path)
+            if name == "spectra":
+                result = spectra.run(loaded)
+            elif name == "audio":
+                result = audio.run(found.n, loaded, Path(folder.name) / "clips")
+            elif name == "fsk2":
+                result = fsk2.run(loaded, [resolve_profile(profile)], **extra.get("fsk2", {}))
+            else:
+                result = fsk4.run(loaded, near_gap=found.near_gap, **extra.get("fsk4", {}))
+        if not isinstance(result, fsk4.Skipped):
+            values[name] = result["values"]
     record = {
         "n": found.n,
         "t0": found.t0,
@@ -311,7 +364,8 @@ def make_keyup(
         offset_hz=offset_hz,
         options=dict(options or {}),
         run_dir=Path(folder.name),
-        project_dir=None,
+        project_dir=project_dir,
         out_dir=out_dir,
+        references=given,
     )
     return keyup, ctx

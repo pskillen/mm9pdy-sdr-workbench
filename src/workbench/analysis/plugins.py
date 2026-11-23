@@ -720,15 +720,22 @@ def load_selftest(data_dir: Path, project_id: str) -> dict:
 
 
 def run_selftest(
-    project_dir: Path, name: str, *, timeout_s: float = SELFTEST_TIMEOUT_S, limits: Limits | None = None
+    project_dir: Path,
+    name: str,
+    *,
+    settings: dict | None = None,
+    timeout_s: float = SELFTEST_TIMEOUT_S,
+    limits: Limits | None = None,
 ) -> dict:
     """Run `analysers/<name>_test.py` (stdlib `unittest`, built on `workbench.sdk.synthetic`) in its own process with the
     harness's limits and environment, no dongle and no run. Returns `{status, ran_at, version, sha256, output_tail}`
-    where status is "pass", "fail", "timeout" or "none" (there is no test file)."""
+    where status is "pass", "fail", "timeout" or "none" (there is no test file). `settings` is the analyser's block of
+    `project.json` (`references`): the test process is told the project folder and the checked reference paths, so
+    `synthetic.make_keyup` gives it the same `ctx.reference(name)` and `ctx.project_dir` a run does."""
     limits = limits or Limits()
     record: dict = {"status": "none", "ran_at": datetime.now(UTC).isoformat(timespec="seconds")}
     try:
-        block = read_block(project_dir, name)
+        block = read_block(project_dir, name, settings)
     except PluginError as error:
         return {**record, "status": "fail", "version": None, "sha256": None, "output_tail": str(error)}
     record |= {"version": block.version, "sha256": block.sha256}
@@ -739,8 +746,12 @@ def run_selftest(
     if not test.is_file():
         return {**record, "output_tail": ""}
     record["test_sha256"] = _sha256(test)
+    if block.problem:
+        return {**record, "status": "fail", "output_tail": block.problem}
+    references = {ref: str(resolve_reference(project_dir, relative)) for ref, relative in block.references.items()}
     with tempfile.TemporaryDirectory(prefix="workbench-selftest-") as scratch:
         env = _scrubbed_env(Path(scratch))
+        env["WORKBENCH_SELFTEST"] = json.dumps({"project_dir": str(project_dir), "references": references})
         out = Path(scratch) / "output.txt"
         with out.open("wb") as handle:
             process = subprocess.Popen(

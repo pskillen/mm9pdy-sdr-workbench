@@ -89,6 +89,40 @@ if __name__ == "__main__":
 
 `synthetic.make_keyup` detects the key-up in the synthetic capture and hands you the same `keyup` and `ctx` the
 workbench would; `synthetic.fsk_frame(profile, length, seq, bitrate)` builds a 2-FSK frame from a decode profile.
+### Built-in values and references in a test
+
+An analyser that reads another analyser's values (`keyup.values["fsk4"]`, `keyup.values["levels"]`) gets them in a test
+only for the built-ins you name. `builtins` takes any of `levels`, `spectra`, `audio`, `fsk2` and `fsk4` (the default is
+`levels` and `fsk2`); `builtin_options` gives one of them its options. A built-in that has no result for the key-up (the
+`fsk4` gate turned it away, as it does a voice key-up) is left out, as in a run.
+
+```python
+import unittest
+
+import eye_gate
+
+from workbench.sdk import synthetic
+
+
+class EyeGate(unittest.TestCase):
+    def test_an_open_eye_passes(self):
+        iq = synthetic.fsk4_burst(0.5, 0.3, snr_db=35)
+        keyup, ctx = synthetic.make_keyup(iq, builtins=("levels", "fsk4"), builtin_options={"fsk4": {"protocol": "m17"}})
+        self.assertGreater(keyup.values["fsk4"]["eye_open"], 0.5)
+        self.assertEqual(eye_gate.analyse(keyup, ctx)["verdict"]["status"], "pass")
+
+    def test_the_lab_table_is_there(self):
+        keyup, ctx = synthetic.make_keyup(synthetic.tone_burst(0.5, 0.3, 0.0, 300.0, 1000.0))
+        table = ctx.reference("table")  # the project file `analysers.eye_gate.references` names, as in a run
+        self.assertTrue(table.is_file())
+        self.assertTrue(table.is_relative_to(ctx.project_dir))
+```
+
+Under `sdr-workbench selftest` the test's `ctx` carries the analyser's `references` from `project.json` and
+`ctx.project_dir`, so it never needs to know the folder layout. `make_keyup(iq, references={"table": path})` gives a
+test its own (when you run the test file yourself with `python -I -m workbench.sdk.selftest`, say); a file that is not
+there raises `ValueError`. With neither, `ctx.references` is empty and `ctx.project_dir` is `None`.
+
 Then:
 
 ```bash

@@ -70,6 +70,12 @@ you.
 - `synthetic`: the synthetic IQ builders (`noise`, `tone_burst`, `dead_carrier`, `fsk_burst`, `fsk_frame(profile, length,
   seq, bitrate, ...)` from a decode profile, `fsk4_burst`, `m17_lab_capture`) and `make_keyup(iq, ...)`, which gives
   `(keyup, ctx)` for the first key-up the workbench detects in them, exactly as a run would. Used by self-tests.
+  `make_keyup(iq, n=1, options=None, references=None, builtins=("levels", "fsk2"), builtin_options=None, ...)`:
+  `builtins` names the built-in analysers whose values fill `keyup.values` (`levels`, `spectra`, `audio`, `fsk2`,
+  `fsk4`; a built-in with no result for the key-up is left out, as in a run), `builtin_options` gives them options
+  (`{"fsk4": {"protocol": "m17"}}`), and `references` is `{name: path}` for `ctx.reference`. Under
+  `sdr-workbench selftest` the references default to the analyser's `analysers.<name>.references` and
+  `ctx.project_dir` is the project folder.
 
 ## What `analyse` returns
 
@@ -164,6 +170,10 @@ be at most 64 MB. `validate` reports a bad one; at run time a bad one makes the 
 starts. The file's SHA-256 is stored with each result, so editing the table marks the results stale. A built-in
 analyser takes no references. A bit error rate against a known transmitted table is this kind of analyser (a project's
 own block); the workbench does not ship one.
+
+In a self-test the same names work: `sdr-workbench selftest` hands the test process the project folder and the checked
+reference paths, and `synthetic.make_keyup` puts them in `ctx` (`ctx.reference(name)`, `ctx.project_dir`), so a test
+does not hard-code the folder layout. A reference that fails the check above fails the self-test with the reason.
 
 ## Stale results
 

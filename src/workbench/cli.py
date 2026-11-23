@@ -131,6 +131,12 @@ def _project_folder(target: str, cfg: Config) -> Path:
     raise ServerError(f"No project folder or registered project called {target!r}")
 
 
+def _analyser_settings(project, name: str) -> dict:
+    """`analysers.<name>` of the project's manifest as the plug-in code reads it (`options`, `references`)."""
+    found = project.manifest.analysers.get(name)
+    return found.model_dump() if found is not None else {}
+
+
 def _selftest(args: argparse.Namespace, cfg: Config) -> int:
     """Run every custom analyser's self-test on synthetic IQ (no dongle, no run) and record the result."""
     folder = _project_folder(args.project, cfg)
@@ -138,7 +144,12 @@ def _selftest(args: argparse.Namespace, cfg: Config) -> int:
     if project is None:
         raise ServerError(f"{folder}: {problems[0].where}: {problems[0].message}" if problems else str(folder))
     limits = plugins.Limits(memory_bytes=cfg.plugin_memory_bytes)
-    results = {item.name: plugins.run_selftest(folder, item.name, limits=limits) for item in project.analysers}
+    results = {
+        item.name: plugins.run_selftest(
+            folder, item.name, settings=_analyser_settings(project, item.name), limits=limits
+        )
+        for item in project.analysers
+    }
     if results:
         target = plugins.selftest_file(cfg.data_dir, project.id)
         target.parent.mkdir(parents=True, exist_ok=True)
