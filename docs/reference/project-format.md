@@ -41,6 +41,7 @@ takes `VERSION` from the source with `ast` and nothing else.
 | `results_table?` | `{group_by: [tag...], columns: [...]}` | One table row per combination of the `group_by` tags. Columns: `sent`, `on_air`, `decoded`, `verdict`, or `{id, label, count}` where `count` is an [expression](expressions.md) counting the row's key-ups it holds for (`input.rx == "Good"`; a missing value does not count). Without it the table groups by every tag a key-up carries. See [results table](../features/timelines/results-table.md). |
 | `timelines?` | `{id: "timelines/x.json"}` | Paths stay inside the project folder. |
 | `actions?` | `{id: {kind, argv, cwd?, env?, timeout_s?, results?}}` | The allow-list; see below. |
+| `screens?` | `{id: {label, size, ignore?, regions, rows?, hint?, sample?}}` | Your own [screen presets](screen-presets.md), for `screen-log` input fields. Boxes are `[x, y, w, h]` in screen pixels. |
 
 `applies` (on a test): `{tags?: {name: value}, steps?: [step id or glob], markers?: [label], scope?: "keyup" | "run"}`.
 `scope: "run"` makes a test judge the run once: a Python test (`SCOPE = "run"`), or a threshold test, which reads the
@@ -112,11 +113,22 @@ The table lists each block's **extra** fields. Every block, `analyse` included, 
 | --- | --- |
 | `prompt` | `expect?: {keyups: n}` |
 | `timer` | `seconds` (1 to 3600) |
-| `input` | `fields[]: {name, type: choice \| text \| int \| number, options?, required?}`, `bind: latest-keyup \| pick \| run`. A `choice` field needs `options`. |
+| `input` | `fields[]: {name, type: choice \| text \| int \| number \| screen-log, options?, screen?, required?}`, `bind: latest-keyup \| pick \| run`. A `choice` field needs `options`; a `screen-log` field needs `screen`. |
 | `set-tags` | `tags: {...}` (set them) **or** `choose: {name: [values]}` (ask), `silent?: true`. Values must be declared under `tags`. |
 | `check` | `action`: the id of a `kind: check` action |
 | `action` | `action`: the id of a `kind: action` action; `confirm?`; `cue_s?` (number >= 0, a target tick on the running clock); `cue_text?` (at most 20 characters, the tick's label, only with `cue_s`) |
 | `analyse` | `analysers?: [...]`, `tests?: [...]` (and, as always, `id`, `block` and `text`) |
+
+A `text` field takes up to 500 characters. A `screen-log` field holds a radio's log screens and names a
+[screen preset](screen-presets.md) in `screen`: a built-in such as `d890-list@1`, or an id under `screens` in
+`project.json`. Until photo capture ships it is answered by typing in a larger box, up to 8000 characters (a D890 dPMR
+log is about 830); trailing spaces are trimmed from each line and line endings become `\n`. A test reads it as
+`input.<name>` like any typed field.
+
+```json
+{"id": "log", "block": "input", "bind": "run", "text": "Type the log from the radio's screen",
+ "fields": [{"name": "dpmr_log", "type": "screen-log", "screen": "d890-list@1"}]}
+```
 
 The catalogue is fixed: a project cannot add block kinds. `cue_s` and `cue_text` exist on `action` steps only; on any
 other block they are unknown keys.
@@ -152,7 +164,9 @@ Errors:
   `cwd`, itself relative to the project folder) or not a bare name on `PATH`; a `cwd` that is not a folder;
   `results.path` not under `{run_dir}`, or a `results.name` a test cannot read or that an analyser already uses; an
   environment name outside `^[A-Z_][A-Z0-9_]*$`;
-- an analyser entry that is neither a built-in nor a file, or an unknown `levels` option.
+- an analyser entry that is neither a built-in nor a file, or an unknown `levels` option;
+- a screen preset with a box outside its screen or rows that do not fit their region, or a `screen-log` field naming
+  a preset that is neither built in nor under `screens` (see [screen presets](screen-presets.md)).
 
 Warnings: gain 0 or `"auto"`, `workbench` range that excludes the running version (the project opens read-only),
 a shell with `-c` as `argv[0]`, an analyser with no `VERSION`, `enabled: false` on a built-in, a test `applies.steps`
