@@ -26,7 +26,15 @@ The CA can only vouch for private addresses (`10.x`, `172.16-31.x`, `192.168.x`,
 7. Reload the workbench page. The banner turns into a short confirmation you can **Dismiss**; the padlock is clean.
 
 Chrome keeps a camera permission you grant to the page across reloads. Firefox on Android reaches the workbench but
-offers no zoom, focus or torch controls, so use Chrome.
+offers no zoom or focus controls (the workbench zooms digitally instead) and asks for the camera again on every load,
+so use Chrome. If the camera is blocked later, Chrome's padlock, Permissions, Camera lets you allow it again.
+
+## What uses the camera
+
+The workbench asks for the rear camera only when you tap **Open camera** on a screen-log step, and stops it when you
+leave the sheet or the page is hidden. See [the phone capture sheet](../features/screen-logs/capture.md) for what the
+sheet does and what it says when the camera is not available. A page that is not secure gets **Take a photo** (the
+phone's camera app) instead of the live camera.
 
 ## On a desktop browser
 

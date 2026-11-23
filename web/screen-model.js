@@ -212,3 +212,48 @@ export function frameToScreenBox({ containerW, containerH, natW, natH, scale, tx
   const sh = Math.max(1, imgSh * ratioY);
   return { sx, sy, sw, sh, fw: outW, fh: outH };
 }
+
+/**
+ * The screen outline on the phone's camera frame, as fractions of the frame: 72 % of its width, centred, at the preset's
+ * shape. A frame too short for that shape gets a smaller outline (never more than 92 % of its height).
+ */
+export function captureOutline(frameW, frameH, presetSize) {
+  const [pw, ph] = presetSize;
+  let w = 0.72;
+  let h = w * (frameW / frameH) * (ph / pw);
+  if (h > 0.92) {
+    h = 0.92;
+    w = h * (frameH / frameW) * (pw / ph);
+  }
+  return { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
+}
+
+/** The rows a shot read that were its own: the merged rows whose first sighting was this shot. */
+export function rowsOfShot(field, shot) {
+  return (field?.rows ?? []).filter((row) => (row.seen?.[0] ?? null) === shot.id);
+}
+
+/** Whether a merged row needs a look: unsure characters, may be cut off, or read two ways. */
+export function needsCheck(row) {
+  return Boolean(row.doubt?.length || row.cut || row.choices);
+}
+
+/**
+ * How to show only the rows band of a shot's photo, in percentages so it scales with its box: `aspect` is the band's
+ * shape for the box, the photo is `widthPct` of the box wide, placed `leftPct` / `topPct` (of the box's width / height).
+ * The band is the preset's `rows` region, or its whole screen where it has none, found inside the shot's outline.
+ */
+export function bandCrop(shot, preset) {
+  const [pw, ph] = preset.size;
+  const [sx, sy, sw, sh] = shot.screen_box;
+  const [fw] = shot.frame;
+  const region = (preset.regions ?? []).find((item) => item.name === "rows") ?? (preset.regions ?? [])[0];
+  const [bx, by, bw, bh] = region ? region.box : [0, 0, pw, ph];
+  const kx = sw / pw;
+  const ky = sh / ph;
+  const rx = sx + bx * kx;
+  const ry = sy + by * ky;
+  const rw = bw * kx;
+  const rh = bh * ky;
+  return { aspect: rw / rh, widthPct: (fw / rw) * 100, leftPct: -(rx / rw) * 100, topPct: -(ry / rh) * 100 };
+}

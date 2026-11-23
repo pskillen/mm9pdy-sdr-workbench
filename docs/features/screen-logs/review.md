@@ -4,6 +4,9 @@ Each **row** is one numbered line of the radio's log. The panel merges the readi
 your edits win over any reading. The log that **Submit** sends is the rows, one per line with its number first, or the
 plain text if you typed it.
 
+On a phone, **Review ▸** in the [capture sheet](capture.md#review) shows the same rows grouped by photo, with the part
+of each photo that holds the rows above its own rows.
+
 ## Row marks
 
 | Mark | Meaning | What to do |

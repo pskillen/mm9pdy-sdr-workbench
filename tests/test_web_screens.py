@@ -193,3 +193,46 @@ def test_a_photo_opens_zoomed_enough_for_the_outline_to_sit_on_it():
     assert box["sx"] > -1 and box["sx"] + box["sw"] < box["fw"] + 1
     assert box["sy"] > -1 and box["sy"] + box["sh"] < box["fh"] + 1
     assert run("fitScale", 520, 360, 4000, 3000, PRESET) == 1  # a landscape photo that already holds the outline
+
+
+def test_capture_outline_is_centred_at_72_percent_and_the_presets_shape():
+    box = run("captureOutline", 366, 300, PRESET)
+    assert abs(box["w"] - 0.72) < 1e-9
+    assert abs(box["x"] - 0.14) < 1e-9 and abs(box["y"] - (1 - box["h"]) / 2) < 1e-9
+    assert abs(box["w"] * 366 / (box["h"] * 300) - 160 / 128) < 1e-9  # the screen's shape, in pixels
+    assert 0.69 < box["h"] < 0.71
+
+
+def test_capture_outline_shrinks_to_fit_a_short_frame():
+    box = run("captureOutline", 366, 150, PRESET)
+    assert box["h"] <= 0.92 + 1e-9 and box["w"] < 0.72
+    assert abs(box["w"] * 366 / (box["h"] * 150) - 160 / 128) < 1e-9
+
+
+def test_rows_of_shot_and_needs_check():
+    field = {
+        "rows": [
+            {"badge": 1, "text": "a", "seen": ["s01"]},
+            {"badge": 2, "text": "b", "seen": ["s01", "s02"], "cut": True},
+            {"badge": 3, "text": "c", "seen": ["s02"], "doubt": [1]},
+            {"badge": 4, "text": "d", "seen": ["s02"], "choices": [{"text": "x"}, {"text": "y"}]},
+        ]
+    }
+    assert [row["badge"] for row in run("rowsOfShot", field, {"id": "s01"})] == [
+        1,
+        2,
+    ]  # a row sits with its first sighting
+    assert [row["badge"] for row in run("rowsOfShot", field, {"id": "s02"})] == [3, 4]
+    assert [run("needsCheck", row) for row in field["rows"]] == [False, True, True, True]
+
+
+def test_band_crop_finds_the_rows_region_inside_the_outline():
+    preset = {"size": [160, 128], "regions": [{"name": "rows", "box": [0, 18, 151, 88]}]}
+    shot = {"screen_box": [140, 640, 800, 640], "frame": [1080, 1920]}  # 5 frame pixels to a screen pixel
+    crop = run("bandCrop", shot, preset)
+    assert abs(crop["aspect"] - 151 / 88) < 1e-9
+    assert abs(crop["widthPct"] - 1080 / (151 * 5) * 100) < 1e-6  # the photo is this wide against the band's width
+    assert abs(crop["leftPct"] + 140 / (151 * 5) * 100) < 1e-6
+    assert abs(crop["topPct"] + (640 + 18 * 5) / (88 * 5) * 100) < 1e-6  # the band starts 18 screen pixels down
+    whole = run("bandCrop", shot, {"size": [160, 128], "regions": []})  # no region: the whole screen
+    assert abs(whole["aspect"] - 160 / 128) < 1e-9

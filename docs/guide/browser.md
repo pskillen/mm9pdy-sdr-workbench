@@ -149,6 +149,8 @@ through from set-up to export.
 2. Open the printed link on the computer and choose **Pair phone**.
 3. On the same Wi-Fi, scan the QR code or open the displayed link on the phone. The desktop header shows the
    phone once it connects.
+4. To photograph a radio's screen with the phone, open a timeline step that asks for a screen log and tap **Open
+   camera**; see [the phone capture sheet](../features/screen-logs/capture.md).
 
 To revoke access, open **Device options** (⋯) and choose **Forget all devices**. Confirm to sign out every
 paired browser, including the one you're using. Run `sdr-workbench pair` to get the new link and QR code.

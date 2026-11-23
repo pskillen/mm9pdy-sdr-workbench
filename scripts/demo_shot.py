@@ -1093,6 +1093,108 @@ def screen_log_confirm_scene(page: Page, server: DemoServer) -> None:
     dismiss_toast(page)  # the dialog stays open for the picture
 
 
+def _fake_camera():
+    """The e2e suite's fake camera (a synthetic D890 screen on a canvas), loaded by path: `tests/e2e` is not a package."""
+    import importlib.util
+
+    path = _ROOT / "tests" / "e2e" / "fake_camera.py"
+    spec = importlib.util.spec_from_file_location("wb_fake_camera", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def open_phone_sheet(page: Page, server: DemoServer):
+    """Start the demo screens step and tap Open camera on a phone. Returns the capture sheet once the camera is live."""
+    card = start_demo_screens(page, server)
+    card.get_by_role("button", name="Open camera", exact=True).click()
+    sheet = page.get_by_role("dialog", name="Capture sheet")
+    expect(sheet).to_be_visible()
+    expect(page.locator(".cap-frame")).to_have_attribute("data-camera", "ready", timeout=10_000)
+    page.wait_for_timeout(500)  # the zoomed frame reaches the video
+    return sheet
+
+
+def screen_capture_phone_scene(page: Page, server: DemoServer) -> None:
+    """The capture sheet with three shots (a slow demo reader leaves the third one reading), at the default 2x."""
+    sheet = open_phone_sheet(page, server)
+    for count in (1, 2, 3):
+        sheet.get_by_role("button", name="Capture screen").click()
+        expect(sheet.locator(".cap-shot-range")).to_have_count(count, timeout=20_000)
+        if count < 3:
+            expect(sheet.locator(".cap-log-head")).not_to_contain_text("reading", timeout=20_000)
+    expect(sheet.locator(".cap-log-head")).to_contain_text("1 reading")
+    page.wait_for_timeout(400)  # the white flash of the third Capture (120 ms) has to be gone before the picture
+    dismiss_toast(page)
+
+
+def _tamper_screens(page: Page, change) -> None:
+    """Rewrite the `screens` part of the server's state messages to this page, so a picture can show a draft the demo
+    reader cannot make (a missing row, a cut one). The server keeps the real draft."""
+
+    def rewrite(text):
+        try:
+            message = json.loads(text)
+        except ValueError:
+            return text
+        part = (message.get("state") or {}).get("screens") if isinstance(message, dict) else None
+        if part and part.get("value"):
+            for field in part["value"]["fields"].values():
+                change(field)
+            return json.dumps(message)
+        return text
+
+    def handler(ws):
+        upstream = ws.connect_to_server()
+        ws.on_message(lambda message: upstream.send(message))
+        upstream.on_message(lambda message: ws.send(rewrite(message) if isinstance(message, str) else message))
+
+    page.route_web_socket(lambda url: "/api/ws" in url, handler)
+
+
+def _gap_and_cut(field: dict) -> None:
+    field["rows"] = [row for row in field["rows"] if row["badge"] not in (6, 7)]
+    field["gaps"] = [[6, 7]]
+    for row in field["rows"]:
+        if row["badge"] == 10:
+            row["cut"] = True
+
+
+def screen_review_phone_scene(page: Page, server: DemoServer) -> None:
+    """Review on a phone: three screens (rows 6 and 7 are missing and row 10 may be cut: the draft is shown that way),
+    row 1 with an unsure character, and the Submit log dock."""
+    _tamper_screens(page, _gap_and_cut)
+    page.reload()
+    sheet = open_phone_sheet(page, server)
+    for count in (1, 2, 3):
+        sheet.get_by_role("button", name="Capture screen").click()
+        expect(sheet.locator(".cap-shot-range")).to_have_count(count, timeout=20_000)
+        expect(sheet.locator(".cap-log-head")).not_to_contain_text("reading", timeout=20_000)
+    sheet.get_by_role("button", name="Review").click()
+    review = page.get_by_role("dialog", name="Review sheet")
+    expect(review).to_be_visible()
+    expect(review.locator(".rev-band")).to_have_count(3)
+    expect(review.get_by_text("missing rows 6–7")).to_be_visible()
+    review.locator(".rev-scroll").evaluate("(node) => { node.scrollTop = 0; }")
+    dismiss_toast(page)
+
+
+def screen_states_phone_scene(page: Page, server: DemoServer) -> None:
+    """The capture sheet when the browser says no to the camera (the permission is denied)."""
+    sheet = open_phone_sheet_blocked(page, server)
+    expect(sheet.locator(".cap-state")).to_contain_text("Camera blocked")
+    expect(sheet.get_by_role("button", name="Capture screen")).to_be_disabled()
+    dismiss_toast(page)
+
+
+def open_phone_sheet_blocked(page: Page, server: DemoServer):
+    card = start_demo_screens(page, server)
+    card.get_by_role("button", name="Open camera", exact=True).click()
+    sheet = page.get_by_role("dialog", name="Capture sheet")
+    expect(sheet).to_be_visible()
+    return sheet
+
+
 def catalog_screens_scene(page: Page, server: DemoServer) -> None:
     """The Catalog filtered to `d890`: the Screen presets section with the built-in preset and its layout drawing."""
     open_catalog(page, server)
@@ -1548,6 +1650,15 @@ DEMO_SCENES = {
     "screen-log-align": screen_log_align_scene,
     "screen-log-confirm": screen_log_confirm_scene,
 }  # run on the built-in demo source, not the fixture capture
+# The phone's camera sheets: a fake camera draws a synthetic D890 screen, and only the two phone layouts are taken.
+PHONE_SCENES = {
+    "screen-capture-phone": screen_capture_phone_scene,
+    "screen-review-phone": screen_review_phone_scene,
+    "screen-states-phone": screen_states_phone_scene,
+}
+PHONE_CAMERA = {"screen-states-phone": {"deny": True}}  # what the fake camera does in a scene
+# A server setting a scene needs: the capture picture wants a slow reader so one shot is still reading.
+SCENE_CONFIG = {"screen-capture-phone": {"screen_reader": {"engine": "fake", "delay_s": 3.0}}}
 _FIXTURE_IQ = _ROOT / "tests" / "fixtures" / "iq" / "uv5r-131941.u8"
 _ECHO_IQ = _ROOT / "tests" / "fixtures" / "iq" / "m17-155000.u8"
 _EXAMPLE_PROJECTS = tuple(
@@ -1635,6 +1746,7 @@ _LAYOUTS = (
     ("desktop-dark.png", 1440, 900, "dark"),
     ("phone.png", 390, 844, "light"),
 )
+_PHONE_LAYOUTS = (("phone.png", 390, 844, "light"), ("phone-dark.png", 390, 844, "dark"))
 
 
 def main() -> None:
@@ -1648,6 +1760,7 @@ def main() -> None:
             *FIXTURE_SCENES,
             *EYE_SCENES,
             *DEMO_SCENES,
+            *PHONE_SCENES,
             *PROJECT_SCENES,
             *VERDICT_SCENES,
             *RESULTS_SCENES,
@@ -1665,6 +1778,7 @@ def main() -> None:
             demo_iq=_scene_iq(args.scene, Path(scratch)),
             projects=_scene_projects(args.scene, Path(scratch)),
             tls=args.scene in TLS_SCENES,
+            config=SCENE_CONFIG.get(args.scene),
         ) as server,
         sync_playwright() as playwright,
     ):
@@ -1674,8 +1788,8 @@ def main() -> None:
             time.sleep(3)
         browser = playwright.chromium.launch(channel="chrome")
         try:
-            for name, width, height, scheme in _LAYOUTS:
-                mobile = name == "phone.png"
+            for name, width, height, scheme in _PHONE_LAYOUTS if args.scene in PHONE_SCENES else _LAYOUTS:
+                mobile = name.startswith("phone")
                 page = browser.new_page(
                     viewport={"width": width, "height": height},
                     color_scheme=scheme,
@@ -1687,6 +1801,8 @@ def main() -> None:
                     errors = watch_errors(page)
                     if args.scene in TLS_SCENES:
                         page.add_init_script(FORCE_INSECURE_CONTEXT)
+                    if args.scene in PHONE_SCENES:
+                        _fake_camera().install_fake_camera(page, **PHONE_CAMERA.get(args.scene, {}))
                     if args.scene == "recording-gaps":
                         page.route("**/api/runs/current", lambda route: route.fulfill(json=_RUN_WITH_GAPS))
                     open_shell(page, server)
@@ -1708,6 +1824,7 @@ def main() -> None:
                             **FIXTURE_SCENES,
                             **EYE_SCENES,
                             **DEMO_SCENES,
+                            **PHONE_SCENES,
                             **PROJECT_SCENES,
                             **VERDICT_SCENES,
                             **RESULTS_SCENES,
