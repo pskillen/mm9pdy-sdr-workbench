@@ -3,7 +3,7 @@
   "id": "uv5r-mini-messaging",
   "name": "UV-5R Mini FSK messaging",
   "description": "Radio A sends 2-FSK messages and voice; Radio B receives. A bench for the UV-5R Mini messaging firmware.",
-  "workbench": ">=0.1,<0.2",
+  "workbench": ">=1.0,<2",
   "firmware": {"name": "uv5rmini-mod", "expects": "0.9.2-rc.1", "commit": "a1b2c3d", "note": "msg_fsk"},
   "frequencies": [{"id": "msg", "label": "Messaging", "hz": 433400000, "bandwidth_hz": 12500}],
   "tags": {

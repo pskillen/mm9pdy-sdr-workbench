@@ -101,7 +101,7 @@ def test_switching_project_changes_the_pins_the_markers_and_the_free_run_frequen
             errors = watch_errors(page)
             open_shell(page, server)
             pins = page.get_by_role("region", name="Project pins")
-            expect(pins).to_contain_text("made for >=0.1,<0.2")
+            expect(pins).to_contain_text("made for >=1.0,<2")
             expect(pins).to_contain_text("not pinned")  # the default project pins no firmware
             frequency = page.get_by_label("Frequency")
             expect(frequency).to_have_value("433.4M")

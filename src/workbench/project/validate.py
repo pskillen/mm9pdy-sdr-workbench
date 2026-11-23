@@ -182,7 +182,7 @@ class _Checker:
             self.error(
                 f"{MANIFEST}: workbench",
                 f"{self.manifest.workbench!r} is not a version range",
-                'Write a range such as ">=0.1,<0.2"',
+                'Write a range such as ">=1.0,<2"',
             )
             return
         reason = compatibility(self.manifest, self.version)

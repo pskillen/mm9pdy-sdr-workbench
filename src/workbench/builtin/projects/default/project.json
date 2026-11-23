@@ -3,7 +3,7 @@
   "id": "default",
   "name": "Default project",
   "description": "The bench's own project: free runs on one frequency with four marker keys.",
-  "workbench": ">=0.1,<0.2",
+  "workbench": ">=1.0,<2",
   "frequencies": [{"id": "main", "label": "Default", "hz": 433400000, "bandwidth_hz": 12500}],
   "markers": [
     {"key": "1", "label": "Voice (marker)"},

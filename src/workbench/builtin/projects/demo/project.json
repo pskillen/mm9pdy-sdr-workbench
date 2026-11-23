@@ -3,7 +3,7 @@
   "id": "demo",
   "name": "Demo project",
   "description": "A short guided run to try the workbench: two tags, one voice key-up, a timer and a typed answer. It works on the demo source and on a real dongle.",
-  "workbench": ">=0.1,<0.2",
+  "workbench": ">=1.0,<2",
   "frequencies": [{"id": "main", "label": "Demo channel", "hz": 433400000, "bandwidth_hz": 12500}],
   "tags": {
     "radio": {"values": ["A", "B"]},

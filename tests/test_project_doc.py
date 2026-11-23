@@ -90,4 +90,4 @@ def test_the_project_state_part_names_the_workbench_range(tmp_path):
         authorize(client)
         client.post("/api/projects/current", json={"id": "uv5r-mini-messaging"})
         detail = client.get("/api/projects/uv5r-mini-messaging").json()
-        assert detail["manifest"]["workbench"] == ">=0.1,<0.2"
+        assert detail["manifest"]["workbench"] == ">=1.0,<2"

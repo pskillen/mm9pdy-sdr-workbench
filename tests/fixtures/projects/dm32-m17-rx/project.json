@@ -3,7 +3,7 @@
   "id": "dm32-m17-rx",
   "name": "DM32 M17 RX",
   "description": "RX-A runs of the DM32 M17 firmware against a hotspot, checked from the radio's own results screen.",
-  "workbench": ">=0.1,<0.2",
+  "workbench": ">=1.0,<2",
   "firmware": {"name": "dm32-mod", "expects": "7c4f06c", "note": "lab-m17; files/lab_layout.json is this build's layout"},
   "frequencies": [{"id": "hotspot", "label": "Hotspot TX (DIG 438.8)", "hz": 438800000, "bandwidth_hz": 12500}],
   "dongle": {"gain_db": "auto", "ppm": 0, "sample_rate": 240000, "offset_hz": 60000},
