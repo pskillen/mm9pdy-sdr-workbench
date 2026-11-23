@@ -71,6 +71,9 @@ function Field({ field, value, error, onChange, keys, disabled }) {
       <option value="">Choose…</option>
       ${field.options.map((option) => html`<option key=${option} value=${option}>${option}</option>`)}
     </select>`;
+  } else if (field.type === "screen-log") {
+    control = html`<textarea rows="6" aria-label=${label} value=${value ?? ""} maxLength="8000"
+      onInput=${(event) => onChange(event.currentTarget.value)} />`;
   } else {
     control = html`<input type=${number ? "number" : "text"} step=${field.type === "int" ? "1" : number ? "any" : undefined}
       inputmode=${field.type === "int" ? "numeric" : number ? "decimal" : undefined} aria-label=${label}

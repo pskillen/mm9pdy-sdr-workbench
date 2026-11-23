@@ -18,6 +18,7 @@ from workbench.project.schema import ActionStep, Analyse, Check, Input, Prompt, 
 
 _PLACEHOLDER = re.compile(r"\{\{|\}\}|\{([a-z][a-z0-9_]*)\}")
 _TEXT_LIMIT = 500
+_SCREEN_LOG_LIMIT = 8000
 
 
 class StepError(ValueError):
@@ -88,6 +89,16 @@ def clean_values(step: Input, given) -> dict:
                 values[name] = raw.strip()
             else:
                 errors[name] = f"Enter text of at most {_TEXT_LIMIT} characters"
+        elif field.type == "screen-log":
+            log = (
+                "\n".join(line.rstrip() for line in raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")).strip()
+                if isinstance(raw, str)
+                else None
+            )
+            if log is not None and len(log) <= _SCREEN_LOG_LIMIT:
+                values[name] = log
+            else:
+                errors[name] = f"Enter a log of at most {_SCREEN_LOG_LIMIT} characters"
         elif field.type == "int":
             number = _number(raw)
             if number is not None and number == int(number):

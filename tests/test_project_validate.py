@@ -374,3 +374,38 @@ def test_python_test_files_need_check_version_known_scope_and_analysers(tmp_path
     assert any("NEEDS names 'fsk9'" in m for m in messages)
     (folder / "tests" / "seq_increments.py").write_text("def check(:\n", encoding="utf-8")
     assert any("not valid Python" in e.message for e in validate_project(folder).errors)
+
+
+def _with_screen_log(folder, screen, presets=None):
+    edit_manifest(folder, lambda m: m.update(screens=presets or {}))
+    step = {
+        "id": "photo",
+        "block": "input",
+        "text": "Photograph the log",
+        "bind": "run",
+        "fields": [{"name": "log", "type": "screen-log", "screen": screen}],
+    }
+    edit_json(folder / "timelines/bench2.json", lambda t: t["steps"].append(step))
+
+
+def test_a_screen_log_field_naming_a_built_in_preset_is_fine(tmp_path):
+    folder = copy_project(UV5R, tmp_path / "p")
+    _with_screen_log(folder, "d890-list@1")
+    assert validate_project(folder).ok
+
+
+def test_an_unknown_screen_preset_is_an_error_with_a_fix(tmp_path):
+    folder = copy_project(UV5R, tmp_path / "p")
+    _with_screen_log(folder, "d890-list@9")
+    report = validate_project(folder)
+    found = [e for e in report.errors if e.where.endswith("(photo).fields.log.screen")]
+    assert found and "d890-list@9" in found[0].message and "d890-list@1" in found[0].fix and "screens" in found[0].fix
+
+
+def test_a_project_preset_with_a_box_outside_its_size_is_an_error(tmp_path):
+    folder = copy_project(UV5R, tmp_path / "p")
+    bad = {"label": "P", "size": [10, 10], "regions": [{"name": "rows", "box": [0, 0, 20, 5]}]}
+    _with_screen_log(folder, "mine", {"mine": bad})
+    report = validate_project(folder)
+    assert [e.where for e in report.errors] == ["project.json: screens.mine"]
+    assert "outside the 10x10 screen" in report.errors[0].message and report.errors[0].fix

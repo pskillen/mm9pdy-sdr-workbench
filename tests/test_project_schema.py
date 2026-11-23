@@ -139,6 +139,30 @@ def test_cue_s_is_accepted_on_action_steps_and_refused_elsewhere():
             {"id": "s", "block": "input", "text": "x", "bind": "sideways", "fields": [{"name": "n", "type": "int"}]},
             "latest-keyup",
         ),
+        (
+            {"id": "s", "block": "input", "text": "x", "bind": "run", "fields": [{"name": "n", "type": "screen-log"}]},
+            "needs a 'screen'",
+        ),
+        (
+            {
+                "id": "s",
+                "block": "input",
+                "text": "x",
+                "bind": "run",
+                "fields": [{"name": "n", "type": "text", "screen": "d890-list@1"}],
+            },
+            "belongs to 'screen-log' fields only",
+        ),
+        (
+            {
+                "id": "s",
+                "block": "input",
+                "text": "x",
+                "bind": "run",
+                "fields": [{"name": "n", "type": "screen-log", "screen": "d890-list@1", "options": ["a"]}],
+            },
+            "belongs to 'choice' fields only",
+        ),
         ({"id": "s", "block": "juggle", "text": "x"}, "does not match any of the expected tags"),
         ({"id": "s", "text": "x"}, "Unable to extract tag"),
     ],
@@ -218,3 +242,39 @@ def test_workbench_range_is_tested_against_the_release_version():
     assert compatibility(manifest, "0.1.7") is None
     assert compatibility(manifest, "0.2.0") == "made for workbench >=0.1,<0.2, this is 0.2.0"
     assert "not valid" in compatibility(Manifest.model_validate({**MINIMAL, "workbench": "soon"}), "0.1.0")
+
+
+def test_a_screen_log_field_names_a_preset_and_screens_load_from_project_json():
+    field = {"name": "log", "type": "screen-log", "screen": "d890-list@1"}
+    step = {"id": "s", "block": "input", "text": "x", "bind": "run", "fields": [field]}
+    assert Timeline.model_validate(timeline(step)).steps[0].fields[0].screen == "d890-list@1"
+    preset = {
+        "label": "P",
+        "size": [10, 10],
+        "regions": [{"name": "r", "box": [0, 0, 10, 10]}],
+        "sample": [[1, "a"], [None, "b"]],
+    }
+    manifest = Manifest.model_validate({**MINIMAL, "screens": {"mine": preset}})
+    assert manifest.screens["mine"].sample == [(1, "a"), (None, "b")]
+    assert manifest.model_dump()["screens"]["mine"]["regions"][0]["box"] == [0, 0, 10, 10]
+
+
+def _preset(box=None, **change):
+    base = {"label": "P", "size": [10, 10], "regions": [{"name": "r", "box": box or [0, 0, 5, 5]}]}
+    return {**base, **change}
+
+
+@pytest.mark.parametrize(
+    "preset, text",
+    [
+        (_preset([0, 0, 10]), "four whole numbers"),
+        (_preset([0, 0, 0, 5]), "greater than or equal to 1"),
+        (_preset([-1, 0, 5, 5]), "greater than or equal to 0"),
+        (_preset(regions=[]), "at least 1 item"),
+        (_preset(size=[3000, 10]), "less than or equal to 2048"),
+        (_preset(rows={"count": 21, "pitch": 1, "first_y": 0, "max_chars": 5}), "less than or equal to 20"),
+    ],
+)
+def test_a_bad_screen_preset_is_refused(preset, text):
+    with pytest.raises(ValidationError, match=text):
+        Manifest.model_validate({**MINIMAL, "screens": {"mine": preset}})

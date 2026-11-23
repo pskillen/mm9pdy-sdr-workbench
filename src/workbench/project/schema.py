@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, model_serializer, model_validator
 
 SCHEMA_VERSION = 1
 
@@ -22,6 +22,7 @@ ITEM_ID = r"^[a-z0-9][a-z0-9_-]{0,63}$"
 NAME = r"^[a-z][a-z0-9_]{0,63}$"
 ENV_NAME = r"^[A-Z_][A-Z0-9_]*$"
 PROFILE_REF = r"^[a-z0-9][a-z0-9_-]*@[0-9]+$"
+SCREEN_REF = r"^[a-z0-9][a-z0-9_-]*(@[0-9]+)?$"
 
 BUILTIN_COLUMNS = ("sent", "on_air", "decoded", "verdict")
 BUILTIN_ANALYSERS = ("detector", "levels", "spectra", "audio", "fsk2", "fsk4")
@@ -172,6 +173,68 @@ class Action(Model):
     results: ActionResults | None = None
 
 
+# A sample row is `[badge number or null, text]`; strict mode wants a tuple, JSON gives a list.
+SampleRow = Annotated[tuple[int | None, str], BeforeValidator(lambda v: tuple(v) if isinstance(v, list) else v)]
+
+
+class ScreenBox(Model):
+    """A rectangle in screen pixels: `x` and `y` of the top-left corner, then `w` and `h`."""
+
+    x: Annotated[int, Field(ge=0)]
+    y: Annotated[int, Field(ge=0)]
+    w: Annotated[int, Field(ge=1)]
+    h: Annotated[int, Field(ge=1)]
+
+    @model_validator(mode="before")
+    @classmethod
+    def from_list(cls, value):
+        """Accept the short form `[x, y, w, h]` as well as an object."""
+        if isinstance(value, list | tuple):
+            if len(value) != 4:
+                raise ValueError("a box is [x, y, w, h]: four whole numbers")
+            return dict(zip(("x", "y", "w", "h"), value, strict=True))
+        return value
+
+    @model_serializer
+    def as_list(self) -> list[int]:
+        return [self.x, self.y, self.w, self.h]
+
+
+class NamedBox(Model):
+    """A named rectangle of the screen, such as the title bar to ignore or the region holding the log rows."""
+
+    name: Text
+    box: ScreenBox
+
+
+class ScreenBadge(Model):
+    """The numbered badge at the left of each row: it is `box_w` pixels wide."""
+
+    box_w: Annotated[int, Field(ge=1)]
+
+
+class ScreenRows(Model):
+    """How the log rows are laid out: `count` rows, `pitch` pixels apart, the first at `first_y`, up to `max_chars` each."""
+
+    count: Annotated[int, Field(ge=1, le=20)]
+    pitch: Annotated[int, Field(ge=1)]
+    first_y: Annotated[int, Field(ge=0)]
+    badge: ScreenBadge | None = None
+    max_chars: Annotated[int, Field(ge=1)]
+
+
+class ScreenPreset(Model):
+    """One radio screen layout in screen pixels: what to ignore, where the log rows are, and how they are spaced."""
+
+    label: Text
+    size: Annotated[list[Annotated[int, Field(ge=1, le=2048)]], Field(min_length=2, max_length=2)]
+    ignore: list[NamedBox] = Field(default_factory=list)
+    regions: list[NamedBox] = Field(min_length=1)
+    rows: ScreenRows | None = None
+    hint: str | None = None
+    sample: list[SampleRow] | None = None
+
+
 class Manifest(Model):
     schema_: Literal[1] = Field(alias="schema")
     id: ProjectId
@@ -189,6 +252,7 @@ class Manifest(Model):
     results_table: ResultsTable | None = None
     timelines: dict[ItemId, Text] = Field(default_factory=dict)
     actions: dict[ItemId, Action] = Field(default_factory=dict)
+    screens: dict[ItemId, ScreenPreset] = Field(default_factory=dict)
 
 
 # --- timeline files -------------------------------------------------------------------------------------------
@@ -226,18 +290,39 @@ class Timer(_Step):
     seconds: Annotated[int, Field(ge=1, le=3600)]
 
 
+INPUT_FIELD_TYPES = {
+    "choice": "One of a fixed list of options (`options`).",
+    "text": "A line of text, at most 500 characters.",
+    "int": "A whole number.",
+    "number": "Any number.",
+    "screen-log": "A radio's log screens, read through a screen preset (`screen`). Typed for now, up to 8000 characters.",
+}
+
+
 class InputField(Model):
+    """One value a person gives in an input step: a choice, text, a whole number, a number, or a photographed screen log.
+
+    A `screen-log` field names a screen preset (`screen`). Until photo capture ships it is answered by typing.
+    """
+
     name: Name
-    type: Literal["choice", "text", "int", "number"]
+    type: Literal["choice", "text", "int", "number", "screen-log"]
     options: list[str] | None = None
     required: bool = True
+    screen: Annotated[str, StringConstraints(pattern=SCREEN_REF)] | None = None
 
     @model_validator(mode="after")
-    def choice_needs_options(self):
+    def check_shape(self):
         if self.type == "choice" and not self.options:
             raise ValueError("a 'choice' field needs a non-empty 'options' list")
         if self.type != "choice" and self.options is not None:
             raise ValueError("'options' belongs to 'choice' fields only")
+        if self.type == "screen-log" and not self.screen:
+            raise ValueError(
+                "a 'screen-log' field needs a 'screen': a built-in preset such as d890-list@1, or a preset id from project.json"
+            )
+        if self.type != "screen-log" and self.screen is not None:
+            raise ValueError("'screen' belongs to 'screen-log' fields only")
         return self
 
 
