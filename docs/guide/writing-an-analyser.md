@@ -107,7 +107,9 @@ from workbench.sdk import synthetic
 class EyeGate(unittest.TestCase):
     def test_an_open_eye_passes(self):
         iq = synthetic.fsk4_burst(0.5, 0.3, snr_db=35)
-        keyup, ctx = synthetic.make_keyup(iq, builtins=("levels", "fsk4"), builtin_options={"fsk4": {"protocol": "m17"}})
+        keyup, ctx = synthetic.make_keyup(
+            iq, builtins=("levels", "fsk4"), builtin_options={"fsk4": {"protocol": "m17"}}
+        )
         self.assertGreater(keyup.values["fsk4"]["eye_open"], 0.5)
         self.assertEqual(eye_gate.analyse(keyup, ctx)["verdict"]["status"], "pass")
 
