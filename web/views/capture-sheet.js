@@ -20,7 +20,7 @@ import { conn } from "../state.js";
 import { mmss } from "./clock.js";
 import { openFigureImage } from "./figure-modal.js";
 import { useCapture } from "./freerun.js";
-import { Aligner, shotsJson, stepShotPath, uploadShot } from "./screen-log.js";
+import { Aligner, shotsJson, stepShotPath, uploadShot } from "./screen-shared.js";
 
 const html = htm.bind(h);
 const enc = encodeURIComponent;
