@@ -276,7 +276,7 @@ def decoded_scene(page: Page, server: DemoServer) -> None:
     expect(decoded.locator(".badge-inferred")).to_have_text("inferred")
     expect(results.locator(".export-menu summary")).to_have_text("Export")
     results.locator(".export-menu summary").click()
-    expect(results.locator(".export-menu a")).to_have_count(4)
+    expect(results.locator(".export-menu a")).to_have_count(5)
     expect(results.locator(".export-menu a").first).to_be_visible()
     results.locator(".export-menu summary").click()  # close it again: the picture is about the decode column
     expect(results.locator(".export-menu a").first).to_be_hidden()
