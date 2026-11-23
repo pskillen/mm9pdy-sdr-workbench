@@ -131,8 +131,9 @@ The files are described in the [run folder](../../reference/run-folder.md).
 
 - A photo from disk, or from **Take a photo**, is recorded with zoom `1.0`, because the upload's `zoom` field does not
   accept a "photo" value.
-- The aligner's pinch and the capture sheet's pinch and tap-to-focus are covered by synthetic pointer events and a fake
-  camera in the tests; they have not been tried on a real phone's touch screen and camera yet. A shot lost to a
+- The aligner's pinch (synthetic pointer events) and the capture sheet's pinch and tap-to-focus (touch points and a
+  fake camera, plus the focus point's mapping in Node) are covered by tests; they have not been tried on a real
+  phone's touch screen and camera yet. A shot lost to a
   closed tab while it waited to send is not recovered: the queue is in memory only.
 - A digitally zoomed shot is cropped on the phone, so its photo is smaller than the camera's frame; the record says
   zoom `2.0`, not that the zoom was digital.

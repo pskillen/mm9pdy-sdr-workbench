@@ -730,3 +730,75 @@ def test_the_picture_sent_is_the_camera_frame_with_the_screen_inside_the_outline
         assert not errors, errors
     finally:
         page.close()
+
+
+# -- zoom by pinch, focus by tap --
+
+
+def pinch(page, centre, start, end, steps=6):
+    """Two fingers on the page at `centre`, `start` px either side of it, moving to `end` px (CDP touch points)."""
+    cdp = page.context.new_cdp_session(page)
+    cx, cy = centre
+
+    def points(spread):
+        return [{"x": cx - spread, "y": cy, "id": 1}, {"x": cx + spread, "y": cy, "id": 2}]
+
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": points(start)})
+    for step in range(1, steps + 1):
+        spread = start + (end - start) * step / steps
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": points(spread)})
+        page.wait_for_timeout(40)
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    cdp.detach()
+
+
+def test_pinching_the_frame_zooms_the_camera_and_remembers_where_it_ended(browser, server):
+    page = phone_page(browser)
+    try:
+        errors = watch(page)
+        _, sheet = open_sheet(page, server)
+        wait_ready(page)
+        frame = box_of(page, ".cap-frame")
+        centre = (frame["x"] + frame["width"] / 2, frame["y"] + frame["height"] / 2)
+        before = len(applied(page))
+        pinch(page, centre, 30, 90)  # fingers three times as far apart: 2x becomes about 6x
+        zoom = float(page.locator(".cap-frame").get_attribute("data-zoom"))
+        assert 5 <= zoom <= 7, zoom
+        expect(sheet.locator(".cap-readout")).to_have_text(f"{zoom:.1f}×")
+        zooms = [one["zoom"] for one in applied(page)[before:] if "zoom" in one]
+        assert zooms and abs(zooms[-1] - zoom) < 0.06, (zooms, zoom)  # the camera was given the zoom, not just the page
+        assert zooms == sorted(zooms)  # the fingers only spread
+        assert abs(float(page.evaluate("localStorage.getItem('wb.camera.zoom:chrome')")) - zoom) < 0.06
+        # And back in: fingers closing bring it down, never below 1x.
+        pinch(page, centre, 90, 10)
+        assert float(page.locator(".cap-frame").get_attribute("data-zoom")) < 2
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_tapping_the_frame_focuses_there_and_goes_back_to_continuous(browser, server):
+    page = phone_page(browser)
+    try:
+        errors = watch(page)
+        _, sheet = open_sheet(page, server)
+        wait_ready(page)
+        frame = box_of(page, ".cap-frame")
+        before = len(applied(page))
+        page.touchscreen.tap(frame["x"] + 0.3 * frame["width"], frame["y"] + 0.6 * frame["height"])
+        expect(sheet.locator(".cap-readout")).to_contain_text("focus ✓", timeout=5000)
+        expect(sheet.locator(".cap-ring")).to_have_count(1)
+        taken = applied(page)[before:]
+        point = taken[0]["pointsOfInterest"][0]
+        # The 1080 x 1920 picture fills the frame by width, so the frame shows its middle: 0.6 down is 0.546 down.
+        assert abs(point["x"] - 0.3) < 0.01 and abs(point["y"] - 0.546) < 0.01, point
+        assert taken[1] == {"focusMode": "single-shot"}
+        for _ in range(50):  # 1.5 s after the tap the camera goes back to continuous focus
+            if applied(page)[-1] == {"focusMode": "continuous"}:
+                break
+            page.wait_for_timeout(100)
+        assert applied(page)[-1] == {"focusMode": "continuous"}, applied(page)[before:]
+        expect(sheet.locator(".cap-ring")).to_have_count(0, timeout=3000)
+        assert not errors, errors
+    finally:
+        page.close()

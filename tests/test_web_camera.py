@@ -232,3 +232,76 @@ def test_start_reports_why_there_is_no_camera():
         "denied": ["denied", "NotAllowedError"],
         "busy": ["busy", "NotReadableError"],
     }
+
+
+FOCUS = (
+    STREAM
+    + """
+const timers = [];
+function focusCam(caps, supported) {
+  const t = track(caps, false);
+  const mediaDevices = {
+    getSupportedConstraints: () => supported,
+    getUserMedia: async () => ({getVideoTracks: () => [t], getTracks: () => [{stop() {}}]}),
+  };
+  return new camera.CameraStream({mediaDevices, storage: store, userAgent: "Chrome/157", secure: true,
+    setTimeout: (fn, ms) => { timers.push({fn, ms}); return timers.length; }});
+}
+const applied = () => log.filter((c) => c.advanced).map((c) => c.advanced[0]);
+"""
+)
+
+
+def test_tap_to_focus_sends_the_point_in_the_full_frame_and_returns_to_continuous():
+    out = node(
+        FOCUS
+        + """
+    const caps = {zoom: {min: 1, max: 7, step: 0.1}, focusMode: ["continuous", "single-shot", "manual"]};
+    const cam = focusCam(caps, {pointsOfInterest: true});
+    await cam.start(video);
+    log.length = 0;
+    const ok = await cam.focusAt(0.3, 0.6);
+    const during = applied();
+    const hold = timers.at(-1);
+    hold.fn(); // 1.5 s later
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    console.log(JSON.stringify({ok, during, ms: hold.ms, after: applied().at(-1)}));
+    """
+    )
+    assert out["ok"] is True
+    point = out["during"][0]["pointsOfInterest"][0]
+    # A 1080 x 1920 video fills a 366 x 300 frame by width, so the frame shows its middle: 0.6 down the frame is 0.546
+    # down the video.
+    assert (round(point["x"], 3), round(point["y"], 3)) == (0.3, 0.546)
+    assert out["during"][1] == {"focusMode": "single-shot"}
+    assert out["ms"] == 1500
+    assert out["after"] == {"focusMode": "continuous"}
+
+
+def test_tap_to_focus_under_a_digital_zoom_maps_into_the_visible_crop():
+    out = node(
+        FOCUS
+        + """
+    const cam = focusCam({focusMode: ["continuous", "single-shot"]}, {pointsOfInterest: true});
+    await cam.start(video); // no zoom range: the starting 2x is digital, the middle of the picture is shown
+    log.length = 0;
+    await cam.focusAt(0.3, 0.6);
+    console.log(JSON.stringify({digital: cam.digital, point: applied()[0].pointsOfInterest[0]}));
+    """
+    )
+    assert out["digital"] is True
+    # The crop is x 270..810 and y 480..1440 of the 1080 x 1920 frame; the point lands inside it, in frame fractions.
+    assert (round(out["point"]["x"], 3), round(out["point"]["y"], 3)) == (0.4, 0.523)
+
+
+def test_tap_to_focus_says_no_when_the_camera_has_no_points_of_interest():
+    out = node(
+        FOCUS
+        + """
+    const cam = focusCam({focusMode: ["continuous", "single-shot"]}, {});
+    await cam.start(video);
+    log.length = 0;
+    console.log(JSON.stringify({ok: await cam.focusAt(0.5, 0.5), applied: applied(), timers: timers.length}));
+    """
+    )
+    assert out == {"ok": False, "applied": [], "timers": 0}
