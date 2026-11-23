@@ -53,10 +53,11 @@ with its hint, one main button (**Next**, **Start** for a timer, a button per ch
 **Skip**, **Redo** and **Abort**. Abort asks why. Every paired browser sees the same step and can press its buttons;
 a press that arrives after another browser's is ignored. **Stop** in the state band ends a timeline run as an abort.
 A **check** step runs a command by itself and goes on when it passes; when it fails it turns red with what it printed
-and offers **Override** (it asks first, and the run record keeps that you let it pass), **Redo**, **Skip** and **Abort**.
+and offers **Override** (it asks why, and the run record keeps that you let it pass and the reason), **Redo**, **Skip** and
+**Abort**.
 An **action** step shows the exact command first and, if the project asks for it, waits for **Go**; then its clock counts
 up, a tick marks the moment you are asked to act ("press OK · 5 s"), the output follows the newest line, and **Stop
-action** ends it. **Skip** and **Redo** wait until it has exited or been stopped. See [actions](../features/actions/README.md)
+action…** ends it (it asks first). **Skip** and **Redo** wait until it has exited or been stopped. See [actions](../features/actions/README.md)
 and [timelines](../features/timelines/README.md).
 
 ## Watch and mark a live run

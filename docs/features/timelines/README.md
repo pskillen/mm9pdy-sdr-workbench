@@ -46,7 +46,8 @@ Every step also has **Skip**, **Redo** and **Abort** (a running action greys Ski
   advance once. Input that does not fit gets **400** with a message per field. The `#` in a uid must be sent as
   `%23`.
 - **Skip** marks the step `skipped` (a skipped set-tags step sets nothing) and moves on.
-- **Redo** ends the current attempt (`overridden`) and starts attempt n+1 of the same step. Key-ups that started during
+- **Redo** ends the current attempt (`overridden`; a failed or timed-out command stays `failed` or `timeout`) and starts
+  attempt n+1 of the same step. Key-ups that started during
   the old attempt are kept but marked **superseded**: `run.json` `superseded` holds the span, and the final key-up
   gets `superseded: true`. `POST /api/runs/{project}/{id}/keyups/restore {t0}` puts one back (`restored`); results are
   immutable per revision, so a restore queues a tests-only pass (a new revision) and shows from that revision. The page greys superseded key-ups and offers **Restore**: see [results table](results-table.md).

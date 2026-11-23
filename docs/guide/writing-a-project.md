@@ -96,13 +96,17 @@ fine; an **action** does something and may run for a while. The step names the a
   starts. Without it the command starts as soon as the step opens.
 - **Placeholders** are `{run_dir}`, `{run_id}`, `{project_dir}`, `{step}`, `{capture}` (the run's `iq.u8`),
   `{firmware}` and your tag names. A placeholder fills inside one argument and never splits it; a tag value with a
-  space or a `;` in it is refused unless you declared it.
+  space or a `;`, a leading `-` or a `..` in it is refused unless you declared it. Put `--` before an argument that is
+  a tag value if the program could take it for an option.
 - **A check that uses `{firmware}`** is how the pins line learns the firmware was checked: when it passes, the line says
   "checked by `<step id>`". A passing check that does not use `{firmware}` does not confirm the pin.
 - **Secrets by name.** `"env": ["LAB_SRC"]` hands the command the variable `LAB_SRC` from the environment the workbench
   was started in. If it is not set the step says "needs LAB_SRC in the server's environment" and offers Skip or Abort.
-  Its value is hidden (`***`) in the output.
-- **One command at a time**, no shell, killed after `timeout_s` (60 s for a check, 600 s for an action). A running
+  Its value is hidden (`***`) in the output, in its plain, base64 and hex forms; other encodings are not, so do not have
+  the command print the secret.
+- **A run starts only if the project validates.** `validate` errors stop it; the warning for `bash -c` does not, but the
+  card marks that command **runs a shell**.
+- **One command at a time**, no shell of the workbench's own, killed after `timeout_s` (60 s for a check, 600 s for an action). A running
   action blocks the timeline until it exits, or until the owner presses **Stop action**.
 - **Remember receive only.** A command you list may make other equipment transmit. The workbench does not check what it
   does; you are responsible for it.
