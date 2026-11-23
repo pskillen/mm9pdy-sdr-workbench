@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from workbench.actions import ResolveContext, TemplateError, child_env, redact, resolve, secrets_of
+from workbench.actions import Redactor, ResolveContext, TemplateError, child_env, redact, resolve, secrets_of
 from workbench.project.schema import Action
 
 BIN = Path(__file__).parent / "fixtures" / "bin"
@@ -147,3 +147,49 @@ def test_no_shell_is_used_anywhere_in_the_package():
     # and the one place a process starts says so
     lane = (SRC / "workbench" / "server" / "action_lane.py").read_text(encoding="utf-8")
     assert re.search(r"shell=False", lane)
+
+
+@pytest.mark.parametrize("value", ["--help", "-oX=1", "..", "a..b", "."])
+def test_an_undeclared_value_may_not_look_like_an_option_or_a_path_step(tmp_path, value):
+    ctx = make(tmp_path, tags={"mode": value}, declared={"mode": ["x"]})
+    with pytest.raises(TemplateError, match="mode"):
+        resolve(action([sys.executable, "{mode}"]), ctx)
+
+
+def test_a_nul_byte_anywhere_in_the_command_is_refused(tmp_path):
+    ctx = make(tmp_path, tags={"mode": "a\0b"}, declared={"mode": ["a\0b"]})
+    with pytest.raises(TemplateError, match="NUL"):
+        resolve(action([sys.executable, "{mode}"]), ctx)
+    with pytest.raises(TemplateError, match="NUL"):
+        resolve(action([sys.executable, "x\0y"]), ctx)
+    with pytest.raises(TemplateError, match="NUL"):
+        resolve(action([sys.executable], cwd="tools\0"), ctx)
+
+
+def test_a_shell_with_dash_c_is_allowed_but_marked(tmp_path):
+    ctx = make(tmp_path)
+    assert resolve(action(["sh", "-c", "echo {step}"]), ctx).shell is True
+    assert resolve(action([sys.executable, "-c", "pass"]), ctx).shell is False
+
+
+def test_redact_hides_base64_and_hex_forms_and_the_lines_of_a_multi_line_secret():
+    import base64
+    import binascii
+
+    secret = "hunter2-value"
+    assert redact(base64.b64encode(secret.encode()).decode(), [secret]) == "***"
+    assert redact(base64.b64encode(secret.encode()).decode().rstrip("="), [secret]) == "***"
+    assert redact(binascii.hexlify(secret.encode()).decode(), [secret]) == "***"
+    assert redact(binascii.hexlify(secret.encode()).decode().upper(), [secret]) == "***"
+    assert redact("one-part and two-part", ["one-part\ntwo-part"]) == "*** and ***"
+
+
+def test_the_redactor_catches_a_secret_split_across_two_lines_and_lets_other_lines_through_at_once():
+    redactor = Redactor(["abcdefgh"])
+    assert redactor.feed("plain line") == ["plain line"]
+    assert redactor.feed("key=abcd") == []  # ends like the start of a secret: waits for the next line
+    assert redactor.feed("efgh and more") == ["key=***", " and more"]
+    assert redactor.feed("key=abcd") == []
+    assert redactor.feed("nothing") == ["key=abcd", "nothing"]
+    assert redactor.feed("tail abc") == []
+    assert redactor.flush() == ["tail abc"]

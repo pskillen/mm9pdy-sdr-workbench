@@ -16,6 +16,8 @@ docs/features/actions/README.md.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import os
 import re
 import shutil
@@ -55,6 +57,7 @@ class ResolveContext:
 class Resolved:
     argv: list[str]
     parts: list[list[tuple[str, bool]]]  # per argument: (text, substituted) pieces, for the card to highlight
+    shell: bool  # the command is a shell given a command string (`bash -c ...`): allowed, but the card says so
     cwd: Path
     env_names: list[str]
     missing_env: list[str]
@@ -75,10 +78,12 @@ def _tag_text(name: str, value: object, ctx: ResolveContext) -> str:
     declared = ctx.declared.get(name)
     if declared and any(type(item) is type(value) and item == value for item in declared):
         return text
-    if SAFE_VALUE.fullmatch(text):
+    # An undeclared value must look like a plain word, and not like an option or a path step.
+    if SAFE_VALUE.fullmatch(text) and not text.startswith("-") and ".." not in text and text not in (".", ""):
         return text
     raise TemplateError(
-        f"The value {text!r} of tag {name!r} cannot go in a command: use letters, digits, dot, dash or underscore"
+        f"The value {text!r} of tag {name!r} cannot go in a command: use letters, digits, dot, dash or underscore, "
+        "not starting with a dash and without '..'"
     )
 
 
@@ -126,6 +131,8 @@ def _join(pieces: list[tuple[str, bool]]) -> str:
 def resolve(action: Action, ctx: ResolveContext) -> Resolved:
     """The argv, working directory and environment names an action will use. Raises `TemplateError`."""
     cwd_text = os.path.expanduser(_join(fill_argument(action.cwd, ctx))) if action.cwd is not None else ""
+    if "\0" in cwd_text:
+        raise TemplateError("A command cannot contain a NUL character")
     if cwd_text:
         cwd = Path(cwd_text) if os.path.isabs(cwd_text) else ctx.project_dir / cwd_text
     else:
@@ -136,6 +143,8 @@ def resolve(action: Action, ctx: ResolveContext) -> Resolved:
 
     parts = [fill_argument(item, ctx) for item in action.argv]
     argv = [_join(item) for item in parts]
+    if "\0" in str(cwd) or any("\0" in item for item in argv):
+        raise TemplateError("A command cannot contain a NUL character")
     first = os.path.expanduser(argv[0])
     if "/" in first:
         path = Path(first) if os.path.isabs(first) else cwd / first
@@ -149,7 +158,11 @@ def resolve(action: Action, ctx: ResolveContext) -> Resolved:
         raise TemplateError(f"{first!r} is not on PATH")
     argv[0] = first
     names = list(dict.fromkeys(action.env))
-    return Resolved(argv, parts, cwd, names, [name for name in names if not ctx.env.get(name)])
+    from workbench.project.validate import runs_command_string
+
+    return Resolved(
+        argv, parts, runs_command_string(argv), cwd, names, [name for name in names if not ctx.env.get(name)]
+    )
 
 
 def child_env(names: Iterable[str], env: Mapping[str, str]) -> dict[str, str]:
@@ -168,11 +181,82 @@ def secrets_of(names: Iterable[str], env: Mapping[str, str]) -> list[str]:
     return sorted({env[name] for name in names if env.get(name)}, key=len, reverse=True)
 
 
+def _variants(secret: str) -> set[str]:
+    """What to hide for one secret: the value, each worthwhile line of a multi-line value, and its base64 and hex forms."""
+    found: set[str] = set()
+    parts = [line.strip() for line in secret.splitlines()] if "\n" in secret else []
+    for item in [secret, *parts]:
+        if len(item) < 2 or "\n" in item:
+            continue
+        found.add(item)
+        raw = item.encode("utf-8", errors="replace")
+        found.add(binascii.hexlify(raw).decode())
+        found.add(binascii.hexlify(raw).decode().upper())
+        for encoded in (base64.b64encode(raw), base64.urlsafe_b64encode(raw)):
+            text = encoded.decode()
+            found.update((text, text.rstrip("=")))
+    found.discard("")
+    return found
+
+
 def redact(line: str, secrets: Iterable[str]) -> str:
-    for secret in secrets:
-        if secret:
-            line = line.replace(secret, MASK)
+    """One line with every secret value (and its base64 and hex forms) replaced by `***`, longest first."""
+    for variant in sorted({v for secret in secrets for v in _variants(secret)}, key=len, reverse=True):
+        line = line.replace(variant, MASK)
     return line
+
+
+class Redactor:
+    """Redacts a stream of lines. A secret the command prints across two lines (a newline in the middle) is caught too:
+    a line that ends like the start of a secret waits for the next line (or `flush`) before it goes out."""
+
+    def __init__(self, secrets: Iterable[str], *, clock=None):
+        import time
+
+        self._variants = sorted({v for secret in secrets for v in _variants(secret)}, key=len, reverse=True)
+        self._held: str | None = None
+        self._since = 0.0
+        self._clock = clock or time.monotonic
+
+    def _starts(self, line: str) -> bool:
+        return any(
+            len(variant) > 3 and any(line.endswith(variant[:k]) for k in range(3, len(variant)))
+            for variant in self._variants
+        )
+
+    def feed(self, line: str) -> list[str]:
+        """The lines now safe to show, in order (none, one or two)."""
+        out: list[str] = []
+        if self._held is not None:
+            held, self._held = self._held, None
+            for variant in self._variants:
+                for k in range(1, len(variant)):
+                    if held.endswith(variant[:k]) and line.startswith(variant[k:]):
+                        held = held[:-k] + MASK
+                        line = line[len(variant) - k :]
+                        break
+                else:
+                    continue
+                break
+            out.append(self._mask(held))
+        line = self._mask(line)
+        if self._starts(line):
+            self._held, self._since = line, self._clock()
+        else:
+            out.append(line)
+        return out
+
+    def _mask(self, line: str) -> str:
+        for variant in self._variants:
+            line = line.replace(variant, MASK)
+        return line
+
+    def flush(self, *, older_than: float = 0.0) -> list[str]:
+        """The held line, once it has waited `older_than` seconds (0 means now)."""
+        if self._held is None or self._clock() - self._since < older_than:
+            return []
+        held, self._held = self._held, None
+        return [held]
 
 
 def default_timeout(action: Action) -> float:

@@ -1,10 +1,13 @@
 """The action lane: one allow-listed command at a time, streamed live, killed as a whole group when it must be.
 
 `start` takes a fully resolved `Job` (argv, cwd, environment: see `workbench.actions`), never a command string, and
-spawns it with `shell=False` in its own session. A thread reads its merged stdout and stderr line by line, hides the
-secrets, keeps the last 200 lines, writes the full redacted log, and pushes batches of lines as `job` messages every
-100 ms. When the process is gone `Job.on_exit` gets an `Outcome`; it is called from the lane's thread, so it must
-only queue work. A second `start` while one runs is refused. See docs/features/actions/README.md.
+spawns it with `shell=False` in its own session. A thread reads its merged stdout and stderr line by line (a line
+longer than `LINE_LIMIT` is cut, never held whole), hides the secrets, keeps the last 200 lines, writes the redacted
+log (stopping at 20 MB with a marker), and pushes batches of lines as `job` messages every 100 ms (a flood sends only
+the newest 200 lines of the batch and says how many were skipped). When the leader exits the whole process group is
+killed, so a descendant cannot keep the lane busy. When the process is gone `Job.on_exit` gets an `Outcome`; it is
+called from the lane's thread, so it must only queue work. A second `start` while one runs is refused.
+See docs/features/actions/README.md.
 """
 
 from __future__ import annotations
@@ -20,14 +23,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Event, Lock, Thread
 
-from workbench.actions import redact
+from workbench.actions import Redactor
 
 RING_LINES = 200
 BATCH_S = 0.1
+BATCH_LINES = 200
 KILL_GRACE_S = 5.0
+HELD_S = 1.0
 LINE_LIMIT = 4000
 LOG_LIMIT = 20 * 1024 * 1024
 POLL_S = 0.02
+TRUNCATED = "[output truncated: the log stops at 20 MB]"
 
 
 class LaneBusy(RuntimeError):
@@ -45,6 +51,7 @@ class Job:
     timeout_s: float
     log: Path
     on_exit: Callable[[Outcome], None]
+    on_start: Callable[[int], None] | None = None  # called with the process group id once the process exists
 
 
 @dataclass(frozen=True)
@@ -63,13 +70,17 @@ class _Active:
     started: float
     ring: deque = field(default_factory=lambda: deque(maxlen=RING_LINES))
     total: int = 0
-    pending: list[str] = field(default_factory=list)
+    pending: list[tuple[int, str]] = field(default_factory=list)
     sent: int = 0
     why: str | None = None  # set by cancel: stopped | aborted
     process: subprocess.Popen | None = None
     done: Event = field(default_factory=Event)
     exit: int | None = None
     status: str = "running"
+    detached: bool = False  # the reader was given up on: it must add nothing more
+    redactor: Redactor | None = None
+    logged: int = 0
+    log: object = None
 
 
 class ActionLane:
@@ -109,10 +120,17 @@ class ActionLane:
         with self._lock:
             return None if self._active is None else self._active.job.uid
 
-    def tail(self, uid: str) -> dict | None:
-        """The last lines of the command with this uid, if the lane still has them."""
+    def tail(self, uid: str, run: str | None = None) -> dict | None:
+        """The last lines of the command with this uid (and run, when given), if the lane still has them."""
         with self._lock:
-            found = next((item for item in (self._active, self._last) if item and item.job.uid == uid), None)
+            found = next(
+                (
+                    item
+                    for item in (self._active, self._last)
+                    if item and item.job.uid == uid and (run is None or item.job.run == run)
+                ),
+                None,
+            )
             if found is None:
                 return None
             lines = list(found.ring)
@@ -135,43 +153,68 @@ class ActionLane:
     # -- the thread --
 
     def _run(self, active: _Active) -> None:
-        job = active.job
-        outcome: Outcome
-        log = None
+        """Run the job, whatever happens: the lane is always freed and `on_exit` always told."""
+        outcome = Outcome("error", None, active.started, self.clock(), "The command could not run")
         try:
-            job.log.parent.mkdir(parents=True, exist_ok=True)
-            log = open(job.log, "w", encoding="utf-8", errors="replace")  # noqa: SIM115 - closed in finally
-            process = subprocess.Popen(  # the argv is an allow-listed action's, resolved; never a shell
-                job.argv,
-                cwd=job.cwd,
-                env=job.env,
-                start_new_session=True,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                shell=False,
+            outcome = self._spawn_and_watch(active)
+        except (OSError, ValueError) as error:
+            outcome = Outcome("error", None, active.started, self.clock(), f"Could not start the command: {error}")
+        except Exception as error:  # noqa: BLE001 - nothing may leave the lane stuck
+            outcome = Outcome("error", None, active.started, self.clock(), f"The command failed: {error}")
+        finally:
+            if active.log is not None:
+                with suppress(OSError, ValueError):
+                    active.log.close()
+            outcome = Outcome(
+                outcome.status,
+                outcome.exit,
+                outcome.started,
+                outcome.ended,
+                None if outcome.error is None else self._hide(active, outcome.error),
+                outcome.tail,
             )
-        except OSError as error:
-            reason = redact(f"Could not start the command: {error.strerror or error}", job.secrets)
-            outcome = Outcome("error", None, active.started, self.clock(), reason)
-            if log is not None:
-                log.close()
             self._finish(active, outcome)
-            return
+
+    @staticmethod
+    def _hide(active: _Active, text: str) -> str:
+        from workbench.actions import redact
+
+        return redact(text, active.job.secrets)
+
+    def _spawn_and_watch(self, active: _Active) -> Outcome:
+        job = active.job
+        active.redactor = Redactor(job.secrets)
+        job.log.parent.mkdir(parents=True, exist_ok=True)
+        active.log = open(job.log, "w", encoding="utf-8", errors="replace")  # noqa: SIM115 - closed in _run
+        process = subprocess.Popen(  # the argv is an allow-listed action's, resolved; never a shell
+            job.argv,
+            cwd=job.cwd,
+            env=job.env,
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            shell=False,
+        )
         active.process = process
-        reader = Thread(target=self._read, args=(active, process, log), name="action-reader", daemon=True)
+        if job.on_start is not None:
+            with suppress(Exception):
+                job.on_start(process.pid)
+        reader = Thread(target=self._read, args=(active, process), name="action-reader", daemon=True)
         reader.start()
         try:
-            outcome = self._watch(active, process)
+            return self._watch(active, process)
         finally:
+            # Whatever the leader left behind is killed, so the pipe closes and the reader reaches the end.
+            self._signal(process, signal.SIGKILL)
             reader.join(2)
             if reader.is_alive():
-                with suppress(OSError, ValueError):
-                    process.stdout.close()
-                reader.join(1)
-            with suppress(OSError):
-                log.close()
-        self._finish(active, outcome)
+                active.detached = True  # something outside the group holds the pipe: stop listening to it
+            else:
+                with self._lock:
+                    held = active.redactor.flush() if active.redactor else []
+                for line in held:
+                    self._emit(active, line)
 
     def _watch(self, active: _Active, process: subprocess.Popen) -> Outcome:
         job = active.job
@@ -181,11 +224,10 @@ class ActionLane:
         reason: str | None = None
         next_batch = time.monotonic() + BATCH_S
         while True:
-            try:
-                code = process.wait(timeout=POLL_S)
+            # Wait for the leader to exit without reaping it, so its group id cannot be reused before we kill it.
+            if os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None:
                 break
-            except subprocess.TimeoutExpired:
-                pass
+            time.sleep(POLL_S)
             now = time.monotonic()
             if term_at is None:
                 with self._lock:
@@ -200,10 +242,13 @@ class ActionLane:
                 killed = True
                 self._signal(process, signal.SIGKILL)
             if now >= next_batch:
-                self._flush(active)
+                self._tick(active)
                 next_batch = now + BATCH_S
-        if reason is not None:
-            self._signal(process, signal.SIGKILL)  # nothing of the group may outlive a stop or a timeout
+        self._signal(process, signal.SIGKILL)  # the leader is a zombie still: its group id is still ours
+        code = process.wait()
+        with self._lock:
+            if reason is None and active.why is not None:
+                reason = active.why  # a stop that arrived as it exited still counts
         status = reason or ("ok" if code == 0 else "failed")
         return Outcome(status, code, active.started, self.clock())
 
@@ -212,42 +257,87 @@ class ActionLane:
         with suppress(ProcessLookupError, PermissionError):
             os.killpg(process.pid, sig)  # the process is its own group leader (start_new_session)
 
-    def _read(self, active: _Active, process: subprocess.Popen, log) -> None:
-        job = active.job
-        written = 0
-        capped = False
+    def _tick(self, active: _Active) -> None:
+        """Every 100 ms: let a held line go once it has waited long enough, and send what has arrived."""
+        with self._lock:
+            held = active.redactor.flush(older_than=HELD_S) if active.redactor else []
+        for line in held:
+            self._emit(active, line)
+        self._flush(active)
+
+    def _read(self, active: _Active, process: subprocess.Popen) -> None:
+        stream = process.stdout
         try:
-            for raw in iter(process.stdout.readline, b""):
+            while True:
+                raw = stream.readline(LINE_LIMIT + 1)
+                if not raw:
+                    return
+                cut = False
+                if len(raw) > LINE_LIMIT and not raw.endswith(b"\n"):
+                    cut = True  # an over-long line: keep its start, throw the rest of it away unread
+                    while True:
+                        chunk = stream.readline(65536)
+                        if not chunk or chunk.endswith(b"\n"):
+                            break
                 text = raw.decode("utf-8", errors="replace").rstrip("\r\n")
-                text = redact(text, job.secrets)
-                if len(text) > LINE_LIMIT:
-                    text = text[:LINE_LIMIT] + " ..."
+                if cut:
+                    text = text[:LINE_LIMIT] + " ... [line cut]"
+                if active.detached:
+                    return
                 with self._lock:
-                    active.ring.append(text)
-                    active.pending.append(text)
-                    active.total += 1
-                if not capped:
-                    written += len(text) + 1
-                    if written > LOG_LIMIT:
-                        capped = True
-                        text = "[the log stops here: it passed 20 MB]"
-                    with suppress(OSError, ValueError):
-                        log.write(text + "\n")
-                        log.flush()
+                    lines = active.redactor.feed(text)
+                for line in lines:
+                    self._emit(active, line)
         except (OSError, ValueError):
-            pass
+            return
+
+    def _emit(self, active: _Active, text: str) -> None:
+        with self._lock:
+            if active.detached:
+                return
+            number = active.total
+            active.total += 1
+            active.ring.append(text)
+            active.pending.append((number, text))
+            if len(active.pending) > 4 * BATCH_LINES:
+                del active.pending[: len(active.pending) - 2 * BATCH_LINES]  # a flood: only the newest are sent
+            log = active.log
+            if log is None or active.logged < 0:
+                return
+            active.logged += len(text) + 1
+            if active.logged > LOG_LIMIT:
+                active.logged = -1
+                note = TRUNCATED
+                active.total += 1
+                active.ring.append(note)
+                active.pending.append((number + 1, note))
+                text = note
+        with suppress(OSError, ValueError):
+            log.write(text + "\n")
+            log.flush()
 
     # -- publishing --
 
     def _flush(self, active: _Active, *, final: bool = False) -> None:
         with self._lock:
-            lines, active.pending = active.pending, []
-            first = active.sent
-            active.sent += len(lines)
+            batch, active.pending = active.pending, []
             code = active.exit if final else None
-        if not lines and not final:
+        if not batch and not final:
             return
-        message = {"lane": "action", "step": active.job.uid, "run": active.job.run, "lines": lines, "from_line": first}
+        skipped = 0
+        if len(batch) > BATCH_LINES:  # more than a page can use: the ring and the log hold the rest
+            skipped = len(batch) - BATCH_LINES
+            batch = batch[-BATCH_LINES:]
+        first = batch[0][0] if batch else active.total
+        message = {
+            "lane": "action",
+            "step": active.job.uid,
+            "run": active.job.run,
+            "lines": [text for _, text in batch],
+            "from_line": first,
+        }
+        if skipped:
+            message["skipped"] = skipped
         if final:
             message["exit"] = code
             message["status"] = active.status
