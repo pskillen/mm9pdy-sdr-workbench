@@ -17,7 +17,7 @@ def test_desktop_shell_and_cli_rotation(browser, server):
         expect(page.get_by_role("banner").get_by_text("SDR WORKBENCH")).to_be_visible()
         expect(page.get_by_text("Default project")).to_be_visible()
         nav = page.get_by_role("navigation", name="Views")
-        expect(nav.get_by_role("link")).to_have_text(["Bench", "Project", "Runs", "Compare"])
+        expect(nav.get_by_role("link")).to_have_text(["Bench", "Project", "Runs", "Compare", "Catalog"])
         for name in ("Run", "Live", "Results", "Inspector"):
             expect(page.get_by_role("region", name=name, exact=True)).to_be_visible()
         assert page.evaluate("getComputedStyle(document.documentElement).colorScheme") == "dark"
@@ -57,8 +57,8 @@ def test_phone_tabs_and_presence(browser, server):
         menu.click()
 
         nav = phone.get_by_role("navigation", name="Views")
-        expect(nav.get_by_role("link")).to_have_text(["Steps", "Live", "Results", "Project", "Runs"])
-        for label in ("Live", "Results", "Project", "Runs", "Steps"):
+        expect(nav.get_by_role("link")).to_have_text(["Steps", "Live", "Results", "Project", "Runs", "Catalog"])
+        for label in ("Live", "Results", "Project", "Runs", "Catalog", "Steps"):
             link = nav.get_by_role("link", name=label, exact=True)
             link.click()
             expect(link).to_have_attribute("aria-current", "page")
