@@ -13,7 +13,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Request
 from fastapi import Path as PathParam
 from starlette.concurrency import run_in_threadpool
-from starlette.responses import FileResponse, JSONResponse
+from starlette.responses import FileResponse, JSONResponse, Response
 
 from workbench.run.engine import RunError
 from workbench.server.auth import STRICT_CSP
@@ -31,6 +31,7 @@ ClientId = Annotated[str, Query(pattern=r"^[A-Za-z0-9_-]{8,64}$")]
 Pixels = Annotated[float, Query(ge=0, le=100_000, allow_inf_nan=False)]
 Size = Annotated[int, Query(ge=1, le=100_000)]
 Zoom = Annotated[str, Query(pattern=r"^[0-9]{1,2}(\.[0-9]{1,2})?( digital)?$")]
+Part = Annotated[str | None, Query(pattern=r"^rows$")]
 _NO_STORE = {"Cache-Control": "no-store", "Content-Security-Policy": STRICT_CSP}
 
 
@@ -161,11 +162,18 @@ def read_again(request: Request, uid: Uid, shot_id: ShotId, field: Field):
 @router.get("/api/runs/current/inputs/{uid}/{field}/{shot_id}.jpg")
 @router.get("/api/runs/{project}/{run}/inputs/{uid}/{field}/{shot_id}.jpg")
 def frame(
-    request: Request, uid: Uid, field: FieldPath, shot_id: ShotId, project: str = "current", run: str | None = None
+    request: Request,
+    uid: Uid,
+    field: FieldPath,
+    shot_id: ShotId,
+    project: str = "current",
+    run: str | None = None,
+    part: Part = None,
 ):
-    """The whole camera frame of one shot."""
+    """The whole camera frame of one shot, or a server crop (`?part=rows`)."""
     wb = request.app.state.wb
     store = wb.recording.store
+    engine = wb.engine
     try:
         if project == "current" and run is None:
             ref = wb.recording.current_ref()
@@ -173,9 +181,21 @@ def frame(
             ref = store.ref(project, run or "") if SLUG.fullmatch(project) and SLUG.fullmatch(run or "") else None
         if ref is None:
             return _error("That run does not exist", 404)
-        path = store.path(ref, f"inputs/{uid}/{field}/{shot_id}.jpg")
+        found = engine.shot_frame(ref, uid, field, shot_id)
+        if found is None:
+            return _error("That photo is not available", 404)
+        path, image = found
     except PathError:
         return _error("That photo is not available", 404)
-    if not path.is_file():
-        return _error("That photo is not available", 404)
-    return FileResponse(path, media_type="image/jpeg", headers=_NO_STORE)
+    if part is None:
+        return FileResponse(path, media_type="image/jpeg", headers=_NO_STORE)
+    from workbench.reader import ReadError
+    from workbench.reader.crop import crop_region, pillow_available
+
+    if not pillow_available():
+        return _error("Not available", 404)
+    try:
+        body = crop_region(path.read_bytes(), image.frame, image.screen_box, image.preset)
+    except ReadError:
+        return _error("Not available", 404)
+    return Response(body, media_type="image/jpeg", headers=_NO_STORE)

@@ -106,6 +106,8 @@ def start_server(
     with TemporaryDirectory(prefix="sdr-workbench-demo-") as directory:
         data = Path(directory)
         settings = dict(config or {})
+        if extra := os.environ.get("WORKBENCH_DEMO_SCREEN_READER"):
+            settings["screen_reader"] = json.loads(extra)
         if projects:
             settings["projects"] = [str(Path(project).resolve()) for project in projects]
         if settings:
@@ -529,6 +531,7 @@ def start_demo_timeline(
     run = page.get_by_role("region", name="Run", exact=True)
     expect(run.get_by_label("Timeline")).to_be_visible(timeout=10_000)
     run.get_by_label("Timeline").select_option(timeline)
+    dismiss_toast(page)
     run.get_by_role("button", name="Start", exact=True).click()
     card = page.get_by_role("region", name="Run steps")
     expect(card.get_by_text(first)).to_be_visible(timeout=10_000)
