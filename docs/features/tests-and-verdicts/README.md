@@ -44,8 +44,10 @@ that needs them is `unrated` ("needs input.rx; nothing was typed for it") and on
   as a pass), while a `warn` or `fail` still wins over `unrated`. An analyser's own `unrated` ("no frame sync")
   is shown but does not outrank a pass; it decides only when nothing else judged. Nothing voted: `unrated`, "no tests apply". A project's
   own analyser that returns a `verdict` votes too, with the analyser as the source.
-- **Run (computed):** the worst key-up verdict, or a run-scope Python test's, by the same order, with its source and
-  the key-up it came from. A run whose key-ups are pass and unrated is `unrated`. A key-up a redo set aside (superseded) casts no vote and is invisible to the run helpers. If the run was aborted
+- **Run (computed):** the worst key-up verdict, or a run-level vote (a run-scope test's, or a results action's own
+  checks), by the same order, with its source and the key-up it came from. A run whose key-ups are pass and unrated is
+  `unrated`. A key-up that no test applied to has no say, so a project whose tests are all run-scope judges the run from
+  those votes alone. A key-up a redo set aside (superseded) casts no vote and is invisible to the run helpers. If the run was aborted
   (`run.json` `verdict.aborted`) the computed verdict reads `aborted: <reason>`.
 - **Run (override):** `POST /api/runs/{project}/{id}/verdict {status, note}` (the note is required) records your own verdict with the time and
   the device label. It is shown as "set by you" beside the computed one, which is never changed, and it survives every
@@ -96,9 +98,13 @@ tests again. The run engine asks for one after a typed input once the run has a 
 - Python test results are not cached across tests-only passes: each pass runs them all again.
 - Typed input forms (`input.*`) are bound by the run engine; a free run has none, so tests that read them are
   `unrated`.
-- Action `checks` do not vote yet.
-- `applies.scope: "run"` is meaningful for Python tests only. A threshold test with it never votes (a threshold reads one key-up's values, and there is no run-level value context yet), so `validate` and `sdr-workbench validate` warn about each one ("run-scope threshold tests never vote yet") and the project is still valid. It casts no vote until run-scope thresholds land (they need run-level values such as run-bound `input.*` and a capture
-analyser's values); for a check on those, write a Python test with `SCOPE = "run"` to get a vote today. Dropping
-`applies.scope` would judge every key-up instead, which is a different test. The DM32 example project keeps four of them, so it shows the four warnings.
+- A results action's `checks` and `verdict` vote on the run as analyser votes, with the source
+  `rx_chain (action, step rxchain)`; an action that errored is one analyser error, and a test that reads a value of an
+  action that did not run is `unrated` with "<name> did not run". See [results actions](../actions/results-actions.md).
+- `applies.scope: "run"` makes a test judge the run once. A threshold test reads the run-level values: the run's typed
+  input with `bind: run` (`input.halves > 0`) and the values of a results action (`rx_chain.misses == 0`); `tags` has none.
+  A run-scope threshold test that reads an analyser has no run-level value to read (analysers have one per key-up),
+  so it is `unrated`, and `validate` warns about it. The DM32 example project's four run-scope tests read only input and
+  `rx_chain`, so they vote. Dropping `applies.scope` would judge every key-up instead, which is a different test.
 - A key-up's vote links scroll to a card only when that analyser has one on the page (the built-ins and the project's
   own do; `detector` has none).

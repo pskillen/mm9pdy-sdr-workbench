@@ -6,7 +6,8 @@ A timeline can run its project's own commands. A **check** is a read-only comman
 bench is ready (0 is OK). An **action** is a command that does something: send a test, pull results over a cable,
 run the project's own analysis tool. Both are listed in the project's `actions` map and used by `check` and `action`
 steps. The format of the map is in [project-format](../../reference/project-format.md); how to write them is in
-[writing a project](../../guide/writing-a-project.md).
+[writing a project](../../guide/writing-a-project.md). An action that writes a results file, for a tool that cannot
+be an analyser, is described in [results actions](results-actions.md).
 
 > **Receive only.** The workbench itself never transmits. A command a project lists may make other equipment
 > transmit (a lab script that keys a radio, say), and the project that lists it is responsible for that.
@@ -93,14 +94,13 @@ in this run (not overridden), the pins line reads "checked by `<step id>` at 21:
   `jobs.analysis`.
 - Each step instance in `run.json` has an `action` record: `id`, `kind`, `status`, `argv`, `parts`, `cwd`, `env`
   (names with `set`), `timeout_s`, `shell`, `started`, `ended`, `exit`, `log`, `message`, `track_s` and, while it runs,
-  `pgid`; a check the owner let pass also has `override: {at, device, note}`. See [run-folder](../../reference/run-folder.md).
+  `pgid`; a results action also has `results: {name, path}`; a check the owner let pass also has
+  `override: {at, device, note}`. See [run-folder](../../reference/run-folder.md).
 
 ## Known gaps
 
 - A command that sends for a long time blocks the timeline until it exits. Background and long-running actions, and
   a dry run, come after the first release.
-- An action's `results` file is not read yet: `results` is accepted and checked by `validate`, and the results card
-  comes with the next version.
 - Environment values are read once when the server starts: a variable set later needs a restart.
 - Output is plain text: colour codes are removed, and a command that rewrites a line with carriage returns shows
   each rewrite as part of the line.

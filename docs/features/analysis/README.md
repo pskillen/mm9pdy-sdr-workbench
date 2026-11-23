@@ -30,7 +30,9 @@ key-ups does not raise the peak.
 and `--threshold-db` changes the 10 dB detection threshold. `--only NAME` runs one analyser (the detector always
 runs, as it defines the key-ups) and carries the other analyser's file over from the current revision; `NAME` may
 also be one of the project's own analysers (`--plugin-memory-bytes` sets their memory limit; see
-[plugins](../plugins/README.md)).
+[plugins](../plugins/README.md)). Every revision, full or tests-only, also picks up the results files of the run's
+[results actions](../actions/results-actions.md) into `external/<name>.json` (kept as they are when the action has not
+run again), and the tests and the results table read them like analyser results.
 `--no-point` writes the revision but leaves `run.json` for the caller to update. `--profile name@version`
 (repeatable; default `bk4819-2fsk@1`) lists the decode profiles `fsk2` tries, `--project-dir` and `--data-dir` say
 where to look for them (project, then shared, then built-in), and `--no-export` skips the export folder.

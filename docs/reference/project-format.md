@@ -1,8 +1,8 @@
 # Project format (schema 1)
 
 A project is a folder with a versioned `project.json`. `sdr-workbench validate <folder>` checks it and lists every
-problem with a fix. The whole schema is accepted today; the workbench runs timelines (with their checks and actions), decode profiles
-and built-in analyser options, and keeps what it cannot run yet (an action's `results` file) for later. Unknown keys are errors everywhere.
+problem with a fix. The whole schema is accepted and run: timelines (with their checks and actions, and an action's
+`results` file), tests, decode profiles and analyser options. Unknown keys are errors everywhere.
 
 ## Folder layout
 
@@ -43,7 +43,9 @@ takes `VERSION` from the source with `ast` and nothing else.
 | `actions?` | `{id: {kind, argv, cwd?, env?, timeout_s?, results?}}` | The allow-list; see below. |
 
 `applies` (on a test): `{tags?: {name: value}, steps?: [step id or glob], markers?: [label], scope?: "keyup" | "run"}`.
-`scope: "run"` is for Python tests (`SCOPE = "run"`). On a threshold test it is accepted but the test never votes, and
+`scope: "run"` makes a test judge the run once: a Python test (`SCOPE = "run"`), or a threshold test, which reads the
+run-level values: `input.*` typed with `bind: run`, and the values of a [results action](results-file.md)
+(`rx_chain.misses == 0`). A run-scope threshold that reads an analyser's value has none to read for the run, so
 `validate` warns.
 
 ### Dongle block and gain
@@ -85,9 +87,11 @@ the run's frequency `bandwidth_hz` is used (12500 for the default project).
   variable **names**, read from the server's environment when the server starts; a value never appears in a project.
 - `cwd` (default: the project folder) may use `~` and the same placeholders. `timeout_s` defaults to 60 for a check
   and 600 for an action.
-- `results: {name, path}` names a JSON file the action writes; `path` must be under `{run_dir}`.
-- Checks and actions run as timeline steps; see [actions](../features/actions/README.md). The `results` file is not
-  read yet.
+- `results: {name, path}` names a JSON file the action writes; `path` must be under `{run_dir}`. `name` (lower-case
+  letters, digits and underscores, starting with a letter, and not an analyser's name) is how tests read the file's
+  values (`rx_chain.corner_hz`). When the action exits 0 the file is read, checked and shown as a card; see
+  [the results file](results-file.md).
+- Checks and actions run as timeline steps; see [actions](../features/actions/README.md).
 
 ## Timeline files
 
@@ -146,7 +150,8 @@ Errors:
 - a decode profile that does not resolve, or a project-local profile that does not parse;
 - an unknown placeholder; `argv[0]` that is not an executable file (a `~` or relative path is resolved against
   `cwd`, itself relative to the project folder) or not a bare name on `PATH`; a `cwd` that is not a folder;
-  `results.path` not under `{run_dir}`; an environment name outside `^[A-Z_][A-Z0-9_]*$`;
+  `results.path` not under `{run_dir}`, or a `results.name` a test cannot read or that an analyser already uses; an
+  environment name outside `^[A-Z_][A-Z0-9_]*$`;
 - an analyser entry that is neither a built-in nor a file, or an unknown `levels` option.
 
 Warnings: gain 0 or `"auto"`, `workbench` range that excludes the running version (the project opens read-only),

@@ -108,8 +108,42 @@ fine; an **action** does something and may run for a while. The step names the a
   card marks that command **runs a shell**.
 - **One command at a time**, no shell of the workbench's own, killed after `timeout_s` (60 s for a check, 600 s for an action). A running
   action blocks the timeline until it exits, or until the owner presses **Stop action**.
+- **A tool with its own Python: write a results file.** See the next section.
 - **Remember receive only.** A command you list may make other equipment transmit. The workbench does not check what it
   does; you are responsible for it.
+
+### A tool with its own Python: write a results file
+
+A tool that needs its own interpreter, working folder or flags (the DM32 `rx_chain`, which needs the lab's own virtual
+environment) cannot be an analyser. Run it as an action that writes a **results file**, and the workbench shows it as a
+card, lets your tests read its values and counts its own checks in the verdict.
+
+```json
+"rx-chain": {
+  "kind": "action", "cwd": "{project_dir}", "timeout_s": 300,
+  "argv": ["python3", "-E", "-s", "tools/lab/bench/rx_chain.py", "--pull", "{run_dir}/pull/{variant}",
+           "--sdr", "{capture}", "--out-dir", "{run_dir}/rx_chain/{variant}",
+           "--workbench-results", "{run_dir}/results/rx_chain.json"],
+  "results": {"name": "rx_chain", "path": "{run_dir}/results/rx_chain.json"}
+}
+```
+
+```json
+{"id": "no-misses", "kind": "threshold", "applies": {"scope": "run"}, "pass": "rx_chain.misses == 0"},
+{"id": "hp-corner", "kind": "threshold", "applies": {"scope": "run"},
+ "pass": "rx_chain.corner_hz <= 300 and rx_chain.order == 1"}
+```
+
+- **The tool writes the file; the project only says where.** The format is in [the results file](../reference/results-file.md)
+  (values, series, `checks`, a `verdict`, `keyups` bound by time, `files` under the run folder). A wrapper turns the
+  tool's own output (for DM32, `rx_chain.json` and the pull's `rxa.json`) into that file and states its own fail rules as
+  `checks`: each is a vote on the run.
+- **Check the file before the owner sees it:** `sdr-workbench validate --results path/to/rx_chain.json` prints each
+  problem with its JSON path.
+- **Tests read `<name>.<value>`.** A `scope: "run"` threshold test judges the run once from the file's values and the run's
+  typed input (`input.halves > 0`); a test without it judges every key-up and reads the same values.
+- **If the tool fails** (a non-zero exit, no file, a file that does not match) the card says why with the command's last
+  lines, and tests that read it are not rated. Redo the step to run it again.
 
 ## How it looks in the workbench
 

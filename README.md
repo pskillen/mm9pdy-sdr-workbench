@@ -100,6 +100,12 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   the project's allow-list, run as argv lists with no shell, one at a time, with secrets passed by environment
   variable name and hidden from the output. They may make other equipment transmit; the project that lists them is
   responsible. See [actions](docs/features/actions/README.md).
+- Show a tool that cannot be a plug-in as a card: an action that writes a results file (a JSON file in the run folder)
+  is read when it exits 0, checked against a documented schema and kept in the analysis revision. It shows as a card
+  badged "action" (the command, exit code, checks, values, plots, pictures and files), a test can read its values
+  (`rx_chain.corner_hz <= 300`), its own checks vote in the run verdict, and `sdr-workbench validate --results <file>`
+  checks a file before the owner sees it. See [results actions](docs/features/actions/results-actions.md) and
+  [the results file](docs/reference/results-file.md).
 - Test what a run showed: a project's `tests` are one-line threshold tests (`levels.rms_dev_audio_hz >= 20`,
   parsed by a tiny expression language, never `eval`) and Python tests that can compare key-ups ("seq is the
   previous send's plus one, unless the radio was power-cycled"). Every key-up gets a verdict with its source
