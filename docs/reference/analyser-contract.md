@@ -75,7 +75,9 @@ you.
   `fsk4`; a built-in with no result for the key-up is left out, as in a run), `builtin_options` gives them options
   (`{"fsk4": {"protocol": "m17"}}`), and `references` is `{name: path}` for `ctx.reference`. Under
   `sdr-workbench selftest` the references default to the analyser's `analysers.<name>.references` and
-  `ctx.project_dir` is the project folder.
+  `ctx.project_dir` is the project folder, `ctx.options` is the analyser's `options` and the built-ins get the
+  project's `fsk4` `protocol` and `levels` `silent_rms_hz`. What a test passes wins (`references` is merged over the
+  project's); `builtins="all"` runs every built-in, and the list form is the full set, not an addition.
 
 ## What `analyse` returns
 

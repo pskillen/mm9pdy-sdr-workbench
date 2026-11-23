@@ -89,11 +89,15 @@ if __name__ == "__main__":
 
 `synthetic.make_keyup` detects the key-up in the synthetic capture and hands you the same `keyup` and `ctx` the
 workbench would; `synthetic.fsk_frame(profile, length, seq, bitrate)` builds a 2-FSK frame from a decode profile.
+
 ### Built-in values and references in a test
 
 An analyser that reads another analyser's values (`keyup.values["fsk4"]`, `keyup.values["levels"]`) gets them in a test
 only for the built-ins you name. `builtins` takes any of `levels`, `spectra`, `audio`, `fsk2` and `fsk4` (the default is
-`levels` and `fsk2`); `builtin_options` gives one of them its options. A built-in that has no result for the key-up (the
+`levels` and `fsk2`; `builtins="all"` runs every one). The list is the full set that runs, not an addition to the
+default. `builtin_options` gives a built-in its options; in a run the built-ins read `analysers.fsk4.options.protocol`
+and `analysers.levels.options.silent_rms_hz` from the project, so a run takes `protocol` from the project and a test
+under `selftest` does too (below). A built-in that has no result for the key-up (the
 `fsk4` gate turned it away, as it does a voice key-up) is left out, as in a run.
 
 ```python
@@ -120,10 +124,15 @@ class EyeGate(unittest.TestCase):
         self.assertTrue(table.is_relative_to(ctx.project_dir))
 ```
 
-Under `sdr-workbench selftest` the test's `ctx` carries the analyser's `references` from `project.json` and
-`ctx.project_dir`, so it never needs to know the folder layout. `make_keyup(iq, references={"table": path})` gives a
-test its own (when you run the test file yourself with `python -I -m workbench.sdk.selftest`, say); a file that is not
-there raises `ValueError`. With neither, `ctx.references` is empty and `ctx.project_dir` is `None`.
+Under `sdr-workbench selftest` the test sees what a run of the project would: `ctx.references` and `ctx.options` are
+the analyser's `references` and `options` from `project.json`, `ctx.project_dir` is the project folder (so a test never
+needs to know the folder layout), and the built-ins get the project's `analysers.fsk4.options.protocol` and
+`analysers.levels.options.silent_rms_hz`. What the test passes wins: `options=` replaces the project's options,
+`builtin_options=` replaces one built-in's options, and `references={"table": path}` is merged over the project's (a name
+you give replaces that name); a file that is not there raises `ValueError`. A built-in that raises leaves no values and
+issues a warning, as a failed built-in has no values in a run. Outside `selftest` (running the test file yourself with
+`python -I -m workbench.sdk.selftest`, say) there are no project settings: `ctx.references` is empty and
+`ctx.project_dir` is `None`.
 
 Then:
 

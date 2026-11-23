@@ -46,7 +46,7 @@ The same names (and `iq.u8`, the capture, and `run.json`) are served as download
 - `verdict`: the run's verdict. `computed` is the worst key-up verdict or run-scope vote with its `source` and the `keyup` it came from (`aborted: <reason>` for an aborted run); `override` is yours (`status`, `note`, `at`, `device`) when you set one, and `status` is the one the page shows (`set_by_you` says which). `counts` are the key-up verdicts, `errors` the analyser and test errors counted apart; they are never verdicts. Rewritten when you set or clear an override.
 - A key-up's `verdict` is `{status, source, reason}` (the worst vote; `unrated` with no source when no test applies, null for a superseded key-up) and `votes[]` every vote: `{source, kind: test | analyser, status: ok | error | timeout, verdict, reason, refs, reads?, why?}`. `refs` are key-up numbers; an error vote has `verdict: null`. See [tests and verdicts](../features/tests-and-verdicts/README.md).
 - `analysers[]`: each analyser's name, version, source SHA-256 and status (`error` if it failed for any key-up).
-- A project's own analysers (see [plugins](../features/plugins/README.md)) appear in `values` and `analysers[]` too, by their name, and their `values` entry also carries their `verdict` (`{status, reason, refs?}` or null). `keyups.csv` has no columns for them. Built-in analysers cast no verdict. In `keyups.csv` a plug-in's scalar values are columns (below); its verdict, series and table are not.
+- A project's own analysers (see [plugins](../features/plugins/README.md)) appear in `values` and `analysers[]` too, by their name, and their `values` entry also carries their `verdict` (`{status, reason, refs?}` or null). Built-in analysers cast no verdict. In `keyups.csv` a plug-in's scalar values are columns (below); its verdict, series and table are not.
 
 ## keyups.csv
 
@@ -66,7 +66,9 @@ A project's own analysers add one `<analyser>_<value>` column for each scalar va
 null) any key-up got from them, after the fsk4 columns and before `step`: `lab_vs_table_outer_hz`, `fsk_frame_timing_preamble_bits`.
 They are sorted by analyser, then value name; a key-up the analyser did not cover or that has no such value leaves the
 cell empty, booleans read `true` or `false`, and text is quoted against formulas like any other. A name that would repeat
-an existing column is left out. Without a project analyser the header is unchanged.
+an existing column (a fixed column, an fsk4 column, a `tag_<name>` or `input_<name>` column, or an earlier plug-in
+column) gets `_2` added, then `_3`, and so on: a plug-in `tag` with a value `kind` becomes `tag_kind_2` when `tag_kind` is
+a tag's column. The renaming depends only on the data, so the same run exports the same header. Without a project analyser the header is unchanged.
 
 | Column | Meaning |
 | --- | --- |
