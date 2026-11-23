@@ -37,11 +37,16 @@ sdr-workbench serve
 Open the pairing link printed by the server, or run `sdr-workbench open` from another terminal.
 
 For phone pairing, start the server with `sdr-workbench serve --lan <address>`, using your computer's LAN IP address.
+A LAN address serves HTTPS with the workbench's own certificate authority; install it on the phone once, as the
+[phone camera guide](docs/guide/phone-camera.md) shows.
 Choose **Pair phone** in the browser header, or run `sdr-workbench pair` in a second terminal.
 See the [browser guide](docs/guide/browser.md) for pairing and device controls.
 
 ## What works now
 
+- A workbench listening on a LAN address serves HTTPS with its own private certificate authority (limited to
+  private addresses), so a phone's browser treats the page as secure once the certificate is installed. Loopback
+  stays plain HTTP.
 - Start and stop a free run from a desktop or phone. The band shows the capture clock, file size, remaining room,
   clipping and a summary of sample gaps. Each run saves I/Q and capture metadata together.
 - Follow the live FFT, waterfall, SNR and **ON AIR** band while recording, with large **RX level** (dBFS), **SNR**

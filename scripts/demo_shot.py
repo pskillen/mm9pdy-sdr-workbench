@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import time
@@ -28,6 +29,14 @@ class DemoServer:
     base_url: str
     cli: tuple[str, ...]
     data: Path
+    tls: bool = False
+
+    def _open(self, request: Request, timeout: float):
+        """urlopen, trusting the workbench's own CA when the server is on HTTPS."""
+        if not self.tls:
+            return urlopen(request, timeout=timeout)
+        context = ssl.create_default_context(cafile=str(self.data / "tls" / "ca.pem"))
+        return urlopen(request, timeout=timeout, context=context)
 
     def token(self) -> str:
         return subprocess.check_output([*self.cli, "token"], text=True, timeout=5).strip()
@@ -39,7 +48,7 @@ class DemoServer:
         request = Request(
             f"{self.base_url}/api/runs/current/stop", method="POST", headers={"Authorization": f"Bearer {self.token()}"}
         )
-        with urlopen(request, timeout=10) as response:
+        with self._open(request, 10) as response:
             if response.status != 204:
                 raise RuntimeError(f"Could not stop demo recording (HTTP {response.status})")
 
@@ -49,7 +58,7 @@ class DemoServer:
             data=json.dumps({"label": label}).encode(),
             headers={"Authorization": f"Bearer {self.token()}", "Content-Type": "application/json"},
         )
-        with urlopen(request, timeout=5) as response:
+        with self._open(request, 5) as response:
             if response.status != 200:
                 raise RuntimeError(f"Could not start demo recording (HTTP {response.status})")
 
@@ -61,7 +70,7 @@ class DemoServer:
             data=None if body is None else json.dumps(body).encode(),
             headers={"Authorization": f"Bearer {self.token()}", "Content-Type": "application/json"},
         )
-        with urlopen(request, timeout=10) as response:
+        with self._open(request, 10) as response:
             text = response.read()
         return json.loads(text) if text else None
 
@@ -84,10 +93,15 @@ class DemoServer:
 
 @contextmanager
 def start_server(
-    *, demo_fail: str | None = None, demo_iq: Path | None = None, projects: tuple[Path, ...] = ()
+    *,
+    demo_fail: str | None = None,
+    demo_iq: Path | None = None,
+    projects: tuple[Path, ...] = (),
+    tls: bool = False,
 ) -> Iterator[DemoServer]:
     """Start `sdr-workbench serve --demo` on a temporary data dir and a free port. `projects` are registered in the
-    temporary config.json before the server starts."""
+    temporary config.json before the server starts. `tls` serves HTTPS with the workbench's own CA (the CA file is
+    `<data>/tls/ca.pem`)."""
     with TemporaryDirectory(prefix="sdr-workbench-demo-") as directory:
         data = Path(directory)
         if projects:
@@ -102,6 +116,8 @@ def start_server(
             str(data),
         )
         command = [*cli, "serve", "--demo", "--lan", "127.0.0.1", "--port", "0"]
+        if tls:
+            command.append("--tls")
         if demo_iq is not None:
             command += ["--demo-iq", str(demo_iq.resolve())]
         env = os.environ.copy()
@@ -121,7 +137,8 @@ def start_server(
                         raise RuntimeError(f"Demo server did not start.\n{stderr.read()}")
                     time.sleep(0.025)
                 state = json.loads(state_path.read_text(encoding="utf-8"))
-                yield DemoServer(f"http://127.0.0.1:{state['port']}", cli, data)
+                scheme = "https" if tls else "http"
+                yield DemoServer(f"{scheme}://127.0.0.1:{state['port']}", cli, data, tls)
             finally:
                 if process.poll() is None:
                     process.terminate()
@@ -1387,6 +1404,21 @@ def figure_modal_picture_scene(page: Page, server: DemoServer) -> None:
     page.wait_for_timeout(300)
 
 
+def tls_banner_scene(page: Page, server: DemoServer) -> None:
+    """The certificate banner on the workbench's own HTTPS page, with the Android steps open. The browser here
+    trusts the certificate by ignoring errors, so main() forces `isSecureContext` false to show the banner."""
+    banner = page.get_by_role("region", name="Workbench certificate")
+    expect(banner).to_be_visible()
+    expect(banner.get_by_role("link", name="Download certificate")).to_be_visible()
+    expect(banner.locator("code")).to_have_text(re.compile(r"^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$"))
+    banner.get_by_text("Steps on Android").click()
+    expect(banner.get_by_text("Android warns that the network may be monitored")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+FORCE_INSECURE_CONTEXT = "Object.defineProperty(window, 'isSecureContext', { get: () => false })"
+
+
 SCENES = {
     "shell": idle,
     "idle": idle,
@@ -1394,6 +1426,7 @@ SCENES = {
     "dongle-busy": dongle_busy,
     "recording-gaps": recording_gaps,
 }
+TLS_SCENES = {"tls-banner": tls_banner_scene}  # on an HTTPS server, the banner rule forced on
 LIVE_SCENES = {
     "live-listening": lambda page, server: live_scene(page, server, on_air=False),
     "live-on-air": lambda page, server: live_scene(page, server, on_air=True),
@@ -1535,6 +1568,7 @@ def main() -> None:
         "scene",
         choices=[
             *SCENES,
+            *TLS_SCENES,
             *LIVE_SCENES,
             *FIXTURE_SCENES,
             *EYE_SCENES,
@@ -1555,6 +1589,7 @@ def main() -> None:
             demo_fail="busy" if busy else None,
             demo_iq=_scene_iq(args.scene, Path(scratch)),
             projects=_scene_projects(args.scene, Path(scratch)),
+            tls=args.scene in TLS_SCENES,
         ) as server,
         sync_playwright() as playwright,
     ):
@@ -1567,10 +1602,16 @@ def main() -> None:
             for name, width, height, scheme in _LAYOUTS:
                 mobile = name == "phone.png"
                 page = browser.new_page(
-                    viewport={"width": width, "height": height}, color_scheme=scheme, is_mobile=mobile, has_touch=mobile
+                    viewport={"width": width, "height": height},
+                    color_scheme=scheme,
+                    is_mobile=mobile,
+                    has_touch=mobile,
+                    ignore_https_errors=server.tls,
                 )
                 try:
                     errors = watch_errors(page)
+                    if args.scene in TLS_SCENES:
+                        page.add_init_script(FORCE_INSECURE_CONTEXT)
                     if args.scene == "recording-gaps":
                         page.route("**/api/runs/current", lambda route: route.fulfill(json=_RUN_WITH_GAPS))
                     open_shell(page, server)
@@ -1588,6 +1629,7 @@ def main() -> None:
                             raise RuntimeError(f"{name}: the burst ended before the screenshot, three times")
                     elif args.scene in (
                         every := {
+                            **TLS_SCENES,
                             **FIXTURE_SCENES,
                             **EYE_SCENES,
                             **DEMO_SCENES,

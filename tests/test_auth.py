@@ -185,3 +185,83 @@ def test_websocket_checks_token_host_and_cookie_origin(client, token):
 
     with client.websocket_connect(url, headers={"Origin": "http://127.0.0.1:8766"}) as socket:
         assert socket.receive_text() == "paired"
+
+
+def _tls_client(tmp_path, *, on=True, scheme="https"):
+    from workbench import tls
+
+    if on:
+        tls.ensure(tmp_path, "127.0.0.1")
+    app = create_app(Config(data_dir=tmp_path))
+    app.state.wb.tls = on
+    client = TestClient(
+        app, base_url=f"{scheme}://127.0.0.1:8766", follow_redirects=False, backend_options=_BACKEND_OPTIONS
+    )
+    return client, app.state.wb.tokens.current()
+
+
+def test_pairing_over_https_sets_a_secure_cookie(tmp_path):
+    client, token = _tls_client(tmp_path)
+    response = client.get(f"/?t={token}")
+    assert "Secure" in response.headers["Set-Cookie"]
+    assert "HttpOnly" in response.headers["Set-Cookie"]
+    assert 'content="0;url=https://127.0.0.1:8766/"' in response.text
+
+
+def test_pairing_over_http_has_no_secure_attribute(client, token):
+    assert "Secure" not in _pair(client, token).headers["Set-Cookie"]
+
+
+def test_pair_link_follows_the_scheme_of_the_request(tmp_path):
+    client, token = _tls_client(tmp_path)
+    assert client.get("/api/pair", headers=_bearer(token)).json()["url"].startswith("https://127.0.0.1:8766/?t=")
+    plain, plain_token = _tls_client(tmp_path / "plain", on=False, scheme="http")
+    assert plain.get("/api/pair", headers=_bearer(plain_token)).json()["url"].startswith("http://127.0.0.1:8766/?t=")
+
+
+@pytest.mark.parametrize("path", ["/api/tls", "/api/tls/ca.pem", "/api/tls/ca.crt"])
+def test_tls_routes_need_the_token(tmp_path, path):
+    client, _ = _tls_client(tmp_path)
+    assert client.get(path).status_code == 401
+
+
+def test_tls_state_and_downloads_when_on(tmp_path):
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+
+    from workbench import tls
+
+    client, token = _tls_client(tmp_path)
+    pem = (tmp_path / "tls" / "ca.pem").read_bytes()
+    state = client.get("/api/tls", headers=_bearer(token)).json()
+    assert state == {"on": True, "fingerprint": tls.fingerprint(pem), "not_after": tls.not_after(pem)}
+
+    response = client.get("/api/tls/ca.pem", headers=_bearer(token))
+    assert response.status_code == 200
+    assert response.content == pem
+    assert response.headers["Content-Type"] == "application/x-pem-file"
+    assert response.headers["Content-Disposition"] == 'attachment; filename="sdr-workbench-ca.pem"'
+    assert response.headers["Cache-Control"] == "no-store"
+
+    der = client.get("/api/tls/ca.crt", headers=_bearer(token))
+    assert der.headers["Content-Type"] == "application/x-x509-ca-cert"
+    assert der.headers["Content-Disposition"] == 'attachment; filename="sdr-workbench-ca.crt"'
+    assert x509.load_der_x509_certificate(der.content).public_bytes(serialization.Encoding.PEM) == pem
+    assert b"PRIVATE" not in response.content + der.content
+
+
+def test_tls_routes_when_off(tmp_path):
+    client, token = _tls_client(tmp_path, on=False, scheme="http")
+    assert client.get("/api/tls", headers=_bearer(token)).json() == {
+        "on": False,
+        "fingerprint": None,
+        "not_after": None,
+    }
+    for path in ("/api/tls/ca.pem", "/api/tls/ca.crt"):
+        assert client.get(path, headers=_bearer(token)).status_code == 404
+
+
+def test_no_route_serves_a_key(tmp_path):
+    client, token = _tls_client(tmp_path)
+    for path in ("/api/tls/ca-key.pem", "/api/tls/server-key.pem", "/api/tls/../tls/ca-key.pem"):
+        assert b"PRIVATE" not in client.get(path, headers=_bearer(token)).content

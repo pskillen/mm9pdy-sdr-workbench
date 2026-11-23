@@ -107,7 +107,14 @@ class AuthMiddleware:
                 f'<body><a href="{destination}">Paired. Continue</a></body></html>',
                 headers={"Cache-Control": "no-store"},
             )
-            response.set_cookie("wb", cookie, httponly=True, samesite="strict", path="/")
+            response.set_cookie(
+                "wb",
+                cookie,
+                httponly=True,
+                samesite="strict",
+                path="/",
+                secure=request.scope["scheme"] == "https",
+            )
             return response
 
         authorization = request.headers.getlist("authorization")
