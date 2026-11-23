@@ -1328,31 +1328,53 @@ button kbd { display: inline-grid; place-items: center; min-width: 17px; height:
 .rstep-field-screen-log { grid-template-columns: minmax(0, 1fr); }
 .scr-panel { display: grid; gap: 10px; }
 .scr-who, .scr-reader { margin: 0; color: var(--muted); font: 500 13px var(--mono); }
+.scr-strip, .scr-rows { margin: 0; padding: 0; list-style: none; }
 .scr-strip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
-.scr-shot { flex: none; display: grid; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-alt); cursor: pointer; }
+.scr-strip li { flex: none; }
+.scr-shot { display: grid; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-alt); cursor: pointer; }
 .scr-shot img { display: block; object-fit: cover; border-radius: 4px; background: var(--panel); }
 .scr-shot-meta { display: flex; justify-content: space-between; gap: 6px; font: 600 11px var(--mono); color: var(--muted); }
 .scr-shot-reading { animation: act-spin .8s linear infinite; }
+.scr-shot-failed, .scr-shot-unread { color: var(--warn); }
 .scr-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.scr-confirm-note { color: var(--muted); font-size: 13px; }
 .scr-rows { max-height: 220px; overflow: auto; display: grid; gap: 6px; padding: 4px 0; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-alt); }
 .scr-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 6px 8px; align-items: start; padding: 4px 8px; font-family: var(--mono); }
-.scr-row-dropped { opacity: .55; }
+.scr-row-error { grid-column: 1 / -1; }
+.scr-row-dropped { opacity: .75; }
+.scr-dropped-word { display: block; padding: 6px 0; color: var(--muted); font: 600 13px var(--mono); text-decoration: line-through; }
 .scr-badge { display: grid; place-items: center; min-height: 34px; font-weight: 700; color: var(--muted); }
-.scr-row-input { width: 100%; min-height: 34px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); font: 500 14px var(--mono); }
+.scr-row-field { position: relative; border-radius: 6px; background: var(--panel); }
+.scr-row-field .scr-row-input { position: relative; background: var(--panel); }
+.scr-row-field.has-ghost .scr-row-input { background: transparent; }
+.scr-row-ghost {
+  position: absolute; inset: 0; display: flex; align-items: center; box-sizing: border-box; overflow: hidden;
+  padding: 0 8px; border: 1px solid transparent; color: transparent; font: 500 14px var(--mono); white-space: pre; pointer-events: none;
+}
+.scr-row-ghost .scr-doubt { text-decoration: underline wavy var(--warn); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .scr-row-marks { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--muted); }
-.scr-mark.scr-doubt, .scr-doubt { color: var(--warn); text-decoration: underline; text-decoration-color: var(--warn); }
+.scr-doubt-note { color: var(--warn); }
+.scr-drop { min-width: 44px; align-self: center; color: var(--accent); }
 .scr-gap, .scr-unnumbered { margin: 0; padding: 4px 10px; color: var(--warn); font: 600 12px var(--mono); }
 .scr-choices { display: flex; flex-wrap: wrap; gap: 6px; }
 .scr-choice { padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); font: 500 13px var(--mono); }
+.scr-choose { margin: 0; color: var(--warn); font-weight: 650; }
 .scr-plain { width: 100%; min-height: 120px; resize: vertical; }
-.scr-aligner-dialog { max-width: min(560px, 96vw); }
+.scr-plain-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.scr-plain-actions .link-button { color: var(--accent); }
+.scr-shot-error { margin: 0; color: var(--warn); font-weight: 600; }
+.scr-shot-error .link-button { margin-left: 8px; color: var(--accent); }
+.scr-aligner-dialog { width: min(560px, 96vw); max-height: 92vh; overflow: auto; }
 .scr-aligner { position: relative; height: min(52vh, 360px); overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: #111; touch-action: none; }
-.scr-aligner-photo { position: absolute; left: 50%; top: 50%; transform-origin: center center; margin-left: 0; margin-top: 0; translate: -50% -50%; pointer-events: none; max-width: none; }
+.scr-aligner:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.scr-aligner-photo { position: absolute; left: 50%; top: 50%; transform-origin: center center; margin: 0; pointer-events: none; max-width: none; }
 .scr-aligner-frame { position: absolute; pointer-events: none; z-index: 2; }
+.scr-aligner-actions { margin-top: 10px; }
+.scr-zoom { min-width: 44px; min-height: 44px; font-size: 20px; line-height: 1; }
 .scr-outline { width: 100%; height: 100%; display: block; }
 .scr-ignore { fill: var(--warn); opacity: .2; stroke: var(--warn); stroke-dasharray: 4 3; }
 .scr-rule { stroke: var(--accent); opacity: .35; }
-.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.rstep-form .sr-only { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .rstep-form input:focus, .rstep-form textarea:focus, .rstep-abort input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
 .segments { display: inline-flex; width: max-content; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .segments button { border: 0; border-radius: 0; min-height: 36px; padding: 6px 16px; font-size: 14px; background: var(--panel-alt); }
@@ -1463,8 +1485,9 @@ button kbd { display: inline-grid; place-items: center; min-width: 17px; height:
   .run-column { flex: none; }
   .rstep-body button { min-height: 44px; }
   .rstep-form input, .rstep-form select, .rstep-form textarea, .rstep-abort input, .rstep-bound select { min-height: 44px; font-size: 16px; }
-  .scr-row-input, .scr-toolbar button, .scr-shot { min-height: 44px; }
-  .scr-row { grid-template-columns: 28px minmax(0, 1fr); }
+  .scr-row-input, .scr-toolbar button, .scr-shot, .scr-drop, .scr-plain-actions button { min-height: 44px; }
+  .scr-row { grid-template-columns: 28px minmax(0, 1fr) 56px; }
+  .scr-row-ghost { font-size: 16px; }
   .rstep-text { font-size: 22px; }
   .rstep-field { grid-template-columns: minmax(0, 1fr); }
   .rstep-field > .rstep-error { grid-column: 1; }

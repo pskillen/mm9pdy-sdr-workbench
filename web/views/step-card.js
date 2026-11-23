@@ -3,13 +3,14 @@ import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useKeys } from "../keyboard.js";
 import { blockIcon } from "../project-model.js";
+import { unresolvedChoices } from "../screen-model.js";
 import { analysisJob, clockOffset, liveKeyups, screenDraft, typingKeyup } from "../state.js";
 import { deviceLabel } from "../ws.js";
 import { CommandBlock, OverrideDialog, StopDialog, stepPath } from "./action-card.js";
 import { Clock, useNow } from "./clock.js";
 import { useCapture } from "./freerun.js";
 import { captureTime } from "./keyup-strip.js";
-import { hasScreenText, ScreenLogField } from "./screen-log.js";
+import { hasScreenText, ScreenLogField, settleScreenSaves } from "./screen-log.js";
 
 const html = htm.bind(h);
 const FORM = "rstep-input";
@@ -134,12 +135,26 @@ function InputForm({ step, uid, busy, run, phone, onReady }) {
       onReady(valuesOk);
       return;
     }
-    onReady(valuesOk && screenFields.every((item) => hasScreenText(draftPart?.[item.name])));
+    onReady(
+      valuesOk &&
+        screenFields.every((item) => hasScreenText(draftPart?.[item.name]) && !unresolvedChoices(draftPart?.[item.name]).length),
+    );
   }, [draftPart, values, screenFields, onReady, step.fields]);
 
   async function submit(event) {
     event?.preventDefault();
+    setProblem(null);
+    if (screenFields.length) {
+      // An edit still on its way (a row saved on blur, typed text not yet sent) goes first: the revision and the text
+      // sent below are the ones after it.
+      await settleScreenSaves(uid, screenFields.map((item) => item.name));
+    }
     const live = screenDraft.value?.uid === uid ? screenDraft.value.fields : null;
+    const waiting = screenFields.map((item) => unresolvedChoices(live?.[item.name])[0]).find(Boolean);
+    if (waiting) {
+      setProblem({ error: `Row ${waiting.badge} was read two ways: pick one before you submit`, fields: {} });
+      return;
+    }
     const given = { ...values };
     for (const item of screenFields) {
       const draft = live?.[item.name];
@@ -159,7 +174,6 @@ function InputForm({ step, uid, busy, run, phone, onReady }) {
     }
     // "pick" always names its key-up; "latest-keyup" does only when the owner chose another one.
     if (bound && (step.bind === "pick" || picked !== null)) body.keyup_t = middle(bound);
-    setProblem(null);
     const result = await run(stepPath(uid, "input"), body);
     if (!result.ok && result.error) setProblem(result);
   }
@@ -285,6 +299,15 @@ function primaryFor(current, left) {
   return null;
 }
 
+// The confirm's words: how many screens this step has, counted from the draft the page already shows. The server's own
+// sentence is the fallback when no draft is loaded.
+export function discardMessage(verb, uid, fallback) {
+  const fields = screenDraft.peek()?.uid === uid ? Object.values(screenDraft.peek().fields ?? {}) : [];
+  if (!fields.length) return fallback || "This step has screens. Continue anyway? The photos stay in the run folder.";
+  const n = fields.reduce((sum, field) => sum + (field.shots?.length ?? 0), 0);
+  return `This step has ${n} screen${n === 1 ? "" : "s"}. ${verb === "redo" ? "Redo" : "Skip"} anyway? The photos stay in the run folder.`;
+}
+
 function DiscardDialog({ message, verb, busy, onKeep, onConfirm }) {
   const dialog = useRef(null);
   useEffect(() => {
@@ -327,10 +350,8 @@ function Active({ run: state, current, phone, groupPos }) {
     try {
       const result = await send(path, body);
       if (!result.ok && result.fields?.discard === "confirm") {
-        setDiscard({
-          verb: path.endsWith("/skip") ? "skip" : "redo",
-          error: result.error || "This step has screens. Continue anyway? The photos stay in the run folder.",
-        });
+        const verb = path.endsWith("/skip") ? "skip" : "redo";
+        setDiscard({ verb, message: discardMessage(verb, current.uid, result.error) });
         return result;
       }
       if (!result.ok && result.error && !Object.keys(result.fields ?? {}).length) setProblem(result.error);
@@ -401,7 +422,7 @@ function Active({ run: state, current, phone, groupPos }) {
     ${aborting && html`<${Abort} busy=${off} run=${run} cancel=${() => setAborting(false)} />`}
     ${stopping && html`<${StopDialog} uid=${uid} busy=${off} run=${run} cancel=${() => setStopping(false)} />`}
     ${overriding && html`<${OverrideDialog} uid=${uid} busy=${off} run=${run} cancel=${() => setOverriding(false)} />`}
-    ${discard && html`<${DiscardDialog} message=${discard.error} verb=${discard.verb} busy=${off}
+    ${discard && html`<${DiscardDialog} message=${discard.message} verb=${discard.verb} busy=${off}
       onKeep=${() => setDiscard(null)}
       onConfirm=${() => {
         const verb = discard.verb;
