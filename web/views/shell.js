@@ -3,6 +3,7 @@ import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { browserId, conn, presence, serverState, shownResults } from "../state.js";
 import { Band, DonglePanel } from "./band.js";
+import { CertBanner } from "./cert-banner.js";
 import { FigureModal } from "./figure-modal.js";
 import { CaptureControls, FreeRun, useCapture } from "./freerun.js";
 import { Live } from "./live.js";
@@ -197,6 +198,7 @@ export function Shell({ tabs, active, phone, children }) {
     <${Header} navigation=${!phone && navigation} phone=${phone} />
     <main>
       <${CaptureControls}>
+        <${CertBanner} />
         <${Band} phone=${phone} />
         ${["bench", "live", "results"].includes(active) && html`<${Pins} phone=${phone} />`}
         <${ResultsToast} />

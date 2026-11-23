@@ -1060,6 +1060,17 @@ dialog .dialog-actions { margin-top: 12px; }
 .banner-warn { border-color: var(--warn-line); background: var(--warn-bg); color: var(--ink); }
 .banner-warn b { color: var(--warn); }
 .banner-info { border-color: var(--accent); }
+.cert-banner { display: grid; gap: 6px; font-size: 13px; }
+.cert-banner p { margin: 0; }
+.cert-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.cert-actions a { color: var(--accent); }
+.cert-download { padding: 6px 12px; border: 1px solid var(--accent); border-radius: 8px; color: var(--accent); font-weight: 650; text-decoration: none; }
+.cert-print code { font: 500 11.5px var(--mono); overflow-wrap: anywhere; word-break: break-all; }
+.cert-banner summary { display: inline-block; }
+.cert-banner ol { margin: 6px 0 0; padding-left: 20px; }
+@media (max-width: 700px) {
+  .cert-download, .cert-actions button { min-height: 44px; display: inline-flex; align-items: center; }
+}
 .project-switch .badge { white-space: nowrap; }
 .project-menu small.project-menu-warn { color: var(--warn); }
 .project-menu small.project-menu-ok { color: var(--ok); }
