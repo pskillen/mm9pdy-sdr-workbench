@@ -7,6 +7,7 @@ import {
   fitLongEdge,
   fitScale,
   frameToScreenBox,
+  needsCheck,
   newClientId,
   rowsText,
   rowsView,
@@ -20,6 +21,7 @@ import {
 } from "../screen-model.js";
 import { screenDraft } from "../state.js";
 import { deviceLabel } from "../ws.js";
+import { CaptureSheet, ReviewSheet } from "./capture-sheet.js";
 import { openFigureImage } from "./figure-modal.js";
 
 const html = htm.bind(h);
@@ -30,11 +32,55 @@ const SETTLE_MS = 1500;
 
 const enc = encodeURIComponent;
 
-function stepShotPath(uid, tail) {
+export function stepShotPath(uid, tail) {
   return `/api/runs/current/steps/${enc(uid)}/shots${tail}`;
 }
 
-async function shotsJson(path, init) {
+/**
+ * Send one shot: the JPEG with the outline's box in it (`box` is {sx, sy, sw, sh, fw, fh}) and the zoom used. Answers
+ * {ok} or {ok: false, error, kept?, network?}: `kept` means the step is finished and the server kept the photo as an
+ * orphan, `network` that the request never got an answer (worth sending again: the server dedupes by `clientId`).
+ */
+export async function uploadShot({ uid, name, blob, box, clientId, zoom = 1 }) {
+  const params = new URLSearchParams({
+    field: name,
+    client_id: clientId,
+    sx: String(Math.round(box.sx)),
+    sy: String(Math.round(box.sy)),
+    sw: String(Math.round(box.sw)),
+    sh: String(Math.round(box.sh)),
+    fw: String(box.fw),
+    fh: String(box.fh),
+    zoom: Number(zoom).toFixed(1),
+    device: deviceLabel(),
+  });
+  let response;
+  try {
+    response = await fetch(stepShotPath(uid, `?${params}`), {
+      method: "POST",
+      headers: { "Content-Type": "image/jpeg" },
+      body: blob,
+    });
+  } catch {
+    return { ok: false, network: true, error: "Could not reach the workbench. Try again." };
+  }
+  let data = {};
+  try {
+    data = await response.json();
+  } catch {
+    // keep plain message
+  }
+  if (response.status === 409 && data.kept) {
+    return { ok: false, kept: true, status: 409, error: data.error || "This step is finished, but the photo was kept." };
+  }
+  if (!response.ok) {
+    const words = { 413: "That photo is too large.", 422: "Could not add that photo." };
+    return { ok: false, status: response.status, error: data.error || words[response.status] || "Could not add that photo." };
+  }
+  return { ok: true, data };
+}
+
+export async function shotsJson(path, init) {
   let response;
   try {
     response = await fetch(path, init);
@@ -133,7 +179,7 @@ function RowInput({ row, uid, name, onProblem }) {
   if (row.edited) marks.push("edited");
   const underlined = row.doubt?.length > 0 && text === row.text;
 
-  return html`<li class="scr-row" data-badge=${row.badge}>
+  return html`<li class="scr-row" data-badge=${row.badge} data-check=${needsCheck(row) ? "1" : undefined}>
     <span class="scr-badge" aria-hidden="true">${row.badge}</span>
     <div class="scr-row-main">
       <div class=${"scr-row-field" + (underlined ? " has-ghost" : "")}>
@@ -281,7 +327,7 @@ function PlainEditor({ field, uid, name, ctl, onProblem, onPlainUnsent }) {
     }} />`;
 }
 
-function RowsEditor({ field, uid, name, plain, ctl, onProblem, onPlainUnsent }) {
+export function RowsEditor({ field, uid, name, plain, ctl, onProblem, onPlainUnsent }) {
   if (plain) {
     return html`<${PlainEditor} field=${field} uid=${uid} name=${name} ctl=${ctl} onProblem=${onProblem}
       onPlainUnsent=${onPlainUnsent} />`;
@@ -358,7 +404,7 @@ const clampScale = (value) => Math.min(6, Math.max(0.3, value));
 
 // The photo under the screen outline. Drag to move, wheel / pinch / the buttons / + and - to zoom, arrows to nudge.
 // A modal dialog: Escape cancels, and Add and Cancel stay in reach on a short window.
-function Aligner({ image, preset, clientId, onUpload, onClose }) {
+export function Aligner({ image, preset, clientId, onUpload, onClose }) {
   const dialog = useRef(null);
   const boxRef = useRef(null);
   const [size, setSize] = useState({ w: 320, h: 240 });
@@ -559,7 +605,7 @@ export function hasScreenText(field) {
   return Boolean((field?.text ?? "").trim());
 }
 
-export function ScreenLogField({ uid, field, draft, phone, onProblem, onBusy, onPlainUnsent }) {
+export function ScreenLogField({ uid, field, draft, phone, sheet, onSheet, sheetCtx, onProblem, onBusy, onPlainUnsent }) {
   const fileRef = useRef(null);
   const plainCtl = useRef(null);
   const seeded = useRef(false);
@@ -599,43 +645,9 @@ export function ScreenLogField({ uid, field, draft, phone, onProblem, onBusy, on
     onBusy?.(true);
     setProblem("");
     try {
-      const params = new URLSearchParams({
-        field: name,
-        client_id: clientId,
-        sx: String(Math.round(box.sx)),
-        sy: String(Math.round(box.sy)),
-        sw: String(Math.round(box.sw)),
-        sh: String(Math.round(box.sh)),
-        fw: String(box.fw),
-        fh: String(box.fh),
-        zoom: "1.0",
-        device: deviceLabel(),
-      });
-      let response;
-      try {
-        response = await fetch(stepShotPath(uid, `?${params}`), {
-          method: "POST",
-          headers: { "Content-Type": "image/jpeg" },
-          body: blob,
-        });
-      } catch {
-        return { ok: false, error: "Could not reach the workbench. Try again." };
-      }
-      let data = {};
-      try {
-        data = await response.json();
-      } catch {
-        // keep plain message
-      }
-      if (response.status === 409 && data.kept) {
-        return { ok: false, error: data.error || "This step is finished, but the photo was kept." };
-      }
-      if (!response.ok) {
-        const words = { 413: "That photo is too large.", 422: "Could not add that photo." };
-        return { ok: false, error: data.error || words[response.status] || "Could not add that photo." };
-      }
-      closeAligner();
-      return { ok: true };
+      const answer = await uploadShot({ uid, name, blob, box, clientId });
+      if (answer.ok) closeAligner();
+      return answer;
     } finally {
       onBusy?.(false);
     }
@@ -727,6 +739,25 @@ export function ScreenLogField({ uid, field, draft, phone, onProblem, onBusy, on
   const shotCount = draft.shots?.length ?? 0;
   const canPickRows = !noReader || (draft.rows?.length ?? 0) > 0;
 
+  const plainToggle = canPickRows && html`<div class="scr-plain-actions">
+    <button type="button" class="link-button scr-plain-toggle"
+      onClick=${plain ? backToRows : () => setPlain(true)}>${
+      plain ? (discarding ? "Discard typed text?" : "Back to rows") : "Edit as plain text"}</button>
+    ${discarding && html`<button type="button" class="link-button" onClick=${() => setDiscarding(false)}>Keep it</button>`}
+  </div>`;
+
+  // On a phone the camera and Review fill the screen in place of the panel, and edit the same draft.
+  if (phone && sheet) {
+    const renderRows = (shown) => html`<${RowsEditor} field=${shown} uid=${uid} name=${name} plain=${plain} ctl=${plainCtl}
+      onProblem=${show} onPlainUnsent=${onPlainUnsent} />`;
+    return sheet === "review"
+      ? html`<${ReviewSheet} draft=${draft} uid=${uid} name=${name} run=${sheetCtx.run} title=${sheetCtx.title} onSheet=${onSheet}
+          onStop=${sheetCtx.onStop} bound=${sheetCtx.bound} onSubmit=${sheetCtx.onSubmit} submitReady=${sheetCtx.submitReady}
+          busy=${sheetCtx.busy} plain=${plain} plainToggle=${plainToggle} renderRows=${renderRows} problem=${problem} />`
+      : html`<${CaptureSheet} draft=${draft} uid=${uid} name=${name} run=${sheetCtx.run} title=${sheetCtx.title} onSheet=${onSheet}
+          onStop=${sheetCtx.onStop} onProblem=${onProblem} />`;
+  }
+
   return html`<div class="scr-panel">
     <p class="scr-who" role="status">${whoLine(draft)}</p>
     <${ShotStrip} field=${draft} phone=${phone} />
@@ -742,12 +773,7 @@ export function ScreenLogField({ uid, field, draft, phone, onProblem, onBusy, on
     ${waiting.length > 0 && !plain && html`<p class="scr-choose" role="alert">Row ${waiting[0].badge} was read two ways: pick one before you submit</p>`}
     <${RowsEditor} field=${draft} uid=${uid} name=${name} plain=${plain} ctl=${plainCtl} onProblem=${show}
       onPlainUnsent=${onPlainUnsent} />
-    ${canPickRows && html`<div class="scr-plain-actions">
-      <button type="button" class="link-button scr-plain-toggle"
-        onClick=${plain ? backToRows : () => setPlain(true)}>${
-        plain ? (discarding ? "Discard typed text?" : "Back to rows") : "Edit as plain text"}</button>
-      ${discarding && html`<button type="button" class="link-button" onClick=${() => setDiscarding(false)}>Keep it</button>`}
-    </div>`}
+    ${plainToggle}
     <p class="scr-reader" role="status">${readerLine}</p>
     ${draft.shots?.filter((shot) => shot.state === "failed").map(
       (shot) => html`<p key=${shot.id} class="scr-shot-error" role="alert">

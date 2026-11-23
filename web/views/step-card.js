@@ -10,6 +10,7 @@ import { CommandBlock, OverrideDialog, StopDialog, stepPath } from "./action-car
 import { Clock, useNow } from "./clock.js";
 import { useCapture } from "./freerun.js";
 import { captureTime } from "./keyup-strip.js";
+import { captureNotice } from "./capture-sheet.js";
 import { hasScreenText, ScreenLogField, settleScreenSaves } from "./screen-log.js";
 
 const html = htm.bind(h);
@@ -61,7 +62,7 @@ function Segments({ label, options, value, onChange, keys, disabled }) {
   </div>`;
 }
 
-function Field({ field, value, error, onChange, keys, disabled, uid, phone, onScreenBusy, onPlainUnsent }) {
+function Field({ field, value, error, onChange, keys, disabled, uid, phone, onScreenBusy, onPlainUnsent, sheetProps }) {
   const label = field.name.replace(/_/g, " ");
   const required = field.required !== false;
   const number = field.type === "int" || field.type === "number";
@@ -77,7 +78,7 @@ function Field({ field, value, error, onChange, keys, disabled, uid, phone, onSc
   } else if (field.type === "screen-log") {
     const draft = screenDraft.value?.uid === uid ? screenDraft.value.fields?.[field.name] : null;
     control = html`<${ScreenLogField} uid=${uid} field=${field} draft=${draft} phone=${phone} onBusy=${onScreenBusy}
-      onPlainUnsent=${onPlainUnsent} />`;
+      onPlainUnsent=${onPlainUnsent} sheet=${sheetProps?.sheet} onSheet=${sheetProps?.onSheet} sheetCtx=${sheetProps?.ctx} />`;
   } else {
     control = html`<input type=${number ? "number" : "text"} step=${field.type === "int" ? "1" : number ? "any" : undefined}
       inputmode=${field.type === "int" ? "numeric" : number ? "decimal" : undefined} aria-label=${label}
@@ -107,7 +108,7 @@ function BoundKeyup({ rows, picked, setPicked, whole }) {
   </div>`;
 }
 
-function InputForm({ step, uid, busy, run, phone, onReady }) {
+function InputForm({ step, uid, busy, run, phone, onReady, sheet }) {
   const [values, setValues] = useState({});
   const [picked, setPicked] = useState(null);
   const [problem, setProblem] = useState(null);
@@ -189,11 +190,26 @@ function InputForm({ step, uid, busy, run, phone, onReady }) {
     setValues((old) => ({ ...old, [choices[0].name]: option }));
   }])) : {});
 
+  // The phone's camera and Review sheets take over the screen from the field; Review shows the same bind line.
+  const sheetProps = sheet && {
+    sheet: sheet.open,
+    onSheet: sheet.onSheet,
+    ctx: {
+      run: sheet.run,
+      title: step.text,
+      onStop: sheet.onStop,
+      onSubmit: sheet.onSubmit,
+      submitReady: sheet.submitReady,
+      busy,
+      bound: html`<${BoundKeyup} rows=${rows} picked=${picked} setPicked=${setPicked} whole=${whole} />`,
+    },
+  };
+
   return html`<form id=${FORM} class="rstep-form" onSubmit=${submit}>
-    <${BoundKeyup} rows=${rows} picked=${picked} setPicked=${setPicked} whole=${whole} />
+    ${!(phone && sheet?.open) && html`<${BoundKeyup} rows=${rows} picked=${picked} setPicked=${setPicked} whole=${whole} />`}
     ${step.fields.map((field) => html`<${Field} key=${field.name} field=${field} value=${values[field.name]}
       error=${problem?.fields?.[field.name]} disabled=${busy || screenBusy} keys=${field === choices[0] ? keys : null}
-      uid=${uid} phone=${phone} onScreenBusy=${setScreenBusy} onPlainUnsent=${setPlainUnsent}
+      uid=${uid} phone=${phone} onScreenBusy=${setScreenBusy} onPlainUnsent=${setPlainUnsent} sheetProps=${sheetProps}
       onChange=${(value) => setValues((old) => ({ ...old, [field.name]: value }))} />`)}
     ${problem && !Object.keys(problem.fields ?? {}).length && html`<p class="rstep-error" role="alert">${problem.error}</p>`}
   </form>`;
@@ -289,7 +305,7 @@ function TimerClock({ current }) {
 }
 
 // The buttons the owner presses to move on: what the current step's primary action is, if it has one.
-function primaryFor(current, left) {
+function primaryFor(current, left, camera) {
   if (current.block === "check" || current.block === "action") {
     // Go starts a command that waits for it; while one runs there is nothing to press until it exits.
     if (current.action?.status === "waiting") return { label: "Go", verb: "go" };
@@ -301,6 +317,8 @@ function primaryFor(current, left) {
   if (current.block === "timer") {
     return current.timer_end == null ? { label: "Start", verb: "start-timer" } : { label: "Next", verb: "next", off: left > 0 };
   }
+  // On a phone a screen-log step opens the camera first, then Review (where Submit log is); the desktop submits here.
+  if (current.block === "input" && camera) return { label: camera.hasText ? "Review" : "Open camera", sheet: camera.hasText ? "review" : "camera" };
   if (current.block === "input") return { label: "Submit", form: true };
   return null;
 }
@@ -341,6 +359,10 @@ function Active({ run: state, current, phone, groupPos }) {
   const [aborting, setAborting] = useState(false);
   const [overriding, setOverriding] = useState(false);
   const [stopping, setStopping] = useState(false);
+  const [sheet, setSheet] = useState(null); // the phone's "camera" or "review" sheet over a screen-log step
+  const submittingFromSheet = useRef(false);
+  const shotsSeen = useRef(0);
+  const sheetRef = useRef(null);
   const timer = current.block === "timer";
   const command = current.block === "check" || current.block === "action";
   const act = current.action;
@@ -355,6 +377,7 @@ function Active({ run: state, current, phone, groupPos }) {
     setProblem("");
     try {
       const result = await send(path, body);
+      if (!result.ok && path.endsWith("/input")) submittingFromSheet.current = false;
       if (!result.ok && result.fields?.discard === "confirm") {
         const verb = path.endsWith("/skip") ? "skip" : "redo";
         setDiscard({ verb, message: discardMessage(verb, current.uid, result.error) });
@@ -374,9 +397,32 @@ function Active({ run: state, current, phone, groupPos }) {
 
   const off = busy || !connected;
   const uid = current.uid;
-  const primary = primaryFor(current, left);
+  const screenField = current.fields?.find((item) => item.type === "screen-log");
+  const screenDraftField = screenField && screenDraft.value?.uid === uid ? screenDraft.value.fields?.[screenField.name] : null;
+  if (screenDraftField) shotsSeen.current = screenDraftField.shots?.length ?? 0;
+  const primary = primaryFor(current, left, phone && screenField ? { hasText: hasScreenText(screenDraftField) } : null);
   const press = primary && (primary.form ? () => document.getElementById(FORM)?.requestSubmit()
+    : primary.sheet ? () => setSheet(primary.sheet)
     : () => run(stepPath(uid, primary.verb)));
+
+  // The step moved, or the run ended, while the sheet was open. Our own Submit log is no surprise; someone else's Skip is,
+  // so the run column says where the screen went.
+  sheetRef.current = sheet;
+  function sheetLost() {
+    const ours = submittingFromSheet.current;
+    submittingFromSheet.current = false;
+    if (!sheetRef.current || ours) return;
+    captureNotice.value = shotsSeen.current
+      ? "This step is finished. The last screen was kept in the run folder."
+      : "This step is finished.";
+  }
+  useEffect(() => {
+    if (!sheet) return;
+    sheetLost();
+    setSheet(null);
+  }, [uid]);
+  useEffect(() => () => sheetLost(), []);
+  const sheetOpen = phone && screenField && current.block === "input" ? sheet : null;
   const [icon, name] = blockIcon(current.block);
 
   useKeys({
@@ -406,7 +452,18 @@ function Active({ run: state, current, phone, groupPos }) {
     ${current.block === "set-tags" && current.tags && html`<p class="rstep-hint">Sets ${Object.entries(current.tags)
       .map(([name, value]) => `${name} = ${value}`).join(", ")}.</p>`}
     ${current.block === "input" && html`<${InputForm} key=${uid} step=${current} uid=${uid} busy=${off} run=${run} phone=${phone}
-      onReady=${screenStep ? setSubmitReady : null} />`}
+      onReady=${screenStep ? setSubmitReady : null}
+      sheet=${phone && screenStep ? {
+        open: sheetOpen,
+        onSheet: setSheet,
+        run: { index: state.index, total: state.total },
+        onStop: () => setAborting(true),
+        onSubmit: () => {
+          submittingFromSheet.current = true;
+          document.getElementById(FORM)?.requestSubmit();
+        },
+        submitReady,
+      } : null} />`}
     ${current.block === "set-tags" && current.choose && html`<${Choose} key=${uid} step=${current} uid=${uid} busy=${off} run=${run} />`}
     ${problem && html`<p class="rstep-error" role="alert">${problem}</p>`}
     <div class="rstep-actions">
@@ -467,10 +524,18 @@ function Ended({ state }) {
 }
 
 // The current step of a timeline run, or how the run ended. `groupPos` is "2 of 5 in group" when known.
+function CaptureNotice() {
+  const text = captureNotice.value;
+  if (!text) return null;
+  return html`<p class="rstep-hint cap-notice" role="status">${text}
+    <button type="button" class="link-button" onClick=${() => { captureNotice.value = ""; }}>Dismiss</button></p>`;
+}
+
 export function StepCard({ state, phone, groupPos }) {
   const finishing = state.state === "finishing";
   return html`<section class="panel run-panel rstep-panel" aria-label="Run steps">
     <h2>${state.timeline.name}</h2>
+    <${CaptureNotice} />
     ${state.state === "running" && state.current && html`<${Active} key=${state.run.id} run=${state} current=${state.current}
       phone=${phone} groupPos=${groupPos} />`}
     ${finishing && html`<div class="rstep-body"><p class="rstep-text" role="status">All steps done. Finishing the recording…</p>
