@@ -1620,9 +1620,14 @@ def analyse(keyup, ctx):
 """
 
 
+def quiet_skip_409(error: str) -> bool:
+    """The Skip or Redo confirm is the server's own 409; other 409s in the same scene must still show up."""
+    return error.startswith("HTTP 409 ") and ("/skip" in error or "/redo" in error)
+
+
 # Errors a scene provokes on purpose, quiet for that scene only: the Skip confirm is the server's own 409.
 QUIET_SCENES = {
-    "screen-log-confirm": ("HTTP 409 ", "Failed to load resource: the server responded with a status of 409"),
+    "screen-log-confirm": quiet_skip_409,
 }
 
 _LAYOUTS = (
@@ -1713,7 +1718,12 @@ def main() -> None:
                     else:
                         SCENES[args.scene](page)
                         page.screenshot(path=args.out / name)
-                    errors = [error for error in errors if not error.startswith(QUIET_SCENES.get(args.scene, ()))]
+                    quiet = QUIET_SCENES.get(args.scene)
+                    errors = [
+                        error
+                        for error in errors
+                        if not (quiet(error) if callable(quiet) else error.startswith(quiet or ()))
+                    ]
                     if errors:
                         raise RuntimeError(f"{name}: browser logged errors\n" + "\n".join(errors))
                 finally:

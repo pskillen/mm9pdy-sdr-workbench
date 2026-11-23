@@ -11,6 +11,7 @@ from scripts.demo_shot import (
     assert_above_fold,
     draw_synthetic_d890_jpeg,
     open_shell,
+    quiet_skip_409,
     start_demo_screens,
     start_server,
     watch_errors,
@@ -20,16 +21,17 @@ pytestmark = pytest.mark.e2e
 
 DESKTOP = {"width": 1440, "height": 900}
 PHONE = {"width": 390, "height": 844}
-SKIP_409 = (
-    "HTTP 409 ",
-    "Failed to load resource: the server responded with a status of 409",
-)
+SKIP_409 = (quiet_skip_409,)
 ROWS = ["1 P2 S0 done 15/", "2 rx 15 ref 8 ok", "3 > 20 30", "4 < 20 30 n=0C"]  # the demo reader's first shot
 
 
 def watch(page, quiet=()):
     """The page's errors. `quiet` names the ones the test provokes on purpose; nothing else is hidden."""
-    return [error for error in watch_errors(page) if not error.startswith(quiet)]
+    return [
+        error
+        for error in watch_errors(page)
+        if not any(q(error) if callable(q) else error.startswith(q) for q in quiet)
+    ]
 
 
 def pick_photo(page):
@@ -321,6 +323,7 @@ def test_a_dropped_row_can_be_restored(browser, server):
         errors = watch(page)
         open_shell(page, server)
         card = with_photo_and_rows(page, server)
+        expect(card.locator(".scr-row-ghost span.scr-doubt")).to_have_count(1)
         card.get_by_role("button", name="Drop row 3").click()
         dropped = card.locator('[data-badge="3"]')
         expect(dropped).to_contain_text("Dropped", timeout=10_000)
@@ -441,6 +444,54 @@ def test_plain_text_keeps_every_keystroke_and_back_to_rows_restores_the_rows(bro
         assert not errors, errors
     finally:
         page.close()
+
+
+def test_two_devices_resync_plain_text_when_one_box_was_focused_and_idle(browser):
+    with start_server(config={"screen_reader": {"engine": "off"}}) as server:
+        a = browser.new_page(viewport=DESKTOP)
+        b = browser.new_page(viewport=DESKTOP)
+        try:
+            errors = watch(a) + watch(b)
+            open_shell(a, server)
+            open_shell(b, server)
+            card_a = start_demo_screens(a, server)
+            start_demo_screens(b, server)
+            box_a = card_a.get_by_label("Log as plain text")
+            box_b = b.get_by_label("Log as plain text")
+            box_a.click()
+            box_a.press_sequentially("1 from A", delay=30)
+            a.wait_for_timeout(1200)
+            box_b.click()
+            box_b.fill("1 from A plus B")
+            box_b.press("Tab")
+            card_a.locator(".scr-who").click()
+            expect(box_a).to_have_value("1 from A plus B", timeout=10_000)
+            box_a.click()
+            box_a.press_sequentially("!", delay=30)
+            a.wait_for_timeout(1200)
+            assert not errors, errors
+        finally:
+            a.close()
+            b.close()
+
+
+def test_plain_text_submit_on_the_first_tap_after_typing(browser):
+    with start_server(config={"screen_reader": {"engine": "off"}}) as server:
+        page = browser.new_page(viewport=PHONE, is_mobile=True, has_touch=True)
+        try:
+            errors = watch(page)
+            open_shell(page, server)
+            card = start_demo_screens(page, server)
+            box = card.get_by_label("Log as plain text")
+            typed = "1 P2 S0 done 15/\n2 rx 15 ref 8 ok"
+            box.click()
+            box.press_sequentially(typed, delay=30)
+            submit_button(card).click()
+            expect(card.get_by_text("Run complete", exact=False)).to_be_visible(timeout=15_000)
+            assert run_log(server) == typed
+            assert not errors, errors
+        finally:
+            page.close()
 
 
 def test_with_no_reader_the_owner_types_the_log(browser):
