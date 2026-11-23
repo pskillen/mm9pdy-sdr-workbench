@@ -30,6 +30,7 @@ from workbench.actions import (
     TemplateError,
     child_env,
     default_timeout,
+    fill_argument,
     resolve,
     secrets_of,
 )
@@ -516,6 +517,15 @@ class RunEngine:
             ),
             track_s=self._last_duration(run, step.id) if step.block == "action" else None,
         )
+        if action.results is not None:
+            # Where the command will write its results: the project's templated path, filled like any argument. The
+            # analysis resolves it inside this run's folder only (workbench.analysis.external).
+            target: dict = {"name": action.results.name, "path": None}
+            try:
+                target["path"] = "".join(text for text, _ in fill_argument(action.results.path, ctx))
+            except TemplateError as error:
+                target["error"] = f"The results path could not be filled in: {error}"
+            rec["results"] = target
         if resolved.missing_env:
             rec.update(status="blocked", message=f"needs {', '.join(resolved.missing_env)} in the server's environment")
 
@@ -610,6 +620,15 @@ class RunEngine:
         rec = (inst or {}).get("action")
         if rec is None or rec.get("status") != "running":
             return
+        self._settle_action(run, inst, rec, uid, outcome)
+        if rec.get("results"):
+            # An action that writes results: the next analysis revision picks its file up (or says why it cannot).
+            # The record is saved by now, so the analysis worker reads the step as it ended.
+            with suppress(Exception):
+                self._persist(run)
+                self._reanalyse(run.ref)
+
+    def _settle_action(self, run: _Run, inst: dict, rec: dict, uid: str, outcome) -> None:
         rec.pop("stopping", None)
         rec.update(ended=outcome.ended, exit=outcome.exit, status=outcome.status)
         rec.pop("pgid", None)

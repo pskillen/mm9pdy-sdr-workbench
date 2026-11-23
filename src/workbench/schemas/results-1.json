@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sdr-workbench.results/1",
+  "title": "SDR Workbench results file, version 1",
+  "description": "What a tool run as a project action writes for the workbench to show as a card and to test (docs/reference/results-file.md).",
+  "type": "object",
+  "required": ["schema", "producer"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "sdr-workbench.results/1"},
+    "producer": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string", "minLength": 1, "maxLength": 100},
+        "version": {"type": "string", "maxLength": 50}
+      }
+    },
+    "scope": {"enum": ["run", "keyup"]},
+    "values": {
+      "type": "object",
+      "maxProperties": 200,
+      "additionalProperties": {"type": ["number", "string", "boolean", "null"]}
+    },
+    "units": {
+      "type": "object",
+      "maxProperties": 200,
+      "additionalProperties": {"type": "string", "maxLength": 200}
+    },
+    "series": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "required": ["name", "y"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string", "minLength": 1, "maxLength": 200},
+          "unit": {"type": "string", "maxLength": 200},
+          "x_unit": {"type": "string", "maxLength": 200},
+          "x": {"type": "array", "maxItems": 20000, "items": {"type": "number"}},
+          "y": {"type": "array", "maxItems": 20000, "items": {"type": ["number", "null"]}},
+          "t0": {"type": "number"},
+          "dt": {"type": "number", "exclusiveMinimum": 0}
+        }
+      }
+    },
+    "checks": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "required": ["id", "status"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},
+          "status": {"enum": ["pass", "warn", "fail", "unrated"]},
+          "reason": {"type": "string", "maxLength": 400}
+        }
+      }
+    },
+    "verdict": {
+      "type": "object",
+      "required": ["status"],
+      "additionalProperties": false,
+      "properties": {
+        "status": {"enum": ["pass", "warn", "fail", "unrated"]},
+        "reason": {"type": "string", "maxLength": 400}
+      }
+    },
+    "keyups": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "required": ["t", "values"],
+        "additionalProperties": false,
+        "properties": {
+          "t": {"type": "number", "minimum": 0},
+          "values": {
+            "type": "object",
+            "maxProperties": 100,
+            "additionalProperties": {"type": ["number", "string", "boolean", "null"]}
+          }
+        }
+      }
+    },
+    "files": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {"type": "string", "minLength": 1, "maxLength": 300}
+    },
+    "notes": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {"type": "string", "maxLength": 500}
+    }
+  }
+}

@@ -467,3 +467,75 @@ def test_only_an_action_reads_the_last_duration_and_a_check_has_none(tmp_path):
     assert list(engine._durations) == [("rig", "t")]
     settle(engine, lambda view: view["state"] != "running")
     assert engine._durations[("rig", "t")]["a"] > 0  # kept up to date when the action finished
+
+
+# -- an action that writes results ------------------------------------------------------------------------------------
+
+
+class RecordingAnalysis:
+    """Stands in for the analysis lane: remembers what the engine asked of it."""
+
+    def __init__(self):
+        self.asked: list[str] = []
+
+    def request(self, ref, **kw):
+        self.asked.append("request")
+
+    def retest(self, ref):
+        self.asked.append("retest")
+
+    def is_busy(self, ref):
+        return False
+
+
+def results_action(*extra):
+    return {
+        "kind": "action",
+        "argv": [PY, str(BIN / "fake_rx_chain.py"), "--out", "{run_dir}/results/rx_chain.json", *extra],
+        "results": {"name": "rx_chain", "path": "{run_dir}/results/rx_chain.json"},
+    }
+
+
+def test_a_results_action_records_where_it_writes_and_asks_for_a_new_revision_when_it_exits(tmp_path):
+    analysis = RecordingAnalysis()
+    engine, recorder, clock, hub, store = build(
+        tmp_path, [action_step("rxchain", "rx"), prompt("next")], {"rx": results_action()}, analysis=analysis
+    )
+    ref = engine.start(None, "t")
+    store.modify(ref, lambda record: record.update(analysis={"current_rev": 1}))  # an earlier revision exists
+    recorder.recording = False  # the capture is over: a revision can be made
+    started = current(engine)["action"]
+    assert started["results"] == {"name": "rx_chain", "path": str(ref.dir / "results" / "rx_chain.json")}
+    settle(engine, lambda view: view["current"]["step_id"] == "next")
+    assert analysis.asked == ["retest"]
+    saved = saved_steps(store, recorder)["rxchain#1"]["action"]
+    assert saved["status"] == "ok" and saved["exit"] == 0
+    assert saved["results"]["name"] == "rx_chain" and (ref.dir / "results" / "rx_chain.json").is_file()
+
+
+def test_a_results_action_that_fails_still_asks_so_the_card_can_say_why(tmp_path):
+    analysis = RecordingAnalysis()
+    engine, recorder, *_ = build(
+        tmp_path,
+        [action_step("rxchain", "rx"), prompt("next")],
+        {"rx": results_action("--mode", "fail")},
+        analysis=analysis,
+    )
+    ref = engine.start(None, "t")
+    recorder.recording = False
+    engine.store.modify(ref, lambda record: record.update(analysis={"current_rev": 1}))
+    settle(engine, lambda view: view["current"]["action"]["status"] == "failed")
+    assert analysis.asked == ["retest"]
+
+
+def test_a_plain_action_does_not_ask_for_a_new_revision(tmp_path):
+    analysis = RecordingAnalysis()
+    engine, *_ = build(
+        tmp_path,
+        [action_step(), prompt("next")],
+        {"act": {"kind": "action", "argv": [PY, "-c", "pass"]}},
+        analysis=analysis,
+    )
+    engine.start(None, "t")
+    settle(engine, lambda view: view["current"]["step_id"] == "next")
+    assert analysis.asked == []

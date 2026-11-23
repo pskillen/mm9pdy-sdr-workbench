@@ -13,17 +13,15 @@ def test_uv5r_example_validates_clean():
     assert report.ok and report.errors == [] and report.warnings == []
 
 
-def test_dm32_example_has_the_gain_warning_and_one_per_run_scope_threshold():
+def test_dm32_example_has_only_the_gain_warning_because_its_run_scope_tests_read_run_level_values():
     report = validate_project(DM32)
     assert report.ok and report.errors == []
-    gain, *run_scope = report.warnings
+    (gain,) = report.warnings
     assert gain.where == "project.json: dongle.gain_db"
     assert "Gain is automatic" in gain.message and gain.fix
-    assert [item.where for item in run_scope] == [f"project.json: tests[{i}].applies.scope" for i in range(4)]
-    assert all("run-scope threshold tests never vote yet" in item.message and item.fix for item in run_scope)
 
 
-def test_a_run_scope_threshold_is_warned_about_and_a_keyup_threshold_is_not(tmp_path):
+def test_a_run_scope_threshold_reading_an_analyser_is_warned_about_and_a_keyup_threshold_is_not(tmp_path):
     folder = copy_project(UV5R, tmp_path / "p")
     edit_manifest(
         folder,

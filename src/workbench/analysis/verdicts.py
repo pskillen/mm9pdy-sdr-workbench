@@ -66,7 +66,7 @@ def roll_up(votes: list[Vote] | list[dict]) -> dict:
         "verdict": first["verdict"],
         "source": first["source"],
         "reason": first.get("reason", ""),
-        "sources": [row["source"] for row in deciding],
+        "sources": list(dict.fromkeys(row["source"] for row in deciding)),
         "refs": list(first.get("refs") or []),
     }
 

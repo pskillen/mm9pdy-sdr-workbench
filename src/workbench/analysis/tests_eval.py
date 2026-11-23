@@ -21,6 +21,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from workbench.analysis import plugins
+from workbench.analysis.external import ExternalSet
 from workbench.analysis.verdicts import RATED, Vote, roll_up, worse
 from workbench.project import expr
 from workbench.sdk.run import _same
@@ -28,7 +29,12 @@ from workbench.store.paths import PathError, inside
 
 PYTHON_TEST_TIMEOUT_S = 30.0
 _SLUG = re.compile(r"[^a-z0-9_]+")
-ERROR_STATUSES = {"error": "errored", "timeout": "timed out", "stale": "is out of date"}
+ERROR_STATUSES = {
+    "error": "errored",
+    "timeout": "timed out",
+    "stale": "is out of date",
+    "did_not_run": "did not run",
+}
 
 
 def manifest_tests(record: dict) -> list[dict]:
@@ -134,6 +140,19 @@ def _values_text(trees: list, lookup) -> str:
         value = lookup(tuple(ref.split(".")))
         parts.append(f"{ref} = {'missing' if isinstance(value, expr.Missing) else _shown(value)}")
     return ", ".join(parts)
+
+
+def _is_run_scope(test: dict) -> bool:
+    return isinstance(test.get("applies"), dict) and test["applies"].get("scope") == "run"
+
+
+def _run_input(record: dict) -> dict:
+    """What the owner typed for the run as a whole (`bind: run` input steps), the later answer winning."""
+    values: dict = {}
+    for entry in record.get("inputs") or []:
+        if isinstance(entry, dict) and entry.get("bind") == "run" and isinstance(entry.get("values"), dict):
+            values.update(entry["values"])
+    return values
 
 
 def run_threshold(test: dict, row: dict, values: dict, failed: dict | None = None) -> Vote:
@@ -275,7 +294,11 @@ def _builtin_errors(results: dict[str, dict], n: int) -> list[Vote]:
     votes = []
     for name, found in results.items():
         result = found.get(str(n))
-        if isinstance(result, dict) and result.get("source") != "plugin" and result.get("status", "ok") != "ok":
+        if (
+            isinstance(result, dict)
+            and result.get("source") not in ("plugin", "action")  # an action's error is one vote on the run
+            and result.get("status", "ok") != "ok"
+        ):
             status = "timeout" if result.get("status") == "timeout" else "error"
             votes.append(Vote(name, "analyser", status=status, reason=str(result.get("error") or "It failed")[-600:]))
     return votes
@@ -302,11 +325,14 @@ def evaluate_revision(
     provisional: bool = False,
     limits: plugins.Limits | None = None,
     context: dict | None = None,
+    external: ExternalSet | None = None,
 ) -> dict:
     """Run every test of the run's project over `rows` and return the `tests.json` body.
 
     `rows` are the summary's key-up rows (`n, t0, t1, tags, step, marker, input, superseded`); `results` maps an
-    analyser name to `{n: result}` (the revision's files). Superseded key-ups are left out: they get no vote and the
+    analyser name to `{n: result}` (the revision's files, with the results actions' values among them). `external` is
+    the revision's results actions: their own checks and verdicts vote on the run, and a run-scope threshold test
+    reads their run-level values and the run's typed input. Superseded key-ups are left out: they get no vote and the
     run helpers do not see them."""
     limits = limits or plugins.Limits()
     tests = manifest_tests(record)
@@ -316,8 +342,14 @@ def evaluate_revision(
     run_votes: list[Vote] = []
     skipped: list[dict] = []
     python: list[tuple[dict, plugins.Block]] = []
+    run_values, run_failed = external.run_values() if external is not None else ({}, {})
+    run_row = {"tags": {}, "input": _run_input(record)}
+    run_votes.extend(external.votes() if external is not None else [])
     for test in tests:
-        if test.get("kind") == "threshold":
+        if test.get("kind") == "threshold" and _is_run_scope(test):
+            if applies(test, run_row, "run"):
+                run_votes.append(run_threshold(test, run_row, run_values, run_failed))
+        elif test.get("kind") == "threshold":
             for row in live:
                 if applies(test, row):
                     values, failed = data[row["n"]]
@@ -437,6 +469,8 @@ def _run_verdict(keyups: dict, run_votes: list[Vote]) -> dict:
     best: dict | None = None
     for key, entry in keyups.items():
         found = entry.get("verdict")
+        if not entry.get("votes"):
+            continue  # nothing applied to this key-up: it has no say (a project whose tests are run-scope votes only there)
         if isinstance(found, dict) and (best is None or worse(found["verdict"], best["status"])):
             best = {**found, "status": found["verdict"], "keyup": int(key)}
     for found in (roll_up(run_votes),) if run_votes else ():

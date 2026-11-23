@@ -429,12 +429,7 @@ class _Checker:
             self.applies(where, test.applies)
             if test.kind == "threshold":
                 if test.applies is not None and test.applies.scope == "run":
-                    self.warn(
-                        f"{where}.applies.scope",
-                        f"The threshold test {test.id!r} is run-scope, and run-scope threshold tests never vote yet",
-                        "It casts no vote until run-scope thresholds land; for a check on run-level values "
-                        '(input.*, a capture analyser\'s values) write a Python test with SCOPE = "run" to get a vote today',
-                    )
+                    self.run_scope_reads(where, test)
                 self.expression(f"{where}.pass", test.pass_)
                 if test.warn:
                     self.expression(f"{where}.warn", test.warn)
@@ -462,6 +457,29 @@ class _Checker:
                 )
             if path.is_file() and not self.leaves_folder(str(path.relative_to(self.project.dir))):
                 self.python_test(where, path)
+
+    def run_scope_reads(self, where: str, test) -> None:
+        """A run-scope threshold test reads run-level values: the run's typed input (`input.*`) and the values of the
+        results actions. A name that is an analyser's has a value per key-up and none for the run, so it never judges."""
+        results = {action.results.name for action in self.manifest.actions.values() if action.results}
+        reads: list[str] = []
+        for text in (test.pass_, test.warn):
+            if not text:
+                continue
+            try:
+                tree = expr.parse(text)
+            except expr.ExprError:
+                continue  # reported by `expression`
+            reads += [ref.split(".")[0] for ref in expr.refs(tree)]
+        stuck = sorted({name for name in reads if name not in ("tags", "input") and name not in results})
+        if stuck:
+            self.warn(
+                f"{where}.applies.scope",
+                f"The run-scope threshold test {test.id!r} reads {', '.join(stuck)}, which has no run-level value, "
+                "so it can only come out unrated",
+                "A run-scope threshold reads input.* and the values of a results action; for anything else drop "
+                'applies.scope to judge every key-up, or write a Python test with SCOPE = "run"',
+            )
 
     def input_fields(self) -> set[str]:
         return {
@@ -574,6 +592,18 @@ class _Checker:
                 self.placeholders(f"{where}.argv[{index}]", item)
             self.placeholders(f"{where}.cwd", action.cwd)
             if action.results is not None:
+                if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", action.results.name):
+                    self.error(
+                        f"{where}.results.name",
+                        f"{action.results.name!r} cannot be read by a test",
+                        "Use lower-case letters, digits and underscores, starting with a letter, such as rx_chain",
+                    )
+                elif action.results.name in self.analyser_names:
+                    self.error(
+                        f"{where}.results.name",
+                        f"{action.results.name!r} is also the name of an analyser",
+                        "Pick a name no analyser uses",
+                    )
                 path = action.results.path
                 if not path.startswith("{run_dir}/") or ".." in Path(path).parts:
                     self.error(

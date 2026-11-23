@@ -104,7 +104,42 @@ def _print_problems(label: str, items: list[Problem]) -> None:
         print(f"       fix: {item.fix}")
 
 
+def _validate_results(args: argparse.Namespace) -> int:
+    """Check a results file (docs/reference/results-file.md) the way a run would, minus the files it names."""
+    from workbench.analysis import external
+
+    try:
+        raw = args.results.read_bytes()[: external.FILE_BYTES + 1]
+    except OSError as error:
+        print(f"{args.results}: cannot read the file: {error.strerror or error}", file=sys.stderr)
+        return 2
+    found, problems = external.check_text(raw)
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "path": str(args.results),
+                    "ok": found is not None,
+                    "errors": [{"where": w, "message": m} for w, m in problems],
+                },
+                indent=2,
+            )
+        )
+    elif problems:
+        for where, message in problems:
+            print(f"ERROR  {where}: {message}")
+        print(f"{args.results}: {len(problems)} error(s)")
+    else:
+        count = len(found["checks"])
+        print(
+            f"{args.results}: valid results file ({len(found['values'])} value(s), {count} check(s), {len(found['files'])} file(s) named)"
+        )
+    return 0 if found is not None else 1
+
+
 def _validate(args: argparse.Namespace, cfg: Config) -> int:
+    if args.results is not None:
+        return _validate_results(args)
     report = validate_project(args.path, data_dir=cfg.data_dir)
     if args.json:
         print(json.dumps({"path": str(args.path), **report.as_dict()}, indent=2))
@@ -252,7 +287,8 @@ def build_parser() -> argparse.ArgumentParser:
     server.set_defaults(handler=_serve)
 
     validate = commands.add_parser("validate", help="check a project folder and print every problem with a fix")
-    validate.add_argument("path", type=Path, help="the project folder")
+    validate.add_argument("path", type=Path, nargs="?", help="the project folder")
+    validate.add_argument("--results", type=Path, metavar="FILE", help="check an action's results file instead")
     validate.add_argument("--json", action="store_true", help="print the report as JSON")
     validate.set_defaults(handler=_validate)
 
@@ -275,6 +311,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command == "validate" and args.path is None and args.results is None:
+        parser.error("validate needs a project folder, or --results FILE")
     if args.command == "projects" and args.action != "list" and not args.target:
         parser.error(f"projects {args.action} needs a {'folder' if args.action == 'add' else 'project id'}")
     try:

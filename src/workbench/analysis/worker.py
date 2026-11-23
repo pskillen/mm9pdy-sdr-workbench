@@ -17,7 +17,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from workbench.analysis import bind, keyup_audio, plugins, revs, table, tests_eval
+from workbench.analysis import bind, external, keyup_audio, plugins, revs, table, tests_eval
 from workbench.analysis.builtins import audio, detector, fsk2, fsk4, levels, spectra
 from workbench.analysis.result import make_result
 from workbench.analysis.stream import detect
@@ -340,13 +340,19 @@ def analyse_run(
             provisional=provisional,
         )
     computed = None
+    ext = external.ExternalSet()
     if det is not None:
+        previous = revs.current(run_dir)
+        ext = _pick_up_external(
+            record, run_dir, staging, keyups, None if previous is None else revs.rev_dir(run_dir, previous)
+        )
         tests = _evaluate_tests(
-            record, keyups, files, staging.path, run_dir, rev, project_dir, provisional, plugin_memory_bytes
+            record, keyups, files, staging.path, run_dir, rev, project_dir, provisional, plugin_memory_bytes, ext
         )
         files["tests.json"] = tests
         _put_verdicts(keyups, tests)
-        files["table.json"] = _build_table(record, rev, keyups, tests, _collect_results(files, staging.path))
+        results = {**_collect_results(files, staging.path), **ext.results(keyups)}
+        files["table.json"] = _build_table(record, rev, keyups, tests, results)
         computed = tests["run"]["computed"]
     files["summary.json"] = {
         "rev": rev,
@@ -355,6 +361,7 @@ def analyse_run(
         "keyups": keyups,
         "errors": errors,
         "plugins": plugin_rows,
+        "external": ext.summary(),
     }
     emit("write", 1.0)
     revs.write_rev(run_dir, rev, files, provisional=provisional, upto_bytes=upto_bytes, staging=staging)
@@ -403,22 +410,43 @@ def _collect_results(files: dict | None, directory: Path) -> dict[str, dict]:
     return found
 
 
+def _pick_up_external(
+    record: dict, run_dir: Path, staging: revs.Staging, rows: list[dict], previous: Path | None
+) -> external.ExternalSet:
+    """The results actions' files for the revision being built: records kept from the previous revision (or from the
+    staging copy of it) when the action has not run again, read afresh otherwise, written to `external/`, with each
+    key-up's bound values put on its summary row. A failure here is one error record, never a failed revision."""
+    carried = None if previous is None else previous / "external"
+    try:
+        made = external.collect(record, run_dir, carried)
+        external.write(staging.path, made)
+    except Exception as error:  # noqa: BLE001 - the analysers' results must still be written
+        made = {}
+        note = f"Results from actions could not be picked up: {type(error).__name__}: {error}"
+        print(note, file=sys.stderr)
+    ext = external.ExternalSet(made, external.declared(record))
+    ext.attach(rows)
+    return ext
+
+
 def _evaluate_tests(
-    record, rows, files, directory, run_dir, rev, project_dir, provisional, plugin_memory_bytes=None
+    record, rows, files, directory, run_dir, rev, project_dir, provisional, plugin_memory_bytes=None, ext=None
 ) -> dict:
     """The `tests.json` body. A failure of the tests themselves is written as such; it never sinks the revision."""
     limits = plugins.Limits(**({"memory_bytes": plugin_memory_bytes} if plugin_memory_bytes else {}))
+    ext = ext if ext is not None else external.ExternalSet()
     try:
         return tests_eval.evaluate_revision(
             record,
             rows,
-            _collect_results(files, directory),
+            {**_collect_results(files, directory), **ext.results(rows)},
             rev=rev,
             rev_dir=directory,
             run_dir=run_dir,
             project_dir=project_dir,
             provisional=provisional,
             limits=limits,
+            external=ext,
         )
     except Exception as error:  # noqa: BLE001
         reason = f"The tests could not be run: {type(error).__name__}: {error}"
@@ -498,14 +526,17 @@ def retest_run(
     for row in rows:
         row.update(bind.bind_keyup(record, row["t0"], row["t1"]))
     project_dir = _project_settings(record)[1]
+    ext = _pick_up_external(record, run_dir, staging, rows, source)
     tests = _evaluate_tests(
-        record, rows, None, staging.path, run_dir, rev, project_dir, provisional, plugin_memory_bytes
+        record, rows, None, staging.path, run_dir, rev, project_dir, provisional, plugin_memory_bytes, ext
     )
     _put_verdicts(rows, tests)
     files = {
-        "summary.json": {**summary, "rev": rev, "keyups": rows},
+        "summary.json": {**summary, "rev": rev, "keyups": rows, "external": ext.summary()},
         "tests.json": tests,
-        "table.json": _build_table(record, rev, rows, tests, _collect_results(None, staging.path)),
+        "table.json": _build_table(
+            record, rev, rows, tests, {**_collect_results(None, staging.path), **ext.results(rows)}
+        ),
     }
     emit("write", 1.0)
     revs.write_rev(run_dir, rev, files, provisional=provisional, upto_bytes=upto_bytes, staging=staging)
