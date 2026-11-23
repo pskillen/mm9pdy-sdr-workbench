@@ -1,0 +1,126 @@
+"""The anti-drift guarantee behind the catalog: each built-in analyser declares its values and options in code, and
+this test runs every one on synthetic captures and compares what it emits with what it declares.
+
+It fails when an analyser emits a value it does not declare (a new value nobody documented) and when it declares a
+value that no scene makes it emit (a value that was removed or renamed). Values that only appear in a situation the
+scenes below do not reach go in `NOT_REACHED`, each with the reason; the list is part of the review.
+"""
+
+from __future__ import annotations
+
+import inspect
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from tests.fsk4_helpers import lab_capture
+from tests.test_fsk4_trust import CLOSED, capture
+from workbench.analysis import builtins, keyup_audio
+from workbench.analysis.builtins import audio, detector, fsk2, fsk4, levels, spectra
+from workbench.analysis.declare import OPTION_TYPES
+from workbench.analysis.result import SCOPES
+from workbench.analysis.stream import detect
+from workbench.profiles import resolve_profile
+from workbench.project.schema import BUILTIN_ANALYSERS
+from workbench.sdk import synthetic
+
+FS = 240_000
+MODULES = {"audio": audio, "detector": detector, "fsk2": fsk2, "fsk4": fsk4, "levels": levels, "spectra": spectra}
+# Declared values no scene here can make an analyser emit, and why. Empty means every declared value was seen.
+NOT_REACHED: dict[str, set[str]] = {}
+
+
+def _write(tmp_path: Path, name: str, iq: np.ndarray) -> Path:
+    path = tmp_path / f"{name}.u8"
+    np.asarray(iq, np.uint8).tofile(path)
+    return path
+
+
+def _scenes(tmp_path: Path) -> list[Path]:
+    """Captures that between them make every analyser's every value appear: voice, a dead carrier and a CTCSS-only
+    carrier, a clean 2-FSK frame and a noise burst, and the lab M17 burst and preamble (ideal, lossy, closed eye)."""
+    profile = resolve_profile("bk4819-2fsk@1")
+    voice = synthetic.tone_burst(1.0, 0.5, 300.0, 2500.0, 1000.0, amp=50, seed=3)
+    dead = synthetic.dead_carrier(1.0, 0.5, 300.0, amp=50, seed=4)
+    frame = synthetic.fsk_frame(profile, 44, 7, 1200)
+    return [
+        _write(tmp_path, "voice", np.concatenate([voice, dead, frame])),
+        _write(tmp_path, "ideal", lab_capture("ideal")),
+        _write(tmp_path, "lossy", lab_capture("lossy")),
+        _write(tmp_path, "closed", capture(**CLOSED)),
+    ]
+
+
+def _emitted(tmp_path: Path) -> dict[str, set[str]]:
+    seen: dict[str, set[str]] = {name: set() for name in MODULES}
+    profiles = [resolve_profile("bk4819-2fsk@1")]
+    for path in _scenes(tmp_path):
+        det = detect(path, FS, 50_000.0, threshold_db=10.0)
+        seen["detector"] |= set(detector.run(det)["values"])
+        for keyup in det.keyups:
+            seen["levels"] |= set(levels.run(det, keyup, path)["values"])
+            heard = keyup_audio.load(det, keyup, path)
+            seen["spectra"] |= set(spectra.run(heard)["values"])
+            seen["audio"] |= set(audio.run(keyup.n, heard, tmp_path / "clips")["values"])
+            seen["fsk2"] |= set(fsk2.run(heard, profiles)["values"])
+            for protocol in ("auto", "m17"):
+                result = fsk4.run(heard, protocol=protocol)
+                if not isinstance(result, fsk4.Skipped):
+                    seen["fsk4"] |= set(result["values"])
+    return seen
+
+
+def test_every_builtin_emits_exactly_the_values_it_declares(tmp_path):
+    seen = _emitted(tmp_path)
+    problems = []
+    for name, module in MODULES.items():
+        declared = set(module.VALUES)
+        undeclared = seen[name] - declared
+        never = declared - seen[name] - NOT_REACHED.get(name, set())
+        if undeclared:
+            problems.append(f"{name} emits {sorted(undeclared)} but does not declare it in VALUES")
+        if never:
+            problems.append(f"{name} declares {sorted(never)} but no scene made it emit them")
+    assert not problems, "\n".join(problems)
+
+
+def test_declared_units_are_the_units_in_the_result(tmp_path):
+    path = _write(tmp_path, "voice", synthetic.tone_burst(1.0, 0.5, 300.0, 2500.0, 1000.0, amp=50, seed=3))
+    det = detect(path, FS, 50_000.0, threshold_db=10.0)
+    result = levels.run(det, det.keyups[0], path)
+    assert result["units"] == {key: item["unit"] for key, item in levels.VALUES.items() if item["unit"]}
+    assert detector.run(det)["units"] == {"floor_db": "dB", "threshold_db": "dB", "seconds": "s"}
+
+
+def test_the_registry_lists_every_builtin_module():
+    on_disk = sorted(p.stem for p in builtins.FOLDER.glob("*.py") if p.stem != "__init__")
+    assert list(builtins.NAMES) == on_disk
+    assert sorted(builtins.NAMES) == sorted(BUILTIN_ANALYSERS)
+    assert [row["name"] for row in builtins.declared()] == sorted(builtins.NAMES)
+    for name in builtins.NAMES:
+        assert (builtins.FOLDER / f"{name}.md").is_file(), f"{name}.md sidecar is missing"
+
+
+@pytest.mark.parametrize("name", sorted(MODULES))
+def test_declarations_are_well_formed(name):
+    module = MODULES[name]
+    assert module.NAME == name
+    assert module.SCOPE in SCOPES
+    assert module.SUMMARY.endswith(".") and module.VERSION
+    for key, item in module.VALUES.items():
+        assert item["meaning"].strip(), f"{name}.{key} has no meaning"
+        assert set(item) <= {"unit", "meaning", "when"}
+    for option in module.OPTIONS:
+        assert option["type"] in OPTION_TYPES and option["meaning"].strip()
+        assert (option["type"] == "choice") == ("choices" in option)
+
+
+def test_declared_options_are_arguments_of_run():
+    for name, module in MODULES.items():
+        accepted = set(inspect.signature(module.run).parameters)
+        for option in module.OPTIONS:
+            assert option["name"] in accepted, f"{name} declares option {option['name']} that run() does not take"
+    assert {row["name"] for row in fsk4.OPTIONS} == {"protocol"}
+    assert fsk4.OPTIONS[0]["choices"] == list(fsk4.PROTOCOLS)
+
