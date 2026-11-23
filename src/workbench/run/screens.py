@@ -9,6 +9,7 @@ See docs/features/screen-logs/README.md.
 from __future__ import annotations
 
 import json
+from contextlib import suppress
 from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
@@ -178,6 +179,22 @@ class Draft:
         self.edits[badge] = {"text": text or None, "rev": rev + 1}  # an empty text takes the edit back
         self._changed()
 
+    def set_row_drop(self, badge: int, dropped: bool, rev: int, preset: ScreenPreset) -> None:
+        if not has_badges(preset):
+            raise DraftError("This screen has no row numbers: edit the whole text instead", 400)
+        if type(badge) is not int or not 1 <= badge <= MAX_NUMBER:
+            raise DraftError("Give the row number", 400)
+        if rev != self.row_rev(badge):
+            current = next((row for row in merge(self, preset)[0] if row["badge"] == badge), None)
+            raise DraftError("Changed on another device", row=current or {"badge": badge, "text": "", "rev": rev})
+        if dropped:
+            self.edits[badge] = {"text": "", "dropped": True, "rev": rev + 1}
+        elif badge in self.edits and self.edits[badge].get("dropped"):
+            del self.edits[badge]
+        else:
+            raise DraftError("That row is not dropped", 400)
+        self._changed()
+
     def set_plain(self, text: str, rev: int) -> None:
         if rev != self.plain_rev:
             raise DraftError("Changed on another device")
@@ -293,9 +310,12 @@ def _by_badge(draft: Draft, preset: ScreenPreset) -> list[dict]:
             if shot.id not in same["from"]:
                 same["from"].append(shot.id)
     rows = []
-    for badge in sorted(set(found) | {b for b, item in draft.edits.items() if item["text"]}):
+    extra = {b for b, item in draft.edits.items() if item.get("text") and not item.get("dropped")}
+    for badge in sorted(set(found) | extra):
         readings = found.get(badge, [])
         edit = draft.edits.get(badge)
+        if edit is not None and edit.get("dropped"):
+            continue
         seen_in = []
         for item in readings:
             seen_in.extend(shot_id for shot_id in item["from"] if shot_id not in seen_in)
@@ -367,6 +387,9 @@ def abandon_open(inputs: Path) -> list[dict]:
     closed = []
     if inputs.is_symlink() or not inputs.is_dir():
         return closed
+    for part in inputs.glob("*/*/.upload-*.part"):
+        with suppress(OSError):
+            part.unlink()
     for path in sorted(inputs.glob("*/*/draft.json")):
         try:
             draft = Draft.load(path)

@@ -62,6 +62,17 @@ def test_gaps_between_row_numbers_are_ranges():
     assert gaps == [[3, 4], [6, 6], [8, 20]]
 
 
+def test_dropping_a_row_removes_it_from_rows_and_text_and_drop_false_restores_it():
+    draft = draft_with([row(1, "a"), row(2, "b")])
+    draft.set_row_drop(2, True, 0, BADGED)
+    rows, gaps, text = merge(draft, BADGED)
+    assert [item["badge"] for item in rows] == [1] and gaps == []
+    assert text == "1 a"
+    draft.set_row_drop(2, False, 1, BADGED)
+    rows, _, text = merge(draft, BADGED)
+    assert [item["badge"] for item in rows] == [1, 2] and text == "1 a\n2 b"
+
+
 def test_an_owner_edit_wins_and_a_blank_edit_takes_it_back():
     draft = draft_with([row(1, "P2 SO done")])
     draft.edit_row(1, "P2 S0 done", 0, BADGED)
@@ -157,6 +168,25 @@ def test_a_draft_survives_saving_and_loading(tmp_path):
     again = Draft.load(tmp_path / "deep" / "draft.json")
     assert again.to_dict() == draft.to_dict()
     assert merge(again, BADGED) == merge(draft, BADGED)
+
+
+def test_rows_without_a_badge_number_are_not_in_the_merge():
+    draft = draft_with([row(1, "a"), row(None, "unreadable status")])
+    rows, _, text = merge(draft, BADGED)
+    assert [item["badge"] for item in rows] == [1]
+    assert text == "1 a"
+    from workbench.run.shots import _unnumbered
+
+    assert _unnumbered(draft, BADGED) == [{"text": "unreadable status", "shot": "s01"}]
+
+
+def test_abandon_open_removes_stray_upload_part_files(tmp_path):
+    folder = tmp_path / "log#1" / "log"
+    folder.mkdir(parents=True)
+    part = folder / ".upload-deadbeef.part"
+    part.write_bytes(b"leftover")
+    abandon_open(tmp_path)
+    assert not part.exists()
 
 
 def test_abandon_open_closes_drafts_and_fails_the_reads_that_never_came_back(tmp_path):
