@@ -88,7 +88,9 @@ def build_table(
     results_table: dict | None = None,
     results: dict[str, dict] | None = None,
 ) -> dict:
-    """`{group_by, columns: [{id, label}], rows: [{key, cells, keyups, verdict, counts}], totals}`.
+    """`{timeline, group_by, columns: [{id, label}], rows: [{key, cells, keyups, verdict, counts}], totals}`.
+
+    `timeline` is true for a run that walked a timeline (the page opens it on the By tag tab).
 
     `key` maps each group-by tag to the row's value (`—` where a key-up has no such tag). Rows come in the order each
     combination first appears (its first key-up or its first done step). `results` is `{analyser: {n: result}}`, so
@@ -157,6 +159,7 @@ def build_table(
     totals["verdict"] = _worst(total_counts) if live else "unrated"
     return {
         "rev": summary.get("rev"),
+        "timeline": any(isinstance(step, dict) for step in record.get("steps") or []),
         "group_by": group_by,
         "columns": [
             {k: v for k, v in {"id": c["id"], "label": c["label"], "error": c.get("error")}.items() if v is not None}

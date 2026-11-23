@@ -92,7 +92,7 @@ export function ReviewPanels({ wanted, phone, idle }) {
   // values) and shows its own counts only after Show.
   const [tab, setTab] = useState({ run: null, id: "tag" });
   const [rowChoice, setRowChoice] = useState({ run: null, id: null });
-  const tabId = !table ? "all" : tab.run === wanted?.run ? tab.id : "tag";
+  const tabId = !table ? "all" : tab.run === wanted?.run ? tab.id : table.timeline ? "tag" : "all";
   const row = table && rowChoice.run === wanted?.run ? findRow(table, rowChoice.id) : null;
   const summaryRef = useRef(null);
   summaryRef.current = summary;

@@ -96,6 +96,7 @@ def scene():
 def test_every_cell_of_the_uv5r_table_is_right():
     record, summary, tests = scene()
     found = table.build_table(record, summary, tests)
+    assert found["timeline"] is True  # the run walked a timeline: the page opens on this table
     assert found["group_by"] == ["radio", "kind", "rate", "length", "irq"]
     assert [column["id"] for column in found["columns"]] == [
         "sent",
@@ -196,6 +197,7 @@ def test_without_a_results_table_the_table_groups_by_every_tag_a_keyup_carries()
 def test_a_free_run_has_no_group_by_and_no_rows():
     found = table.build_table({}, {"rev": 1, "keyups": [_keyup(1, 1.0, {})]}, {"keyups": {"1": _vote("pass")}})
     assert found["group_by"] == [] and found["totals"]["cells"]["on_air"] == 1
+    assert found["timeline"] is False
 
 
 def test_a_keyup_without_a_group_by_tag_goes_in_a_dash_row():

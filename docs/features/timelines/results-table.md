@@ -55,7 +55,7 @@ are recomputed and the page offers the new revision with Show.
 
 ## `table.json` and `table.csv`
 
-`table.json` is `{rev, group_by, columns: [{id, label, error?}], rows: [{key, cells, keyups, verdict, counts}],
+`table.json` is `{rev, timeline, group_by, columns: [{id, label, error?}], rows: [{key, cells, keyups, verdict, counts}],
 totals: {cells, keyups, counts}}`. `key` maps each group-by tag to the row's value; `cells` holds every column by id;
 `keyups` lists the numbers of the row's non-superseded key-ups; `counts` is `{pass, unrated, warn, fail}`. A table
 that could not be built has `error` and no rows; it never stops the revision from being written.
@@ -69,7 +69,7 @@ word. It is rewritten with every revision; for a revision with no `table.json` t
 
 When the revision has a table with group-by tags, the Results region gets three tabs:
 
-- **By tag** (the default): the table with a sticky header and a totals row. Click a row (or press Enter on it) to
+- **By tag** (the default for a run that walked a timeline; a free run with tags opens on All key-ups): the table with a sticky header and a totals row. Click a row (or press Enter on it) to
   choose it: its key-ups appear as **tiles** under the table (number, verdict colour and what was typed), and on a
   desktop the first one opens in the Inspector. A tile opens its key-up. On a phone the table scrolls sideways with
   the row names pinned, and choosing a row shows its tiles without leaving the list.
