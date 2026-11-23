@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
-import re
+import logging
 import time
 from collections.abc import Callable
 from typing import Any
@@ -33,8 +33,9 @@ ROWS_SCHEMA = {
 }
 
 _FONT_TRAPS = (
-    "On this radio, a wide minus may look like an em dash; copy the minus you see as a normal hyphen (-). "
-    "A lowercase n can look like a Cyrillic п; an asterisk can look like X (for example *0 is not X0)."
+    "Write a plain hyphen (-), never an em dash or en dash. "
+    "Write Latin n, never Cyrillic п. "
+    "A row starting with the status glyph is *, never X (for example *0 is not X0)."
 )
 
 _ROW_RULES = (
@@ -45,11 +46,13 @@ _ROW_RULES = (
     "A row may be cut off at the right edge: copy what is visible."
 )
 
-_HAIKU = re.compile(r"claude-haiku")
+_FALLBACK_MODELS = frozenset({"claude-sonnet-5-5", "claude-opus-5-5"})
+_LOG = logging.getLogger(__name__)
 
 
-def _fold_dashes(text: str) -> str:
-    return text.replace("\u2014", "-").replace("\u2013", "-")
+def _fold_text(text: str) -> str:
+    text = text.replace("\u2014", "-").replace("\u2013", "-")
+    return text.replace("\u043f", "n")
 
 
 def _instructions(preset) -> str:
@@ -59,7 +62,7 @@ def _instructions(preset) -> str:
 
 
 def _needs_fallback(model: str) -> bool:
-    return _HAIKU.search(model) is None
+    return model in _FALLBACK_MODELS
 
 
 def default_client_factory(api_key: str, timeout_s: float):
@@ -137,13 +140,21 @@ class AnthropicReader:
                     messages=[{"role": "user", "content": user_content}],
                 )
         except anthropic.AuthenticationError:
-            raise ReadError("The API key was refused") from None
+            reason = "The API key was refused"
+            _LOG.warning("%s", reason)
+            raise ReadError(reason) from None
         except anthropic.RateLimitError:
-            raise ReadError("The Claude API is busy. Read again in a minute.") from None
+            reason = "The Claude API is busy. Read again in a minute."
+            _LOG.warning("%s", reason)
+            raise ReadError(reason) from None
         except (anthropic.APIConnectionError, anthropic.APITimeoutError):
-            raise ReadError("Could not reach the Claude API") from None
+            reason = "Could not reach the Claude API"
+            _LOG.warning("%s", reason)
+            raise ReadError(reason) from None
         except anthropic.APIStatusError as error:
-            raise ReadError(f"The Claude API could not read this (error {error.status_code})") from None
+            reason = f"The Claude API could not read this (error {error.status_code})"
+            _LOG.warning("%s", reason)
+            raise ReadError(reason) from None
 
         if response.stop_reason == "refusal":
             raise ReadError("The Claude API declined to read this screen. Type the rows.")
@@ -183,13 +194,13 @@ def _parse_rows(payload: dict, preset) -> list[Row]:
         text = item.get("text")
         if type(text) is not str:
             raise ReadError("The Claude API returned unreadable text")
-        text = _fold_dashes(text)
-        if len(text) > max_chars:
-            raise ReadError("The Claude API returned unreadable text")
+        text = _fold_text(text)
+        cut = len(text) > max_chars
+        if cut:
+            text = text[:max_chars]
         unsure = item.get("unsure")
         if not isinstance(unsure, list) or any(type(pos) is not int for pos in unsure):
             raise ReadError("The Claude API returned unreadable text")
         doubt = tuple(sorted({pos for pos in unsure if 0 <= pos < len(text)}))
-        cut = preset.rows is not None and len(text) >= preset.rows.max_chars
         rows.append(Row(badge, text, doubt, cut))
     return rows

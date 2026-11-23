@@ -106,8 +106,6 @@ def start_server(
     with TemporaryDirectory(prefix="sdr-workbench-demo-") as directory:
         data = Path(directory)
         settings = dict(config or {})
-        if extra := os.environ.get("WORKBENCH_DEMO_SCREEN_READER"):
-            settings["screen_reader"] = json.loads(extra)
         if projects:
             settings["projects"] = [str(Path(project).resolve()) for project in projects]
         if settings:
@@ -1066,10 +1064,9 @@ def screen_log_desktop_scene(page: Page, server: DemoServer) -> None:
     third.evaluate("(node) => node.blur()")
     expect(card.locator('[data-badge="3"]')).to_contain_text("edited")
     assert_above_fold(page)
-    if (
-        page.viewport_size["width"] <= 700
-    ):  # the card scrolls on a phone: show the strip, the buttons and the first rows
-        page.evaluate("document.querySelector('.scr-toolbar').scrollIntoView({ block: 'center' })")
+    if page.viewport_size["width"] <= 700:  # the card scrolls on a phone: show the strip, buttons, rows and reader line
+        page.evaluate("document.querySelector('.scr-toolbar')?.scrollIntoView({ block: 'center' })")
+        page.evaluate("document.querySelector('.scr-reader')?.scrollIntoView({ block: 'center' })")
     dismiss_toast(page)
 
 

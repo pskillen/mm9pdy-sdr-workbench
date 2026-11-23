@@ -105,6 +105,48 @@ def test_anthropic_defaults_and_refusals(tmp_path):
     with pytest.raises(ConfigError, match="model"):
         load_config(path)
 
+    path.write_text(
+        json.dumps(
+            {
+                "screen_reader": {
+                    "engine": "anthropic",
+                    "anthropic": {"send_photos": True, "model": "claude-haiku-5-5"},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError, match="Haiku is not accurate enough"):
+        load_config(path)
+
+    path.write_text(
+        json.dumps(
+            {
+                "screen_reader": {
+                    "engine": "anthropic",
+                    "anthropic": {"send_photos": True, "model": "claude-sonnet-5-5-20260101"},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError, match="claude-sonnet-5-5 or claude-opus-5-5"):
+        load_config(path)
+
+    path.write_text(
+        json.dumps(
+            {
+                "screen_reader": {
+                    "engine": "off",
+                    "anthropic": {"send_photos": "yes", "model": "claude-sonnet-5-5"},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError, match="send_photos"):
+        load_config(path)
+
 
 @pytest.mark.parametrize(
     ("setting", "message"),

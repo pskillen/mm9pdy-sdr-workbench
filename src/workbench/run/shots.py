@@ -8,6 +8,7 @@ See docs/features/screen-logs/README.md.
 
 from __future__ import annotations
 
+import json
 import os
 from contextlib import suppress
 from datetime import UTC, datetime
@@ -16,6 +17,7 @@ from urllib.parse import quote
 
 from workbench.reader import ShotImage
 from workbench.run.screens import READING, Draft, DraftError, Shot, has_badges, merge
+from workbench.screen_presets import PresetError, resolve_preset
 from workbench.store.paths import PathError
 
 MAX_RUN_SHOTS = 400
@@ -23,10 +25,12 @@ _FINISHED = "This step is finished. The photo was kept in the run folder."
 _NOT_STARTED = "This step has not started yet."
 
 
-def _crop_available() -> bool:
+def _crop_available(preset) -> bool:
     from workbench.reader.crop import pillow_available
 
-    return pillow_available()
+    if not pillow_available():
+        return False
+    return any(item.name == "rows" for item in (preset.regions or []))
 
 
 def _unnumbered(draft: Draft, preset) -> list[dict]:
@@ -177,7 +181,7 @@ class ShotsMixin:
                 "problem": reader.problem(),
                 "sends_photos": reader.sends_photos,
             },
-            "crop": _crop_available(),
+            "crop": _crop_available(preset),
         }
 
     @staticmethod
@@ -395,14 +399,28 @@ class ShotsMixin:
             run = self._run
             draft = run.drafts.get((uid, field)) if run is not None and run.ref == ref else None
             shot = draft.shot(shot_id) if draft is not None else None
-            if draft is None or shot is None:
-                return None
-            folder = self._folder(run, uid, field)
+            if draft is not None and shot is not None:
+                folder = self._folder(run, uid, field)
+                path = folder / f"{shot_id}.jpg"
+                if path.is_file():
+                    image = ShotImage(b"", shot.frame, shot.screen_box, run.presets[draft.screen], shot.n)
+                    return path, image
+        return self._shot_frame_disk(ref, uid, field, shot_id)
+
+    def _shot_frame_disk(self, ref, uid: str, field: str, shot_id: str) -> tuple[Path, ShotImage] | None:
+        try:
+            folder = self.store.path(ref, f"inputs/{uid}/{field}")
             path = folder / f"{shot_id}.jpg"
             if not path.is_file():
                 return None
-            image = ShotImage(b"", shot.frame, shot.screen_box, run.presets[draft.screen], shot.n)
-            return path, image
+            draft = Draft.load(folder / "draft.json")
+            shot = draft.shot(shot_id)
+            if shot is None:
+                return None
+            preset = resolve_preset(draft.screen)
+            return path, ShotImage(b"", shot.frame, shot.screen_box, preset, shot.n)
+        except (PathError, OSError, ValueError, KeyError, TypeError, PresetError, json.JSONDecodeError):
+            return None
 
     def shot_read(self, ref, uid: str, field: str, shot_id: str, reading, error: str | None) -> None:
         """A reader's answer. Dropped when the run, the step or the shot has gone meanwhile."""

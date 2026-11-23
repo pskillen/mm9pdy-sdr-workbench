@@ -237,11 +237,28 @@ def test_with_the_off_reader_shots_are_marked_none_and_nothing_is_queued(tmp_pat
         lane.shutdown()
 
 
-def test_mark_confusions_flags_hex_digit_traps():
-    row = mark_confusions(Row(1, "0C S0", ()))
-    assert row.doubt == (0, 3, 4)
+def test_mark_confusions_flags_lookalike_letters_not_digits():
+    row = mark_confusions(Row(1, "5B", ()))
+    assert row.doubt == (1,)
     plain = mark_confusions(Row(None, "hello", ()))
     assert plain.doubt == ()
+
+
+def test_the_lane_marks_lookalikes_on_a_hex_row(tmp_path):
+    from workbench.reader import Reading
+
+    class HexSample(FakeReader):
+        def read(self, shot, timeout_s):
+            began = time.monotonic()
+            return Reading([Row(1, "5B", (), False)], self.name, round(time.monotonic() - began, 3))
+
+    engine, lane, hub, ref = rig(tmp_path, HexSample())
+    try:
+        upload(engine, ref, "client-0001")
+        wait_for(lambda: field(hub)["shots"][0]["state"] == "read", "the hex row")
+        assert field(hub)["rows"][0]["doubt"] == [1]
+    finally:
+        lane.shutdown()
 
 
 def test_a_reader_with_a_problem_marks_the_shot_failed(tmp_path):

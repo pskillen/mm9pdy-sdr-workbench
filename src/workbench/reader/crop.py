@@ -47,25 +47,23 @@ def crop_region(
     except ImportError as error:
         raise ReadError("The rows crop needs the reader extra: pip install 'sdr-workbench[reader]'") from error
 
-    Image.MAX_IMAGE_PIXELS = FRAME_PIXEL_CAP
     named = next((item for item in preset.regions if item.name == region), None)
     if named is None:
         raise ReadError(f"The screen preset has no {region!r} region to crop")
 
     try:
         image = Image.open(io.BytesIO(jpeg))
+        if image.width * image.height > FRAME_PIXEL_CAP:
+            raise ReadError("The photo is too large to crop")
         image.load()
     except Image.DecompressionBombError:
         raise ReadError("The photo is too large to crop") from None
     except OSError as error:
         raise ReadError("The photo could not be opened") from error
 
-    if image.width * image.height > FRAME_PIXEL_CAP:
-        raise ReadError("The photo is too large to crop")
-
     box = named.box
-    crop = _screen_to_frame(box.x, box.y, box.w, box.h, preset.size, screen_box)
-    cut = image.crop(crop)
+    left, top, width, height = _screen_to_frame(box.x, box.y, box.w, box.h, preset.size, screen_box)
+    cut = image.crop((left, top, left + width, top + height))
     if cut.width > max_width:
         height = max(1, int(cut.height * max_width / cut.width))
         cut = cut.resize((max_width, height), Image.Resampling.LANCZOS)

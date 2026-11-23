@@ -42,14 +42,18 @@ def test_the_crop_lands_on_the_rows_region_at_two_zooms():
         top = round(sy + region.y * sh / ph)
         right = round(sx + (region.x + region.w) * sw / pw)
         bottom = round(sy + (region.y + region.h) * sh / ph)
+        expected_w, expected_h = max(1, right - left), max(1, bottom - top)
         data = np.zeros((frame[1], frame[0], 3), dtype=np.uint8)
         data[top:bottom, left:right] = (0, 200, 0)
         image = Image.fromarray(data)
         buffer = io.BytesIO()
         image.save(buffer, format="JPEG")
         crop = crop_region(buffer.getvalue(), frame, screen_box, PRESET)
-        cut = np.array(Image.open(io.BytesIO(crop)))
-        assert cut[:, :, 1].mean() > 80
+        cut = Image.open(io.BytesIO(crop))
+        assert cut.size == (expected_w, expected_h)
+        scaled = crop_region(buffer.getvalue(), frame, screen_box, PRESET, max_width=expected_w // 2)
+        scaled_img = Image.open(io.BytesIO(scaled))
+        assert scaled_img.width <= expected_w // 2
         assert len(crop) < len(buffer.getvalue())
 
 

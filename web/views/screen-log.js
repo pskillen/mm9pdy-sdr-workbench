@@ -283,17 +283,16 @@ function ShotStrip({ field, phone }) {
     ${shots.map((shot, index) => {
       const mark = shotMark(shot, field.rows);
       const title = `Screen ${index + 1} · rows ${shotRowRange(shot)}`;
-      const frameSrc = shot.url + (field.crop ? "?part=rows" : "");
       return html`<li key=${shot.id}><button type="button" class="scr-shot" title=${title}
         onClick=${(event) =>
           openFigureImage({
-            src: frameSrc,
+            src: shot.url,
             title,
             alt: title,
             subtitle: shotRowRange(shot),
             opener: event.currentTarget,
           })}>
-        <img src=${frameSrc} alt="" width=${phone ? 84 : 104} height=${phone ? 64 : 80} loading="lazy" />
+        <img src=${shot.url} alt="" width=${phone ? 84 : 104} height=${phone ? 64 : 80} loading="lazy" />
         <span class="scr-shot-meta">
           <span class="scr-shot-range">${shotRowRange(shot)}</span>
           <span class=${"scr-shot-state scr-shot-" + mark} role="img" aria-label=${shotMarkTitle(mark)}
@@ -439,7 +438,7 @@ export function ScreenLogField({ uid, field, draft, phone, sheet, onSheet, sheet
   const reader = draft.reader;
   const readerLine =
     reader?.problem ??
-    (reader?.sends_photos
+    (reader?.engine?.startsWith("anthropic:")
       ? "Read by the Claude API: photos leave this computer"
       : reader?.label
         ? `Read by ${reader.label}`

@@ -181,14 +181,17 @@ def frame(
             ref = store.ref(project, run or "") if SLUG.fullmatch(project) and SLUG.fullmatch(run or "") else None
         if ref is None:
             return _error("That run does not exist", 404)
-        found = engine.shot_frame(ref, uid, field, shot_id)
-        if found is None:
-            return _error("That photo is not available", 404)
-        path, image = found
+        path = store.path(ref, f"inputs/{uid}/{field}/{shot_id}.jpg")
     except PathError:
+        return _error("That photo is not available", 404)
+    if not path.is_file():
         return _error("That photo is not available", 404)
     if part is None:
         return FileResponse(path, media_type="image/jpeg", headers=_NO_STORE)
+    found = engine.shot_frame(ref, uid, field, shot_id)
+    if found is None:
+        return _error("Not available", 404)
+    _, image = found
     from workbench.reader import ReadError
     from workbench.reader.crop import crop_region, pillow_available
 

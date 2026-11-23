@@ -1,8 +1,8 @@
 """Screen readers: turn one photographed screen into rows of text.
 
 The reader lane (`workbench.server.reader_lane`) calls a `Reader` for each shot, one at a time, away from the run
-engine's lock. Today there are two readers: `off` (no reading: the owner types the rows) and `fake`, for tests and the
-demo, which answers with the preset's sample rows. Later readers plug into the same `Reader` protocol.
+engine's lock. Readers include `off` (no reading: the owner types the rows), `fake` (tests and the demo), and
+`anthropic` (opt-in Claude API). New readers plug into the same `Reader` protocol.
 """
 
 from __future__ import annotations
@@ -16,7 +16,8 @@ if TYPE_CHECKING:
 
 ENGINES = ("off", "fake", "anthropic")
 DEMO_DELAY_S = 0.8  # long enough that "reading..." shows in the demo
-_HEX_LETTERS = set("0123456789ABCDEFabcdefOIilBS")
+_HEX_LETTERS = set("0123456789ABCDEFabcdef")
+_LOOKALIKES = frozenset("OolISB")
 
 
 @dataclass(frozen=True)
@@ -65,13 +66,18 @@ def _hex_or_digit_row(text: str) -> bool:
 
 
 def mark_confusions(row: Row) -> Row:
-    """Mark 0/O, 1/l/I, 5/S and 8/B in a row that is otherwise hex or digits."""
-    if not _hex_or_digit_row(row.text or ""):
+    """Mark lookalike letters O, l, I, S and B (only when every other letter is A–F) in an otherwise hex row."""
+    text = row.text or ""
+    if not _hex_or_digit_row(text):
         return row
+    letters = [char for char in text if char.isalpha()]
     doubt = set(row.doubt)
-    for index, char in enumerate(row.text):
-        if char in "0O1lI5S8B":
-            doubt.add(index)
+    for index, char in enumerate(text):
+        if char not in _LOOKALIKES:
+            continue
+        if char == "B" and any(letter.upper() not in "ABCDEF" for letter in letters):
+            continue
+        doubt.add(index)
     return Row(row.badge, row.text, tuple(sorted(doubt)), row.cut)
 
 
@@ -96,12 +102,8 @@ class FakeReader:
     label = "Demo reader"
     sends_photos = False
 
-    def __init__(self, delay_s: float = 0.0, *, sends_photos: bool = False, label: str | None = None):
+    def __init__(self, delay_s: float = 0.0):
         self.delay_s = delay_s
-        if sends_photos:
-            self.sends_photos = True
-        if label is not None:
-            self.label = label
 
     def problem(self) -> str | None:
         return None
@@ -129,6 +131,14 @@ class FakeReader:
         return Reading(rows, self.name, round(time.monotonic() - began, 3))
 
 
+class DemoAnthropicReader(FakeReader):
+    """Demo-only stand-in so screenshots can show the Claude reader line without calling the API."""
+
+    name = "anthropic:claude-sonnet-5-5"
+    label = "Claude API (claude-sonnet-5-5)"
+    sends_photos = True
+
+
 def build_reader(cfg_screen_reader: dict | None, env: dict, *, demo: bool) -> Reader:
     """The reader the config asks for. An empty setting is `off`, or the demo reader in `--demo`. `env` is where a
     later reader finds its secret."""
@@ -136,12 +146,10 @@ def build_reader(cfg_screen_reader: dict | None, env: dict, *, demo: bool) -> Re
     engine = setting.get("engine")
     if engine is None:
         engine = "fake" if demo else "off"
+    if demo and env.get("WORKBENCH_DEMO_ANTHROPIC_LINE") == "1":
+        return DemoAnthropicReader(float(setting.get("delay_s", DEMO_DELAY_S if not setting else 0.0)))
     if engine == "fake":
-        return FakeReader(
-            float(setting.get("delay_s", DEMO_DELAY_S if demo and not setting else 0.0)),
-            sends_photos=bool(setting.get("sends_photos")),
-            label=setting.get("label"),
-        )
+        return FakeReader(float(setting.get("delay_s", DEMO_DELAY_S if demo and not setting else 0.0)))
     if engine == "anthropic":
         from workbench.reader.anthropic import AnthropicReader
 

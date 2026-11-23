@@ -286,6 +286,18 @@ def test_part_rows_is_not_available_without_pillow(rig, monkeypatch):
     assert answer.json()["error"] == "Not available"
 
 
+def test_a_finished_runs_photo_is_served_after_another_run_starts(rig):
+    rig.shot()
+    ref = rig.client.app.state.wb.recording.current_ref()
+    path = f"/api/runs/{ref.project}/{ref.id}/inputs/copy-log%231/log/s01.jpg"
+    assert rig.client.get(path).content == JPEG
+    assert rig.client.post("/api/runs/current/abort", json={"reason": "done for test"}).status_code == 200
+    assert rig.client.post("/api/runs", json={"timeline": "t"}).status_code == 200
+    assert rig.client.post("/api/runs/current/steps/first%231/next").status_code == 200
+    again = rig.client.get(path)
+    assert again.status_code == 200 and again.content == JPEG
+
+
 def test_the_frame_is_served_with_no_store_and_the_strict_policy(rig):
     rig.shot()
     answer = rig.client.get("/api/runs/current/inputs/copy-log%231/log/s01.jpg")
