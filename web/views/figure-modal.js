@@ -43,7 +43,7 @@ function openFigure(element) {
 // A small enlarge icon, shown on hover and focus (always on a touch screen). The figure's own click opens the modal.
 export function EnlargeButton({ title }) {
   return html`<button type="button" class="enlarge" aria-label=${`Enlarge ${title}`} title="Enlarge">
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M9.5 2H14v4.5M6.5 14H2V9.5M14 2 9 7M2 14l5-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span aria-hidden="true">⤢</span>
   </button>`;
 }
 

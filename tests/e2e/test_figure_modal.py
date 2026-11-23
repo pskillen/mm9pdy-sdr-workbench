@@ -106,17 +106,17 @@ def test_an_open_modal_keeps_enter_s_and_r_from_the_run_column_behind_it(browser
         try:
             open_shell(page, server)
             card = start_demo_timeline(page, server)
-            step = card.inner_text()
+            expect(card).to_contain_text("Radio A is the transmitter")
             # The page's own dialog opened empty is enough: the Bench keys look for any open <dialog>.
             page.evaluate("document.querySelector('dialog.figure-dialog').showModal()")
             for key in ("Enter", "s", "r", "Enter"):
                 page.keyboard.press(key)
             page.evaluate("document.querySelector('dialog.figure-dialog').close()")
             page.wait_for_timeout(500)
-            assert card.inner_text() == step
+            expect(card).to_contain_text("Radio A is the transmitter")
             # With it closed again, Enter does advance the step.
             page.keyboard.press("Enter")
-            expect(card).not_to_have_text(step)
+            expect(card.get_by_text("Radio A is the transmitter")).to_have_count(0)
         finally:
             page.close()
 
