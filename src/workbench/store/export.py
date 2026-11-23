@@ -276,17 +276,19 @@ def keyups_csv(results: dict) -> str:
 
 def table_csv(table: dict) -> str:
     """The results table as the page shows it: `tag_<name>` for each group-by tag, then each column by its id, one row
-    per table row, then a totals row (`total` in the first tag column). Counts are numbers; `verdict` is the status."""
+    per table row, then a totals row (`total` in the first tag column). With no group-by tag the header starts with `row` and only
+    the totals row follows. Counts are numbers; `verdict` is the status."""
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
     group = table.get("group_by") or []
     columns = [column["id"] for column in table.get("columns") or []]
-    writer.writerow([*(f"tag_{name}" for name in group), *columns])
-    for row in table.get("rows") or []:
+    labels = [f"tag_{name}" for name in group] or ["row"]  # with no group-by tag only the totals row is written
+    writer.writerow([*labels, *columns])
+    for row in table.get("rows") or [] if group else []:
         cells = [row["key"].get(name) for name in group] + [row["cells"].get(name) for name in columns]
         writer.writerow([_cell(value) for value in cells])
     totals = table.get("totals") or {}
-    first = [("total" if index == 0 else "") for index in range(len(group))]
+    first = [("total" if index == 0 else "") for index in range(len(labels))]
     writer.writerow([*first, *(_cell((totals.get("cells") or {}).get(name)) for name in columns)])
     return out.getvalue()
 
