@@ -1301,6 +1301,7 @@ button kbd { display: inline-grid; place-items: center; min-width: 17px; height:
 .act-check.red { padding-left: 10px; border-left: 4px solid var(--danger); }
 .act-when { color: var(--muted); font: 500 12px var(--mono); }
 .act-stop { margin-left: auto; }
+.act-shell { margin-right: 6px; border-color: var(--warn-line); background: var(--warn-bg); color: var(--warn); font-weight: 700; }
 .act-stop ~ .rstep-abort-open { margin-left: 0; }
 .rail-failed .rail-mark, .rail-timeout .rail-mark { color: var(--danger); }
 .rail-bypassed .rail-mark { color: var(--warn); }
@@ -1367,7 +1368,7 @@ button kbd { display: inline-grid; place-items: center; min-width: 17px; height:
   .run-column:has(.rstep-dock) { padding-bottom: 78px; }
   .rstep-bound .link-button { min-height: 0; padding: 2px 0; white-space: nowrap; }
   .act-console { max-height: 9em; font-size: 12px; }
-  .act-stop { flex: 1 1 100%; margin-left: 0; justify-content: center; }
+  .act-stop { margin: 6px 0 0 auto; justify-content: center; }
 }
 .run-content label.run-timeline { grid-column: 1 / -1; }
 
@@ -1440,7 +1441,8 @@ button kbd { display: inline-grid; place-items: center; min-width: 17px; height:
 .results-table tbody tr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .results-table tfoot td, .results-table tfoot th { border-top: 2px solid var(--line); font-weight: 700; position: sticky; bottom: 0; background: var(--panel); }
 .step-status-skipped, .step-status-overridden, .step-status-pending { color: var(--muted); }
-.step-status-failed, .step-status-aborted { color: var(--danger); }
+.step-status-failed, .step-status-aborted, .step-status-timeout { color: var(--danger); }
+.step-status-bypassed { color: var(--warn); }
 .row-tiles { margin-top: 10px; }
 .row-tiles h3 { margin: 0 0 6px; font-size: 13px; }
 .row-tiles h3 small { color: var(--muted); font-weight: 500; margin-left: 6px; }

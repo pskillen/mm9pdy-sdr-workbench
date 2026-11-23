@@ -92,7 +92,10 @@ export function StepsTable({ loadSteps, rev }) {
       <tbody>${state.steps.map((step) => html`<tr key=${step.uid} data-step=${step.uid} class=${`step-${step.status}`}>
         <th scope="row" class="row-head">${step.uid}</th><td>${step.block ?? "—"}</td>
         <td>${step.t_start == null ? "—" : captureTime(step.t_start)}</td><td>${step.t_end == null ? "—" : captureTime(step.t_end)}</td>
-        <td><span class=${`step-status step-status-${step.status}`}>${step.status}${step.reason ? ` · ${step.reason}` : ""}</span></td>
+        <td>${step.status === "overridden" && step.override
+          ? html`<span class="step-status step-status-bypassed">check overridden${step.override.device ? ` from ${step.override.device}` : ""} · ${
+            step.override.note ?? "no reason recorded"}</span>`
+          : html`<span class=${`step-status step-status-${step.status}`}>${step.status}${step.reason ? ` · ${step.reason}` : ""}</span>`}</td>
       </tr>`)}</tbody>
     </table>
   </div>`;

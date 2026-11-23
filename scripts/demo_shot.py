@@ -537,7 +537,7 @@ def action_confirm_scene(page: Page, server: DemoServer) -> None:
     expect(card.get_by_text("Ready to start the pretend send?")).to_be_visible(timeout=10_000)
     expect(card.get_by_role("button", name="Go", exact=True)).to_be_enabled()
     expect(card.get_by_label("Command that will run")).to_contain_text("fake_send.py")
-    expect(card.get_by_role("button", name="Stop action")).to_have_count(0)
+    expect(card.get_by_role("button", name="Stop action…")).to_have_count(0)
     dismiss_toast(page)
     show_card(page, card.get_by_role("button", name="Go", exact=True))
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
@@ -551,9 +551,9 @@ def action_running_scene(page: Page, server: DemoServer) -> None:
     page.wait_for_timeout(5500)  # past the cue at 5 s
     expect(card.get_by_role("button", name="Skip", exact=True)).to_be_disabled()
     expect(card.get_by_role("button", name="Redo", exact=True)).to_be_disabled()
-    expect(card.get_by_role("button", name="Stop action")).to_be_enabled()
+    expect(card.get_by_role("button", name="Stop action…")).to_be_enabled()
     dismiss_toast(page)
-    show_card(page, card.get_by_role("button", name="Stop action"))
+    show_card(page, card.get_by_role("button", name="Stop action…"))
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 

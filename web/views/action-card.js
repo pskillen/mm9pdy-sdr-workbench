@@ -51,6 +51,7 @@ function Argv({ act }) {
   if (!act.parts) return null;
   return html`<p class="act-argv" role="group" aria-label="Command that will run">
     <span class="act-label">argv</span>
+    ${act.shell && html`<span class="chip act-shell" title="This command is a shell given a command string, so it runs whatever that string says">runs a shell</span>`}
     ${act.parts.map((arg, index) => html`<span key=${index} class="act-arg">${arg.map(([text, lit], at) =>
       lit ? html`<mark key=${at} class="act-lit">${text}</mark>` : text)}${" "}</span>`)}
   </p>`;
@@ -83,11 +84,11 @@ function ExitChip({ act }) {
 // One line saying where the command stands.
 function StatusLine({ act, kind }) {
   const words = {
-    waiting: "ready · press Go to start · one command at a time",
+    waiting: act.message || "ready · press Go to start · one command at a time",
     blocked: act.message,
     running: act.stopping ? "stopping…" : "running · exit code when it ends · one command at a time",
     ok: kind === "check" ? "passed" : "finished",
-    failed: act.message || "failed",
+    failed: !act.message || act.message.startsWith("Exited with code") ? "failed" : act.message,
     timeout: act.message || "timed out",
     stopped: act.message || "stopped by you",
     error: act.message,
@@ -148,24 +149,50 @@ export function CommandBlock({ current, runKey }) {
 // Letting a failed check pass is the owner's call, and the record keeps who made it.
 export function OverrideDialog({ uid, busy, run, cancel }) {
   const dialog = useRef(null);
+  const [note, setNote] = useState("");
   const [problem, setProblem] = useState("");
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
   async function submit(event) {
     event.preventDefault();
-    const result = await run(stepPath(uid, "override"), { device: deviceLabel() });
+    const result = await run(stepPath(uid, "override"), { device: deviceLabel(), note });
     if (result.ok || result.stale) cancel();
-    else if (result.error) setProblem(result.error);
+    else setProblem(result.fields?.note ? "Say why you are letting it pass." : (result.error ?? ""));
   }
   return html`<dialog ref=${dialog} class="abort-dialog" aria-labelledby="override-title" onClose=${cancel}>
     <form class="rstep-abort" onSubmit=${submit}>
       <h2 id="override-title">Override this check</h2>
-      <p class="rstep-hint">The run carries on. The run record keeps that this check failed and that you let it pass.</p>
+      <p class="rstep-hint">The run carries on. The run record keeps that this check failed, that you let it pass, and why.</p>
+      <label>Why are you letting it pass?
+        <input type="text" maxLength="200" required value=${note} onInput=${(event) => setNote(event.currentTarget.value)} /></label>
       ${problem && html`<p class="rstep-error" role="alert">${problem}</p>`}
       <div class="rstep-actions">
-        <button class="danger" disabled=${busy}>Override</button>
+        <button class="danger" disabled=${busy || !note.trim()}>Override</button>
         <button type="button" onClick=${() => dialog.current?.close()}>Cancel</button>
+      </div>
+    </form>
+  </dialog>`;
+}
+
+// Stopping a running command ends it mid-way, and a send that is cut short wastes the capture, so it asks first.
+export function StopDialog({ uid, busy, run, cancel }) {
+  const dialog = useRef(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  async function submit(event) {
+    event.preventDefault();
+    await run(stepPath(uid, "stop"));
+    cancel();
+  }
+  return html`<dialog ref=${dialog} class="abort-dialog" aria-labelledby="stop-title" onClose=${cancel}>
+    <form class="rstep-abort" onSubmit=${submit}>
+      <h2 id="stop-title">Stop this command</h2>
+      <p class="rstep-hint">The command is stopped now, and the step is marked failed (stopped by you). The recording goes on.</p>
+      <div class="rstep-actions">
+        <button class="danger" disabled=${busy}>Stop action</button>
+        <button type="button" onClick=${() => dialog.current?.close()}>Keep running</button>
       </div>
     </form>
   </dialog>`;

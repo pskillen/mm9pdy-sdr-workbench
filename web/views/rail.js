@@ -15,18 +15,23 @@ const WORD = {
   failed: "failed", timeout: "timed out", bypassed: "check overridden",
 };
 
+// "Overridden from Phone: the link probe is flaky": what the owner said when they let a failed check pass.
+const bypassNote = (inst) => `Overridden${inst.override?.device ? " from " + inst.override.device : ""}: ${inst.override?.note ?? ""}`;
+
 function Row({ row, tags, inputs, compact }) {
   const status = railStatus(row.inst);
   const [icon, name] = blockIcon(row.step.block);
   const answer = row.step.block === "input" && row.inst ? typedLine(inputs.find((item) => item.step_uid === row.inst.uid)?.values) : "";
   return html`<li class=${"rail-row rail-" + status} aria-current=${isCurrent(row.inst) ? "step" : undefined}
     data-active=${isCurrent(row.inst) ? "1" : undefined}>
-    <span class="rail-mark" role="img" aria-label=${WORD[status]}>${MARK[status]}</span>
+    <span class="rail-mark" role="img" aria-label=${WORD[status]}
+      title=${status === "bypassed" ? bypassNote(row.inst) : undefined}>${MARK[status]}</span>
     <span class="rail-n">${row.number}</span>
     <span class="rail-block" title=${name}>${compact ? icon : name}</span>
     <span class="rail-text">${fillTags(row.step.text, tags)}</span>
     ${row.redone > 0 && html`<span class="rail-redone">redone ${row.redone}</span>`}
     ${answer && html`<span class="rail-answer">${answer}</span>`}
+    ${status === "bypassed" && row.inst.override?.note && html`<span class="rail-answer">${row.inst.override.note}</span>`}
     ${row.inst?.t_start != null && html`<time class="rail-time">${captureTime(row.inst.t_start)}</time>`}
   </li>`;
 }

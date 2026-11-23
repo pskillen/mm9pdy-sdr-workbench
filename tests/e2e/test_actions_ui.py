@@ -85,12 +85,18 @@ def test_stop_action_ends_the_send_and_shows_why_and_redo_runs_it_again(pair):
     card = _card(desktop)
     card.get_by_role("button", name="Go", exact=True).click()
     expect(card.get_by_role("log", name="Command output")).to_contain_text("over 1/3", timeout=10_000)
-    card.get_by_role("button", name="Stop action").click()
+    expect(desktop.get_by_role("dialog")).to_have_count(0)
+    card.get_by_role("button", name="Stop action…").click()  # it asks first
+    dialog = desktop.get_by_role("dialog", name="Stop this command")
+    dialog.get_by_role("button", name="Keep running").click()
+    expect(card.get_by_role("button", name="Stop action…")).to_be_enabled()  # kept: still running
+    card.get_by_role("button", name="Stop action…").click()
+    dialog.get_by_role("button", name="Stop action", exact=True).click()
     expect(card.get_by_text("stopped by you")).to_be_visible(timeout=10_000)
     expect(card.locator(".act-exit")).to_contain_text("exit")  # the exit code of the stopped command
     for name in ("Redo", "Skip"):
         expect(card.get_by_role("button", name=name, exact=True)).to_be_enabled()
-    expect(card.get_by_role("button", name="Stop action")).to_have_count(0)
+    expect(card.get_by_role("button", name="Stop action…")).to_have_count(0)
     expect(card.get_by_text("Redo 2")).to_have_count(0)
     card.get_by_role("button", name="Redo", exact=True).click()
     expect(card.get_by_text("Redo 2")).to_be_visible(timeout=10_000)
@@ -106,7 +112,10 @@ def test_a_page_opened_late_reads_the_output_so_far_and_follows_the_rest(pair, s
     log = _card(phone).get_by_role("log", name="Command output")
     expect(log).to_contain_text("over 1/3", timeout=10_000)
     expect(log).to_contain_text("over 2/3", timeout=15_000)  # and then it keeps following
-    _card(desktop).get_by_role("button", name="Stop action").click()
+    _card(desktop).get_by_role("button", name="Stop action…").click()
+    desktop.get_by_role("dialog", name="Stop this command").get_by_role(
+        "button", name="Stop action", exact=True
+    ).click()
     expect(_card(phone).get_by_text("stopped by you")).to_be_visible(timeout=10_000)
 
 
@@ -115,7 +124,7 @@ def test_a_failed_check_is_red_with_its_output_and_override_lets_the_run_go_on(p
     _start((desktop, phone), "B")  # radio B is not paired: the check exits 1
     for page in (desktop, phone):
         card = _card(page)
-        expect(card.get_by_text("Exited with code 1")).to_be_visible(timeout=10_000)
+        expect(card.locator(".act-exit")).to_have_text("exit 1", timeout=10_000)
         expect(card.get_by_role("log", name="Check output")).to_contain_text("not paired")
     expect(_card(desktop).locator(".act-exit")).to_have_text("exit 1")
     expect(desktop.get_by_role("region", name="All steps").get_by_role("img", name="failed")).to_be_visible()
@@ -124,15 +133,21 @@ def test_a_failed_check_is_red_with_its_output_and_override_lets_the_run_go_on(p
     dialog = desktop.get_by_role("dialog", name="Override this check")
     expect(dialog).to_be_visible()
     dialog.get_by_role("button", name="Cancel").click()
-    expect(_card(desktop).get_by_text("Exited with code 1")).to_be_visible()  # cancelled: nothing changed
+    expect(_card(desktop).locator(".act-exit")).to_have_text("exit 1")  # cancelled: nothing changed
     _card(desktop).get_by_role("button", name="Override…").click()
-    desktop.get_by_role("dialog", name="Override this check").get_by_role("button", name="Override", exact=True).click()
+    dialog = desktop.get_by_role("dialog", name="Override this check")
+    expect(dialog.get_by_role("button", name="Override", exact=True)).to_be_disabled()  # a reason is needed
+    dialog.get_by_label("Why are you letting it pass?").fill("radio B is paired by hand")
+    dialog.get_by_role("button", name="Override", exact=True).click()
 
     for page in (desktop, phone):
         expect(_card(page).get_by_text("Send three overs (about 12 s)", exact=True)).to_be_visible(timeout=10_000)
     rail = desktop.get_by_role("region", name="All steps")
     rail.get_by_role("button", name=re.compile("Setup")).click()
-    expect(rail.get_by_role("img", name="check overridden")).to_be_visible()
+    mark = rail.get_by_role("img", name="check overridden")
+    expect(mark).to_be_visible()
+    expect(mark).to_have_attribute("title", re.compile("radio B is paired by hand"))
+    expect(rail.get_by_text("radio B is paired by hand")).to_be_visible()
 
 
 def test_the_firmware_pin_is_shown_only_until_a_check_that_uses_it_has_passed(browser):
@@ -149,12 +164,12 @@ def test_the_firmware_pin_is_shown_only_until_a_check_that_uses_it_has_passed(br
             run.get_by_role("button", name="Start", exact=True).click()
             card = _card(page)
             card.get_by_role("button", name="A3-RF", exact=True).click()
-            expect(card.get_by_text("Exited with code 1")).to_be_visible(timeout=10_000)  # the reflector is not running
+            expect(card.locator(".act-exit")).to_have_text("exit 1", timeout=10_000)  # the reflector is not running
             expect(pins).to_contain_text("shown only")
             card.get_by_role("button", name="Override…").click()
-            page.get_by_role("dialog", name="Override this check").get_by_role(
-                "button", name="Override", exact=True
-            ).click()
+            dialog = page.get_by_role("dialog", name="Override this check")
+            dialog.get_by_label("Why are you letting it pass?").fill("no reflector on this bench")
+            dialog.get_by_role("button", name="Override", exact=True).click()
             # `layout` greps the lab layout for the pinned build: it passes, and the pin says so.
             expect(card.get_by_text("On the radio: select the DIG 438.8 channel")).to_be_visible(timeout=10_000)
             expect(pins).to_contain_text("checked by layout", timeout=10_000)

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { useKeys } from "../keyboard.js";
 import { blockIcon } from "../project-model.js";
 import { analysisJob, clockOffset, liveKeyups, typingKeyup } from "../state.js";
-import { CommandBlock, OverrideDialog, stepPath } from "./action-card.js";
+import { CommandBlock, OverrideDialog, StopDialog, stepPath } from "./action-card.js";
 import { Clock, useNow } from "./clock.js";
 import { useCapture } from "./freerun.js";
 import { captureTime } from "./keyup-strip.js";
@@ -252,6 +252,7 @@ function Active({ run: state, current, phone, groupPos }) {
   const [problem, setProblem] = useState("");
   const [aborting, setAborting] = useState(false);
   const [overriding, setOverriding] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const timer = current.block === "timer";
   const command = current.block === "check" || current.block === "action";
   const act = current.action;
@@ -286,9 +287,10 @@ function Active({ run: state, current, phone, groupPos }) {
   const [icon, name] = blockIcon(current.block);
 
   useKeys({
-    Enter: () => (!primary || primary.off || off || aborting || overriding ? false : press()),
-    s: () => (off || aborting || overriding || frozen ? false : run(stepPath(uid, "skip"))),
-    r: () => (off || aborting || overriding || frozen ? false : run(stepPath(uid, "redo"))),
+    Enter: () => (!primary || primary.off || off || aborting || overriding || stopping ? false : press()),
+    s: () => (off || aborting || overriding || stopping || frozen ? false : run(stepPath(uid, "skip"))),
+    r: () => (off || aborting || overriding || stopping || frozen || act?.status === "blocked" ? false
+      : run(stepPath(uid, "redo"))),
   });
 
   const primaryButton = primary && html`<button type=${primary.form ? "submit" : "button"} form=${primary.form ? FORM : undefined}
@@ -315,13 +317,13 @@ function Active({ run: state, current, phone, groupPos }) {
     ${problem && html`<p class="rstep-error" role="alert">${problem}</p>`}
     <div class="rstep-actions">
       ${!phone && primaryButton}${primaryNote}
-      <button type="button" disabled=${off || frozen} aria-keyshortcuts="s" onClick=${() => run(stepPath(uid, "skip"))}>Skip${
-        !phone && html` <${Kbd}>S<//>`}</button>
+      ${!(phone && frozen) && html`<button type="button" disabled=${off || frozen} aria-keyshortcuts="s"
+        onClick=${() => run(stepPath(uid, "skip"))}>Skip${!phone && html` <${Kbd}>S<//>`}</button>
       <button type="button" disabled=${off || frozen || act?.status === "blocked"} aria-keyshortcuts="r"
-        onClick=${() => run(stepPath(uid, "redo"))}>Redo${!phone && html` <${Kbd}>R<//>`}</button>
+        onClick=${() => run(stepPath(uid, "redo"))}>Redo${!phone && html` <${Kbd}>R<//>`}</button>`}
       ${canOverride && html`<button type="button" class="danger" disabled=${off} onClick=${() => setOverriding(true)}>Override…</button>`}
       ${frozen && html`<button type="button" class="danger act-stop" disabled=${off || act.stopping}
-        onClick=${() => run(stepPath(uid, "stop"))}>${act.stopping ? "Stopping…" : "Stop action"}</button>`}
+        onClick=${() => setStopping(true)}>${act.stopping ? "Stopping…" : "Stop action…"}</button>`}
       ${!phone && html`<button type="button" class="danger rstep-abort-open" disabled=${!connected}
         onClick=${() => setAborting(true)}>Abort…</button>`}
     </div>
@@ -330,6 +332,7 @@ function Active({ run: state, current, phone, groupPos }) {
       ${primaryButton}
     </div>`}
     ${aborting && html`<${Abort} busy=${off} run=${run} cancel=${() => setAborting(false)} />`}
+    ${stopping && html`<${StopDialog} uid=${uid} busy=${off} run=${run} cancel=${() => setStopping(false)} />`}
     ${overriding && html`<${OverrideDialog} uid=${uid} busy=${off} run=${run} cancel=${() => setOverriding(false)} />`}
   </div>`;
 }
