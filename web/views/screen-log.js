@@ -183,20 +183,30 @@ function DroppedRow({ item, uid, name }) {
 
 // The log as plain text. The box keeps what is typed: it sends after a pause and on blur, one request at a time, and
 // never takes the server's text while it has focus or something is waiting to be sent.
-function PlainEditor({ field, uid, name, ctl, onProblem }) {
+function syncPlainFromServer(s, field, setText) {
+  s.rev = field.plain_rev;
+  s.text = field.text ?? "";
+  setText(s.text);
+}
+
+function PlainEditor({ field, uid, name, ctl, onProblem, onPlainUnsent }) {
   const [text, setText] = useState(field.text ?? "");
+  const [focused, setFocused] = useState(false);
   const latest = useRef(field);
   latest.current = field;
   const s = useRef({
     text: field.text ?? "",
     rev: field.plain_rev,
     dirty: false,
-    focused: false,
     busy: null,
     timer: 0,
     retried: false,
     sent: false,
   }).current;
+
+  function reportUnsent() {
+    onPlainUnsent?.(s.dirty && Boolean(s.text.trim()));
+  }
 
   function flush() {
     clearTimeout(s.timer);
@@ -211,10 +221,12 @@ function PlainEditor({ field, uid, name, ctl, onProblem }) {
         s.sent = true;
         s.retried = false;
         onProblem("");
+        reportUnsent();
       } else if (answer.status === 409 && !s.retried) {
         s.rev = latest.current.plain_rev; // another device typed first: our text goes on top of theirs, once
         s.dirty = true;
         s.retried = true;
+        reportUnsent();
       } else {
         s.retried = false;
         onProblem(answer.error || "Could not save the text");
@@ -225,11 +237,9 @@ function PlainEditor({ field, uid, name, ctl, onProblem }) {
   }
 
   useEffect(() => {
-    if (s.focused || s.busy || s.dirty) return;
-    s.rev = field.plain_rev;
-    s.text = field.text ?? "";
-    setText(s.text);
-  }, [field.text, field.plain_rev]);
+    if (focused || s.busy || s.dirty) return;
+    syncPlainFromServer(s, field, setText);
+  }, [field.text, field.plain_rev, focused]);
 
   useEffect(() => {
     flushers.add(flush);
@@ -247,29 +257,35 @@ function PlainEditor({ field, uid, name, ctl, onProblem }) {
       flushers.delete(flush);
       clearTimeout(s.timer);
       ctl.current = null;
+      onPlainUnsent?.(false);
     };
   }, []);
 
   return html`<textarea class="scr-plain" rows="8" aria-label="Log as plain text" value=${text}
     placeholder="Type the rows as the radio shows them, one to a line"
     onFocus=${() => {
-      s.focused = true;
+      setFocused(true);
     }}
     onInput=${(event) => {
       s.text = event.currentTarget.value;
       s.dirty = true;
       setText(s.text);
+      reportUnsent();
       clearTimeout(s.timer);
       s.timer = setTimeout(flush, SAVE_AFTER_MS);
     }}
-    onBlur=${() => {
-      s.focused = false;
-      flush();
+    onBlur=${async () => {
+      setFocused(false);
+      await flush();
+      if (!s.dirty && !s.busy) syncPlainFromServer(s, latest.current, setText);
     }} />`;
 }
 
-function RowsEditor({ field, uid, name, plain, ctl, onProblem }) {
-  if (plain) return html`<${PlainEditor} field=${field} uid=${uid} name=${name} ctl=${ctl} onProblem=${onProblem} />`;
+function RowsEditor({ field, uid, name, plain, ctl, onProblem, onPlainUnsent }) {
+  if (plain) {
+    return html`<${PlainEditor} field=${field} uid=${uid} name=${name} ctl=${ctl} onProblem=${onProblem}
+      onPlainUnsent=${onPlainUnsent} />`;
+  }
   const items = rowsView(field);
   return html`<ul class="scr-rows" aria-label="Log rows">
     ${items.length === 0 && html`<li class="scr-gap">No rows yet</li>`}
@@ -543,7 +559,7 @@ export function hasScreenText(field) {
   return Boolean((field?.text ?? "").trim());
 }
 
-export function ScreenLogField({ uid, field, draft, phone, onProblem, onBusy }) {
+export function ScreenLogField({ uid, field, draft, phone, onProblem, onBusy, onPlainUnsent }) {
   const fileRef = useRef(null);
   const plainCtl = useRef(null);
   const seeded = useRef(false);
@@ -724,7 +740,8 @@ export function ScreenLogField({ uid, field, draft, phone, onProblem, onBusy }) 
         <button type="button" class="link-button" onClick=${() => setClearing(false)}>Keep them</button>`}
     </div>
     ${waiting.length > 0 && !plain && html`<p class="scr-choose" role="alert">Row ${waiting[0].badge} was read two ways: pick one before you submit</p>`}
-    <${RowsEditor} field=${draft} uid=${uid} name=${name} plain=${plain} ctl=${plainCtl} onProblem=${show} />
+    <${RowsEditor} field=${draft} uid=${uid} name=${name} plain=${plain} ctl=${plainCtl} onProblem=${show}
+      onPlainUnsent=${onPlainUnsent} />
     ${canPickRows && html`<div class="scr-plain-actions">
       <button type="button" class="link-button scr-plain-toggle"
         onClick=${plain ? backToRows : () => setPlain(true)}>${

@@ -61,7 +61,7 @@ function Segments({ label, options, value, onChange, keys, disabled }) {
   </div>`;
 }
 
-function Field({ field, value, error, onChange, keys, disabled, uid, phone, onScreenBusy }) {
+function Field({ field, value, error, onChange, keys, disabled, uid, phone, onScreenBusy, onPlainUnsent }) {
   const label = field.name.replace(/_/g, " ");
   const required = field.required !== false;
   const number = field.type === "int" || field.type === "number";
@@ -76,7 +76,8 @@ function Field({ field, value, error, onChange, keys, disabled, uid, phone, onSc
     </select>`;
   } else if (field.type === "screen-log") {
     const draft = screenDraft.value?.uid === uid ? screenDraft.value.fields?.[field.name] : null;
-    control = html`<${ScreenLogField} uid=${uid} field=${field} draft=${draft} phone=${phone} onBusy=${onScreenBusy} />`;
+    control = html`<${ScreenLogField} uid=${uid} field=${field} draft=${draft} phone=${phone} onBusy=${onScreenBusy}
+      onPlainUnsent=${onPlainUnsent} />`;
   } else {
     control = html`<input type=${number ? "number" : "text"} step=${field.type === "int" ? "1" : number ? "any" : undefined}
       inputmode=${field.type === "int" ? "numeric" : number ? "decimal" : undefined} aria-label=${label}
@@ -111,6 +112,7 @@ function InputForm({ step, uid, busy, run, phone, onReady }) {
   const [picked, setPicked] = useState(null);
   const [problem, setProblem] = useState(null);
   const [screenBusy, setScreenBusy] = useState(false);
+  const [plainUnsent, setPlainUnsent] = useState(false);
   const rows = liveKeyups.value;
   const whole = step.bind === "run";
   const bound = whole ? null : rows.find((row) => row.live_id === picked) ?? rows.at(-1);
@@ -137,9 +139,13 @@ function InputForm({ step, uid, busy, run, phone, onReady }) {
     }
     onReady(
       valuesOk &&
-        screenFields.every((item) => hasScreenText(draftPart?.[item.name]) && !unresolvedChoices(draftPart?.[item.name]).length),
+        screenFields.every(
+          (item) =>
+            (hasScreenText(draftPart?.[item.name]) || plainUnsent) &&
+            !unresolvedChoices(draftPart?.[item.name]).length,
+        ),
     );
-  }, [draftPart, values, screenFields, onReady, step.fields]);
+  }, [draftPart, values, screenFields, onReady, step.fields, plainUnsent]);
 
   async function submit(event) {
     event?.preventDefault();
@@ -187,7 +193,7 @@ function InputForm({ step, uid, busy, run, phone, onReady }) {
     <${BoundKeyup} rows=${rows} picked=${picked} setPicked=${setPicked} whole=${whole} />
     ${step.fields.map((field) => html`<${Field} key=${field.name} field=${field} value=${values[field.name]}
       error=${problem?.fields?.[field.name]} disabled=${busy || screenBusy} keys=${field === choices[0] ? keys : null}
-      uid=${uid} phone=${phone} onScreenBusy=${setScreenBusy}
+      uid=${uid} phone=${phone} onScreenBusy=${setScreenBusy} onPlainUnsent=${setPlainUnsent}
       onChange=${(value) => setValues((old) => ({ ...old, [field.name]: value }))} />`)}
     ${problem && !Object.keys(problem.fields ?? {}).length && html`<p class="rstep-error" role="alert">${problem.error}</p>`}
   </form>`;
