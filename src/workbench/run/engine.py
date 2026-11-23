@@ -34,11 +34,15 @@ from workbench.actions import (
     resolve,
     secrets_of,
 )
-from workbench.project.schema import Action, Timeline
+from workbench.project.schema import Action, ScreenPreset, Timeline
 from workbench.project.validate import check_project
+from workbench.reader import OffReader
 from workbench.run import record as keys
+from workbench.run.screens import Draft
+from workbench.run.shots import ShotsMixin, screen_fields
 from workbench.run.steps import REGISTRY, StepError, fill
 from workbench.run.tags import TagState, tags_at
+from workbench.screen_presets import PresetError, resolve_preset
 from workbench.server.action_lane import Job, LaneBusy
 from workbench.store.runs import RunRef, RunStore
 
@@ -52,10 +56,19 @@ _NOTE_LIMIT = 200
 class RunError(ValueError):
     """A request the engine cannot do. The message is in plain words; `status` is the HTTP code."""
 
-    def __init__(self, message: str, status: int = 409, fields: dict | None = None, *, stale: bool = False):
+    def __init__(
+        self,
+        message: str,
+        status: int = 409,
+        fields: dict | None = None,
+        *,
+        stale: bool = False,
+        extra: dict | None = None,
+    ):
         super().__init__(message)
         self.status = status
         self.fields = fields or {}
+        self.extra = extra or {}  # more keys for the JSON answer (`kept`, `row`)
         self.stale = stale  # the press was for a step that is no longer the active one
 
 
@@ -70,6 +83,10 @@ class _Run:
     inputs: list[dict] = field(default_factory=list)
     superseded: list[dict] = field(default_factory=list)
     restored: list[float] = field(default_factory=list)
+    drafts: dict[tuple[str, str], Draft] = field(default_factory=dict)  # (step uid, field) -> its screens
+    presets: dict[str, ScreenPreset] = field(default_factory=dict)  # screen ref -> the preset the run started with
+    screen_drafts: list[dict] = field(default_factory=list)  # closed drafts that had shots
+    screen_orphans: list[dict] = field(default_factory=list)  # photos that arrived for a finished step
     index: int = 0
     cur: dict | None = None
     attempts: dict[str, int] = field(default_factory=dict)
@@ -90,7 +107,7 @@ def _iso(wall: float) -> str:
     return datetime.fromtimestamp(wall, UTC).isoformat()
 
 
-class RunEngine:
+class RunEngine(ShotsMixin):
     def __init__(
         self,
         recorder,
@@ -103,6 +120,8 @@ class RunEngine:
         tick_s: float = 0.1,
         lane=None,
         env: dict | None = None,
+        reader=None,
+        reader_lane=None,
     ):
         self.recorder = recorder
         self.hub = hub
@@ -119,6 +138,8 @@ class RunEngine:
         self._durations: dict[tuple[str, str], dict[str, float]] = {}  # (project, timeline) -> step id -> last seconds
         self.lane = lane  # the action lane; without one a check or action step cannot run
         self.env = dict(os.environ if env is None else env)  # read once: the values secrets are taken from
+        self.reader = reader if reader is not None else OffReader()  # reads the photos of a screen log
+        self.reader_lane = reader_lane  # where a read is queued; without one a photo stays unread
         self._stop = Event()
         self._thread: Thread | None = None
 
@@ -209,6 +230,7 @@ class RunEngine:
                 raise RunError("Could not read the run that was just started. Try again.") from None
             run = _Run(ref, timeline_id, timeline, expects, [])
             run.actions, run.declared, run.project_dir = actions, declared, str(snap.get("path") or "")
+            run.presets = self._presets(timeline, snap["manifest"])
             run.steps = [self._instance(step, 1, "pending") for step in timeline.steps]
             run.attempts = {step.id: 1 for step in timeline.steps}
             self._run = run
@@ -226,6 +248,23 @@ class RunEngine:
             self._enter(run, 0)
             self._settle(run)
             return ref
+
+    @staticmethod
+    def _presets(timeline: Timeline, manifest: dict) -> dict[str, ScreenPreset]:
+        """The screen presets the timeline's `screen-log` fields name, as the run's snapshot has them."""
+        found: dict[str, ScreenPreset] = {}
+        for step in timeline.steps:
+            for item in screen_fields(step):
+                if item.screen in found:
+                    continue
+                try:
+                    own = (manifest.get("screens") or {}).get(item.screen)
+                    found[item.screen] = (
+                        ScreenPreset.model_validate(own) if own is not None else resolve_preset(item.screen)
+                    )
+                except (PresetError, ValueError):
+                    continue  # the project check already refuses a missing preset; this field just has no screens
+        return found
 
     @staticmethod
     def _instance(step, attempt: int, status: str) -> dict:
@@ -270,6 +309,7 @@ class RunEngine:
             self._open_window(run)
         inst.update(status="active", wall_start=self.now(), t_start=self._t(run))
         run.cur = inst
+        self._open_drafts(run, step, inst)
         self._publish_bind(run)
         if step.id == recording.to and run.window == "recording" and run.stop_at is None:
             run.stop_at = self.now() + float(recording.stop_after_s)
@@ -333,6 +373,7 @@ class RunEngine:
         run.phase = "ended"
         run.cur = None
         run.ended = {"kind": kind, **({"reason": reason} if reason else {})}
+        self._close_drafts(run, None, "abandoned", reason or kind)
         if run.window in ("before", "recording"):
             # Armed and waiting, or recording: either way the recorder must not outlive the run.
             run.t_end = self.recorder.capture_time() if run.window == "recording" else None
@@ -358,6 +399,8 @@ class RunEngine:
             self._device = str(body.get("device") or "")[:40] if verb in ("input", "override") else ""
             if verb in ("skip", "redo") and (inst.get("action") or {}).get("status") == "running":
                 raise RunError("Stop the action first, then you can skip or redo this step")
+            if verb in ("skip", "redo"):
+                self._guard_screens(run, uid, verb, body)
             try:
                 if verb == "skip":
                     self._close(run, inst, "skipped")
@@ -371,6 +414,20 @@ class RunEngine:
                 raise RunError(str(error), error.status, error.fields) from None
             self._settle(run)
             return self._view(run)
+
+    def _guard_screens(self, run: _Run, uid: str, verb: str, body: dict) -> None:
+        """Skip or Redo on a step with screens asks first; with `discard` the draft is left behind, photos kept."""
+        count = self._shots_of(run, uid)
+        if not count:
+            return
+        if body.get("discard") is not True:
+            what = f"{count} screen" + ("" if count == 1 else "s")
+            raise RunError(
+                f"The phone has {what} for this step. {verb.capitalize()} anyway? The photos stay in the run folder.",
+                409,
+                {"discard": "confirm"},
+            )
+        self._close_drafts(run, uid, "abandoned", "skipped" if verb == "skip" else "redone")
 
     def _redo(self, run: _Run, step, inst: dict) -> None:
         t_to = self._t(run)
@@ -665,16 +722,18 @@ class RunEngine:
 
     def record_input(self, uid: str, step, values: dict, keyup_t: float | None) -> None:
         run = self._run
-        run.inputs.append(
-            {
-                "step_uid": uid,
-                "bind": "run" if step.bind == "run" else "keyup",
-                "t": keyup_t,
-                "values": values,
-                "at": _iso(self.now()),
-                "device": self._device,
-            }
-        )
+        entry = {
+            "step_uid": uid,
+            "bind": "run" if step.bind == "run" else "keyup",
+            "t": keyup_t,
+            "values": values,
+            "at": _iso(self.now()),
+            "device": self._device,
+        }
+        screens = self._submit_drafts(run, uid)
+        if screens:
+            entry["screens"] = screens
+        run.inputs.append(entry)
         self._persist(run)
         retest = getattr(self.analysis, "retest", None)  # the tests phase adds this; until then nothing re-tests
         if retest is not None and self._has_revision(run.ref):
@@ -767,6 +826,8 @@ class RunEngine:
                 inputs=deepcopy(run.inputs),
                 superseded=deepcopy(run.superseded),
                 restored=list(run.restored),
+                screen_drafts=deepcopy(run.screen_drafts),
+                screen_orphans=deepcopy(run.screen_orphans),
                 **extra,
             )
 
@@ -785,6 +846,8 @@ class RunEngine:
                     inputs=deepcopy(run.inputs),
                     superseded=deepcopy(run.superseded),
                     restored=list(run.restored),
+                    screen_drafts=deepcopy(run.screen_drafts),
+                    screen_orphans=deepcopy(run.screen_orphans),
                 )
 
             self.store.modify(run.ref, change)
@@ -796,6 +859,7 @@ class RunEngine:
 
     def _publish_state(self, run: _Run | None) -> None:
         self.hub.publish_state("run", None if run is None else self._view(run))
+        self._publish_screens(run)
 
     def _publish(self) -> None:
         self._publish_state(self._run)
@@ -836,6 +900,7 @@ class RunEngine:
                 "choose": None,
                 "expect": None,
                 "cue_s": getattr(step, "cue_s", None),
+                "screens": bool(screen_fields(step)),
                 **REGISTRY[step.block].view(step, run.cur),
             }
         ahead = steps[run.index + 1 : run.index + 1 + _UP_NEXT] if run.cur is not None else []

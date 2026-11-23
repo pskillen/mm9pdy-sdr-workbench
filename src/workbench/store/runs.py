@@ -367,10 +367,20 @@ class RunStore:
         interrupt_steps(record, reason)
         return self.update(ref, steps=steps)
 
+    def _abandon_drafts(self, ref: RunRef, record: dict) -> dict:
+        """A screen draft still open belongs to a server that is gone: close it, keeping its photos."""
+        from workbench.run.screens import abandon_open  # the draft module writes through this one
+
+        closed = abandon_open(self.path(ref, "inputs"))
+        if not closed:
+            return record
+        return self.update(ref, screen_drafts=[*(record.get("screen_drafts") or []), *closed])
+
     def recover(self) -> None:
         with self._lock:
             for ref, record in self._entries(None):
                 record = self._stop_action_orphans(ref, record)
+                record = self._abandon_drafts(ref, record)
                 if record.get("state") != "recording":
                     continue
                 iq = self.path(ref, "iq.u8")

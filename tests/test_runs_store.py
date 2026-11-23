@@ -63,6 +63,37 @@ def test_run_lifecycle(tmp_path):
     assert store.read(first) == record
 
 
+def test_recover_closes_an_open_screen_draft_and_fails_reads_that_never_came_back(tmp_path):
+    from workbench.run.screens import Draft
+
+    store = RunStore(tmp_path, 10**9)
+    ref = store.create("default", "free", {})
+    draft = Draft("log#1", "rows", "d890-list@1")
+    for client in ("client-0001", "client-0002"):
+        shot = draft.add_shot(client, "t", "", (1, 1), (0, 0, 1, 1), "1.0", 1)
+    draft.mark(shot.id, "reading")
+    path = ref.dir / "inputs" / "log#1" / "rows" / "draft.json"
+    draft.save(path)
+    (ref.dir / "inputs" / "log#1" / "rows" / "s01.jpg").write_bytes(b"\xff\xd8\xff\xd9")
+    store.recover()
+    closed = store.read(ref)["screen_drafts"]
+    assert closed == [
+        {
+            "step_uid": "log#1",
+            "field": "rows",
+            "state": "abandoned",
+            "shots": ["s01", "s02"],
+            "reason": "the workbench stopped",
+        }
+    ]
+    again = Draft.load(path)
+    assert (again.state, again.reason) == ("abandoned", "the workbench stopped")
+    assert (again.shots[1].state, again.shots[1].error) == ("failed", "Not read: the workbench restarted")
+    assert (ref.dir / "inputs" / "log#1" / "rows" / "s01.jpg").exists()  # the photos stay
+    store.recover()
+    assert store.read(ref)["screen_drafts"] == closed  # closed once
+
+
 def _demo_recorder(output):
     return [
         sys.executable,

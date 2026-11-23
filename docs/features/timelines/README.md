@@ -25,7 +25,7 @@ a five second timer, choose a radio, type what Radio B showed, analyse. Recordin
 | --- | --- |
 | `prompt` | The text; **Next**. `expect: {keyups: n}` is shown as a hint. |
 | `timer` | **Start**, a countdown, then **Next**. The countdown is only a display: nothing moves on by itself. **Next** is refused until it reaches zero. |
-| `input` | A form from `fields` (choice, text, whole number, number; required unless `required: false`) and **Submit**. `bind` says which key-up it belongs to (below). |
+| `input` | A form from `fields` (choice, text, whole number, number; required unless `required: false`) and **Submit**. `bind` says which key-up it belongs to (below). A `screen-log` field also takes photos of the radio's screen: see [screen logs](../screen-logs/README.md). |
 | `set-tags` | `tags`: **Next** applies them. `choose`: a button per value (or one pick per tag, then **OK**). `silent: true` with `tags` applies them and moves on without a click. |
 | `analyse` | Runs an analysis of what has been captured so far (provisional while recording; the normal one once it has stopped) and moves on. |
 | `check`, `action` | Run the project's own command named by `action` (see [actions](../actions/README.md)). A check goes on when it exits 0, else it is red with **Override**; an action shows its argv, an optional **Go** (`confirm`), a running clock with the `cue_s` tick and the output, and goes on when it exits 0. |
@@ -45,7 +45,9 @@ Every step also has **Skip**, **Redo** and **Abort** (a running action greys Ski
   that is not the active step gets **409** and the page ignores it silently; two browsers pressing **Next** together
   advance once. Input that does not fit gets **400** with a message per field. The `#` in a uid must be sent as
   `%23`.
-- **Skip** marks the step `skipped` (a skipped set-tags step sets nothing) and moves on.
+- **Skip** marks the step `skipped` (a skipped set-tags step sets nothing) and moves on. On an input step that has
+  photos of a screen log, Skip and Redo are refused with `fields.discard = "confirm"` until the press carries
+  `"discard": true`; the photos stay in the run folder either way.
 - **Redo** ends the current attempt (`overridden`; a failed or timed-out command stays `failed` or `timeout`) and starts
   attempt n+1 of the same step. Key-ups that started during
   the old attempt are kept but marked **superseded**: `run.json` `superseded` holds the span, and the final key-up

@@ -30,6 +30,7 @@ def refusal(error: RunError) -> JSONResponse:
         body["fields"] = error.fields
     if error.stale:
         body["stale"] = True
+    body.update(error.extra)
     return JSONResponse(body, status_code=error.status)
 
 

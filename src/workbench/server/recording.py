@@ -204,6 +204,11 @@ class RecordingController:
             "free": space.f_bavail * space.f_frsize,
         }
 
+    def ensure_shot_room(self, need: int) -> None:
+        """Photos live in the run folder, so they count against the disk cap like a recording. Raises `DiskCapError`."""
+        disk = self._disk()
+        ensure_room(need, cap=disk["cap"], used=disk["used"], free_bytes=disk["free"])
+
     def _publish(self, state: str, *, active=None, rec=None, error=None, discarded=False) -> None:
         rec = rec or {}
         disk = self._disk()

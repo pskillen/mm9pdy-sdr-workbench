@@ -13,6 +13,7 @@ created before starting the recorder. A start that saves no samples is discarded
 | `results/` | Directory reserved for later phases (timeline test results). |
 | `actions/` | One `<step uid>.log` per check or action that ran (`actions/send#1.log`): its merged, redacted output (at most 20 MB). Written only when a step ran a command. |
 | `analysis/rev-N/` | Immutable analysis revisions (the newest two); `run.json` `analysis.current_rev` names the current one. A revision holds the analyser JSON files, `clips/k<nn>.wav`, one WAV per key-up, `tests.json` (every vote and the computed run verdict), `table.json` (the results table), and, when the project has its own analysers, `plugins/` (their results and images) and `logs/<name>.log`, and, when an action wrote results, `external/<name>.json` (see [the results file](results-file.md)). See [analysis](../features/analysis/README.md). |
+| `inputs/<step uid>/<field>/` | The photos of a `screen-log` field (`inputs/copy-log#1/log/`): `s01.jpg`, `s02.jpg` and so on (the whole camera frame, read-only, never renumbered), `draft.json` and, for photos that arrived after the step finished, `orphans/<client id>.jpg`. Written only when a step has photos. See [screen logs](../features/screen-logs/README.md). |
 | `export/` | `results.json`, `keyups.csv`, `power_snr.csv` and `table.csv`, rewritten after every analysis revision. See [export](export.md). |
 
 ## run.json
@@ -50,7 +51,9 @@ them as the run goes; the analysis worker reads them to bind each final key-up. 
 | `timeline_id`, `timeline` | The timeline's id, and `{id, name, frequency, recording}` with `recording` as `{from, to, stop_after_s, max_s}`. |
 | `steps` | One entry per step instance: `{uid, step_id, attempt, block, status, t_start, t_end, wall_start, wall_end, reason?, expect?, timer_end?, action?, override?}`. A check or action step has `action: {id, kind, status, argv, parts, cwd, env: [{name, set}], timeout_s, started, ended, exit, log, message, track_s, results?}` (`results` is `{name, path, error?}` for a [results action](results-file.md): where it writes its file; `status` is `waiting`, `blocked`, `running`, `ok`, `failed`, `timeout`, `stopped`, `error` or `aborted`; `started` and `ended` are Unix seconds; no secret value is ever in it; `shell` says the command is a shell given a string; `pgid` is there only while it runs; `interrupted` means the server stopped while it ran) and a check that was overridden has `override: {at, device, note}`. `uid` is `<step_id>#<attempt>`; `status` is `pending`, `active`, `done`, `skipped`, `failed`, `timeout`, `overridden` (an attempt ended by a redo, or a check the owner let pass: that one has `override`) or `aborted`. `t_start` / `t_end` are seconds on the capture clock, null before recording starts; `wall_*` are Unix seconds. A redo inserts attempt n+1 right after attempt n. |
 | `tags_timeline` | `[{t, wall, tags, source}]`: the full tag set in force from `t` (null: from the start of the capture), and what set it (a step uid or `marker:<key>`). |
-| `inputs` | `[{step_uid, bind, t, values, at, device}]`. `bind` is `keyup` (`t` is the midpoint of the key-up it belongs to, seconds) or `run` (`t` is null); `at` is ISO 8601 UTC. |
+| `inputs` | `[{step_uid, bind, t, values, at, device}]`. `bind` is `keyup` (`t` is the midpoint of the key-up it belongs to, seconds) or `run` (`t` is null); `at` is ISO 8601 UTC. An entry for a `screen-log` field with photos also has `screens: {<field>: {shots: ["s01", ...], screen, readers: [...], edited_rows, plain}}`: which photos the submitted log came from, the preset, the readers used, how many rows the owner edited, and whether the text was typed as plain text. |
+| `screen_drafts` | `[{step_uid, field, state, reason?, shots}]`: each screen-log draft that had photos, once closed. `state` is `submitted` or `abandoned`; `reason` says why (`skipped`, `redone`, the abort reason, `the workbench stopped`); `shots` lists the ids. Photos are never deleted by closing a draft. |
+| `screen_orphans` | `[{step_uid, field, client_id, at, device}]`: photos that reached a step after it had finished, kept under `orphans/`. |
 | `superseded` | `[{attempt_uid, t_from, t_to}]`: capture-clock spans of attempts a redo ended. A key-up that started inside one is superseded. |
 | `restored` | Start times (`t0`) of superseded key-ups the owner put back. |
 | `verdict` | `{aborted?, computed?, override?}`. `aborted` is the engine's (`<reason>` when the run was aborted); `computed` is the analysis lane's copy of the newest revision's computed verdict (`{status, source, reason, keyup, sources}`); `override` is the owner's (`{status: pass \| warn \| fail, note, at, device}`). Each writer touches only its own key. See [tests and verdicts](../features/tests-and-verdicts/README.md). |
@@ -61,6 +64,15 @@ no step, `superseded: false` and no input. A revision made after a results actio
 (`{name: {status, step, scope, producer, verdict, error}}`, one per results action, `status: "did_not_run"` for one the
 timeline uses that never finished) in `summary.json`, and a key-up row has `external` (`{name: values}`) when a results
 file bound values to it by time.
+
+### draft.json
+
+`inputs/<step uid>/<field>/draft.json` is rewritten atomically after every change to a screen-log draft:
+`{uid, field, screen, state, reason, rev, next_n, shots, edits, plain, plain_rev}`. `state` is `open`, `submitted` or
+`abandoned`. `rev` rises on every change, a finished read included. A shot is `{id, n, client_id, at, device, frame:
+[w, h], screen_box: [x, y, w, h], zoom, bytes, state, reader, error, rows}`: `state` is `reading`, `read`, `failed` or
+`none` (no reader), `rows` are `{badge, text, doubt, cut}` as the reader gave them. `edits` maps a row number to the
+owner's `{text, rev}`; `next_n` is the next shot number (an id is never reused in a draft).
 
 An armed recorder writes `rec.json` with `state: "armed"` (and no samples) until the window opens.
 

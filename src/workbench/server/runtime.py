@@ -14,12 +14,14 @@ import uvicorn
 
 from workbench import version
 from workbench.config import Config
+from workbench.reader import build_reader
 from workbench.run.engine import RunEngine
 from workbench.secret import TokenSource
 from workbench.server.action_lane import ActionLane
 from workbench.server.analysis_lane import AnalysisLane
 from workbench.server.jobs import JobsState, LaneHub
 from workbench.server.projects import ProjectManager
+from workbench.server.reader_lane import ReaderLane
 from workbench.server.recording import RecordingController
 from workbench.server.ws import Hub
 
@@ -42,9 +44,19 @@ class Workbench:
         # What an action may be given by name (a secret is an environment variable name): read once, here.
         self.env_snapshot = dict(os.environ)
         self.actions = ActionLane(self.hub, self.jobs)
+        self.reader = build_reader(cfg.screen_reader, self.env_snapshot, demo=demo)
+        self.reader_lane = ReaderLane(self.reader)
         self.engine = RunEngine(
-            self.recording, self.hub, self.recording.store, self.analysis, lane=self.actions, env=self.env_snapshot
+            self.recording,
+            self.hub,
+            self.recording.store,
+            self.analysis,
+            lane=self.actions,
+            env=self.env_snapshot,
+            reader=self.reader,
+            reader_lane=self.reader_lane,
         )
+        self.reader_lane.attach(self.engine)
         self.recording.on_ended = self.engine.recording_ended
         self.recording.on_mark = self.engine.mark_added
         self.recording.keyup_context = self.engine.keyup_context
