@@ -4,12 +4,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from fastapi import Path as PathParam
 from pydantic import BaseModel, Field, ValidationError
 from starlette.responses import FileResponse, JSONResponse
 
-from workbench.analysis import plugins, revs
+from workbench.analysis import external, plugins, revs
 from workbench.analysis.verdicts import run_verdict_view
 from workbench.server.auth import STRICT_CSP
 from workbench.store.export import DOWNLOADS, write_export
@@ -257,6 +257,57 @@ def plugin_image(
     if not path.is_file():
         return _error("That image is not available", 404)
     return FileResponse(path, media_type=_IMAGE_TYPES[suffix], headers={**_headers(project), **_IMAGE_POLICY})
+
+
+@router.get("/api/runs/current/revs/{rev}/external")
+@router.get("/api/runs/{project}/{run}/revs/{rev}/external")
+def external_results(request: Request, rev: Rev, project: str = "current", run: str | None = None):
+    """The results actions of a revision: `{name: record}`, each an analyser-shaped result with `producer`, `checks`,
+    `files` and the action it came from (`action`: argv, exit, when it ran), or an `error` record saying why not."""
+    ref = _resolve(request, project, run)
+    if isinstance(ref, JSONResponse):
+        return ref
+    if not revs.rev_dir(ref.dir, rev).is_dir():
+        return _error("That revision is not available", 404)
+    return JSONResponse(external.read(revs.rev_dir(ref.dir, rev)), headers=_headers(project))
+
+
+@router.get("/api/runs/current/files")
+@router.get("/api/runs/{project}/{run}/files")
+def run_file(
+    request: Request,
+    path: str,
+    rev: Annotated[int | None, Query(ge=1)] = None,
+    project: str = "current",
+    run: str | None = None,
+):
+    """A file a results action named (`files` of its record in revision `rev`, the current one by default), from inside
+    the run's folder only. A picture (PNG, SVG) is served as an image that cannot run anything; any other file as a
+    download. A path the revision did not name is refused, so this never serves the capture or `run.json`."""
+    ref = _resolve(request, project, run)
+    if isinstance(ref, JSONResponse):
+        return ref
+    rev = rev if rev is not None else revs.current(ref.dir)
+    if rev is None or not revs.rev_dir(ref.dir, rev).is_dir():
+        return _error("That file is not available", 404)
+    named = {
+        item.get("path"): item
+        for record in external.read(revs.rev_dir(ref.dir, rev)).values()
+        for item in record.get("files") or []
+        if isinstance(item, dict)
+    }
+    if path not in named or "\0" in path or path.split("/")[0] in external.RESERVED:
+        return _error("That file is not available", 404)
+    try:
+        found = inside(ref.dir, Path(path))
+    except PathError:
+        return _error("That file is not available", 404)
+    if found.is_symlink() or not found.is_file():
+        return _error("That file is not available", 404)
+    suffix = found.suffix.lower()
+    if suffix in _IMAGE_TYPES and named[path].get("kind") == "image":
+        return FileResponse(found, media_type=_IMAGE_TYPES[suffix], headers={**_NO_STORE, **_IMAGE_POLICY})
+    return FileResponse(found, media_type="application/octet-stream", filename=found.name, headers=_NO_STORE)
 
 
 @router.get("/api/runs/current/revs/{rev}/clips/{n}.wav")

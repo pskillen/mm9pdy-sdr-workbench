@@ -36,6 +36,8 @@ TAIL_WIDTH = 300
 NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 FINISHED = ("ok", "failed", "timeout", "stopped", "error")
 IMAGE_SUFFIXES = (".png", ".svg")
+# The workbench's own files in a run folder: a results file may name any other file of the run, never these.
+RESERVED = ("run.json", "iq.u8", "rec.json", "analysis", "actions", "export")
 
 
 @dataclass(frozen=True)
@@ -258,6 +260,9 @@ def _files(names: list[str], run_dir: Path) -> tuple[list[dict], list[str]]:
             notes.append(f"The file {text!r} is not a plain file, so it is not shown")
             continue
         relative = path.relative_to(base.resolve()).as_posix()
+        if relative.split("/")[0] in RESERVED:
+            notes.append(f"The file {text!r} belongs to the workbench's own record of the run, so it is not shown")
+            continue
         if path.suffix.lower() in IMAGE_SUFFIXES:
             if not _image_ok(path):
                 notes.append(f"The picture {text!r} is not a valid PNG or SVG of at most 2 MB, so it is not shown")
@@ -502,10 +507,20 @@ class ExternalSet:
 
     records: dict[str, dict] = field(default_factory=dict)
     names: dict[str, str] = field(default_factory=dict)  # results name -> action id
+    used: frozenset[str] = frozenset()  # the names whose action a step of this run's timeline uses
+
+    @classmethod
+    def build(cls, record: dict, records: dict[str, dict]) -> ExternalSet:
+        names = declared(record)
+        timeline = (record.get("timeline") or {}).get("id") if isinstance(record.get("timeline"), dict) else None
+        snap = record.get("project_snapshot")
+        steps = ((snap.get("timelines") or {}).get(timeline) or {}).get("steps") if isinstance(snap, dict) else None
+        actions = {step.get("action") for step in steps or [] if isinstance(step, dict)}
+        return cls(records, names, frozenset(name for name, action in names.items() if action in actions))
 
     @classmethod
     def of(cls, record: dict, directory: Path) -> ExternalSet:
-        return cls(read(directory), declared(record))
+        return cls.build(record, read(directory))
 
     def keyup_values(self, rows: list[dict]) -> dict[str, dict[int, dict]]:
         """`{name: {n: values}}` for the key-ups a results file bound values to, from its `keyups` entries."""
@@ -581,7 +596,8 @@ class ExternalSet:
         for name in dict.fromkeys([*self.names, *self.records]):
             body = self.records.get(name)
             if body is None:
-                out[name] = {"status": "did_not_run", "step": None}
+                if name in self.used:  # a run of another timeline of the project never meant to run it
+                    out[name] = {"status": "did_not_run", "step": None}
                 continue
             out[name] = {
                 "status": body.get("status"),

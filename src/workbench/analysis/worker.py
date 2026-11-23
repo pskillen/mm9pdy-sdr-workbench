@@ -424,7 +424,7 @@ def _pick_up_external(
         made = {}
         note = f"Results from actions could not be picked up: {type(error).__name__}: {error}"
         print(note, file=sys.stderr)
-    ext = external.ExternalSet(made, external.declared(record))
+    ext = external.ExternalSet.build(record, made)
     ext.attach(rows)
     return ext
 

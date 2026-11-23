@@ -234,6 +234,9 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect }) {
       <section class="analysers" aria-label="Analysers">
         ${BUILTIN_CARDS.filter((name) => results[name]).map((name) => html`<${AnalyserCard} key=${name} result=${results[name]} builtin compact run=${run} rev=${rev} onRerun=${rerun} />`)}
         ${own.map((result) => html`<${AnalyserCard} key=${result.name} result=${result} run=${run} rev=${rev} lanes=${laneNames(result)} onRerun=${rerun} />`)}
+        ${Object.entries(row.external ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([name, values]) => html`<${AnalyserCard} key=${"action:" + name} compact
+          result=${{ name, source: "action", status: "ok", values, units: {}, series: [], notes: [] }} run=${run} rev=${rev}
+          label=${`${name} action values for this key-up`} />`)}
       </section>
     `}
   </div>`;

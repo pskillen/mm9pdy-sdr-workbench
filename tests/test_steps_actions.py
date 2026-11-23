@@ -434,7 +434,7 @@ def test_the_dm32_timeline_runs_end_to_end_and_the_recording_covers_the_send(tmp
 
 def test_the_demo_project_has_a_check_that_fails_for_radio_b_and_a_pretend_send():
     demo = next(item for item in builtin_projects(include_demo=True) if item.id == "demo")
-    assert set(demo.timelines) == {"demo", "demo-actions"}
+    assert set(demo.timelines) == {"demo", "demo-actions", "demo-results"}
     assert validate_project(demo.dir).errors == []
     ok = demo.dir / "files" / "ok.py"
     assert subprocess.run([PY, str(ok), "A"], capture_output=True, check=False).returncode == 0

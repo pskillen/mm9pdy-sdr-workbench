@@ -571,6 +571,75 @@ def check_failed_scene(page: Page, server: DemoServer) -> None:
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
+def results_action_run(page: Page, server: DemoServer, radio: str):
+    """The demo project's `demo-results` timeline with `radio` chosen: its action runs by itself (radio A writes a
+    results file, radio B exits 0 without one), the run ends and the results are shown. Returns the Run analysers
+    region of the Results panel."""
+    phone = page.viewport_size["width"] <= 700
+    card = start_demo_timeline(page, server, "demo-results", "Which radio is on the bench?")
+    card.get_by_role("button", name=radio, exact=True).click()
+    toast = page.get_by_role("status").filter(has_text="Results updated")
+    expect(toast).to_be_visible(timeout=60_000)
+    toast.get_by_role("button", name="Show").click()
+    if phone:
+        page.get_by_role("navigation", name="Views").get_by_role("link", name="Results", exact=True).click()
+    results = page.get_by_role("region", name="Results", exact=True)
+    cards = results.get_by_label("Run analysers")
+    expect(cards.locator('[data-analyser="demo_chain"]')).to_be_visible(timeout=30_000)
+    # The action step asks for a mid-run revision and the run's end for the final one: show the final one.
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline and results.get_by_text("provisional", exact=True).count():
+        later = page.get_by_role("status").filter(has_text="Results updated")
+        if later.count():
+            later.get_by_role("button", name="Show").click()
+        page.wait_for_timeout(300)
+    expect(results.get_by_text("provisional", exact=True)).to_have_count(0)
+    return cards
+
+
+def show_action_card(page: Page, cards) -> None:
+    dismiss_toast(page)
+    if page.viewport_size["width"] <= 700:  # the status band is fixed above the page: leave the card's head clear of it
+        page.evaluate(
+            """node => window.scrollTo(0, Math.min(
+                document.documentElement.scrollHeight - innerHeight,
+                Math.max(0, scrollY + node.getBoundingClientRect().top - 130)))""",
+            cards.element_handle(),
+        )
+    else:
+        cards.evaluate("node => node.scrollIntoView({ block: 'start' })")
+    page.evaluate("document.fonts.ready.then(() => true)")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def action_card_scene(page: Page, server: DemoServer) -> None:
+    """Radio A: the tool's results as a card badged "action": the command that ran and its exit code, three checks
+    with their verdicts, the values, the response plot, the picture and a CSV to download."""
+    cards = results_action_run(page, server, "A")
+    card = cards.locator('[data-analyser="demo_chain"]')
+    expect(card.locator(".badge-action")).to_have_text("action")
+    expect(card.get_by_label("Command that ran")).to_contain_text("fake_results.py")
+    expect(card.locator('[data-check="delay"] .verdict-warn')).to_be_visible()
+    expect(card.locator('[data-series="H(f)"] canvas')).to_be_visible()
+    expect(card.get_by_role("link", name="demo_chain/response.csv")).to_be_visible()
+    expect(card.get_by_role("button", name="Re-run")).to_have_count(0)
+    img = card.get_by_alt_text("demo_chain/response.png")
+    expect(img).to_be_visible()
+    assert img.evaluate("node => node.complete && node.naturalWidth > 0"), "the picture did not load"
+    show_action_card(page, cards)
+
+
+def action_card_error_scene(page: Page, server: DemoServer) -> None:
+    """Radio B: the tool exits 0 and writes no file, so the card says so, with the command's last output lines."""
+    cards = results_action_run(page, server, "B")
+    card = cards.locator('[data-analyser="demo_chain"]')
+    expect(card).to_have_attribute("data-status", "error")
+    expect(card.get_by_role("alert")).to_contain_text("wrote no results file at results/demo_chain.json")
+    expect(card).to_contain_text("radio B has no pull to read")
+    expect(card.get_by_label("Command that ran")).to_contain_text("fake_results.py")
+    show_action_card(page, cards)
+
+
 def step_prompt_scene(page: Page, server: DemoServer) -> None:
     """The demo timeline at its voice prompt: the step count, the large text, the hint, Next, Skip, Redo and Abort,
     with the tags set so far."""
@@ -1225,6 +1294,8 @@ DEMO_SCENES = {
     "action-confirm": action_confirm_scene,
     "action-running": action_running_scene,
     "check-failed": check_failed_scene,
+    "action-card": action_card_scene,
+    "action-card-error": action_card_error_scene,
 }  # run on the built-in demo source, not the fixture capture
 _FIXTURE_IQ = _ROOT / "tests" / "fixtures" / "iq" / "uv5r-131941.u8"
 _ECHO_IQ = _ROOT / "tests" / "fixtures" / "iq" / "m17-155000.u8"

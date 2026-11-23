@@ -6,7 +6,7 @@ import { send } from "../library.js";
 import { clippedSummary, countsText } from "../verdict-model.js";
 import { deviceLabel } from "../ws.js";
 import { ExportMenu } from "./results-list.js";
-import { VerdictChip } from "./verdicts.js";
+import { RunVotes, VerdictChip } from "./verdicts.js";
 
 const html = htm.bind(h);
 
@@ -111,6 +111,7 @@ export function RunVerdict({ summary, run, tests, onSelect }) {
             onClick=${() => onSelect?.(shown.keyup)}>${shown.keyup}</button>)`}`
           : html`${shown.status}: ${shown.reason}`}
     </p>
+    <${RunVotes} votes=${tests.run.votes} onSelect=${onSelect} />
     <p class="rv-counts" aria-label="Counts">${countsText(counts, errors)}</p>
     ${clipped && html`<p class="rv-clipped" aria-label="Clipping"><span class="badge badge-clip" title="More than 1 % of a key-up's samples clipped: lower the gain">${clipped}</span></p>`}
     ${editing && html`<${Override} initial=${override} onSave=${save} onCancel=${() => setEditing(false)} />`}

@@ -59,7 +59,7 @@ def test_list_has_the_built_in_default_and_every_registered_project(tmp_path):
             "warnings": [],
         }
         assert rows["uv5r-mini-messaging"]["valid"] and rows["uv5r-mini-messaging"]["path"] == str(UV5R.resolve())
-        assert rows["dm32-m17-rx"]["valid"] and len(rows["dm32-m17-rx"]["warnings"]) == 5
+        assert rows["dm32-m17-rx"]["valid"] and len(rows["dm32-m17-rx"]["warnings"]) == 1
         broken = rows["broken-demo"]
         assert not broken["valid"] and not broken["selectable"] and broken["errors"]
         assert broken["reason"] and broken["path"] == str(BROKEN.resolve())
@@ -86,9 +86,8 @@ def test_detail_has_everything_a_project_view_needs(tmp_path):
         authorize(client)
         body = client.get("/api/projects/dm32-m17-rx").json()
         assert body["actions"]["rx-chain"]["results"]["name"] == "rx_chain"
-        assert body["valid"] and [item["where"] for item in body["warnings"]][:2] == [
+        assert body["valid"] and [item["where"] for item in body["warnings"]] == [
             "project.json: dongle.gain_db",
-            "project.json: tests[0].applies.scope",
         ]
 
 

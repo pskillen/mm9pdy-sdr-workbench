@@ -1194,6 +1194,17 @@ table.grid .num { text-align: right; padding-right: 14px; font-variant-numeric: 
 .acard-lanes { font-size: 12px; }
 .run-cards { margin-bottom: 10px; }
 .run-cards-title { margin: 0; font: 750 12px var(--font); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.badge-action { font-size: 9.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); border-color: var(--accent); border-style: dashed; }
+.acard-prov { display: grid; gap: 4px; min-width: 0; font-size: 12px; }
+.acard-prov p { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.acard-argv .chip { font: 12px var(--mono); }
+.acard-ran { color: var(--muted); }
+.acard-checks { margin: 0; }
+.acard-files { display: grid; gap: 6px; min-width: 0; }
+.acard-downloads { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: 12.5px; }
+.acard-file { color: var(--accent); overflow-wrap: anywhere; }
+.acard-idle { margin: 0; padding: 6px 9px; border: 1px dashed var(--line); border-radius: 6px; color: var(--muted); font-size: 12.5px; }
+.run-votes { margin: 4px 0 0; }
 .selftest { display: grid; gap: 4px; margin: 4px 0; }
 .selftest p { margin: 0; }
 @media (max-width: 700px) {

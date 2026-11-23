@@ -21,7 +21,7 @@ def test_validate_with_only_warnings_exits_zero_and_prints_them(tmp_path, capsys
     assert run(tmp_path, "validate", str(DM32)) == 0
     out = capsys.readouterr().out
     assert out.startswith("WARNING  project.json: dongle.gain_db")
-    assert "fix: " in out and out.strip().endswith("0 error(s), 5 warning(s)")
+    assert "fix: " in out and out.strip().endswith("0 error(s), 1 warning(s)")
 
 
 def test_validate_errors_exit_one_and_each_has_a_fix(tmp_path, capsys):

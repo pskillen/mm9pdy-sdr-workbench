@@ -66,6 +66,7 @@ def dm32(tmp_path, make_run):
     edit_run(
         folder,
         steps=[],
+        timeline={"id": "rxa"},
         inputs=[{"step_uid": "res#1", "bind": "run", "t": None, "values": {"halves": 12, "restore": "ok"}}],
     )
     return folder
@@ -305,8 +306,15 @@ def test_a_step_that_never_ran_says_rx_chain_did_not_run(dm32):
     assert vote(tests, "no-misses")["verdict"] == "unrated"
     assert vote(tests, "no-misses")["reason"] == "needs rx_chain.misses; rx_chain did not run"
     assert vote(tests, "hp-corner")["reason"].endswith("rx_chain did not run")
-    assert tests["run"]["computed"]["status"] == "unrated" or tests["run"]["computed"]["status"] == "pass"
+    assert tests["run"]["computed"]["status"] == "unrated"  # a test that could not judge never counts as a pass
     assert not [v for v in tests["run"]["votes"] if v["source"] == SOURCE]  # nothing of its own to say
+
+
+def test_a_run_of_a_timeline_that_never_uses_the_action_gets_no_did_not_run_card(dm32):
+    edit_run(dm32, timeline={"id": "other"}, steps=[])
+    summary, tests = analyse(dm32, 1)
+    assert summary["external"] == {}  # the page shows no card for it
+    assert vote(tests, "no-misses")["reason"].endswith("rx_chain did not run")  # but a test that reads it says so
 
 
 def test_files_outside_the_run_are_dropped_with_a_note(dm32):
@@ -527,3 +535,22 @@ def test_one_source_with_several_votes_is_named_once_in_the_roll_up():
 
     votes = [Vote("rx_chain (action, step rxchain)", "analyser", verdict="fail", reason=f"c{i}") for i in range(3)]
     assert roll_up(votes)["sources"] == ["rx_chain (action, step rxchain)"]
+
+
+def test_a_results_file_cannot_name_the_workbenchs_own_files(tmp_path):
+    folder = tmp_path / "run"
+    (folder / "analysis").mkdir(parents=True)
+    for name in ("run.json", "iq.u8", "rec.json"):
+        (folder / name).write_text("{}", encoding="utf-8")
+    (folder / "r.json").write_text(
+        json.dumps(
+            {
+                "schema": "sdr-workbench.results/1",
+                "producer": {"name": "t"},
+                "files": ["run.json", "iq.u8", "rec.json", "./run.json", "analysis"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    found = external.load_results_file("r.json", folder)
+    assert found["files"] == [] and len(found["notes"]) == 5

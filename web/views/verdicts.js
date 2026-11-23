@@ -14,7 +14,9 @@ export function VerdictChip({ status, title, className = "" }) {
 // Scroll the analyser card named `name` into view and open it (the compact cards are folded). The card is found by
 // its data-analyser attribute, so a name with no card on this page does nothing.
 export function showCard(name) {
-  const card = document.querySelector(`.inspector [data-analyser="${CSS.escape(name)}"]`);
+  // An action's vote is sourced "rx_chain (action, step rxchain)": its card is named rx_chain.
+  const wanted = CSS.escape(String(name).split(" (")[0]);
+  const card = document.querySelector(`.inspector [data-analyser="${wanted}"], .run-cards [data-analyser="${wanted}"]`);
   if (!card) return;
   if (card.tagName === "DETAILS") card.open = true;
   card.scrollIntoView({ block: "nearest" });
@@ -25,7 +27,7 @@ export function showCard(name) {
 
 // One vote as a line: "fail: source: reason (key-up 7)". A key-up number selects that key-up in the list and the
 // inspector; the analysers the vote read are links that scroll to their cards ("decided by").
-function Vote({ vote, onSelect }) {
+export function Vote({ vote, onSelect }) {
   const failed = vote.status !== "ok";
   const kind = failed ? "error" : vote.verdict;
   const refs = (vote.refs ?? []).filter((ref) => Number.isInteger(ref));
@@ -70,6 +72,14 @@ export function KeyupVerdict({ run, rev, n, onSelect }) {
         ? html`<span class="muted">decided by ${roll.sources.map((name, i) => html`${i > 0 && ", "}<b>${name}</b>`)}</span>`
         : html`<span class="muted">${roll.reason}</span>`}
     </p>
-    ${votes.length > 0 && html`<ul class="votes" aria-label="Votes">${votes.map((vote) => html`<${Vote} key=${vote.source + vote.kind} vote=${vote} onSelect=${onSelect} />`)}</ul>`}
+    ${votes.length > 0 && html`<ul class="votes" aria-label="Votes">${votes.map((vote, at) => html`<${Vote} key=${at + vote.source + vote.kind} vote=${vote} onSelect=${onSelect} />`)}</ul>`}
   </section>`;
+}
+
+// The votes on the run as a whole (a run-scope test, an action's own checks), worst first, below the run verdict. A
+// key-up's votes are in its inspector. Nothing is shown when no vote was cast at run level.
+export function RunVotes({ votes, onSelect }) {
+  if (!votes || votes.length === 0) return null;
+  const sorted = [...votes].sort(byWorst);
+  return html`<ul class="votes run-votes" aria-label="Run votes">${sorted.map((vote, at) => html`<${Vote} key=${at + vote.source + vote.kind} vote=${vote} onSelect=${onSelect} />`)}</ul>`;
 }

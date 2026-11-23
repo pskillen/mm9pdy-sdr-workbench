@@ -5,6 +5,7 @@ import { drawDensity } from "../plots/density.js";
 import { drawXY } from "../plots/xy.js";
 import { revisionPath } from "../results-cache.js";
 import { analysisJob } from "../state.js";
+import { ActionFiles, Checks, Provenance } from "./action-result.js";
 
 const html = htm.bind(h);
 const TAIL_LINES = 40;
@@ -177,7 +178,8 @@ export function RerunButton({ name, run, onRerun, state, setState }) {
   }}>${busy ? "Re-running…" : "Re-run"}</button>`;
 }
 
-export function AnalyserCard({ result, builtin = false, run, rev, lanes = [], compact = false, extra = null, label, className = "", onRerun, children }) {
+export function AnalyserCard({ result, builtin = false, run, rev, lanes = [], compact = false, extra = null, label, className = "", onRerun: askRerun, children }) {
+  let onRerun = askRerun;
   const [rerun, setRerun] = useState(null);
   const [opened, setOpened] = useState(Boolean(result.status) && result.status !== "ok"); // a compact card that failed opens
   const [tailOpen, setTailOpen] = useState(() => !matchMedia("(max-width: 700px)").matches);
@@ -190,13 +192,23 @@ export function AnalyserCard({ result, builtin = false, run, rev, lanes = [], co
   const plots = series.filter((item) => plotted(item));
   const images = result.images ?? [];
   const notes = result.notes ?? [];
+  // A tool run as an action (a results file): the same card with an "action" badge, where it came from, its own
+  // checks and its files. Its error carries the end of the command's output as `tail`; the card has no Re-run
+  // (Redo the step during the run instead).
+  const action = result.source === "action";
   const looksRaw = /^(Traceback|\s*File ")/.test(String(result.error ?? ""));
-  const { message, tail } = failed ? splitError(result.error, looksRaw ? notes[0] : null) : { message: "", tail: [] };
+  const { message, tail } = failed
+    ? (action ? { message: String(result.error ?? "It failed"), tail: result.tail ?? [] } : splitError(result.error, looksRaw ? notes[0] : null))
+    : { message: "", tail: [] };
+  if (action) onRerun = undefined;
   // On a failed card the notes still show, minus the one used as the message and a plug-in's echo of its own reason.
   const failNotes = failed ? notes.filter((note, i) => !(looksRaw && i === 0) && !note.endsWith(message)) : [];
   const rerunning = rerun === "queued";
   const head = html`<h4 class="acard-name">${result.name}</h4>
-      <span class=${"badge " + (builtin ? "badge-builtin" : "badge-custom")} title=${builtin ? "Built into the workbench" : "This project's own analyser"}>${builtin ? "built-in" : "custom"}</span>
+      ${action
+        ? html`<span class="badge badge-action" title="Written by a tool this run started as an action">action</span>`
+        : html`<span class=${"badge " + (builtin ? "badge-builtin" : "badge-custom")} title=${builtin ? "Built into the workbench" : "This project's own analyser"}>${builtin ? "built-in" : "custom"}</span>`}
+      ${action && result.producer?.name && result.producer.name !== result.name && html`<span class="acard-version">${result.producer.name}</span>`}
       ${result.version && html`<span class="acard-version">v${String(result.version).replace(/^v/, "")}</span>`}
       <span class=${"badge acard-status " + (status === "ok" ? "badge-on" : stale ? "badge-stale" : "badge-silent")}>${stale ? "STALE" : status}</span>
       ${verdict && html`<span class=${"badge acard-verdict acard-verdict-" + (VERDICTS[verdict.status] ?? "unrated")} title=${verdict.reason}>${verdict.status}</span>
@@ -207,21 +219,24 @@ export function AnalyserCard({ result, builtin = false, run, rev, lanes = [], co
     ${failed && html`<div class="acard-error" role="alert">
       <p>${message}</p>
       ${tail.length > 0 && html`<details open=${tailOpen} onToggle=${(event) => setTailOpen(event.currentTarget.open)}>
-        <summary>Last ${tail.length} line${tail.length === 1 ? "" : "s"} of its log</summary>
+        <summary>Last ${tail.length} line${tail.length === 1 ? "" : "s"} of ${action ? "its output" : "its log"}</summary>
         <pre class="acard-tail" tabindex="0">${tail.join("\n")}</pre>
       </details>`}
       ${failNotes.length > 0 && html`<ul class="decode-notes">${failNotes.map((note, i) => html`<li key=${i}>${note}</li>`)}</ul>`}
     </div>`}
+    ${action && html`<${Provenance} result=${result} />`}
     ${(failed || stale) && onRerun && html`<div class="acard-actions">
       <${RerunButton} name=${result.name} run=${run} onRerun=${onRerun} state=${rerun} setState=${setRerun} />
       ${rerunning && html`<span class="acard-progress" role="status">Queued. A "Results updated" notice appears when it is done; this card changes when you press Show.</span>`}
       ${rerun?.error && html`<span class="acard-progress" role="alert">${rerun.error}</span>`}
     </div>`}
     ${!failed && html`${children ?? html`
+      ${action && html`<${Checks} checks=${result.checks} />`}
       <${ValuesTable} values=${result.values} units=${result.units} />
       ${plots.length > 0 && html`<div class="acard-plots">${plots.map((item) => html`<${XYPlot} key=${item.name} series=${item} />`)}</div>`}
       ${(result.density ?? []).length > 0 && html`<div class="acard-plots">${result.density.map((entry) => html`<${DensityPlot} key=${entry.name} entry=${entry} />`)}</div>`}
       ${images.length > 0 && html`<${Images} images=${images} run=${run} rev=${rev} />`}
+      ${action && html`<${ActionFiles} files=${result.files} run=${run} rev=${rev} />`}
       ${result.table && html`<${Table} table=${result.table} />`}
       ${notes.length > 0 && html`<${Notes} notes=${notes} />`}
       ${inLanes.size > 0 && html`<p class="muted acard-lanes">Drawn in the lanes above: ${[...inLanes].join(", ")}.</p>`}

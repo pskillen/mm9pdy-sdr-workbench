@@ -58,6 +58,17 @@ export function loadTable(run, rev) {
   return load(`${revisionPath(run, rev)}/table`, "Could not load the results table");
 }
 
+// The revision's results actions: `{name: record}`, each an analyser-shaped result (source "action") or an error
+// record. Empty when no action wrote results.
+export function loadExternal(run, rev) {
+  return load(`${revisionPath(run, rev)}/external`, "Could not load the results from actions");
+}
+
+// A file an action's results named, from inside the run's folder (the server checks it).
+export function fileUrl(run, rev, path) {
+  return `/api/runs/${run}/files?rev=${rev}&path=${encodeURIComponent(path)}`;
+}
+
 export function clipUrl(run, rev, n) {
   return `${revisionPath(run, rev)}/clips/${n}.wav`;
 }
