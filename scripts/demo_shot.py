@@ -95,6 +95,7 @@ class DemoServer:
 def start_server(
     *,
     demo_fail: str | None = None,
+    demo_anthropic_line: bool = False,
     demo_iq: Path | None = None,
     projects: tuple[Path, ...] = (),
     tls: bool = False,
@@ -124,8 +125,11 @@ def start_server(
             command += ["--demo-iq", str(demo_iq.resolve())]
         env = os.environ.copy()
         env.pop("WORKBENCH_DEMO_FAIL", None)
+        env.pop("WORKBENCH_DEMO_ANTHROPIC_LINE", None)
         if demo_fail:
             env["WORKBENCH_DEMO_FAIL"] = demo_fail
+        if demo_anthropic_line:
+            env["WORKBENCH_DEMO_ANTHROPIC_LINE"] = "1"
         with (
             NamedTemporaryFile(mode="w+", encoding="utf-8", dir=data) as stderr,
             subprocess.Popen(command, cwd=_ROOT, env=env, stdout=subprocess.DEVNULL, stderr=stderr) as process,
@@ -1775,6 +1779,7 @@ def main() -> None:
         TemporaryDirectory(prefix="sdr-workbench-projects-") as scratch,
         start_server(
             demo_fail="busy" if busy else None,
+            demo_anthropic_line=args.scene.startswith("screen-log"),
             demo_iq=_scene_iq(args.scene, Path(scratch)),
             projects=_scene_projects(args.scene, Path(scratch)),
             tls=args.scene in TLS_SCENES,

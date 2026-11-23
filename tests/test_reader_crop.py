@@ -51,6 +51,8 @@ def test_the_crop_lands_on_the_rows_region_at_two_zooms():
         crop = crop_region(buffer.getvalue(), frame, screen_box, PRESET)
         cut = Image.open(io.BytesIO(crop))
         assert cut.size == (expected_w, expected_h)
+        green = np.array(cut)[:, :, 1]
+        assert green.mean() > 80
         scaled = crop_region(buffer.getvalue(), frame, screen_box, PRESET, max_width=expected_w // 2)
         scaled_img = Image.open(io.BytesIO(scaled))
         assert scaled_img.width <= expected_w // 2

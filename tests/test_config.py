@@ -148,6 +148,40 @@ def test_anthropic_defaults_and_refusals(tmp_path):
         load_config(path)
 
 
+@pytest.mark.parametrize("key_env", ["1KEY", "É", "A-B"])
+def test_a_bad_anthropic_key_env_name_is_refused(tmp_path, key_env):
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps(
+            {
+                "screen_reader": {
+                    "engine": "anthropic",
+                    "anthropic": {"send_photos": True, "key_env": key_env},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError, match="key_env"):
+        load_config(path)
+
+
+def test_anthropic_key_env_accepts_a_valid_name(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps(
+            {
+                "screen_reader": {
+                    "engine": "anthropic",
+                    "anthropic": {"send_photos": True, "key_env": "MY_KEY"},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert load_config(path).screen_reader["anthropic"]["key_env"] == "MY_KEY"
+
+
 @pytest.mark.parametrize(
     ("setting", "message"),
     [

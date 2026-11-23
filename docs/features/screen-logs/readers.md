@@ -17,7 +17,8 @@ character so you can try the panel. For a normal server:
 "screen_reader": {"engine": "fake", "delay_s": 0}
 ```
 
-`delay_s` is how long the fake reader waits (0–30 s); only the fake engine uses it.
+`delay_s` is how long the fake reader waits (0–30 s); only the fake engine uses it. With `serve --demo`, set
+`WORKBENCH_DEMO_ANTHROPIC_LINE=1` to show the Claude API reader line in screenshots without calling the API.
 
 ## Claude API reader (opt-in)
 
@@ -84,8 +85,9 @@ can take up to about 60 s and count as two API requests.
 
 ### Known confusion marks
 
-After the API answer, the server marks **lookalike letters** in rows that are otherwise hex or digits: **O**, **l**,
-**I**, **S**, and **B** when every other letter in the row is A–F. Real digits are not marked. They show as wavy
+After the API answer, the server marks **lookalike letters** in rows that look like hex (only digits, A–F and those
+lookalikes, with at least one digit and at most two lookalikes): **O**, **l**, **I**, **S**, and **B** when every other
+letter in the row is A–F. Real digits are not marked. They show as wavy
 underlines like the reader's own `unsure` marks. Em dash, en dash and Cyrillic п from the model are folded to `-` and
 `n`.
 

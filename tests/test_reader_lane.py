@@ -237,11 +237,22 @@ def test_with_the_off_reader_shots_are_marked_none_and_nothing_is_queued(tmp_pat
         lane.shutdown()
 
 
-def test_mark_confusions_flags_lookalike_letters_not_digits():
-    row = mark_confusions(Row(1, "5B", ()))
-    assert row.doubt == (1,)
-    plain = mark_confusions(Row(None, "hello", ()))
-    assert plain.doubt == ()
+@pytest.mark.parametrize(
+    ("text", "doubt"),
+    [
+        ("0C 5S", (4,)),
+        ("OC 1A", (0,)),
+        ("1I", (1,)),
+        ("2l", (1,)),
+        ("5B", (1,)),
+        ("BASS", ()),
+        ("ICE", ()),
+        ("SOS 1", ()),
+    ],
+)
+def test_mark_confusions_flags_lookalike_letters_not_digits(text, doubt):
+    assert mark_confusions(Row(1, text, ())).doubt == doubt
+    assert mark_confusions(Row(None, "hello", ())).doubt == ()
 
 
 def test_the_lane_marks_lookalikes_on_a_hex_row(tmp_path):

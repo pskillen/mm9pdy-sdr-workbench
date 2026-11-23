@@ -16,7 +16,8 @@ if TYPE_CHECKING:
 
 ENGINES = ("off", "fake", "anthropic")
 DEMO_DELAY_S = 0.8  # long enough that "reading..." shows in the demo
-_HEX_LETTERS = set("0123456789ABCDEFabcdef")
+_ROW_ALNUM = set("0123456789ABCDEFabcdef") | set("OolISB")
+_REAL_HEX = set("0123456789ABCDEFabcdef")
 _LOOKALIKES = frozenset("OolISB")
 
 
@@ -62,11 +63,17 @@ class Reader(Protocol):
 
 def _hex_or_digit_row(text: str) -> bool:
     letters = [char for char in text if char.isalnum()]
-    return bool(letters) and all(char in _HEX_LETTERS for char in letters)
+    if not letters or not all(char in _ROW_ALNUM for char in letters):
+        return False
+    if not any(char in _REAL_HEX for char in letters):
+        return False
+    if sum(1 for char in letters if char in _LOOKALIKES) > 2:
+        return False
+    return any(char.isdigit() for char in letters)
 
 
 def mark_confusions(row: Row) -> Row:
-    """Mark lookalike letters O, l, I, S and B (only when every other letter is A–F) in an otherwise hex row."""
+    """Mark lookalike letters O, l, I, S and B (only when every other letter is A–F) in a short hex-looking row."""
     text = row.text or ""
     if not _hex_or_digit_row(text):
         return row
