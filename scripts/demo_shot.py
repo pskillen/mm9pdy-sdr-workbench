@@ -14,7 +14,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import NamedTemporaryFile, TemporaryDirectory, mkstemp
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from urllib.parse import parse_qsl, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
@@ -98,16 +98,18 @@ def start_server(
     demo_iq: Path | None = None,
     projects: tuple[Path, ...] = (),
     tls: bool = False,
+    config: dict | None = None,
 ) -> Iterator[DemoServer]:
     """Start `sdr-workbench serve --demo` on a temporary data dir and a free port. `projects` are registered in the
-    temporary config.json before the server starts. `tls` serves HTTPS with the workbench's own CA (the CA file is
-    `<data>/tls/ca.pem`)."""
+    temporary config.json before the server starts, with any other `config` keys (a test's `screen_reader`). `tls`
+    serves HTTPS with the workbench's own CA (the CA file is `<data>/tls/ca.pem`)."""
     with TemporaryDirectory(prefix="sdr-workbench-demo-") as directory:
         data = Path(directory)
+        settings = dict(config or {})
         if projects:
-            (data / "config.json").write_text(
-                json.dumps({"projects": [str(Path(project).resolve()) for project in projects]}), encoding="utf-8"
-            )
+            settings["projects"] = [str(Path(project).resolve()) for project in projects]
+        if settings:
+            (data / "config.json").write_text(json.dumps(settings), encoding="utf-8")
         cli = (
             str(Path(sys.executable).with_name("sdr-workbench")),
             "--config",
@@ -153,8 +155,6 @@ def watch_errors(page: Page) -> list[str]:
     errors: list[str] = []
 
     def record_response(response: Response) -> None:
-        if response.status == 409 and "/steps/" in response.url and ("/skip" in response.url or "/redo" in response.url):
-            return
         if response.status >= 400:
             url = urlsplit(response.url)
             params = parse_qsl(url.query, keep_blank_values=True)
@@ -163,15 +163,7 @@ def watch_errors(page: Page) -> list[str]:
                 url = url._replace(query=query)
             errors.append(f"HTTP {response.status} {url.geturl()}")
 
-    def record_console(message) -> None:
-        if message.type != "error":
-            return
-        text = message.text
-        if "status of 409" in text:
-            return
-        errors.append(text)
-
-    page.on("console", record_console)
+    page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("response", record_response)
     return errors
@@ -698,6 +690,11 @@ def assert_above_fold(page: Page) -> None:
     height = page.viewport_size["height"]
     if page.viewport_size["width"] > 700:
         below = [name for name, bottom in boxes if bottom > height]
+        # The rows sit in a scroll box of fixed height, so only its top edge is held to the fold: the first rows show.
+        tops = page.evaluate(
+            "() => [...document.querySelectorAll('.scr-rows')].map((n) => n.getBoundingClientRect().top)"
+        )
+        below += [f"scr-rows top {top:.0f}" for top in tops if top > height - 60]
     else:  # the card scrolls on a phone; the dock is what must be in view
         below = [name for name, bottom in boxes if "rstep-dock" in name and bottom > height]
     assert not below, f"below the fold at {page.viewport_size}: {below}"
@@ -996,49 +993,6 @@ def catalog_filter_scene(page: Page, server: DemoServer) -> None:
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
-def screen_log_project(scratch: Path) -> Path:
-    """A copy of the UV-5R project with one more timeline, `log`, whose only step asks for a D890 screen log."""
-    folder = scratch / "uv5r-mini-messaging"
-    shutil.copytree(_EXAMPLE_PROJECTS[0], folder, ignore=shutil.ignore_patterns("__pycache__"))
-    manifest = json.loads((folder / "project.json").read_text(encoding="utf-8"))
-    manifest["timelines"]["log"] = "timelines/log.json"
-    (folder / "project.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    step = {
-        "id": "photo",
-        "block": "input",
-        "bind": "run",
-        "text": "Type the log from the radio's screen",
-        "fields": [{"name": "dpmr_log", "type": "screen-log", "screen": "d890-list@1"}],
-    }
-    timeline = {"name": "Screen log", "frequency": manifest["frequencies"][0]["id"], "steps": [step]}
-    (folder / "timelines" / "log.json").write_text(json.dumps(timeline, indent=2), encoding="utf-8")
-    return folder
-
-
-def start_screen_log_timeline(page: Page, server: DemoServer):
-    """Choose the UV-5R project, Start its `log` timeline from the page and return the step card."""
-    reset_run(server)
-    server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
-    new_run = page.get_by_role("button", name="New run", exact=True)
-    if new_run.is_visible():
-        new_run.click()
-    run = page.get_by_role("region", name="Run", exact=True)
-    expect(run.get_by_label("Timeline")).to_be_visible(timeout=10_000)
-    run.get_by_label("Timeline").select_option("log")
-    run.get_by_role("button", name="Start", exact=True).click()
-    card = page.get_by_role("region", name="Run steps")
-    expect(card.get_by_label("dpmr log")).to_be_visible(timeout=10_000)
-    return card
-
-
-def run_screen_log_scene(page: Page, server: DemoServer) -> None:
-    """A timeline step asking for a screen log: the six-row text box, filled with a few lines of a D890 log."""
-    card = start_screen_log_timeline(page, server)
-    card.get_by_label("dpmr log").fill("1 P2 S0 done 15/\n2 rx 15 ref 8 ok\n3 > 20 30\n4 < 20 30 n=0C")
-    dismiss_toast(page)
-    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
-
-
 def draw_synthetic_d890_jpeg(page: Page) -> Path:
     """A canvas-drawn JPEG of a fake D890 list screen, written to a temp file for set_input_files."""
     data = page.evaluate(
@@ -1073,9 +1027,9 @@ def draw_synthetic_d890_jpeg(page: Page) -> Path:
       return Array.from(new Uint8Array(buffer));
     }"""
     )
-    path = Path(mkstemp(suffix=".jpg")[1])
-    path.write_bytes(bytes(data))
-    return path
+    with NamedTemporaryFile(suffix=".jpg", delete=False) as handle:
+        handle.write(bytes(data))
+    return Path(handle.name)
 
 
 def start_demo_screens(page: Page, server: DemoServer):
@@ -1103,10 +1057,14 @@ def screen_log_desktop_scene(page: Page, server: DemoServer) -> None:
     add_synthetic_screen_photo(page, card)
     expect(card.locator(".scr-shot")).to_have_count(2, timeout=20_000)
     expect(card.locator(".scr-row-input").first).to_be_visible(timeout=20_000)
-    first = card.locator(".scr-row-input").first
-    first.fill("1 P2 S0 edited")
-    first.evaluate("(node) => node.blur()")
+    expect(card.locator(".scr-who")).not_to_contain_text("reading", timeout=20_000)
+    third = card.get_by_label("Row 3", exact=True)
+    third.fill("> 20 31")
+    third.evaluate("(node) => node.blur()")
+    expect(card.locator('[data-badge="3"]')).to_contain_text("edited")
     assert_above_fold(page)
+    if page.viewport_size["width"] <= 700:  # the card scrolls on a phone: show the strip and the first rows
+        page.evaluate("document.querySelector('.scr-strip').scrollIntoView()")
     dismiss_toast(page)
 
 
@@ -1126,9 +1084,10 @@ def screen_log_confirm_scene(page: Page, server: DemoServer) -> None:
     add_synthetic_screen_photo(page, card)
     expect(card.locator(".scr-shot")).to_have_count(1, timeout=15_000)
     card.get_by_role("button", name="Skip", exact=True).click()
-    expect(page.get_by_role("button", name="Skip anyway", exact=True)).to_be_visible()
-    page.get_by_role("button", name="Keep it", exact=True).click()
-    dismiss_toast(page)
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("button", name="Skip anyway", exact=True)).to_be_visible()
+    expect(dialog).to_contain_text("This step has 1 screen. Skip anyway? The photos stay in the run folder.")
+    dismiss_toast(page)  # the dialog stays open for the picture
 
 
 def catalog_screens_scene(page: Page, server: DemoServer) -> None:
@@ -1582,7 +1541,6 @@ DEMO_SCENES = {
     "catalog": catalog_scene,
     "catalog-filter": catalog_filter_scene,
     "catalog-screens": catalog_screens_scene,
-    "run-screen-log": run_screen_log_scene,
     "screen-log-desktop": screen_log_desktop_scene,
     "screen-log-align": screen_log_align_scene,
     "screen-log-confirm": screen_log_confirm_scene,
@@ -1635,8 +1593,6 @@ def _scene_projects(scene: str, scratch: Path) -> tuple[Path, ...]:
         (folder / "project.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         _SCENE_FOLDERS[scene] = folder
         return (folder,)
-    if scene == "run-screen-log":
-        return (screen_log_project(scratch),)
     if scene in VERDICT_SCENES:  # the UV-5R project, its voice test without the `kind: voice` tag a free run lacks
         folder = scratch / "uv5r-mini-messaging"
         shutil.copytree(_EXAMPLE_PROJECTS[0], folder, ignore=shutil.ignore_patterns("__pycache__"))
@@ -1660,6 +1616,11 @@ def analyse(keyup, ctx):
         return {"values": {"rows": len(handle.read())}}
 """
 
+
+# Errors a scene provokes on purpose, quiet for that scene only: the Skip confirm is the server's own 409.
+QUIET_SCENES = {
+    "screen-log-confirm": ("HTTP 409 ", "Failed to load resource: the server responded with a status of 409"),
+}
 
 _LAYOUTS = (
     ("desktop-light.png", 1440, 900, "light"),
@@ -1749,6 +1710,7 @@ def main() -> None:
                     else:
                         SCENES[args.scene](page)
                         page.screenshot(path=args.out / name)
+                    errors = [error for error in errors if not error.startswith(QUIET_SCENES.get(args.scene, ()))]
                     if errors:
                         raise RuntimeError(f"{name}: browser logged errors\n" + "\n".join(errors))
                 finally:
