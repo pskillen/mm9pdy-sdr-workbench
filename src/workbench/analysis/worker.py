@@ -1,7 +1,7 @@
 """Analysis worker: `python -I -m workbench.analysis.worker <run_dir> --rev N [--only NAME] [--upto-bytes B]`.
 
 Prints one JSON progress object per line (`{"phase", "frac"}`), then a last `{"phase": "done", ...}` line. Writes
-`analysis/rev-N/{detector,levels,spectra,audio,fsk2,fsk4,tests,summary}.json` and `clips/` through `revs.write_rev`, then
+`analysis/rev-N/{detector,levels,spectra,audio,fsk2,fsk4,tests,table,summary}.json` and `clips/` through `revs.write_rev`, then
 rewrites the run's `export/` folder. An analyser that raises gets
 `status: error` with the end of its traceback and never stops the others.
 """
@@ -17,7 +17,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from workbench.analysis import bind, keyup_audio, plugins, revs, tests_eval
+from workbench.analysis import bind, keyup_audio, plugins, revs, table, tests_eval
 from workbench.analysis.builtins import audio, detector, fsk2, fsk4, levels, spectra
 from workbench.analysis.result import make_result
 from workbench.analysis.stream import detect
@@ -346,6 +346,7 @@ def analyse_run(
         )
         files["tests.json"] = tests
         _put_verdicts(keyups, tests)
+        files["table.json"] = _build_table(record, rev, keyups, tests, _collect_results(files, staging.path))
         computed = tests["run"]["computed"]
     files["summary.json"] = {
         "rev": rev,
@@ -437,6 +438,22 @@ def _evaluate_tests(
         }
 
 
+def _build_table(record: dict, rev: int, rows: list[dict], tests: dict, results: dict[str, dict]) -> dict:
+    """The `table.json` body. A table that cannot be built is written empty with the reason; it never sinks the revision."""
+    try:
+        return table.build_table(record, {"rev": rev, "keyups": rows}, tests, results=results)
+    except Exception as error:  # noqa: BLE001
+        reason = f"The table could not be built: {type(error).__name__}: {error}"
+        return {
+            "rev": rev,
+            "group_by": [],
+            "columns": [],
+            "rows": [],
+            "totals": {"cells": {}, "keyups": [], "counts": {}},
+            "error": reason,
+        }
+
+
 def _put_verdicts(rows: list[dict], tests: dict) -> None:
     """Give each summary row its `verdict` (`{status, source, reason}`) from `tests.json`, for the lists to show."""
     for row in rows:
@@ -485,7 +502,11 @@ def retest_run(
         record, rows, None, staging.path, run_dir, rev, project_dir, provisional, plugin_memory_bytes
     )
     _put_verdicts(rows, tests)
-    files = {"summary.json": {**summary, "rev": rev, "keyups": rows}, "tests.json": tests}
+    files = {
+        "summary.json": {**summary, "rev": rev, "keyups": rows},
+        "tests.json": tests,
+        "table.json": _build_table(record, rev, rows, tests, _collect_results(None, staging.path)),
+    }
     emit("write", 1.0)
     revs.write_rev(run_dir, rev, files, provisional=provisional, upto_bytes=upto_bytes, staging=staging)
     export_error = None

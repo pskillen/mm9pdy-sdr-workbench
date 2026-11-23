@@ -228,6 +228,33 @@ def test_restore_works_on_a_finished_run_that_the_engine_no_longer_holds(tmp_pat
     assert nothing.value.status == 400
 
 
+def test_a_restore_tests_a_run_that_has_a_revision_again_and_analyses_one_that_has_none(tmp_path):
+    class Lane:
+        def __init__(self):
+            self.calls = []
+
+        def retest(self, ref):
+            self.calls.append("retest")
+
+        def request(self, ref, **kw):
+            self.calls.append("request")
+
+    lane = Lane()
+    engine, recorder, _, _, store = make_engine(tmp_path, [prompt("a")], analysis=lane)
+    ref = engine.start(None, "t")
+    recorder.t = 3.0
+    press(engine, "redo")
+    recorder.t = 4.0
+    press(engine)
+    engine.discard_ended()
+    (store.path(ref, "iq.u8")).write_bytes(b"\x80\x80" * 8)
+    engine.restore(ref.project, ref.id, 0.5)
+    assert lane.calls == ["request"]  # nothing analysed yet: a full analysis
+    store.modify(ref, lambda record: record.update(analysis={"current_rev": 1}))
+    engine.restore(ref.project, ref.id, 0.5)
+    assert lane.calls[-1] == "retest"
+
+
 def test_abort_needs_a_reason_sets_the_verdict_and_stops_recording(tmp_path):
     engine, recorder, _, hub, store = make_engine(tmp_path, [prompt("a"), prompt("b")])
     ref = engine.start(None, "t")

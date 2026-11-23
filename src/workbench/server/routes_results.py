@@ -414,3 +414,10 @@ def retest(request: Request, project: str = "current", run: str | None = None):
 def tests(request: Request, rev: Rev, project: str = "current", run: str | None = None):
     """Every vote of a revision: `{keyups: {n: {verdict, votes}}, run: {computed, votes, counts, errors}}`."""
     return _revision(request, rev, "tests.json", project, run)
+
+
+@router.get("/api/runs/current/revs/{rev}/table")
+@router.get("/api/runs/{project}/{run}/revs/{rev}/table")
+def table(request: Request, rev: Rev, project: str = "current", run: str | None = None):
+    """The results table of a revision: `{group_by, columns, rows: [{key, cells, keyups, verdict, counts}], totals}`."""
+    return _revision(request, rev, "table.json", project, run)

@@ -407,8 +407,14 @@ class RunEngine:
             return {"restored": t0}
 
     def _reanalyse(self, ref: RunRef) -> None:
-        """The results are immutable per revision, so a restored key-up shows from the next one."""
+        """The results are immutable per revision, so a restored key-up shows from the next one. Only the tests and the
+        table change, so a run that has a revision is tested again; one that has none is analysed."""
         if self.analysis is None or self.recorder.is_recording(ref):
+            return
+        retest = getattr(self.analysis, "retest", None)
+        if retest is not None and self._has_revision(ref):
+            with suppress(Exception):
+                retest(ref)
             return
         with suppress(Exception):
             if self.store.path(ref, "iq.u8").stat().st_size:

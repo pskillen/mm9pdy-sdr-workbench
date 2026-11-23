@@ -62,6 +62,7 @@ def test_the_routes_need_the_token(tmp_path):
             ("DELETE", "/api/runs/default/x/verdict"),
             ("POST", "/api/runs/default/x/retest"),
             ("GET", "/api/runs/default/x/revs/1/tests"),
+            ("GET", "/api/runs/default/x/revs/1/table"),
         ):
             assert client.request(method, path, json={}).status_code == 401, (method, path)
 
@@ -86,6 +87,16 @@ def test_the_computed_verdict_comes_from_the_worst_keyup_and_reaches_the_library
     assert tests["keyups"]["2"]["verdict"]["verdict"] == "fail"
     summary = client.get(f"/api/runs/default/{ref.id}/revs/1/summary").json()
     assert [k["verdict"]["status"] for k in summary["keyups"]] == ["pass", "fail"]
+
+
+def test_the_table_of_a_revision_is_served_with_its_totals(analysed):
+    client, ref = analysed
+    found = client.get(f"/api/runs/default/{ref.id}/revs/1/table").json()
+    assert (
+        found["rev"] == 1 and found["totals"]["cells"]["on_air"] == 2 and found["totals"]["cells"]["verdict"] == "fail"
+    )
+    assert client.get(f"/api/runs/default/{ref.id}/revs/9/table").status_code == 404
+    assert "sent,on_air" in client.get(f"/api/runs/default/{ref.id}/export/table.csv").text
 
 
 def test_an_override_is_kept_beside_the_computed_verdict_and_survives_a_new_analysis(analysed):

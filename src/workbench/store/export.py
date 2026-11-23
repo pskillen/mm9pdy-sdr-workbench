@@ -1,6 +1,7 @@
 """The run's `export/` folder: results an agent can read from disk without a browser.
 
-`write_export(run_dir, rev)` rewrites `results.json`, `keyups.csv` and `power_snr.csv` from one analysis revision.
+`write_export(run_dir, rev)` rewrites `results.json`, `keyups.csv`, `power_snr.csv` and `table.csv` from one analysis
+revision.
 Each file is replaced atomically; `results.json` goes last and names the revision, so a reader that sees a new
 `results.json` sees the CSVs of the same revision or newer. See docs/reference/export.md.
 """
@@ -17,7 +18,7 @@ from tempfile import NamedTemporaryFile
 from workbench.analysis import revs
 from workbench.analysis.verdicts import run_verdict_view
 
-EXPORT_NAMES = ("results.json", "keyups.csv", "power_snr.csv")
+EXPORT_NAMES = ("results.json", "keyups.csv", "power_snr.csv", "table.csv")
 DOWNLOADS = (*EXPORT_NAMES, "iq.u8", "run.json")
 KEYUP_COLUMNS = (
     "n",
@@ -273,6 +274,23 @@ def keyups_csv(results: dict) -> str:
     return out.getvalue()
 
 
+def table_csv(table: dict) -> str:
+    """The results table as the page shows it: `tag_<name>` for each group-by tag, then each column by its id, one row
+    per table row, then a totals row (`total` in the first tag column). Counts are numbers; `verdict` is the status."""
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    group = table.get("group_by") or []
+    columns = [column["id"] for column in table.get("columns") or []]
+    writer.writerow([*(f"tag_{name}" for name in group), *columns])
+    for row in table.get("rows") or []:
+        cells = [row["key"].get(name) for name in group] + [row["cells"].get(name) for name in columns]
+        writer.writerow([_cell(value) for value in cells])
+    totals = table.get("totals") or {}
+    first = [("total" if index == 0 else "") for index in range(len(group))]
+    writer.writerow([*first, *(_cell((totals.get("cells") or {}).get(name)) for name in columns)])
+    return out.getvalue()
+
+
 def power_snr_csv(detector: dict | None, results: dict) -> str:
     """One row per 20 ms SNR step: `t_s,power_db,snr_db,transmission`, the prototype's file. `power_db` is the
     detector's `channel_power` (in-channel power, the quantity the SNR is computed from); `transmission` is 1 inside
@@ -300,5 +318,10 @@ def write_export(run_dir: Path, rev: int) -> Path:
     detector = _load(revs.rev_dir(run_dir, rev), "detector.json")
     _replace(directory / "power_snr.csv", power_snr_csv(detector, results))
     _replace(directory / "keyups.csv", keyups_csv(results))
+    table = _load(revs.rev_dir(run_dir, rev), "table.json")
+    if isinstance(table, dict) and isinstance(table.get("rows"), list):
+        _replace(directory / "table.csv", table_csv(table))
+    else:  # a revision made before tables existed
+        (directory / "table.csv").unlink(missing_ok=True)
     _replace(directory / "results.json", json.dumps(results, indent=2) + "\n")
     return directory
