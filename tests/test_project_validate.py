@@ -13,12 +13,31 @@ def test_uv5r_example_validates_clean():
     assert report.ok and report.errors == [] and report.warnings == []
 
 
-def test_dm32_example_has_only_the_gain_warning():
+def test_dm32_example_has_the_gain_warning_and_one_per_run_scope_threshold():
     report = validate_project(DM32)
     assert report.ok and report.errors == []
-    [warning] = report.warnings
-    assert warning.where == "project.json: dongle.gain_db"
-    assert "Gain is automatic" in warning.message and warning.fix
+    gain, *run_scope = report.warnings
+    assert gain.where == "project.json: dongle.gain_db"
+    assert "Gain is automatic" in gain.message and gain.fix
+    assert [item.where for item in run_scope] == [f"project.json: tests[{i}].applies.scope" for i in range(4)]
+    assert all("run-scope threshold tests never vote yet" in item.message and item.fix for item in run_scope)
+
+
+def test_a_run_scope_threshold_is_warned_about_and_a_keyup_threshold_is_not(tmp_path):
+    folder = copy_project(UV5R, tmp_path / "p")
+    edit_manifest(
+        folder,
+        lambda m: m.update(
+            tests=[
+                {"id": "a", "kind": "threshold", "applies": {"scope": "run"}, "pass": "levels.level_db > 0"},
+                {"id": "b", "kind": "threshold", "applies": {"scope": "keyup"}, "pass": "levels.level_db > 0"},
+                {"id": "c", "kind": "threshold", "pass": "levels.level_db > 0"},
+            ]
+        ),
+    )
+    report = validate_project(folder)
+    assert report.errors == []
+    assert [item.where for item in report.warnings] == ["project.json: tests[0].applies.scope"]
 
 
 def test_built_in_default_project_validates_clean():
@@ -33,7 +52,7 @@ def test_gain_zero_reads_as_auto_and_warns(tmp_path):
     edit_manifest(folder, lambda m: m["dongle"].update(gain_db=0))
     report = validate_project(folder)
     assert report.ok
-    assert [item.message for item in report.warnings] == [GAIN_ZERO]
+    assert [item.message for item in report.warnings][0] == GAIN_ZERO
 
 
 # Every kind of problem the broken example holds: (where, a piece of the message).

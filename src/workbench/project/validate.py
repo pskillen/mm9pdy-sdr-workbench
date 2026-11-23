@@ -428,6 +428,12 @@ class _Checker:
             where = f"{MANIFEST}: tests[{index}]"
             self.applies(where, test.applies)
             if test.kind == "threshold":
+                if test.applies is not None and test.applies.scope == "run":
+                    self.warn(
+                        f"{where}.applies.scope",
+                        f"The threshold test {test.id!r} is run-scope, and run-scope threshold tests never vote yet",
+                        'Write it as a Python test with SCOPE = "run", or drop `applies.scope` to judge each key-up',
+                    )
                 self.expression(f"{where}.pass", test.pass_)
                 if test.warn:
                     self.expression(f"{where}.warn", test.warn)

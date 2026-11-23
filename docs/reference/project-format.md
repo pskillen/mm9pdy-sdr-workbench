@@ -44,6 +44,8 @@ takes `VERSION` from the source with `ast` and nothing else.
 | `actions?` | `{id: {kind, argv, cwd?, env?, timeout_s?, results?}}` | The allow-list; see below. |
 
 `applies` (on a test): `{tags?: {name: value}, steps?: [step id or glob], markers?: [label], scope?: "keyup" | "run"}`.
+`scope: "run"` is for Python tests (`SCOPE = "run"`). On a threshold test it is accepted but the test never votes, and
+`validate` warns.
 
 ### Dongle block and gain
 
