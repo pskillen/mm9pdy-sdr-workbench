@@ -96,6 +96,9 @@ the run's frequency `bandwidth_hz` is used (12500 for the default project).
 "max_s": 3600}`; `from` and `to` are `start` / `end` or step ids of this timeline. Every step has `id` (unique in the
 file), `block`, `text`, and optionally `hint` and `group` (groups are display only).
 
+The table lists each block's **extra** fields. Every block, `analyse` included, also needs `id`, `block` and `text`
+(`validate` refuses a step without a `text`, so `{"id": "an", "block": "analyse"}` is not a step).
+
 | Block | Extra fields |
 | --- | --- |
 | `prompt` | `expect?: {keyups: n}` |
@@ -104,7 +107,7 @@ file), `block`, `text`, and optionally `hint` and `group` (groups are display on
 | `set-tags` | `tags: {...}` (set them) **or** `choose: {name: [values]}` (ask), `silent?: true`. Values must be declared under `tags`. |
 | `check` | `action`: the id of a `kind: check` action |
 | `action` | `action`: the id of a `kind: action` action; `confirm?`; `cue_s?` (number >= 0, a target tick on the running clock); `cue_text?` (at most 20 characters, the tick's label, only with `cue_s`) |
-| `analyse` | `analysers?: [...]`, `tests?: [...]` |
+| `analyse` | `analysers?: [...]`, `tests?: [...]` (and, as always, `id`, `block` and `text`) |
 
 The catalogue is fixed: a project cannot add block kinds. `cue_s` and `cue_text` exist on `action` steps only; on any
 other block they are unknown keys.

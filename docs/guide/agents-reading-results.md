@@ -31,6 +31,10 @@ Wait for a run to stop before trusting the numbers.
 (`fsk2.values.profile`, `profile_status`) and each analyser's version and source hash under `analysers`.
 Every decode made with an unverified profile has the note `inferred`: treat it as a strong hint, not proof.
 
+A project's own analysers add `<analyser>_<value>` columns to `keyups.csv` for each of their scalar values (for
+example `lab_vs_table_outer_hz`), so a custom measurement is in the overview without opening its files. Their
+verdicts, series and tables are in the files described under "Series files" below.
+
 ## Reading an M17 or 4FSK key-up
 
 A key-up with a 4800 Bd symbol clock (M17, DMR, NXDN96) has an `fsk4` result; others have none, and the `fsk4_*`
@@ -59,6 +63,40 @@ symbols the analyser decided. When the eye is too closed (matched eye SNR under 
 wrong: `decisions_reliable` is `false`, `decisions_reason` says why in words, there are no `h_*` values, and the levels
 and ratio must not be quoted as measurements (a real closed-eye burst read outer 1450 Hz for a true 2400 and H(f) -3 dB
 at 300 Hz for a true -15 dB). `keyups.csv` has the flag as `fsk4_decisions_reliable`.
+
+## Series files
+
+A key-up's series (the eye's histogram and response, a spectrogram, a project analyser's curve) are not in
+`results.json` or the CSV. The revision folder `<run>/analysis/rev-<N>/` (`N` is `analysis.current_rev` in `run.json`)
+holds one file per analyser with a **light** result for each key-up: its `values`, `units` and `notes`, with
+`series: []` and a `series_file` naming the whole result. `series_file` is a path relative to the revision folder:
+
+- a project's own analyser: `plugins/<name>.json` is `{"keyups": {"3": light result, ...}}` and its `series_file` is
+  `plugins/<name>/k03.json` (`plugins/<name>/capture.json` for a capture-scope analyser);
+- the built-ins that keep one: `fsk4/k02.json` and `spectra/k01.json`.
+
+Open that file for the whole result: `series` (each `{name, unit, ...}` with its `x` and `y`, or `t0`, `dt` and `y`),
+`table`, `density` and `images`. Over HTTP `GET /api/runs/<project>/<run id>/revs/<N>/keyups/<n>` returns every
+analyser's whole result in place of the light copy, so a script that already has the token need not open files. A key-up
+the `fsk4` gate turned away has no `fsk4` result; the same response then has `"skipped": {"fsk4": "<reason>"}` and
+`fsk4.json` lists it under `skipped`.
+
+## Scripting against a run
+
+Anything beyond reading the files (for example the intersymbol interference by previous symbol, or a response measured
+against a table) is a script of your own over `iq.u8` and the results. The workbench's virtual environment is the
+only Python on the machine that is certain to have numpy and scipy, so run the script with it, from the workbench
+checkout:
+
+```bash
+.venv/bin/python -I my_analysis.py <run folder>
+```
+
+`-I` is the same isolated mode the workbench runs project analysers in: it ignores the user's `PYTHON*` variables and
+site folder and keeps the current folder off `sys.path`, so a stray `json.py` or `numpy.py` next to the script is not
+imported. Say so in the script's header; put its own helper modules next to it and add that folder to `sys.path`
+yourself. `from workbench.sdk import ...` and `workbench.analysis.keyup_audio` are importable there too (the package is
+installed in that environment). The system `python3` has neither numpy nor scipy.
 
 ## Other files
 
