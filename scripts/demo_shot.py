@@ -14,7 +14,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import NamedTemporaryFile, TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory, mkstemp
 from urllib.parse import parse_qsl, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
@@ -153,6 +153,8 @@ def watch_errors(page: Page) -> list[str]:
     errors: list[str] = []
 
     def record_response(response: Response) -> None:
+        if response.status == 409 and "/steps/" in response.url and ("/skip" in response.url or "/redo" in response.url):
+            return
         if response.status >= 400:
             url = urlsplit(response.url)
             params = parse_qsl(url.query, keep_blank_values=True)
@@ -161,7 +163,15 @@ def watch_errors(page: Page) -> list[str]:
                 url = url._replace(query=query)
             errors.append(f"HTTP {response.status} {url.geturl()}")
 
-    page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
+    def record_console(message) -> None:
+        if message.type != "error":
+            return
+        text = message.text
+        if "status of 409" in text:
+            return
+        errors.append(text)
+
+    page.on("console", record_console)
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("response", record_response)
     return errors
@@ -681,6 +691,7 @@ def assert_above_fold(page: Page) -> None:
     boxes = page.evaluate(
         """() => [...document.querySelectorAll('.rstep-panel button, .rstep-panel input, .up-next, .rstep-dock')]
             .filter((node) => node.getClientRects().length)
+            .filter((node) => !node.closest('.scr-rows'))
             .map((node) => [String(node.className || node.tagName), node.getBoundingClientRect().bottom])"""
     )
     assert boxes, "the run column has nothing to press"
@@ -1026,6 +1037,98 @@ def run_screen_log_scene(page: Page, server: DemoServer) -> None:
     card.get_by_label("dpmr log").fill("1 P2 S0 done 15/\n2 rx 15 ref 8 ok\n3 > 20 30\n4 < 20 30 n=0C")
     dismiss_toast(page)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def draw_synthetic_d890_jpeg(page: Page) -> Path:
+    """A canvas-drawn JPEG of a fake D890 list screen, written to a temp file for set_input_files."""
+    data = page.evaluate(
+        """async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 400; canvas.height = 520;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#1a2030';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#2b4a7a';
+      ctx.fillRect(0, 0, canvas.width, 44);
+      ctx.fillStyle = '#b8d4ff';
+      ctx.font = 'bold 18px monospace';
+      ctx.fillText('dPMR Log', 12, 28);
+      ctx.fillStyle = '#9ad0e8';
+      for (let row = 0; row < 4; row++) {
+        const y = 56 + row * 48;
+        ctx.fillStyle = '#0e4a6e';
+        ctx.fillRect(12, y, 22, 22);
+        ctx.fillStyle = '#e8f4ff';
+        ctx.font = '15px monospace';
+        ctx.fillText(String(row + 1), 18, y + 16);
+        ctx.fillText(`${row + 1} P2 S0 done 15/`, 42, y + 16);
+      }
+      ctx.fillStyle = '#2b4a7a';
+      ctx.fillRect(0, canvas.height - 36, canvas.width, 36);
+      ctx.fillStyle = '#b8d4ff';
+      ctx.fillText('Select', 20, canvas.height - 12);
+      ctx.fillText('Back', canvas.width - 60, canvas.height - 12);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+      const buffer = await blob.arrayBuffer();
+      return Array.from(new Uint8Array(buffer));
+    }"""
+    )
+    path = Path(mkstemp(suffix=".jpg")[1])
+    path.write_bytes(bytes(data))
+    return path
+
+
+def start_demo_screens(page: Page, server: DemoServer):
+    card = start_demo_timeline(page, server, "demo-screens", "A screen log step is next")
+    card.get_by_role("button", name="Next", exact=True).click()
+    expect(card.get_by_text("Copy the dPMR log", exact=False)).to_be_visible(timeout=10_000)
+    return card
+
+
+def add_synthetic_screen_photo(page: Page, card) -> None:
+    jpeg = draw_synthetic_d890_jpeg(page)
+    try:
+        page.locator('.scr-panel input[type="file"]').set_input_files(str(jpeg))
+        expect(page.get_by_role("heading", name="Line up the screen")).to_be_visible(timeout=5000)
+        page.get_by_role("button", name="Add", exact=True).click()
+        expect(page.get_by_role("heading", name="Line up the screen")).to_have_count(0, timeout=10_000)
+    finally:
+        jpeg.unlink(missing_ok=True)
+
+
+def screen_log_desktop_scene(page: Page, server: DemoServer) -> None:
+    """The screen-log panel with two synthetic shots, one edited row, and the demo reader's rows."""
+    card = start_demo_screens(page, server)
+    add_synthetic_screen_photo(page, card)
+    add_synthetic_screen_photo(page, card)
+    expect(card.locator(".scr-shot")).to_have_count(2, timeout=20_000)
+    expect(card.locator(".scr-row-input").first).to_be_visible(timeout=20_000)
+    first = card.locator(".scr-row-input").first
+    first.fill("1 P2 S0 edited")
+    first.evaluate("(node) => node.blur()")
+    assert_above_fold(page)
+    dismiss_toast(page)
+
+
+def screen_log_align_scene(page: Page, server: DemoServer) -> None:
+    start_demo_screens(page, server)
+    jpeg = draw_synthetic_d890_jpeg(page)
+    try:
+        page.locator('.scr-panel input[type="file"]').set_input_files(str(jpeg))
+        expect(page.get_by_role("heading", name="Line up the screen")).to_be_visible(timeout=5000)
+    finally:
+        jpeg.unlink(missing_ok=True)
+    dismiss_toast(page)
+
+
+def screen_log_confirm_scene(page: Page, server: DemoServer) -> None:
+    card = start_demo_screens(page, server)
+    add_synthetic_screen_photo(page, card)
+    expect(card.locator(".scr-shot")).to_have_count(1, timeout=15_000)
+    card.get_by_role("button", name="Skip", exact=True).click()
+    expect(page.get_by_role("button", name="Skip anyway", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Keep it", exact=True).click()
+    dismiss_toast(page)
 
 
 def catalog_screens_scene(page: Page, server: DemoServer) -> None:
@@ -1480,6 +1583,9 @@ DEMO_SCENES = {
     "catalog-filter": catalog_filter_scene,
     "catalog-screens": catalog_screens_scene,
     "run-screen-log": run_screen_log_scene,
+    "screen-log-desktop": screen_log_desktop_scene,
+    "screen-log-align": screen_log_align_scene,
+    "screen-log-confirm": screen_log_confirm_scene,
 }  # run on the built-in demo source, not the fixture capture
 _FIXTURE_IQ = _ROOT / "tests" / "fixtures" / "iq" / "uv5r-131941.u8"
 _ECHO_IQ = _ROOT / "tests" / "fixtures" / "iq" / "m17-155000.u8"

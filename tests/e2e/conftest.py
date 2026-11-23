@@ -1,3 +1,6 @@
+import os
+from pathlib import Path
+
 import pytest
 from playwright.sync_api import sync_playwright
 
@@ -16,5 +19,6 @@ def browser():
 
 @pytest.fixture
 def server():
-    with start_server() as demo:
+    iq = os.environ.get("WORKBENCH_DEMO_IQ")
+    with start_server(demo_iq=Path(iq) if iq else None) as demo:
         yield demo

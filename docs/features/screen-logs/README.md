@@ -17,8 +17,9 @@ to ignore (title bar, soft keys), where the log rows are, how far apart they are
   `screen-log` field names a preset that exists, with a fix for each problem.
 - The [Catalog](../catalog/README.md)'s **Screen presets** section lists the field types and the built-in presets,
   with a drawing of each layout.
-- A `screen-log` field is answered by typing, in the step card's larger text box (6 rows), up to 8000 characters (a
-  D890 dPMR log is about 830). Trailing spaces are trimmed per line and lines are kept.
+- On the Bench, a `screen-log` field shows the **screen-log panel**: a who line, a strip of shot thumbnails, editable
+  rows (or **Edit as plain text**), **Add photo…** with an aligner, **Undo last**, **Clear…**, and the reader line.
+  See [reviewing a screen log](review.md) for every row mark.
 
 ```json
 {"id": "log", "block": "input", "bind": "run", "text": "Type the log from the radio's screen",
@@ -78,12 +79,10 @@ The files are described in the [run folder](../../reference/run-folder.md).
 
 ## Known gaps
 
-- The page has no screens yet: nothing in the browser takes or shows a photo, so a `screen-log` field is still
-  typed there. The routes above are what the page will use. `GET /api/runs/current/steps` does not list
-  `screen_drafts` or `screen_orphans`.
+- The live camera on the phone (capture sheet, zoom, Open camera) is not built yet; **Add photo…** is the way to add a
+  JPEG or PNG from disk.
 - The only readers are `off` and the demo reader; nothing reads a real photo yet, and a preset is not yet used to cut
-  a photo into rows.
-- Nothing yet checks the textarea above the fold on the Bench at 1440 x 900 beyond the browser test that it renders and submits.
+  a photo into rows. `GET /api/runs/current/steps` does not list `screen_drafts` or `screen_orphans`.
 - Only `d890-list@1` ships. Its numbers were measured on the emulator (stock V1.05), not from a photo of the real
   screen. The M17 Log screen's badges are inferred from the firmware code, not measured.
 - The Catalog's drawing is a diagram of the preset's boxes, not a photo.

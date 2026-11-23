@@ -11,7 +11,7 @@
 | [actions](actions/README.md) | A project's allow-listed commands as timeline steps: checks with Override, actions with a running clock and cue, streamed output, secrets by name, no shell; an action can write a results file that shows as a card | In progress |
 | [projects](projects/README.md) | Project folders: `project.json` format, registration, validate, the current project and run snapshots | In progress |
 | [tests-and-verdicts](tests-and-verdicts/README.md) | A project's tests (one-line thresholds and Python tests), the verdict of every key-up and run, and your override | In progress |
-| [screen-logs](screen-logs/README.md) | Typed `screen-log` input fields and screen presets (the layout of a radio's log screen), with the first built-in, the AnyTone D890 menu list, and the server side of photographing a log screen (shots, the shared draft, the reader lane); the page for it comes later | In progress |
+| [screen-logs](screen-logs/README.md) | Screen presets, server shots and drafts, and the desktop screen-log panel (photos, rows, aligner); the live phone camera comes next | In progress |
 | [catalog](catalog/README.md) | The Catalog tab: every built-in analyser, test kind, expression name, timeline block, action kind, screen preset, SDK helper and the results-file format, read from the code and filterable | Done |
 | [plugins](plugins/README.md) | A project's own analysers: the SDK, the isolated harness, stale results and self-tests | In progress |
 | [analysis](analysis/README.md) | Streaming analysis worker, key-up detection, levels, spectra, clips, FSK decode, export and revisions | In progress |
