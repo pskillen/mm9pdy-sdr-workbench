@@ -44,6 +44,7 @@ edit. Then pick the project in the header's project chip (or the device menu on 
 | `timelines/*.json` | Step lists, named in `timelines`. |
 | `analysers/name.py` and `name.md` | Your own measurement code and a description of what it returns. The `.md` is required; a `name_test.py` with a test on synthetic IQ is run by `sdr-workbench selftest`. See [writing an analyser](writing-an-analyser.md). |
 | `tests/name.py` and `name.md` | Python pass/fail checks named in `tests`, each with a sidecar. |
+| `screens` in `project.json` | Your own [screen presets](../reference/screen-presets.md): the layout of a radio's log screen, for a `screen-log` input field. The built-in `d890-list@1` needs no entry. |
 | `decode-profiles/name@2.json` | Your own decode profiles (see the [decode profile reference](../reference/decode-profile.md)). |
 
 ## Rules worth remembering
@@ -185,6 +186,9 @@ and waits for the owner: nothing moves on by itself, so write each step as one t
   with a countdown (display only); `set-tags` sets tags (`silent` for a bookkeeping step, `choose` to ask);
   `input` collects typed values; `analyse` analyses what has been captured so far. `check` and `action` are not run
   yet, and a timeline that uses them will not start.
+- **Ask for a radio's log with `screen-log`.** An `input` field of type `screen-log` with `"screen": "d890-list@1"`
+  names the layout of the radio's log screen (a built-in preset, or one under `screens`). For now the owner types the
+  log into a larger box; photos come later. Tests read it as `input.<name>`.
 - **Tags describe the key-ups that follow.** A key-up carries the tags in force when it started, so put the
   `set-tags` step before the step that makes the transmission. Markers with `tags` set tags too, from the moment
   they are pressed. Declare every value under `tags` in `project.json`. The `bandwidth` tag changes the channel

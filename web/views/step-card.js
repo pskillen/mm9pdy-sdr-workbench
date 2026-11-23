@@ -72,6 +72,7 @@ function Field({ field, value, error, onChange, keys, disabled }) {
       ${field.options.map((option) => html`<option key=${option} value=${option}>${option}</option>`)}
     </select>`;
   } else if (field.type === "screen-log") {
+    // 8000 mirrors SCREEN_LOG_LIMIT in project/schema.py (the next PR replaces this box and sends the limit)
     control = html`<textarea rows="6" aria-label=${label} value=${value ?? ""} maxLength="8000"
       onInput=${(event) => onChange(event.currentTarget.value)} />`;
   } else {

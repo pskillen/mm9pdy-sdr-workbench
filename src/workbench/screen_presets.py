@@ -50,12 +50,24 @@ def resolve_preset(ref: str, manifest: Manifest | None = None) -> ScreenPreset:
         return preset
     preset = manifest.screens.get(ref) if manifest is not None else None
     if preset is None:
+        versions = sorted(name for name in builtin_presets() if name.split("@")[0] == ref)
+        if versions:
+            raise PresetError(f"{ref!r} needs a version: did you mean {versions[-1]}?")
         raise PresetError(f"No screen preset has the id {ref!r}. Add it under `screens` in project.json")
     return preset
 
 
 def _inside(box: ScreenBox, width: int, height: int) -> bool:
     return box.x + box.w <= width and box.y + box.h <= height
+
+
+def rows_region(preset: ScreenPreset):
+    """The first region the rows sit inside (`first_y` to `first_y + count * pitch`), or None when none holds them."""
+    rows = preset.rows
+    if rows is None:
+        return None
+    top, bottom = rows.first_y, rows.first_y + rows.count * rows.pitch
+    return next((r for r in preset.regions if r.box.y <= top and bottom <= r.box.y + r.box.h), None)
 
 
 def preset_problems(preset: ScreenPreset) -> list[str]:
@@ -72,11 +84,18 @@ def preset_problems(preset: ScreenPreset) -> list[str]:
     rows = preset.rows
     if rows is not None:
         top, bottom = rows.first_y, rows.first_y + rows.count * rows.pitch
-        if not any(r.box.y <= top and bottom <= r.box.y + r.box.h for r in preset.regions):
+        region = rows_region(preset)
+        if region is None:
             problems.append(
                 f"the {rows.count} rows (from y={top} to y={bottom}) do not fit inside one region; "
                 "lower the row count or pitch, or enlarge the region"
             )
-        if rows.badge is not None and not any(rows.badge.box_w < r.box.w for r in preset.regions):
-            problems.append("the badge column is as wide as the whole region, leaving no room for text")
+        elif rows.badge is not None and rows.badge.box_w >= region.box.w:
+            problems.append(
+                f"the badge column ({rows.badge.box_w} px) is as wide as the region {region.name!r} "
+                f"({region.box.w} px) the rows sit in, leaving no room for text"
+            )
+        for number, text in preset.sample or []:
+            if len(text) > rows.max_chars:
+                problems.append(f"the sample row {text!r} has {len(text)} characters; a row holds {rows.max_chars}")
     return problems

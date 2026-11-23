@@ -290,12 +290,18 @@ class Timer(_Step):
     seconds: Annotated[int, Field(ge=1, le=3600)]
 
 
+TEXT_LIMIT = 500  # characters in a `text` answer
+SCREEN_LOG_LIMIT = 8000  # characters in a typed `screen-log` answer (a D890 dPMR log is about 830)
+
 INPUT_FIELD_TYPES = {
     "choice": "One of a fixed list of options (`options`).",
-    "text": "A line of text, at most 500 characters.",
+    "text": f"A line of text, at most {TEXT_LIMIT} characters.",
     "int": "A whole number.",
     "number": "Any number.",
-    "screen-log": "A radio's log screens, read through a screen preset (`screen`). Typed for now, up to 8000 characters.",
+    "screen-log": (
+        "A radio's log screens, read through a screen preset (`screen`). "
+        f"Typed for now, up to {SCREEN_LOG_LIMIT} characters."
+    ),
 }
 
 

@@ -12,6 +12,7 @@ const SECTION_NOTES = {
   values: "Every name a threshold expression can read. Analyser values are the lists above, read from the same declarations.",
   blocks: "The steps a timeline file can hold, with the fields each takes.",
   actions: "The commands a project allows and what the workbench does with each kind.",
+  screens: "Input field types, and the screen presets a screen-log field can name (built in, or declared under screens in project.json).",
   sdk: "What a project's own analyser or Python test may import from workbench.sdk.",
   results: "What a tool run as an action writes for the workbench to show as a card and to test.",
 };

@@ -3,7 +3,7 @@
 import pytest
 
 from workbench.project.schema import Manifest, ScreenPreset
-from workbench.screen_presets import PresetError, builtin_presets, preset_problems, resolve_preset
+from workbench.screen_presets import PresetError, builtin_presets, preset_problems, resolve_preset, rows_region
 
 MINIMAL = {
     "schema": 1,
@@ -49,6 +49,53 @@ def test_rows_that_run_past_their_region_are_reported():
 def test_a_badge_as_wide_as_the_region_is_reported():
     rows = {"count": 3, "pitch": 20, "first_y": 10, "max_chars": 12, "badge": {"box_w": 100}}
     assert "badge" in preset_problems(preset(rows=rows))[0]
+
+
+def test_the_badge_is_checked_against_the_region_the_rows_sit_in():
+    regions = [{"name": "wide", "box": [0, 0, 100, 10]}, {"name": "rows", "box": [0, 10, 50, 60]}]
+    rows = {"count": 3, "pitch": 20, "first_y": 10, "max_chars": 12}
+    fits = preset(regions=regions, rows={**rows, "badge": {"box_w": 49}})
+    assert preset_problems(fits) == []
+    assert rows_region(fits).name == "rows"
+    wide = preset(regions=regions, rows={**rows, "badge": {"box_w": 60}})  # narrower than `wide`, not than `rows`
+    problems = preset_problems(wide)
+    assert len(problems) == 1 and "'rows'" in problems[0] and "badge" in problems[0]
+
+
+def test_a_sample_row_longer_than_a_row_is_reported():
+    problems = preset_problems(preset(sample=[[1, "x" * 13]]))
+    assert len(problems) == 1 and "13 characters" in problems[0]
+    assert preset_problems(preset(sample=[[1, "x" * 12], [None, "short"]])) == []
+
+
+def test_a_built_in_name_without_its_version_says_which_version_to_use():
+    with pytest.raises(PresetError, match="did you mean d890-list@1"):
+        resolve_preset("d890-list")
+
+
+def test_every_field_type_has_a_meaning_with_the_limits_from_the_schema():
+    from workbench.project import schema
+
+    declared = schema.InputField.model_fields["type"].annotation.__args__
+    assert set(schema.INPUT_FIELD_TYPES) == set(declared)
+    assert str(schema.SCREEN_LOG_LIMIT) in schema.INPUT_FIELD_TYPES["screen-log"]
+    assert str(schema.TEXT_LIMIT) in schema.INPUT_FIELD_TYPES["text"]
+
+
+# The shipped built-ins, pinned. Nothing stores a preset yet, so `@1` may be edited in place (update the hash here
+# on purpose) until the PR that stores photographed shots ships; after that a changed built-in must be a new `@N`.
+PINNED = {"d890-list@1": "9af8420f8cc20cd5"}
+
+
+def test_the_shipped_built_in_presets_are_pinned():
+    import hashlib
+    import json
+
+    digests = {
+        ref: hashlib.sha256(json.dumps(item.model_dump(), sort_keys=True).encode()).hexdigest()[:16]
+        for ref, item in builtin_presets().items()
+    }
+    assert digests == PINNED
 
 
 def test_resolve_a_built_in_a_project_preset_and_a_missing_one():

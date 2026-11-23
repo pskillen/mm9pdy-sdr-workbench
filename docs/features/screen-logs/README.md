@@ -29,6 +29,7 @@ to ignore (title bar, soft keys), where the log rows are, how far apart they are
 
 - Photo capture and reading are not built yet: there is no camera, upload or reader, so a `screen-log` field is
   typed, not photographed.
+- Nothing yet checks the textarea above the fold on the Bench at 1440 x 900 beyond the browser test that it renders and submits.
 - A preset describes a layout; nothing yet uses it to cut a photo into rows.
 - Only `d890-list@1` ships; its numbers come from the screen's design, not yet from measuring a real photo.
 - The Catalog's drawing is a diagram of the preset's boxes, not a photo.

@@ -215,11 +215,12 @@ def _screens() -> dict:
 
 
 def _row_boxes(preset) -> list[list[int]]:
-    """Where each log row sits, for the picture: the first region's width, from `first_y` in steps of `pitch`."""
+    """Where each log row sits, for the picture: the width of the region the rows sit in, from `first_y` in steps of
+    `pitch`."""
     rows = preset.rows
     if rows is None:
         return []
-    box = preset.regions[0].box
+    box = (screen_presets.rows_region(preset) or preset.regions[0]).box
     return [[box.x, rows.first_y + index * rows.pitch, box.w, rows.pitch] for index in range(rows.count)]
 
 
