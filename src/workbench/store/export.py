@@ -190,25 +190,29 @@ def build_results(run_dir: Path, rev: int) -> dict:
 
 def _plugin_columns(results: dict) -> list[tuple[str, str, str]]:
     """`(column, analyser, value)` for each scalar value a project's own analyser gave any key-up, as `<analyser>_<value>`
-    (the built-ins' way), by analyser then value name. A column that would repeat another one is left out."""
+    (the built-ins' way), by analyser then value name. A column whose name is already a fixed column, an fsk4
+    column, a `tag_*` or `input_*` column or an earlier plug-in column gets `_2` (then `_3`, ...) added, so the
+    names are the same on every export of the same data."""
     taken = {*KEYUP_COLUMNS, *(name for name, _ in FSK4_COLUMNS), "step", "superseded"}
+    for keyup in results["keyups"]:
+        taken.update(f"tag_{name}" for name in keyup.get("tags", {}))
+        taken.update(f"input_{name}" for name in keyup.get("input", {}))
     found: set[tuple[str, str]] = set()
     for keyup in results["keyups"]:
         for name, entry in keyup["values"].items():
             if "verdict" not in entry:  # only a plug-in's entry carries one (null when it cast none)
                 continue
-            found.update((name, value) for value, item in entry["values"].items() if _scalar(item))
+            found.update((name, value) for value, item in entry["values"].items() if not isinstance(item, dict | list))
     columns = []
     for name, value in sorted(found):
-        column = f"{name}_{value}"
-        if column not in taken:
-            taken.add(column)
-            columns.append((column, name, value))
+        column = base = f"{name}_{value}"
+        count = 1
+        while column in taken:
+            count += 1
+            column = f"{base}_{count}"
+        taken.add(column)
+        columns.append((column, name, value))
     return columns
-
-
-def _scalar(value) -> bool:
-    return value is None or isinstance(value, bool | int | float | str)
 
 
 def keyups_csv(results: dict) -> str:

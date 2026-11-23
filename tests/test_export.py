@@ -269,3 +269,57 @@ def test_the_capture_cannot_be_downloaded_while_it_is_still_being_written(tmp_pa
         client.post("/api/runs/current/stop")
         wait_for_run(client, lambda run: run["state"] == "stopped")
         assert client.get(url).status_code == 200
+
+
+def _keyup_row(n, values, tags=None):
+    return {
+        "n": n,
+        "t0": float(n),
+        "t1": n + 0.5,
+        "length_s": 0.5,
+        "marker": None,
+        "values": values,
+        "tags": tags or {},
+        "input": {},
+        "step": None,
+        "superseded": False,
+        "verdict": None,
+    }
+
+
+def test_plugin_columns_cover_a_missing_value_a_collision_and_formula_text():
+    from workbench.store.export import keyups_csv
+
+    lab = {"status": "ok", "verdict": None}
+    results = {
+        "keyups": [
+            _keyup_row(
+                1,
+                {
+                    "lab": {**lab, "values": {"x": 1, "only_first": 5, "words": "=SUM(1)", "flag": True, "none": None}},
+                    "tag": {**lab, "values": {"kind": "ours"}},
+                    "levels": {"status": "ok", "values": {"level_db": -3.0}},
+                },
+                {"kind": "voice"},
+            ),
+            _keyup_row(2, {"lab": {**lab, "values": {"x": 2, "words": "plain", "flag": False}}}),
+        ]
+    }
+    rows = list(csv.DictReader(io.StringIO(keyups_csv(results))))
+    header = list(rows[0])
+    # Sorted by analyser then value; `tag_kind` is the real tag column, so the plug-in's gets `_2`.
+    assert [name for name in header if name.startswith(("lab_", "tag_"))] == [
+        "lab_flag",
+        "lab_none",
+        "lab_only_first",
+        "lab_words",
+        "lab_x",
+        "tag_kind_2",
+        "tag_kind",
+    ]
+    first, second = rows
+    assert first["tag_kind"] == "voice" and first["tag_kind_2"] == "ours" and second["tag_kind_2"] == ""
+    assert first["lab_x"] == "1" and second["lab_x"] == "2"
+    assert first["lab_only_first"] == "5" and second["lab_only_first"] == ""  # missing on key-up 2
+    assert first["lab_none"] == "" and first["lab_flag"] == "true" and second["lab_flag"] == "false"
+    assert first["lab_words"] == "'=SUM(1)" and second["lab_words"] == "plain"
