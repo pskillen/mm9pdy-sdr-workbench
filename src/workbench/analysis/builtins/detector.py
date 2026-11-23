@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from workbench.analysis.declare import units, value
 from workbench.analysis.result import make_result, make_series, source_sha256
 from workbench.analysis.stream import WINDOW_S, Detection
 
@@ -11,6 +12,17 @@ NAME = "detector"
 VERSION = "1.2.0"
 SCOPE = "capture"
 SHA256 = source_sha256(__file__)
+SUMMARY = "Finds the key-ups (transmissions) in a recording and reports the capture's power, SNR and clipping traces."
+OPTIONS = ()
+VALUES = {
+    "keyups": value(None, "How many key-ups were found."),
+    "floor_db": value("dB", "Noise floor: the 20th percentile of 10 ms window power over the whole capture."),
+    "threshold_db": value(
+        "dB", "How far above the floor a window must be to count as hot (10 dB unless the run says)."
+    ),
+    "seconds": value("s", "Length of the capture analysed."),
+    "gaps": value(None, "Recorder gaps (stretches of missing samples) that split the capture."),
+}
 
 
 def _grid(det: Detection, per_segment: list[np.ndarray], dt: float, t0_of, digits: int) -> tuple[float, list]:
@@ -49,7 +61,7 @@ def run(det: Detection) -> dict:
             "seconds": round(det.total_samples / det.sample_rate, 3),
             "gaps": len(det.segments) - 1,
         },
-        units={"floor_db": "dB", "threshold_db": "dB", "seconds": "s"},
+        units=units(VALUES),
         series=[
             make_series("power", "dB", p_t0, WINDOW_S, p_y),
             make_series("snr", "dB", s_t0, det.snr_dt(), s_y),

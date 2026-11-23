@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 from scipy.signal import butter, sosfilt
 
+from workbench.analysis.declare import option, units, value
 from workbench.analysis.result import make_result, make_series, source_sha256
 from workbench.analysis.stream import (
     AUDIO_RATE,
@@ -42,16 +43,35 @@ _CHUNK_SAMPLES = 1_000_000
 _HIST_SCALE = 10  # histogram bins per hertz
 _HIST_RANGE = 25_000  # demodulated frequency is within +/-24 kHz at 48 kHz audio
 _PSD_BLOCKS = 400
-UNITS = {
-    "level_db": "dB",
-    "snr_db": "dB",
-    "offset_hz": "Hz",
-    "offset_demod_hz": "Hz",
-    "peak_dev_hz": "Hz",
-    "rms_dev_audio_hz": "Hz",
-    "clip_frac": "fraction",
-    "length_s": "s",
+SUMMARY = "Measures each key-up: level, SNR, offset, peak and RMS deviation, silence and clipping."
+OPTIONS = (
+    option(
+        "silent_rms_hz",
+        "number",
+        SILENT_RMS_HZ,
+        "RMS deviation (Hz, 300 Hz to 3 kHz) under which a key-up is flagged silent: a carrier with no audio.",
+    ),
+    option(
+        "bandwidth_hz",
+        "number",
+        12_500.0,
+        "Channel width in Hz for the offset. Default: the frequency's own bandwidth_hz, or the key-up's bandwidth tag.",
+    ),
+)
+VALUES = {
+    "level_db": value("dB", "Mean power over the key-up against the capture's noise floor."),
+    "snr_db": value("dB", "Median SNR over the key-up: in-channel power against the 15-25 kHz side bins."),
+    "offset_hz": value("Hz", "Carrier offset from the channel centre: the power centroid of the key-up's spectrum."),
+    "offset_demod_hz": value("Hz", "Median of the demodulated frequency over the key-up (the plain offset)."),
+    "peak_dev_hz": value("Hz", "Peak deviation: 99th percentile of the demodulated frequency about the median offset."),
+    "rms_dev_audio_hz": value(
+        "Hz", "RMS deviation of the audio, band-passed 300 Hz to 3 kHz, with the first and last 200 ms trimmed."
+    ),
+    "silent": value(None, "True when the RMS deviation is under silent_rms_hz: a carrier with no audio."),
+    "clip_frac": value("fraction", "Share of raw samples at full scale during the key-up (over 0.01 raises a note)."),
+    "length_s": value("s", "Duration of the key-up."),
 }
+UNITS = units(VALUES)
 
 
 def _bins(values: np.ndarray, offset: float) -> np.ndarray:

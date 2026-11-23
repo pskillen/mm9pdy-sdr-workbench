@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy import signal
 
+from workbench.analysis.declare import option, units, value
 from workbench.analysis.keyup_audio import KeyAudio
 from workbench.analysis.result import make_result, source_sha256
 from workbench.dsp import fsk4 as dsp
@@ -29,38 +30,77 @@ NOMINAL = {"m17": (2400.0, 800.0), "nxdn96": (2400.0, 800.0), "dmr": (1944.0, 64
 VIEWS = (("raw", None), ("rrc0.5", 0.5), ("rrc0.2", 0.2))
 H_BAND = (5.0, 4000.0)
 H_MIN_S = 0.4
-UNITS = {
-    "symbol_rate_hz": "Hz",
-    "symbol_line": "x median",
-    "carrier_offset_hz": "Hz",
-    "inner_share": "fraction",
-    "symbols": "symbols",
-    "analysed_s": "s",
-    "outer_hz": "Hz",
-    "inner_hz": "Hz",
-    "ratio": "ratio",
-    "eye_snr_db": "dB",
-    "eye_open": "fraction",
-    "eye_open_raw": "fraction",
-    "eye_open_rrc02": "fraction",
-    "nominal_outer_hz": "Hz",
-    "nominal_inner_hz": "Hz",
-    "outer_vs_nominal_pct": "%",
-    "inner_vs_nominal_pct": "%",
-    "preamble_raw_peak_hz": "Hz",
-    "preamble_raw_rms_hz": "Hz",
-    "preamble_matched_hz": "Hz",
-    "m17_frames": "frames",
-    "m17_frames_expected": "frames",
-    "ber_est": "fraction",
-    "ber_bits": "bits",
-    "ber_frames": "frames",
-    "h_gain_hz_per_outer_1k": "Hz",
-    "h_db_35hz": "dB",
-    "h_db_300hz": "dB",
-    "h_db_2400hz": "dB",
-    "h_db_3000hz": "dB",
+SUMMARY = "Measures a 4-level FSK key-up at 4800 symbols/s (M17, DMR, NXDN96): eyes, levels, M17 decode and H(f)."
+OPTIONS = (
+    option(
+        "protocol",
+        "choice",
+        "auto",
+        "Which protocol's nominal levels to compare with. auto picks m17 when the decode finds an M17 sync, else none.",
+        choices=PROTOCOLS,
+    ),
+)
+_PREAMBLE = "preamble mode (the key-up is a 2400 Hz tone)"
+_FSK = "4fsk mode"
+_TRUSTED = "4fsk mode, and the eye is open enough to trust the decisions"
+VALUES = {
+    "mode": value(None, "preamble (a 2400 Hz tone) or 4fsk (symbols)."),
+    "symbol_rate_hz": value("Hz", "Measured symbol clock (4800 on a correct transmitter)."),
+    "symbol_line": value("x median", "How far the clock line stands above the spectrum's median."),
+    "carrier_offset_hz": value("Hz", "Carrier offset found from the spectral centroid."),
+    "inner_share": value("fraction", "Share of matched symbols near zero (the inner levels)."),
+    "symbols": value("symbols", "Symbols the matched eye was fitted on."),
+    "analysed_s": value("s", "How much of the key-up was analysed (at most 10 s)."),
+    "preamble_raw_peak_hz": value("Hz", "Peak of the raw discriminator on the preamble tone.", _PREAMBLE),
+    "preamble_raw_rms_hz": value("Hz", "RMS of the raw discriminator on the preamble tone.", _PREAMBLE),
+    "preamble_matched_hz": value("Hz", "Level of the preamble tone through the matched filter.", _PREAMBLE),
+    "outer_hz": value("Hz", "Outer symbol deviation through the matched filter (2400 on ideal M17)."),
+    "inner_hz": value("Hz", "Inner symbol deviation through the matched filter (800 on ideal M17).", _FSK),
+    "ratio": value("ratio", "Inner over outer deviation (0.333 on ideal M17).", _FSK),
+    "eye_snr_db": value("dB", "Closest level gap over twice the RMS error, from the matched eye.", _FSK),
+    "eye_open": value("fraction", "Matched eye opening: 1 is fully open, 0 or below is closed.", _FSK),
+    "eye_open_raw": value("fraction", "Eye opening of the raw discriminator view.", _FSK),
+    "eye_open_rrc02": value("fraction", "Eye opening of the alpha 0.2 root-raised-cosine view.", _FSK),
+    "decisions_reliable": value(
+        None, "False when the matched eye SNR is under 6 dB: the fitted levels are not measurements.", _FSK
+    ),
+    "decisions_reason": value(None, "The plain reason the decisions are not trusted, or null.", _FSK),
+    "m17_sync_found": value(None, "True when the M17 decoder found a sync word."),
+    "m17_frames": value("frames", "M17 frames decoded."),
+    "m17_lsf_frames": value("frames", "Link setup frames among them."),
+    "m17_stream_frames": value("frames", "Stream frames among them."),
+    "m17_packet_frames": value("frames", "Packet frames among them."),
+    "m17_eot": value(None, "True when an end-of-transmission frame was seen."),
+    "m17_frames_expected": value("frames", "Frames a 40 ms frame cadence would give over the analysed time."),
+    "m17_src": value(None, "Source callsign from the link setup frame, or null."),
+    "m17_dst": value(None, "Destination callsign from the link setup frame, or null."),
+    "m17_lsf_crc_ok": value(None, "True when the link setup frame's CRC passed, or null with no such frame."),
+    "m17_type_hex": value(None, "The link setup frame's type field as hex, or null."),
+    "m17_lich_src": value(None, "Source callsign recovered from the LICH chunks of stream frames, or null."),
+    "m17_lich_dst": value(None, "Destination callsign recovered from the LICH chunks, or null."),
+    "ber_est": value("fraction", "Lower-bound bit error rate over the decoded frames (null when none)."),
+    "ber_bits": value("bits", "Coded bits the BER estimate covers."),
+    "ber_frames": value("frames", "Frames the BER estimate covers."),
+    "protocol": value(
+        None, "The protocol compared with: the project's option, or m17 when auto found a sync; else null."
+    ),
+    "nominal_outer_hz": value("Hz", "That protocol's nominal outer deviation.", "a protocol is set or found"),
+    "nominal_inner_hz": value("Hz", "That protocol's nominal inner deviation.", "a protocol is set or found"),
+    "outer_vs_nominal_pct": value(
+        "%", "Outer deviation against the nominal, in percent.", _TRUSTED + ", a protocol is set or found"
+    ),
+    "inner_vs_nominal_pct": value(
+        "%", "Inner deviation against the nominal, in percent.", _TRUSTED + ", a protocol is set or found"
+    ),
+    "h_gain_hz_per_outer_1k": value(
+        "Hz", "FM path gain at 1 kHz, per outer-level unit, from H(f).", _TRUSTED + ", 0.4 s or more"
+    ),
+    "h_db_35hz": value("dB", "FM path response at 35 Hz.", _TRUSTED + ", 0.4 s or more"),
+    "h_db_300hz": value("dB", "FM path response at 300 Hz.", _TRUSTED + ", 0.4 s or more"),
+    "h_db_2400hz": value("dB", "FM path response at 2400 Hz.", _TRUSTED + ", 0.4 s or more"),
+    "h_db_3000hz": value("dB", "FM path response at 3000 Hz.", _TRUSTED + ", 0.4 s or more"),
 }
+UNITS = units(VALUES)
 UNRELIABLE_PLAIN = (
     "H(f), the fitted outer and inner levels and the ratio are worked out from those decisions, so they are "
     "unreliable here and are not measurements."
