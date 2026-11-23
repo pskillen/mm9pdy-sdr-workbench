@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 
 import uvicorn
 
+from workbench import tls as tls_files
 from workbench import version
 from workbench.config import Config
 from workbench.reader import build_reader
@@ -32,6 +33,7 @@ class Workbench:
         self.tokens = TokenSource(cfg.data_dir)
         self.started = datetime.now(UTC).isoformat()
         self.demo = demo
+        self.tls = False  # whether this server serves HTTPS (set by serve())
         self.demo_iq = demo_iq
         self.hub = Hub(self.tokens, version.describe(), demo=demo)
         self.projects = ProjectManager(cfg, self.hub, demo=demo)
@@ -83,10 +85,11 @@ def acquire_lock(data_dir: Path):
         yield
 
 
-def write_server_json(data_dir: Path, host: str, port: int, *, started: str | None = None) -> None:
+def write_server_json(data_dir: Path, host: str, port: int, *, started: str | None = None, tls: bool = False) -> None:
     state = {
         "host": host,
         "port": port,
+        "tls": tls,
         "pid": os.getpid(),
         "started": started if started is not None else datetime.now(UTC).isoformat(),
     }
@@ -101,7 +104,7 @@ def write_server_json(data_dir: Path, host: str, port: int, *, started: str | No
             path.unlink(missing_ok=True)
 
 
-def live_address(data_dir: Path) -> tuple[str, int] | None:
+def _live_state(data_dir: Path) -> dict | None:
     try:
         state = json.loads((data_dir / "server.json").read_text(encoding="utf-8"))
         host, port, pid = state["host"], state["port"], state["pid"]
@@ -117,15 +120,26 @@ def live_address(data_dir: Path) -> tuple[str, int] | None:
             return None
     except (OSError, ValueError, TypeError, KeyError, OverflowError):
         return None
-    return host, port
+    return state
+
+
+def live_address(data_dir: Path) -> tuple[str, int] | None:
+    state = _live_state(data_dir)
+    return None if state is None else (state["host"], state["port"])
+
+
+def live_tls(data_dir: Path) -> bool | None:
+    """Whether the live server serves HTTPS; None when no server is live (or its record is unreadable)."""
+    state = _live_state(data_dir)
+    return None if state is None else state.get("tls") is True
 
 
 def authority_host(host: str) -> str:
     return f"[{host}]" if ":" in host else host
 
 
-def pairing_url(host: str, port: int, token: str) -> str:
-    return f"http://{authority_host(host)}:{port}/?{urlencode({'t': token})}"
+def pairing_url(host: str, port: int, token: str, *, tls: bool = False) -> str:
+    return f"{'https' if tls else 'http'}://{authority_host(host)}:{port}/?{urlencode({'t': token})}"
 
 
 class _Server(uvicorn.Server):
@@ -138,8 +152,8 @@ class _Server(uvicorn.Server):
         if not self.started:
             return
         cfg = self.wb.cfg
-        write_server_json(cfg.data_dir, cfg.bind, cfg.port, started=self.wb.started)
-        print(pairing_url(cfg.bind, cfg.port, self.wb.tokens.current()), flush=True)
+        write_server_json(cfg.data_dir, cfg.bind, cfg.port, started=self.wb.started, tls=self.wb.tls)
+        print(pairing_url(cfg.bind, cfg.port, self.wb.tokens.current(), tls=self.wb.tls), flush=True)
 
     async def shutdown(self, sockets=None) -> None:
         try:
@@ -149,7 +163,15 @@ class _Server(uvicorn.Server):
             (self.wb.cfg.data_dir / "server.json").unlink(missing_ok=True)
 
 
-def serve(cfg: Config, address: IPv4Address | IPv6Address, port: int, *, demo: bool, demo_iq: Path | None) -> None:
+def serve(
+    cfg: Config,
+    address: IPv4Address | IPv6Address,
+    port: int,
+    *,
+    demo: bool,
+    demo_iq: Path | None,
+    tls: bool = False,
+) -> None:
     from workbench.server.app import create_app
 
     family = socket.AF_INET if address.version == 4 else socket.AF_INET6
@@ -164,10 +186,22 @@ def serve(cfg: Config, address: IPv4Address | IPv6Address, port: int, *, demo: b
             raise ServerError(f"Could not listen on {authority_host(host)}:{port}: {exc.strerror or exc}") from None
 
         cfg = replace(cfg, bind=host, port=listener.getsockname()[1])
+        # One listener, TLS only: a plain-HTTP request to the port fails and is never redirected.
+        files = tls_files.ensure(cfg.data_dir, host) if tls else None
         app = create_app(cfg, demo=demo, demo_iq=demo_iq)
         wb = app.state.wb
+        wb.tls = tls
         wb.tokens.current()
-        config = uvicorn.Config(app, host=cfg.bind, port=cfg.port, workers=1, proxy_headers=False, access_log=False)
+        config = uvicorn.Config(
+            app,
+            host=cfg.bind,
+            port=cfg.port,
+            workers=1,
+            proxy_headers=False,
+            access_log=False,
+            ssl_certfile=str(files.cert) if files else None,
+            ssl_keyfile=str(files.key) if files else None,
+        )
         try:
             _Server(config, wb).run(sockets=[listener])
         except KeyboardInterrupt:

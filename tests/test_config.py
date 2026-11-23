@@ -102,3 +102,39 @@ def test_coerce_frequency():
 @pytest.mark.parametrize("text", ["433.4M", "433400kHz", " 433.4 ", "433400000"])
 def test_parse_frequency(text):
     assert parse_frequency(text) == 433_400_000
+
+
+@pytest.mark.parametrize("value", ["auto", "on", "off"])
+def test_tls_accepts_its_three_values(tmp_path, value):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"tls": value}), encoding="utf-8")
+    assert load_config(path).tls == value
+
+
+@pytest.mark.parametrize("value", ["yes", True, "", None, 1])
+def test_tls_refuses_anything_else(tmp_path, value):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"tls": value}), encoding="utf-8")
+    with pytest.raises(ConfigError, match="tls must be auto, on or off"):
+        load_config(path)
+
+
+def test_tls_defaults_to_auto(tmp_path):
+    assert load_config(tmp_path / "missing.json").tls == "auto"
+
+
+@pytest.mark.parametrize(
+    ("setting", "bind", "expected"),
+    [
+        ("auto", "127.0.0.1", False),
+        ("auto", "::1", False),
+        ("auto", "192.168.1.20", True),
+        ("auto", "fd00::5", True),
+        ("on", "127.0.0.1", True),
+        ("off", "192.168.1.20", False),
+    ],
+)
+def test_resolve_tls(setting, bind, expected):
+    from workbench.config import resolve_tls
+
+    assert resolve_tls(setting, bind) is expected

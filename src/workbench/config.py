@@ -1,3 +1,4 @@
+import ipaddress
 import json
 import math
 from dataclasses import dataclass, field
@@ -24,6 +25,7 @@ class DongleDefaults:
 class Config:
     bind: str = "127.0.0.1"
     port: int = 8766
+    tls: Literal["auto", "on", "off"] = "auto"  # auto: HTTPS on a LAN bind, plain HTTP on loopback
     data_dir: Path = field(default_factory=default_data_dir)
     disk_cap_bytes: int = 10 * 2**30
     recorder: Literal["librtlsdr", "rtl_sdr"] = "librtlsdr"
@@ -68,6 +70,8 @@ def load_config(path: Path | None = None, *, data: Path | None = None) -> Config
         raise ConfigError("bind must be a non-empty address")
     if type(cfg.port) is not int or not 0 <= cfg.port <= 65535:
         raise ConfigError("port must be an integer from 0 to 65535")
+    if cfg.tls not in ("auto", "on", "off"):
+        raise ConfigError("tls must be auto, on or off")
     if type(cfg.disk_cap_bytes) is not int or cfg.disk_cap_bytes <= 0:
         raise ConfigError("disk_cap_bytes must be a positive integer")
     if type(cfg.plugin_memory_bytes) is not int or not 64 * 2**20 <= cfg.plugin_memory_bytes <= 64 * 2**30:
@@ -110,6 +114,16 @@ def load_config(path: Path | None = None, *, data: Path | None = None) -> Config
     elif "data_dir" in values:
         cfg.data_dir = _path(values["data_dir"], "data_dir", path.parent)
     return cfg
+
+
+def resolve_tls(setting: str, bind: str) -> bool:
+    """Whether a listener on `bind` serves HTTPS: `auto` is on for a LAN address and off for loopback."""
+    if setting != "auto":
+        return setting == "on"
+    try:
+        return not ipaddress.ip_address(bind).is_loopback
+    except ValueError:
+        return False
 
 
 def coerce_frequency(value) -> float:

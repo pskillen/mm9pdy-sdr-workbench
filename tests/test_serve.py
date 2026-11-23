@@ -2,6 +2,8 @@ import json
 import os
 import re
 import signal
+import socket
+import ssl
 import subprocess
 import sys
 import time
@@ -11,7 +13,7 @@ import httpx
 import pytest
 
 from workbench.cli import main
-from workbench.server.runtime import acquire_lock, live_address
+from workbench.server.runtime import acquire_lock, live_address, live_tls
 
 
 def _args(tmp_path, *args):
@@ -113,7 +115,8 @@ def test_live_server_writes_and_removes_server_json(tmp_path):
                     pytest.fail("Timed out waiting for server.json")
                 time.sleep(0.025)
             state = json.loads(path.read_text(encoding="utf-8"))
-            assert set(state) == {"host", "port", "pid", "started"}
+            assert set(state) == {"host", "port", "pid", "started", "tls"}
+            assert state["tls"] is False
             assert state["pid"] == server.pid
             assert state["host"] == "127.0.0.1"
             assert 0 < state["port"] <= 65535
@@ -155,3 +158,119 @@ def test_ctrl_c_ends_with_one_line_and_no_traceback(tmp_path):
     assert "Traceback" not in stderr and "KeyboardInterrupt" not in stderr, stderr
     assert stdout.strip().splitlines()[-1] == "Workbench stopped."
     assert not path.exists()
+
+
+def _wait_for(path, server, seconds=60):
+    deadline = time.monotonic() + seconds
+    while not path.exists():
+        if server.poll() is not None:
+            stdout, stderr = server.communicate(timeout=1)
+            pytest.fail(f"Server exited early ({server.returncode})\n{stdout}\n{stderr}")
+        if time.monotonic() >= deadline:
+            pytest.fail("Timed out waiting for server.json")
+        time.sleep(0.025)
+
+
+@pytest.fixture
+def tls_server(tmp_path):
+    command = [
+        sys.executable,
+        "-m",
+        "workbench",
+        *_args(tmp_path, "serve", "--lan", "127.0.0.1", "--port", "0", "--tls"),
+    ]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as server:
+        try:
+            _wait_for(tmp_path / "server.json", server)
+            state = json.loads((tmp_path / "server.json").read_text(encoding="utf-8"))
+            yield server, state, (tmp_path / "secret").read_text(encoding="ascii").strip()
+        finally:
+            if server.poll() is None:
+                server.terminate()
+            try:
+                server.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                server.kill()
+                server.communicate()
+
+
+@pytest.mark.e2e
+def test_live_tls_server(tmp_path, tls_server):
+    server, state, token = tls_server
+    assert state["tls"] is True
+    assert live_tls(tmp_path) is True
+    ca = tmp_path / "tls" / "ca.pem"
+    base = f"https://127.0.0.1:{state['port']}"
+    with httpx.Client(
+        base_url=base, timeout=5, trust_env=False, verify=ssl.create_default_context(cafile=str(ca))
+    ) as client:
+        response = client.get("/api/health")
+        assert response.status_code == 401
+        assert response.json() == {"error": "Not paired: open the pairing link from `sdr-workbench pair`"}
+        assert client.get("/api/health", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+    with httpx.Client(timeout=5, trust_env=False) as client, pytest.raises(httpx.TransportError):
+        client.get(f"http://127.0.0.1:{state['port']}/api/health")
+    with httpx.Client(timeout=5, trust_env=False) as client, pytest.raises(httpx.ConnectError):
+        client.get(f"{base}/api/health")  # not trusted without the CA
+    server.terminate()
+    stdout, stderr = server.communicate(timeout=10)
+    assert stdout.strip() == f"{base}/?t={token}"
+    assert "HTTPS on" in stderr and "sdr-workbench tls ca" in stderr
+
+
+@pytest.mark.e2e
+def test_an_idle_connection_does_not_stall_the_tls_listener(tmp_path, tls_server):
+    """Chrome pre-opens idle connections: one that sends nothing must not hold up a real request."""
+    _, state, _ = tls_server
+    ca = tmp_path / "tls" / "ca.pem"
+    with socket.create_connection(("127.0.0.1", state["port"]), timeout=5) as idle:
+        started = time.monotonic()
+        with httpx.Client(timeout=5, trust_env=False, verify=ssl.create_default_context(cafile=str(ca))) as client:
+            assert client.get(f"https://127.0.0.1:{state['port']}/api/health").status_code == 401
+        assert time.monotonic() - started < 3
+        assert idle.fileno() != -1
+
+
+@pytest.mark.e2e
+def test_pair_and_open_follow_the_live_server_scheme(tmp_path, tls_server, capsys, monkeypatch):
+    _, state, token = tls_server
+    assert main(_args(tmp_path, "pair", "--json")) == 0
+    shown = json.loads(capsys.readouterr().out)
+    assert shown["url"] == f"https://127.0.0.1:{state['port']}/?t={token}"
+    opened = []
+    monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url) or True)
+    assert main(_args(tmp_path, "open")) == 0
+    assert opened == [shown["url"]]
+
+
+def test_a_lan_listener_serves_https_by_default(tmp_path, capsys, monkeypatch):
+    calls = []
+    monkeypatch.setattr("workbench.server.runtime.serve", lambda *a, **k: calls.append(k["tls"]))
+    assert main(_args(tmp_path, "serve", "--lan", "192.168.1.20", "--port", "0")) == 0
+    assert main(_args(tmp_path, "serve", "--lan", "192.168.1.20", "--port", "0", "--no-tls")) == 0
+    assert main(_args(tmp_path, "serve", "--port", "0")) == 0
+    assert main(_args(tmp_path, "serve", "--port", "0", "--tls")) == 0
+    assert calls == [True, False, False, True]
+    assert capsys.readouterr().err.count("HTTPS on") == 2
+
+
+def test_pair_uses_the_configured_scheme_when_no_server_is_live(tmp_path, capsys):
+    (tmp_path / "config.json").write_text('{"bind": "192.168.1.20", "port": 9000}', encoding="utf-8")
+    assert main(_args(tmp_path, "pair", "--no-qr")) == 0
+    assert capsys.readouterr().out.startswith("https://192.168.1.20:9000/?t=")
+    (tmp_path / "config.json").write_text('{"bind": "192.168.1.20", "port": 9000, "tls": "off"}', encoding="utf-8")
+    assert main(_args(tmp_path, "pair", "--no-qr")) == 0
+    assert capsys.readouterr().out.startswith("http://192.168.1.20:9000/?t=")
+
+
+def test_live_tls_reads_the_record(tmp_path, monkeypatch):
+    state = {"host": "192.168.1.20", "port": 9123, "pid": os.getpid(), "tls": True}
+    (tmp_path / "server.json").write_text(json.dumps(state), encoding="utf-8")
+    monkeypatch.setattr(Path, "read_bytes", lambda _: b"python\0-m\0workbench\0serve\0")
+    assert live_tls(tmp_path) is True
+    (tmp_path / "server.json").write_text(json.dumps({**state, "tls": False}), encoding="utf-8")
+    assert live_tls(tmp_path) is False
+    (tmp_path / "server.json").write_text(json.dumps({"host": "192.168.1.20", "port": 9123, "pid": os.getpid()}))
+    assert live_tls(tmp_path) is False  # an older record has no tls key
+    (tmp_path / "server.json").unlink()
+    assert live_tls(tmp_path) is None

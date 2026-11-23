@@ -7,12 +7,13 @@ from pathlib import Path
 
 import segno
 
+from workbench import tls
 from workbench.analysis import plugins
-from workbench.config import Config, ConfigError, load_config
+from workbench.config import Config, ConfigError, load_config, resolve_tls
 from workbench.paths import default_config_path
 from workbench.project import Problem, builtin_projects, read_project, registry, validate_project
 from workbench.secret import SecretError, TokenSource, rotate_token
-from workbench.server.runtime import ServerError, live_address, pairing_url
+from workbench.server.runtime import ServerError, live_address, live_tls, pairing_url
 from workbench.store.runs import write_json
 
 
@@ -56,10 +57,17 @@ def _paired_address(cfg: Config) -> tuple[str, int]:
     return str(_bind_address(host)), port
 
 
+def _paired_tls(cfg: Config, host: str) -> bool:
+    """The live server's scheme, else the one the config would give a server on `host`."""
+    live = live_tls(cfg.data_dir)
+    return live if live is not None else resolve_tls(cfg.tls, host)
+
+
 def _pair(args: argparse.Namespace, cfg: Config) -> int:
     host, port = _paired_address(cfg)
     token = TokenSource(cfg.data_dir).current()
-    url = pairing_url(host, port, token)
+    secure = _paired_tls(cfg, host)
+    url = pairing_url(host, port, token, tls=secure)
     if args.json:
         print(json.dumps({"url": url, "host": host, "port": port, "token": token}))
     else:
@@ -78,7 +86,40 @@ def _serve(args: argparse.Namespace, cfg: Config) -> int:
     port = args.port if args.port is not None else cfg.port
     if not 0 <= port <= 65535:
         raise ServerError("--port must be an integer from 0 to 65535")
-    serve(cfg, address, port, demo=args.demo, demo_iq=args.demo_iq)
+    secure = args.tls if args.tls is not None else resolve_tls(cfg.tls, str(address))
+    if secure:
+        print(
+            "HTTPS on: install the workbench CA on the phone once, see `sdr-workbench tls ca`",
+            file=sys.stderr,
+            flush=True,
+        )
+    serve(cfg, address, port, demo=args.demo, demo_iq=args.demo_iq, tls=secure)
+    return 0
+
+
+def _tls(args: argparse.Namespace, cfg: Config) -> int:
+    live = live_address(cfg.data_dir)
+    bind = str(_bind_address(live[0] if live else cfg.bind))
+    if args.action == "rotate-ca":
+        if not args.yes:
+            raise ServerError(
+                "Rotating makes a new CA: every phone and browser that installed the old one must install the "
+                "new one. Run it again with --yes to go ahead."
+            )
+        files = tls.rotate_ca(cfg.data_dir, bind)
+        print("New workbench CA made. Every phone must install it again; restart a running workbench.")
+    else:
+        files = tls.ensure(cfg.data_dir, bind)
+    pem = files.ca.read_bytes()
+    fingerprint = tls.fingerprint(pem)
+    if args.action == "ca" and args.json:
+        print(json.dumps({"path": str(files.ca), "fingerprint": fingerprint, "not_after": tls.not_after(pem)}))
+    else:
+        print(f"CA certificate: {files.ca}")
+        print(f"SHA-256:        {fingerprint}")
+        print(f"Expires:        {tls.not_after(pem)}")
+        if args.action != "ca":
+            print(f"Server certificate made for {bind}.")
     return 0
 
 
@@ -91,7 +132,7 @@ def _open(args: argparse.Namespace, cfg: Config) -> int:
     bind = _bind_address(host)
     if not bind.is_loopback:
         raise ServerError("The workbench is configured for a LAN address. Use the link from sdr-workbench pair.")
-    url = pairing_url(str(bind), port, TokenSource(cfg.data_dir).current())
+    url = pairing_url(str(bind), port, TokenSource(cfg.data_dir).current(), tls=bool(live_tls(cfg.data_dir)))
     if not webbrowser.open(url):
         raise ServerError("Could not open a browser. Use the link from sdr-workbench pair.")
     return 0
@@ -288,6 +329,12 @@ def build_parser() -> argparse.ArgumentParser:
     server = commands.add_parser("serve", help="start the workbench")
     server.add_argument("--lan", metavar="ADDRESS", help="listen on one named local interface address")
     server.add_argument("--port", type=int, metavar="N", help="listen on port N, or 0 for a free port")
+    server.add_argument(
+        "--tls",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="serve HTTPS (default: on for a LAN address, off for loopback; config key tls)",
+    )
     server.add_argument("--demo", action="store_true", help="request demo mode")
     server.add_argument("--demo-iq", type=Path, metavar="FILE", help="request a demo IQ file")
     server.set_defaults(handler=_serve)
@@ -309,6 +356,12 @@ def build_parser() -> argparse.ArgumentParser:
     projects.add_argument("--json", action="store_true", help="print the list as JSON")
     projects.set_defaults(handler=_projects)
 
+    certificates = commands.add_parser("tls", help="make or show the workbench's own CA for HTTPS on the LAN")
+    certificates.add_argument("action", choices=("setup", "ca", "rotate-ca"))
+    certificates.add_argument("--json", action="store_true", help="ca: print the details as JSON")
+    certificates.add_argument("--yes", action="store_true", help="rotate-ca: confirm")
+    certificates.set_defaults(handler=_tls)
+
     browser = commands.add_parser("open", help="open the loopback pairing URL in a browser")
     browser.set_defaults(handler=_open)
     return parser
@@ -323,6 +376,6 @@ def main(argv=None) -> int:
         parser.error(f"projects {args.action} needs a {'folder' if args.action == 'add' else 'project id'}")
     try:
         return args.handler(args, load_config(args.config, data=args.data))
-    except (ConfigError, SecretError, ServerError, registry.RegistryError, OSError) as exc:
+    except (ConfigError, SecretError, ServerError, tls.TlsError, registry.RegistryError, OSError) as exc:
         print(exc, file=sys.stderr)
         return 2
