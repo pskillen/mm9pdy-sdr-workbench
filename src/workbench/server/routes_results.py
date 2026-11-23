@@ -153,8 +153,15 @@ def keyup(
             results[name] = plugins.with_stale(result, current.get(name) if current else None)
     if not results:
         return _error("That revision is not available", 404)
+    body: dict = {"n": n, "results": results}
+    # A key-up the fsk4 gate turned away has no fsk4 result: say why, so the page can show it on the eye card.
+    if "fsk4" not in results:
+        gate = _read(ref, rev, "fsk4.json")
+        why = (gate.get("skipped") or {}).get(str(n)) if isinstance(gate, dict) else None
+        if isinstance(why, str):
+            body["skipped"] = {"fsk4": why}
     # A project's own analysers can go stale after the revision was made, so what they say is never cached.
-    return JSONResponse({"n": n, "results": results}, headers=_NO_STORE if own else _headers(project))
+    return JSONResponse(body, headers=_NO_STORE if own else _headers(project))
 
 
 def _fingerprints(ref: RunRef) -> dict | None:

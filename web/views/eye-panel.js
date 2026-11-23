@@ -3,7 +3,7 @@ import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
   BER_TITLE, RAW_WIDER, UNITS_HELP, VIEWS, carrierText, caveat, eyeCaption, eyeLabel, figureRows, fittedLevels,
-  fixed, headline, m17Lines, modeText, nominalLevels, otherNotes, responseText, t5Text, unreliable, unreliableReason, vsNominalText,
+  fixed, headline, m17Lines, modeText, skipText, nominalLevels, otherNotes, responseText, t5Text, unreliable, unreliableReason, vsNominalText,
 } from "../eye-model.js";
 import { drawDensity } from "../plots/density.js";
 import { drawXY } from "../plots/xy.js";
@@ -38,7 +38,7 @@ function M17Block({ values }) {
 // The fsk4 analyser's result for one key-up (`{values, table, series, density, notes}`) as props. Reads no live
 // signal. 4FSK mode draws the three eyes, the figures, the symbol histogram and H(f); preamble mode the three
 // level figures and the reading rule. Both end with the M17 decode.
-export function EyePanel({ result, run, rev, onRerun }) {
+export function EyePanel({ result, run, rev, onRerun, skipped = null }) {
   const v = result.values ?? {};
   const failed = Boolean(result.status && result.status !== "ok");
   const usable = !failed && Boolean(v.mode);
@@ -94,8 +94,11 @@ export function EyePanel({ result, run, rev, onRerun }) {
   const card = (extra, children) => html`<${AnalyserCard} result=${result} builtin className="eye-panel" label="Eye diagram" run=${run} rev=${rev} onRerun=${onRerun} extra=${extra}>${children}<//>`;
   if (!usable) {
     const notes = result.notes ?? [];
+    const why = skipped ? skipText(skipped) : null;
     return card(null, html`
-      <p class="live-muted" role="alert">This key-up has no eye figures.</p>
+      ${why
+        ? html`<p class="eye-skipped" role="status"><strong>${why.title}.</strong> The analyser said: ${why.detail}.</p>`
+        : html`<p class="live-muted" role="alert">This key-up has no eye figures.</p>`}
       ${notes.length > 0 && html`<ul class="eye-notes">${notes.map((note) => html`<${Note} key=${note} text=${note} />`)}</ul>`}`);
   }
   const figures = !preamble && result.table ? figureRows(result) : null;

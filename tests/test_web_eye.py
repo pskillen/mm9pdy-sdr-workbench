@@ -289,3 +289,13 @@ console.log(JSON.stringify({ label: model.eyeLabel(closed, "rrc0.5"), ok: model.
         "Eye opening",
     ]
     assert result["same"][:3] == ["Outer (matched)", "Inner (matched)", "Ratio"]
+
+
+def test_a_skipped_keyup_reads_in_plain_words():
+    result = run_module("""
+console.log(JSON.stringify([model.skipText("too short (0.12 s)"), model.skipText("no 4800 Bd symbol clock (strongest line 1200 Hz)")]));
+""")
+    assert result == [
+        {"title": "Too short for an eye", "detail": "too short (0.12 s)"},
+        {"title": "Not 4800 Bd 4FSK, so no eye", "detail": "no 4800 Bd symbol clock (strongest line 1200 Hz)"},
+    ]

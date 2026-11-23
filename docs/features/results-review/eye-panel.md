@@ -73,6 +73,13 @@ Whenever the card is narrower than about 480 px (a phone, or the inspector colum
 
 If the `fsk4` result is an error or a timeout the card shows only its heading, a plain-words line and the notes.
 
+## A key-up with no eye
+
+A key-up the analyser turned away (too short, no 4800 Bd clock, a weak clock line, or a two-level signal) has no
+`fsk4` result. `GET .../keyups/{n}` then adds `"skipped": {"fsk4": "<reason>"}` from the revision's `fsk4.json`, and the
+inspector shows a short card with a `skipped` badge, a heading ("Too short for an eye" or "Not 4800 Bd 4FSK, so no eye")
+and "The analyser said: <reason>". No canvases. A key-up with a result has no `skipped` field.
+
 ## Canvases
 
 Each canvas is sized in device pixels, redrawn when it is resized or the colour scheme flips, and has an `aria-label`
@@ -95,7 +102,5 @@ Browser checks: `tests/e2e/test_eye_panel.py` and `tests/test_web_eye.py`; scree
 ## Known gaps
 
 - Compare shows the eye figures, not the eyes side by side, and marks the Outer, Inner and Ratio rows "(unreliable)" when either side has a closed eye, but still shows the numbers.
-- The card does not say why a key-up has no eye: a key-up the analyser turned away (not 4800 Bd, or a two-level
-  signal) has no `fsk4` result and the reason is only in the run's `fsk4.json`.
 - No transmit-shaping class name beyond the raw-wider-than-matched note, and no occupied bandwidth.
 - A DMR TDMA burst has gaps and smears the eye.

@@ -77,6 +77,26 @@ def test_the_keyup_route_returns_the_whole_fsk4_result(tmp_path):
         assert found["values"]["m17_src"] == "MM9PDY"
         summary = client.get(f"{base}/summary").json()
         assert summary["keyups"][0]["eye"]["mode"] == "4fsk"
+        assert "skipped" not in client.get(f"{base}/keyups/1").json()
+
+
+def test_the_keyup_route_says_why_a_keyup_has_no_fsk4_result(tmp_path):
+    from tests.test_results_api import _poll
+    from tests.test_runs_api import authorize, make_client, wait_for_run
+
+    iq = tmp_path / "scene.u8"
+    iq.write_bytes(_scene().tobytes())
+    with make_client(tmp_path / "data", demo_iq=iq) as client:
+        authorize(client)
+        ref = client.post("/api/runs", json={}).json()
+        wait_for_run(client, lambda run: run["rec"] and run["rec"]["samples"] >= int(len(iq.read_bytes()) / 2))
+        client.post("/api/runs/current/stop")
+        _poll(client, lambda run: run.get("analysis", {}).get("current_rev") == 1)
+        base = f"/api/runs/{ref['project']}/{ref['id']}/revs/1"
+        voice = client.get(f"{base}/keyups/1").json()
+        assert "fsk4" not in voice["results"]
+        assert voice["skipped"]["fsk4"].startswith("no 4800 Bd symbol clock")
+        assert "skipped" not in client.get(f"{base}/keyups/2").json()
 
 
 def test_only_fsk4_rewrites_fsk4_and_carries_the_others_over(tmp_path):

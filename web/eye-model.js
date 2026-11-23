@@ -222,3 +222,10 @@ export function eyeMetrics(eyeA, eyeB) {
     return { key: row.key, label: doubtful ? `${row.label} (unreliable)` : row.label, unit: row.unit, digits: row.digits, a, b, delta: a == null || b == null ? null : b - a };
   });
 }
+
+// Why the fsk4 gate turned a key-up away (its `skipped` reason), as `{title, detail}` in plain words.
+export function skipText(reason) {
+  const detail = String(reason ?? "").trim();
+  const title = /^too short/i.test(detail) ? "Too short for an eye" : "Not 4800 Bd 4FSK, so no eye";
+  return { title, detail };
+}

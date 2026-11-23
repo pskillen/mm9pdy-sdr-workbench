@@ -230,6 +230,7 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect }) {
       </div>
       <${DecodePanel} result=${results.fsk2} run=${run} rev=${rev} onRerun=${rerun} />
       ${results.fsk4 && html`<${EyePanel} result=${results.fsk4} run=${run} rev=${rev} onRerun=${rerun} />`}
+      ${!results.fsk4 && loaded.data.skipped?.fsk4 && html`<${EyePanel} result=${{ name: "fsk4", status: "skipped", values: {} }} skipped=${loaded.data.skipped.fsk4} run=${run} rev=${rev} />`}
       <section class="analysers" aria-label="Analysers">
         ${BUILTIN_CARDS.filter((name) => results[name]).map((name) => html`<${AnalyserCard} key=${name} result=${results[name]} builtin compact run=${run} rev=${rev} onRerun=${rerun} />`)}
         ${own.map((result) => html`<${AnalyserCard} key=${result.name} result=${result} run=${run} rev=${rev} lanes=${laneNames(result)} onRerun=${rerun} />`)}
