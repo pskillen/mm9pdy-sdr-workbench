@@ -51,8 +51,8 @@ and logs forward.
 - Results are checked when the worker stores them and again in the worker (the child's `out.json` is not trusted).
 - Options, timeout and references come from the run's project snapshot; the code that runs is the file in the project
   folder when the analysis runs.
-- The export's `results.json` lists each plug-in's values, status and verdict beside the built-ins; `keyups.csv` is
-  unchanged.
+- The export's `results.json` lists each plug-in's values, status and verdict beside the built-ins; `keyups.csv` has a
+  `<analyser>_<value>` column for each scalar value a plug-in gave (see the [export reference](../../reference/export.md)).
 - Project files can be named as reference inputs (`analysers.<name>.references`), path-checked, hashed into the
   stale check. A bit error rate against a known transmitted vector is a project's own analyser built on this; none ships.
 

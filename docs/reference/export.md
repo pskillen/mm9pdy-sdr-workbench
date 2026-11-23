@@ -46,7 +46,7 @@ The same names (and `iq.u8`, the capture, and `run.json`) are served as download
 - `verdict`: the run's verdict. `computed` is the worst key-up verdict or run-scope vote with its `source` and the `keyup` it came from (`aborted: <reason>` for an aborted run); `override` is yours (`status`, `note`, `at`, `device`) when you set one, and `status` is the one the page shows (`set_by_you` says which). `counts` are the key-up verdicts, `errors` the analyser and test errors counted apart; they are never verdicts. Rewritten when you set or clear an override.
 - A key-up's `verdict` is `{status, source, reason}` (the worst vote; `unrated` with no source when no test applies, null for a superseded key-up) and `votes[]` every vote: `{source, kind: test | analyser, status: ok | error | timeout, verdict, reason, refs, reads?, why?}`. `refs` are key-up numbers; an error vote has `verdict: null`. See [tests and verdicts](../features/tests-and-verdicts/README.md).
 - `analysers[]`: each analyser's name, version, source SHA-256 and status (`error` if it failed for any key-up).
-- A project's own analysers (see [plugins](../features/plugins/README.md)) appear in `values` and `analysers[]` too, by their name, and their `values` entry also carries their `verdict` (`{status, reason, refs?}` or null). `keyups.csv` has no columns for them. Built-in analysers cast no verdict.
+- A project's own analysers (see [plugins](../features/plugins/README.md)) appear in `values` and `analysers[]` too, by their name, and their `values` entry also carries their `verdict` (`{status, reason, refs?}` or null). `keyups.csv` has no columns for them. Built-in analysers cast no verdict. In `keyups.csv` a plug-in's scalar values are columns (below); its verdict, series and table are not.
 
 ## keyups.csv
 
@@ -61,6 +61,12 @@ When any key-up has an `fsk4` result, fourteen more columns follow, before any t
 fsk4_outer_hz,fsk4_inner_hz,fsk4_ratio,fsk4_eye_open,fsk4_eye_snr_db,fsk4_m17_src,fsk4_m17_dst,fsk4_ber_est,fsk4_ber_frames,
 fsk4_preamble_raw_peak_hz,fsk4_preamble_raw_rms_hz,fsk4_preamble_matched_hz,fsk4_decisions_reliable`. A run with no 4FSK key-up keeps the
 header above exactly. Key-ups without an `fsk4` result leave these cells empty.
+
+A project's own analysers add one `<analyser>_<value>` column for each scalar value (number, true or false, text or
+null) any key-up got from them, after the fsk4 columns and before `step`: `lab_vs_table_outer_hz`, `fsk_frame_timing_preamble_bits`.
+They are sorted by analyser, then value name; a key-up the analyser did not cover or that has no such value leaves the
+cell empty, booleans read `true` or `false`, and text is quoted against formulas like any other. A name that would repeat
+an existing column is left out. Without a project analyser the header is unchanged.
 
 | Column | Meaning |
 | --- | --- |
@@ -81,6 +87,7 @@ header above exactly. Key-ups without an `fsk4` result leave these cells empty.
 | `fsk4_ber_est`, `fsk4_ber_frames` | The M17 decoder's own pre-error-correction bit error estimate and the number of frames it covers. It is a **lower bound**: the decoder drops frames it cannot decode (15 or more corrected bits, a failed link setup CRC, no sync) and those leave no trace, so a poor link under-reads, and 0.0 over a few frames is not a perfect link. Compare the frame count with `m17_frames_expected` in `results.json` |
 | `fsk4_decisions_reliable` | `true` when the symbol decisions can be trusted, `false` on a closed eye (the matched eye SNR is under 6 dB). When `false`, `fsk4_outer_hz`, `fsk4_inner_hz` and `fsk4_ratio` are **not measurements** (they are fitted to symbols that were decided wrongly) and `results.json` has no `h_*` values. Empty for a preamble key-up |
 | `fsk4_preamble_raw_peak_hz`, `fsk4_preamble_raw_rms_hz`, `fsk4_preamble_matched_hz` | Preamble mode only. Read the outer level from the RMS or matched figure, not the raw peak (see [fsk4](../features/analysis/fsk4.md#reading-the-preamble-t5)) |
+| `<analyser>_<value>` | A project's own analyser's scalar value for this key-up (see above) |
 
 ## power_snr.csv
 

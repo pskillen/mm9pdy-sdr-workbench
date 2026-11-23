@@ -11,6 +11,9 @@ from workbench.analysis.worker import analyse_run
 from workbench.config import ConfigError, load_config
 from workbench.project import validate_project
 from workbench.project.loader import current_hash, load_project
+from workbench.store.export import KEYUP_COLUMNS
+
+KEYUP_COLUMNS_HEAD = list(KEYUP_COLUMNS)
 
 
 def problems(report):
@@ -99,3 +102,23 @@ def test_the_export_lists_plugin_values_and_verdicts_beside_the_built_ins(tmp_pa
     assert "levels" in results["keyups"][0]["values"]
     assert any(item["name"] == "ok_all" and item["status"] == "ok" for item in results["analysers"])
     assert revs.current(folder) == 1
+
+
+def test_keyups_csv_has_a_column_for_each_scalar_plugin_value(tmp_path, make_run):
+    import csv
+    import io
+
+    project = make_project(tmp_path / "project", {"ok_all": {"options": {"answer": 42}}})
+    folder = make_run(IQ)
+    with_project(folder, project)
+    analyse_run(folder, 1)
+    text = (folder / "export" / "keyups.csv").read_text(encoding="utf-8")
+    header = text.splitlines()[0].split(",")
+    assert header[:15] == KEYUP_COLUMNS_HEAD
+    row = next(csv.DictReader(io.StringIO(text)))
+    assert row["ok_all_n"] == "1" and row["ok_all_note"] == "short text" and row["ok_all_flag"] == "true"
+    assert row["ok_all_option"] == "42" and row["ok_all_none"] == "" and float(row["ok_all_rms"]) > 0
+    assert row["ok_all_has_levels"] == "true"
+    # Only scalars become columns, in the built-ins' naming, sorted by value name; the verdict and series do not.
+    own = [name for name in header if name.startswith("ok_all_")]
+    assert own == sorted(own) and "ok_all_verdict" not in own and "ok_all_level" not in own

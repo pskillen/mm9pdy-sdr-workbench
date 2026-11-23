@@ -188,12 +188,36 @@ def build_results(run_dir: Path, rev: int) -> dict:
     }
 
 
+def _plugin_columns(results: dict) -> list[tuple[str, str, str]]:
+    """`(column, analyser, value)` for each scalar value a project's own analyser gave any key-up, as `<analyser>_<value>`
+    (the built-ins' way), by analyser then value name. A column that would repeat another one is left out."""
+    taken = {*KEYUP_COLUMNS, *(name for name, _ in FSK4_COLUMNS), "step", "superseded"}
+    found: set[tuple[str, str]] = set()
+    for keyup in results["keyups"]:
+        for name, entry in keyup["values"].items():
+            if "verdict" not in entry:  # only a plug-in's entry carries one (null when it cast none)
+                continue
+            found.update((name, value) for value, item in entry["values"].items() if _scalar(item))
+    columns = []
+    for name, value in sorted(found):
+        column = f"{name}_{value}"
+        if column not in taken:
+            taken.add(column)
+            columns.append((column, name, value))
+    return columns
+
+
+def _scalar(value) -> bool:
+    return value is None or isinstance(value, bool | int | float | str)
+
+
 def keyups_csv(results: dict) -> str:
     tags = sorted({name for keyup in results["keyups"] for name in keyup.get("tags", {})})
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
     with_fsk4 = any("fsk4" in keyup["values"] for keyup in results["keyups"])
     columns = [name for name, _ in FSK4_COLUMNS] if with_fsk4 else []
+    own = _plugin_columns(results)
     # Timeline columns only when some key-up has them: a free run's file keeps its old shape.
     with_run = any(keyup.get("step") or keyup.get("superseded") for keyup in results["keyups"])
     typed = sorted({name for keyup in results["keyups"] for name in keyup.get("input", {})})
@@ -201,6 +225,7 @@ def keyups_csv(results: dict) -> str:
         [
             *KEYUP_COLUMNS,
             *columns,
+            *(column for column, _, _ in own),
             *(["step", "superseded"] if with_run else []),
             *(f"tag_{name}" for name in tags),
             *(f"input_{name}" for name in typed),
@@ -233,6 +258,9 @@ def keyups_csv(results: dict) -> str:
             row.extend(
                 _flag(eye.get(value)) if value == "decisions_reliable" else eye.get(value) for _, value in FSK4_COLUMNS
             )
+        for _, name, value in own:
+            item = keyup["values"].get(name, {}).get("values", {}).get(value)
+            row.append(_flag(item) if isinstance(item, bool) else item)
         if with_run:
             row.extend([keyup.get("step"), _flag(bool(keyup.get("superseded")))])
         row.extend(keyup["tags"].get(name) for name in tags)
