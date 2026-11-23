@@ -64,6 +64,33 @@ def test_invalid_config_names_key(tmp_path, values, key):
         load_config(path)
 
 
+def test_screen_reader_defaults_to_empty_and_accepts_off_and_fake(tmp_path):
+    path = tmp_path / "config.json"
+    assert load_config(tmp_path / "missing.json").screen_reader == {}
+    for setting in ({"engine": "off"}, {"engine": "fake"}, {"engine": "fake", "delay_s": 0.5}):
+        path.write_text(json.dumps({"screen_reader": setting}), encoding="utf-8")
+        assert load_config(path).screen_reader == setting
+
+
+@pytest.mark.parametrize(
+    ("setting", "message"),
+    [
+        ({"engine": "anthropic"}, "screen_reader.engine must be off or fake"),
+        ({"engine": 3}, "screen_reader.engine"),
+        ({"delay_s": 1}, "screen_reader.engine"),
+        ({"engine": "fake", "key": "x"}, "Unknown screen_reader key: key"),
+        ({"engine": "fake", "delay_s": -1}, "screen_reader.delay_s"),
+        ({"engine": "off", "delay_s": 1}, "screen_reader.delay_s"),
+        ("fake", "screen_reader must be a JSON object"),
+    ],
+)
+def test_a_bad_screen_reader_is_refused(tmp_path, setting, message):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"screen_reader": setting}), encoding="utf-8")
+    with pytest.raises(ConfigError, match=message):
+        load_config(path)
+
+
 def test_coerce_frequency():
     assert coerce_frequency("433.4M") == 433.4e6
     assert coerce_frequency(433.4) == 433.4e6

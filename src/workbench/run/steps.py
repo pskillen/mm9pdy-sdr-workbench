@@ -52,6 +52,7 @@ class Context(Protocol):
     def run_action(self, step, inst: dict) -> None: ...
     def stop_action(self, inst: dict) -> None: ...
     def record_override(self, inst: dict, note: str) -> None: ...
+    def screen_rev(self, uid: str, field: str) -> int | None: ...
 
 
 def fill(text: str | None, values: dict) -> str | None:
@@ -214,6 +215,7 @@ class InputHandler(Handler):
         if verb != "input":
             return super().command(ctx, step, inst, verb, body)
         values = clean_values(step, body.get("values"))
+        self._check_screens(ctx, step, inst, body)
         keyup_t = None
         if step.bind == "latest-keyup":
             # The page's "Change key-up" picker names another key-up of this run; without it, the latest one.
@@ -231,6 +233,19 @@ class InputHandler(Handler):
                 raise StepError("Pick the key-up this belongs to", 400, {"keyup_t": "Pick a key-up"})
         ctx.record_input(inst["uid"], step, values, keyup_t)
         return True
+
+    @staticmethod
+    def _check_screens(ctx, step: Input, inst, body: dict) -> None:
+        """A log made from photos was checked against the screens the page saw: refuse one that is out of date."""
+        seen = body.get("shots") if isinstance(body.get("shots"), dict) else {}
+        for item in step.fields:
+            if item.type != "screen-log":
+                continue
+            current = ctx.screen_rev(inst["uid"], item.name)
+            asked = seen.get(item.name)
+            given = asked.get("rev") if isinstance(asked, dict) else None
+            if current is not None and current > (given if type(given) is int else 0):
+                raise StepError("A new screen arrived; check it, then submit")
 
 
 class SetTagsHandler(Handler):

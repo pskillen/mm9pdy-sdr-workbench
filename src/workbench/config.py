@@ -31,6 +31,9 @@ class Config:
     default_frequency_hz: float = 433_400_000.0
     projects: list[Path] = field(default_factory=list)
     plugin_memory_bytes: int = 2 * 2**30  # address-space limit of each project analyser's process
+    screen_reader: dict = field(
+        default_factory=dict
+    )  # {"engine": "off" | "fake", "delay_s"?}; empty: off, fake in --demo
     config_path: Path | None = None  # where this was read from (not a config key); a running server re-reads it
 
 
@@ -71,6 +74,17 @@ def load_config(path: Path | None = None, *, data: Path | None = None) -> Config
         raise ConfigError("plugin_memory_bytes must be an integer from 67108864 (64 MiB) to 68719476736 (64 GiB)")
     if cfg.recorder not in ("librtlsdr", "rtl_sdr"):
         raise ConfigError("recorder must be librtlsdr or rtl_sdr")
+
+    if not isinstance(cfg.screen_reader, dict):
+        raise ConfigError("screen_reader must be a JSON object")
+    _object(cfg.screen_reader, "screen_reader", {"engine": None, "delay_s": None})
+    if cfg.screen_reader and cfg.screen_reader.get("engine") not in ("off", "fake"):
+        raise ConfigError("screen_reader.engine must be off or fake")
+    delay = cfg.screen_reader.get("delay_s", 0)
+    if "delay_s" in cfg.screen_reader and (
+        cfg.screen_reader["engine"] != "fake" or type(delay) not in (int, float) or not 0 <= delay <= 30
+    ):
+        raise ConfigError("screen_reader.delay_s is a number from 0 to 30, for the fake engine only")
 
     dongle = DongleDefaults(**_object(values.get("dongle", {}), "dongle", DongleDefaults.__dataclass_fields__))
     if dongle.gain_db != "auto" and (type(dongle.gain_db) not in (int, float) or not math.isfinite(dongle.gain_db)):

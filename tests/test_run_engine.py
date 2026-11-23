@@ -565,3 +565,121 @@ def test_a_press_for_a_step_that_moved_on_is_stale_and_other_refusals_are_not(tm
         engine.command("t1#1", "next", {})  # the timer has not been started
     assert early.value.status == 409 and not early.value.stale
     assert isinstance(engine.view()["now"], float)
+
+
+# -- screen-log drafts: Skip, Redo and Abort never lose a photo --
+
+SHOT_JPEG = b"\xff\xd8photo\xff\xd9"
+SHOT_STEPS = [
+    {
+        "id": "log",
+        "block": "input",
+        "text": "Copy",
+        "bind": "run",
+        "fields": [{"name": "rows", "type": "screen-log", "screen": "d890-list@1"}],
+    },
+    prompt("after"),
+]
+
+
+def add_shot(engine, ref, uid="log#1", client_id="client-0001"):
+    folder = engine.store.path(ref, f"inputs/{uid}/rows")
+    folder.mkdir(parents=True, exist_ok=True)
+    temp = folder / f".up-{client_id}.part"
+    temp.write_bytes(SHOT_JPEG)
+    meta = {
+        "client_id": client_id,
+        "frame": (1080, 1920),
+        "screen_box": (0, 0, 8, 8),
+        "zoom": "1.0",
+        "device": "",
+        "bytes": 9,
+    }
+    return engine.add_shot(uid, "rows", temp, meta)
+
+
+def test_skip_and_redo_with_screens_ask_first_and_with_discard_keep_the_photos(tmp_path):
+    engine, _, _, hub, store = make_engine(tmp_path, SHOT_STEPS)
+    ref = engine.start(None, "t")
+    add_shot(engine, ref)
+    add_shot(engine, ref, client_id="client-0002")
+    for verb, word in (("skip", "Skip"), ("redo", "Redo")):
+        with pytest.raises(RunError) as ask:
+            engine.command("log#1", verb, {})
+        assert ask.value.status == 409 and ask.value.fields == {"discard": "confirm"}
+        assert (
+            str(ask.value)
+            == f"The phone has 2 screens for this step. {word} anyway? The photos stay in the run folder."
+        )
+    assert len(hub.parts["screens"]["fields"]["rows"]["shots"]) == 2  # asking changed nothing
+    engine.command("log#1", "redo", {"discard": True})
+    record = store.read(ref)
+    assert record["screen_drafts"] == [
+        {"step_uid": "log#1", "field": "rows", "state": "abandoned", "shots": ["s01", "s02"], "reason": "redone"}
+    ]
+    folder = store.path(ref, "inputs/log#1/rows")
+    assert sorted(item.name for item in folder.glob("*.jpg")) == ["s01.jpg", "s02.jpg"]  # kept
+    assert '"state": "abandoned"' in (folder / "draft.json").read_text(encoding="utf-8")
+    # the new attempt has its own, empty draft in its own folder
+    assert hub.parts["screens"]["uid"] == "log#2"
+    assert hub.parts["screens"]["fields"]["rows"]["shots"] == []
+    add_shot(engine, ref, uid="log#2", client_id="client-0003")
+    assert [item.name for item in store.path(ref, "inputs/log#2/rows").glob("*.jpg")] == ["s01.jpg"]
+    with pytest.raises(RunError):
+        engine.command("log#2", "skip", {"discard": "yes"})  # only a real true counts
+    engine.command("log#2", "skip", {"discard": True})
+    assert [item["reason"] for item in store.read(ref)["screen_drafts"]] == ["redone", "skipped"]
+    assert engine.view()["current"]["uid"] == "after#1"
+
+
+def test_skip_with_no_screens_needs_no_confirmation(tmp_path):
+    engine, *_ = make_engine(tmp_path, SHOT_STEPS)
+    engine.start(None, "t")
+    engine.command("log#1", "skip", {})
+    assert engine.view()["current"]["uid"] == "after#1"
+
+
+def test_abort_closes_the_draft_with_its_reason_and_keeps_the_photos(tmp_path):
+    engine, _, _, hub, store = make_engine(tmp_path, SHOT_STEPS)
+    ref = engine.start(None, "t")
+    add_shot(engine, ref)
+    engine.abort("The radio fell over")
+    record = store.read(ref)
+    assert record["screen_drafts"] == [
+        {"step_uid": "log#1", "field": "rows", "state": "abandoned", "shots": ["s01"], "reason": "The radio fell over"}
+    ]
+    assert store.path(ref, "inputs/log#1/rows/s01.jpg").read_bytes() == SHOT_JPEG
+    assert hub.parts["screens"] is None
+    with pytest.raises(RunError) as late:  # a photo that arrives after the end is kept as an orphan
+        add_shot(engine, ref, client_id="client-0009")
+    assert late.value.extra == {"kept": True}
+
+
+def test_the_screens_part_is_null_except_on_a_step_with_a_screen_log(tmp_path):
+    engine, _, _, hub, _ = make_engine(tmp_path, [prompt("first"), *SHOT_STEPS])
+    engine.start(None, "t")
+    assert hub.parts["screens"] is None and engine.view()["current"]["screens"] is False
+    press(engine)
+    part = hub.parts["screens"]
+    assert set(part) == {"run", "uid", "fields"} and part["uid"] == "log#1"
+    keys = {"screen", "rev", "shots", "rows", "gaps", "reading", "text", "plain", "plain_rev", "reader"}
+    assert set(part["fields"]["rows"]) == keys
+    assert engine.view()["current"]["screens"] is True
+    assert part["fields"]["rows"]["reader"]["engine"] == "off"
+    press(engine, "skip")
+    assert hub.parts["screens"] is None
+
+
+def test_a_submit_closes_the_draft_and_the_entry_keeps_the_screens_summary(tmp_path):
+    engine, _, _, _hub, store = make_engine(tmp_path, SHOT_STEPS)
+    ref = engine.start(None, "t")
+    add_shot(engine, ref)
+    rev = engine.screen_rev("log#1", "rows")
+    with pytest.raises(RunError) as old:
+        engine.command("log#1", "input", {"values": {"rows": "1 a"}, "shots": {"rows": {"rev": rev - 1}}})
+    assert str(old.value) == "A new screen arrived; check it, then submit"
+    engine.command("log#1", "input", {"values": {"rows": "1 a"}, "shots": {"rows": {"rev": rev}}})
+    record = store.read(ref)
+    summary = {"shots": ["s01"], "screen": "d890-list@1", "readers": [], "edited_rows": 0, "plain": False}
+    assert record["inputs"][0]["screens"] == {"rows": summary}
+    assert record["screen_drafts"][0]["state"] == "submitted"
