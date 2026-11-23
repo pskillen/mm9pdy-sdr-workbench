@@ -1,0 +1,11 @@
+{
+  "name": "Bad",
+  "frequency": "main",
+  "steps": [
+    {"id": "p", "block": "prompt", "text": "Press OK", "cue_s": 5},
+    {"id": "q", "block": "juggle", "text": "Not a block"},
+    {"id": "r", "block": "action", "action": "shelled", "text": "A cue label needs a cue", "cue_text": "now"},
+    {"id": "t", "block": "timer", "text": "Wait", "seconds": 0},
+    {"id": "i", "block": "input", "text": "Type it", "bind": "run", "fields": [{"name": "x", "type": "choice"}]}
+  ]
+}

@@ -1,0 +1,243 @@
+import htm from "htm";
+import { h } from "preact";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { compareHash } from "../compare-model.js";
+import { attachGestures, createAxis } from "../plots/axis.js";
+import { axisLane, clipLane, spectrogramLane, traceLane, traceScale } from "../plots/lanes.js";
+import { clipUrl, loadCapture, loadKeyup } from "../results-cache.js";
+import { DecodePanel } from "./decode-panel.js";
+import { EyePanel, EyeSkipped } from "./eye-panel.js";
+import { AnalyserCard, rerunAnalyser } from "./analyser-card.js";
+import { clipText, isClipped } from "../verdict-model.js";
+import { captureTime } from "./keyup-strip.js";
+import { KeyupVerdict } from "./verdicts.js";
+
+const html = htm.bind(h);
+const MARGIN_S = 0.2;
+// The server keeps the two newest revisions; an older one on screen can lose its files.
+export const REPLACED = "These results were replaced by a newer analysis. Press Show on the \"Results updated\" notice to see them.";
+const BUILTIN_CARDS = ["levels", "spectra", "audio"]; // fsk2 is the Decode card
+const SKIPS_INPUT = new Set(["INPUT", "TEXTAREA", "SELECT", "BUTTON", "SUMMARY", "A"]);
+
+function number(value, digits = 1) {
+  return value == null ? "—" : value.toFixed(digits).replace("-", "−");
+}
+
+export function range(series, unit = 1000) {
+  const lo = series.f0 / unit;
+  const hi = series.f1 / unit;
+  return `${lo < 0 ? "−" : ""}${Math.abs(lo).toFixed(1)} … ${hi.toFixed(1)} kHz`;
+}
+
+function Tile({ label, value, unit, title }) {
+  return html`<div class="tile" title=${title}><span class="tile-label">${label}</span><strong>${value}</strong><span class="tile-unit">${unit}</span></div>`;
+}
+
+export function Lane({ name, sub, canvasRef, kind }) {
+  return html`<div class=${"lane lane-" + kind}>
+    <div class="lane-label"><strong>${name}</strong>${sub && html`<span>${sub}</span>`}</div>
+    <canvas ref=${canvasRef} aria-label=${`${name} lane`}></canvas>
+  </div>`;
+}
+
+// One key-up of one analysis revision: lanes on a single time axis, the audio clip with a playhead across all
+// of them, the numbers and the decode. Takes the revision summary, the key-up number and the run ("project/id")
+// as props and reads no live signal, so a new revision elsewhere cannot change what is on screen.
+export function Inspector({ revision, n, run, onBack, onStep, onSelect }) {
+  const row = revision.keyups.find((keyup) => keyup.n === n);
+  const rev = revision.rev;
+  const key = `${run}/${rev}/${n}`;
+  const [loaded, setLoaded] = useState(null);
+  const [capture, setCapture] = useState(null);
+  const [zoomed, setZoomed] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [time, setTime] = useState(0);
+  const [playError, setPlayError] = useState("");
+  const audio = useRef(null);
+  const plots = useRef(null);
+  const canvases = { rf: useRef(null), af: useRef(null), deviation: useRef(null), snr: useRef(null), clip: useRef(null), axis: useRef(null) };
+  const extraCanvases = useRef({});
+  const playhead = useRef(null);
+  const toggleRef = useRef(null);
+
+  useEffect(() => {
+    let live = true;
+    setLoaded(null);
+    setCapture(null);
+    setPlaying(false);
+    setPlayError("");
+    setTime(0);
+    loadKeyup(run, rev, n).then(
+      (data) => live && setLoaded({ key, data }),
+      (failure) => live && setLoaded({ key, error: true, status: failure?.status }),
+    );
+    loadCapture(run, rev).then((data) => live && setCapture(data), () => live && setCapture({ series: [] }));
+    return () => { live = false; };
+  }, [key]);
+
+  const axis = useMemo(() => row && createAxis(row.t0 - MARGIN_S, row.t1 + MARGIN_S, [row.t0, row.t1]), [key]);
+  const ready = loaded?.key === key && loaded.data && capture;
+  const results = ready ? loaded.data.results : null;
+  const series = (result, name) => result?.series?.find((s) => s.name === name);
+  const rf = series(results?.spectra, "rf");
+  const af = series(results?.spectra, "af");
+  const deviation = series(results?.levels, "deviation");
+  const snr = series(results?.levels, "snr");
+  const clip = series(capture, "clip_frac");
+  const clipStart = results?.audio?.values?.start_s ?? row?.t0 - MARGIN_S;
+  const hasClip = Boolean(results?.audio?.values?.clip);
+  // The project's own results, alphabetically; the series each names in its LANES (the summary row) get a lane.
+  const own = Object.values(results ?? {}).filter((result) => result?.source === "plugin").sort((a, b) => a.name.localeCompare(b.name));
+  const laneNames = (result) => revision.plugins?.[result.name]?.lanes ?? result.lanes ?? [];
+  const extraLanes = own.flatMap((result) => laneNames(result).map((name) => ({ key: `${result.name}/${name}`, analyser: result.name, series: series(result, name) }))
+    .filter((lane) => lane.series && typeof lane.series.t0 === "number" && lane.series.y));
+  const rerun = (name) => rerunAnalyser(run, name);
+
+  // Lanes: draw once the data is here, redraw on axis changes only.
+  useEffect(() => {
+    if (!ready || !axis) return;
+    const lanes = [];
+    const add = (lane) => lane && lanes.push(lane);
+    if (rf) add(spectrogramLane(canvases.rf.current, axis, rf, { ticks: [-10000, 0, 10000] }));
+    if (af) add(spectrogramLane(canvases.af.current, axis, af, { ticks: [0, 1000, 2000, 3000] }));
+    if (deviation) add(traceLane(canvases.deviation.current, axis, deviation, { scale: traceScale(deviation, { symmetric: true }), unit: deviation.unit }));
+    if (snr) add(traceLane(canvases.snr.current, axis, snr, { unit: snr.unit }));
+    if (clip) add(clipLane(canvases.clip.current, axis, clip));
+    for (const lane of extraLanes) {
+      add(traceLane(extraCanvases.current[lane.key], axis, lane.series, { scale: traceScale(lane.series), unit: lane.series.unit }));
+    }
+    add(axisLane(canvases.axis.current, axis, row.t0));
+    const refresh = () => lanes.forEach((lane) => lane.redraw());
+    const scheme = matchMedia("(prefers-color-scheme: dark)");
+    scheme.addEventListener("change", refresh);
+    const unsubscribe = axis.subscribe(() => setZoomed(axis.zoomed()));
+    const place = () => {
+      const node = playhead.current;
+      if (!node) return;
+      const t = axis.playhead;
+      const x = t == null ? -1 : (t - axis.view.t0) / (axis.view.t1 - axis.view.t0);
+      node.hidden = !(x >= 0 && x <= 1);
+      node.style.left = `${(x * 100).toFixed(3)}%`;
+    };
+    place();
+    const unsubscribers = [axis.subscribe(place), axis.onPlayhead(place)];
+    const seek = (t) => {
+      const element = audio.current;
+      if (!element || !hasClip) return;
+      const at = Math.min(Math.max(t - clipStart, 0), element.duration || Infinity);
+      element.currentTime = at;
+      axis.setPlayhead(clipStart + at);
+      setTime(at);
+    };
+    const detach = attachGestures(plots.current, axis, seek, canvases.axis.current);
+    return () => {
+      detach();
+      unsubscribe();
+      unsubscribers.forEach((fn) => fn());
+      scheme.removeEventListener("change", refresh);
+      lanes.forEach((lane) => lane.destroy());
+    };
+  }, [ready, axis]);
+
+  // The playhead follows the clip's clock while it plays.
+  useEffect(() => {
+    if (!playing || !axis) return;
+    let frame = requestAnimationFrame(function step() {
+      const element = audio.current;
+      if (element) {
+        axis.setPlayhead(clipStart + element.currentTime);
+        setTime(element.currentTime);
+      }
+      frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [playing, axis, clipStart]);
+
+  function toggle() {
+    const element = audio.current;
+    if (!element || !hasClip) return;
+    if (!element.paused) {
+      element.pause();
+      return;
+    }
+    // Start at the key-up itself: the clip opens with 200 ms of context that holds the receiver's noise click.
+    const startAt = row.t0 - clipStart;
+    if (element.ended || element.currentTime < startAt) element.currentTime = startAt;
+    setPlayError("");
+    element.play().catch(() => setPlayError("The browser would not play this clip."));
+  }
+  toggleRef.current = toggle;
+
+  useEffect(() => {
+    const onKey = (event) => {
+      if (event.code !== "Space" || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (SKIPS_INPUT.has(event.target?.tagName) || event.target?.isContentEditable) return;
+      event.preventDefault();
+      toggleRef.current?.();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
+  if (!row) return html`<p class="live-muted">That key-up is not in this revision.</p>`;
+  const v = results?.levels?.values ?? row.values;
+  return html`<div class="inspector" data-keyup=${n} data-rev=${rev}>
+    <header class="inspector-head">
+      ${onBack && html`<button type="button" class="back" onClick=${onBack}>← Back</button>`}
+      <h3>#${n}</h3>
+      ${row.values.silent && html`<span class="badge badge-silent" title="Carrier present but no audio: a dead carrier">silent</span>`}
+      ${isClipped(row.values.clip_frac) && html`<span class="badge badge-clip" title="More than 1 % of the samples clipped: lower the gain">${clipText(row.values.clip_frac)}</span>`}
+      ${row.after_gap && html`<span class="badge">after gap</span>`}
+      ${row.marker && html`<span class="badge">${row.marker}</span>`}
+      <span class="inspector-when">${captureTime(row.t0)} · ${row.length_s.toFixed(2)} s</span>
+      <a class="button-link" href=${compareHash({ run, rev, n }, null)} title="Put this key-up in A, then pick another to compare it with"><span>Compare<span class="wide-only">${" with"}</span>…</span></a>
+      ${onStep && html`<span class="inspector-step">
+        <button type="button" aria-label="Previous key-up" disabled=${n === revision.keyups[0]?.n} onClick=${() => onStep(-1)}>◀</button>
+        <button type="button" aria-label="Next key-up" disabled=${n === revision.keyups.at(-1)?.n} onClick=${() => onStep(1)}>▶</button>
+      </span>`}
+    </header>
+    <${KeyupVerdict} run=${run} rev=${rev} n=${n} onSelect=${onSelect} />
+    <div class="tiles">
+      <${Tile} label="Level" value=${number(v.level_db)} unit="dB" />
+      <${Tile} label="SNR" value=${number(v.snr_db)} unit="dB" />
+      <${Tile} label="Offset" value=${number(v.offset_hz, 0)} unit="Hz" title=${results?.levels?.values.offset_demod_hz == null ? "Centre offset from the spectrum" : `Centre offset from the spectrum. Mean of the demodulated signal: ${number(results.levels.values.offset_demod_hz, 0)} Hz`} />
+      <${Tile} label="Peak" value=${number(v.peak_dev_hz, 0)} unit="Hz dev" />
+      <${Tile} label="RMS" value=${number(v.rms_dev_audio_hz)} unit="Hz dev" />
+      <${Tile} label="Clip" value=${number(v.clip_frac * 100)} unit="%" />
+    </div>
+    ${loaded?.key === key && loaded.error && html`<p class="live-muted" role="alert">${loaded.status === 404 ? REPLACED : "Could not load this key-up. Try Re-analyse."}</p>`}
+    ${!ready && !(loaded?.key === key && loaded.error) && html`<p class="live-muted">Loading key-up…</p>`}
+    ${ready && html`
+      <div class="player" role="group" aria-label="Audio player">
+        <button type="button" class="primary" disabled=${!hasClip} aria-label=${playing ? "Pause" : "Play"} onClick=${toggle}>${playing ? "❚❚ Pause" : "▶ Play"}</button>
+        <span class="player-time" aria-label="Playback position">${Math.min(row.length_s, Math.max(0, time - (row.t0 - clipStart))).toFixed(2)} / ${row.length_s.toFixed(2)} s</span>
+        <span class="player-hint">${hasClip ? "Space plays and pauses. Click a lane to seek." : "No audio clip for this key-up."}</span>
+        ${zoomed && html`<button type="button" onClick=${() => axis.reset()}>Reset zoom</button>`}
+        ${playError && html`<span class="badge badge-silent" role="alert">${playError}</span>`}
+        ${hasClip && html`<audio ref=${audio} src=${clipUrl(run, rev, n)} preload="auto"
+          onError=${() => setPlayError(REPLACED)} onPlay=${() => setPlaying(true)} onPause=${() => setPlaying(false)} onEnded=${() => setPlaying(false)}></audio>`}
+      </div>
+      <div class="lanes" ref=${plots} aria-label="Lanes on one time axis. Scroll to zoom, drag to pan.">
+        ${rf && html`<${Lane} kind="rf" name="RF" sub=${range(rf)} canvasRef=${canvases.rf} />`}
+        ${af && html`<${Lane} kind="af" name="Audio" sub=${`0 … ${(af.f1 / 1000).toFixed(1)} kHz`} canvasRef=${canvases.af} />`}
+        ${deviation && html`<${Lane} kind="deviation" name="Deviation" sub=${`±${traceScale(deviation, { symmetric: true }).hi} Hz · red = dead carrier`} canvasRef=${canvases.deviation} />`}
+        ${snr && html`<${Lane} kind="snr" name="SNR" sub=${`0 … ${traceScale(snr).hi} dB`} canvasRef=${canvases.snr} />`}
+        ${clip && html`<${Lane} kind="clip" name="Clip" sub="over 1 %" canvasRef=${canvases.clip} />`}
+        ${extraLanes.map((lane) => html`<${Lane} key=${lane.key} kind="custom" name=${lane.analyser} sub=${`${lane.series.name}${lane.series.unit ? " · " + lane.series.unit : ""}`}
+          canvasRef=${(element) => { extraCanvases.current[lane.key] = element; }} />`)}
+        <div class="lane lane-axis"><div class="lane-label"><span>s from start</span></div><canvas ref=${canvases.axis} aria-label="Time axis"></canvas></div>
+        <div class="playhead-layer" aria-hidden="true"><div class="playhead" ref=${playhead} hidden></div></div>
+      </div>
+      <${DecodePanel} result=${results.fsk2} run=${run} rev=${rev} onRerun=${rerun} />
+      ${results.fsk4 && html`<${EyePanel} result=${results.fsk4} run=${run} rev=${rev} onRerun=${rerun} />`}
+      ${!results.fsk4 && loaded.data.skipped?.fsk4 && html`<${EyeSkipped} reason=${loaded.data.skipped.fsk4} />`}
+      <section class="analysers" aria-label="Analysers">
+        ${BUILTIN_CARDS.filter((name) => results[name]).map((name) => html`<${AnalyserCard} key=${name} result=${results[name]} builtin compact run=${run} rev=${rev} onRerun=${rerun} />`)}
+        ${own.map((result) => html`<${AnalyserCard} key=${result.name} result=${result} run=${run} rev=${rev} lanes=${laneNames(result)} onRerun=${rerun} />`)}
+        ${Object.entries(row.external ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([name, values]) => html`<${AnalyserCard} key=${"action:" + name} compact
+          result=${{ name, source: "action", status: "ok", values, units: {}, series: [], notes: [] }} run=${run} rev=${rev}
+          label=${`${name} action values for this key-up`} />`)}
+      </section>
+    `}
+  </div>`;
+}

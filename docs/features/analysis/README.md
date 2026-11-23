@@ -1,0 +1,147 @@
+# Analysis
+
+**Status:** In progress
+
+An analysis worker reads a run's `iq.u8` in chunks, finds the key-ups and measures each one. It is a separate
+process (`python -I -m workbench.analysis.worker <run_dir> --rev N`), so a long analysis cannot starve a recording
+and a crash is a status, not a dead server. Memory does not grow with the run's length: the file is read through
+a memory map in chunks and only small 10 ms and 20 ms series are held for the whole capture. It does grow with
+one key-up at a time: `spectra`, `audio`, `fsk2` and `fsk4` hold that key-up's 48 kHz baseband (about 23 MB a minute,
+cut at 120 s), and `levels` streams. Results for each key-up are written out as they are made, so the count of
+key-ups does not raise the peak.
+
+## Pipeline
+
+1. **Stream.** `analysis/stream.py` splits the capture at the recorder's `rec.json` gaps into gap-free stretches and
+   yields chunks of at most about 5 s (and 1 M samples), each with a little overlap so filter seams stay clean.
+   The audio rate is exactly 48 kHz (`resample_poly`; 240 kS/s and 1.024 MS/s both work).
+2. **Detect.** Power in 10 ms windows, a noise floor at the 20th percentile, runs of at least 50 ms joined across
+   gaps under 60 ms. No key-up spans the cut the recorder reported for a gap, and key-ups after the first gap are
+   marked `after_gap`. The recorder notices a gap up to a second late, so a key-up ending within a second before a
+   cut is marked `near_gap`: its end may be discontinuous.
+3. **Measure.** For each key-up `levels` demodulates just that key-up (plus 200 ms either side), and `spectra`,
+   `audio`, `fsk2` and `fsk4` share one 48 kHz baseband of the same span (`analysis/keyup_audio.py`; a key-up longer
+   than 120 s is cut there, with a note). `fsk4` first checks, cheaply, whether the key-up has a 4800 Bd symbol clock
+   and gives no result at all when it does not (see [fsk4](fsk4.md)).
+4. **Export.** The worker rewrites the run's `export/` folder as its last step (see
+   [export](../../reference/export.md)).
+
+`--upto-bytes B` analyses only the first `B` bytes (a provisional revision, for "analyse now" during a recording)
+and `--threshold-db` changes the 10 dB detection threshold. `--only NAME` runs one analyser (the detector always
+runs, as it defines the key-ups) and carries the other analyser's file over from the current revision; `NAME` may
+also be one of the project's own analysers (`--plugin-memory-bytes` sets their memory limit; see
+[plugins](../plugins/README.md)). Every revision, full or tests-only, also picks up the results files of the run's
+[results actions](../actions/results-actions.md) into `external/<name>.json` (kept as they are when the action has not
+run again), and the tests and the results table read them like analyser results.
+`--no-point` writes the revision but leaves `run.json` for the caller to update. `--profile name@version`
+(repeatable; default `bk4819-2fsk@1`) lists the decode profiles `fsk2` tries, `--project-dir` and `--data-dir` say
+where to look for them (project, then shared, then built-in), and `--no-export` skips the export folder.
+
+## Revisions
+
+Every analysis writes `analysis/rev-<N>/` into a temporary directory and renames it into place, so a reader never
+sees half a revision, and a killed worker leaves the previous revision current (leftover temporary directories are
+removed by the next write). Then `run.json` gains `analysis: {current_rev, revs[], provisional, upto_bytes,
+threshold_db}`. At most two revisions are kept; the older one is deleted only after the newer one is written and
+pointed at. Revisions are immutable.
+
+| File in `rev-N/` | Content |
+| --- | --- |
+| `summary.json` | `{rev, provisional, upto_bytes, keyups: [{n, t0, t1, length_s, after_gap, near_gap, values, decode, eye, tags, step, marker, superseded, input}], errors}` for lists; the last five are bound from the run's timeline keys (see [timelines](../timelines/README.md): tags in force when the key-up started, the active step uid, the nearest marker, whether a redo set it aside, the typed input that covers its time); `decode` is a short `fsk2` summary or null, `eye` a short `fsk4` summary (mode, outer and inner deviation, ratio, eye opening and SNR, protocol, M17 source, destination and CRC, BER estimate, preamble levels) or null |
+| `tests.json`, `table.json` | The votes and the computed run verdict; the [results table](../timelines/results-table.md) grouped by the project's tags. Both are rewritten by a tests-only pass |
+| `detector.json` | One [analyser result](../../reference/analyser-result.md): floor, threshold, key-up table, `power`, `snr`, `channel_power` and `clip_frac` series |
+| `levels.json`, `spectra.json`, `audio.json`, `fsk2.json` | `{keyups: {"1": result, ...}}`, one analyser result per key-up number. In `spectra.json` each result has `series: []` and a `series_file` |
+| `fsk4.json` | `{keyups: {"2": light result, ...}, skipped: {"1": "no 4800 Bd symbol clock (strongest line 5295 Hz)", ...}}`. Only key-ups that pass the gate appear under `keyups`; the others are under `skipped` with the reason. Each light result keeps its `values`, `units` and `notes`, and has `series: []`, a `series_file` and no `density` or `table` (under 2 KB) |
+| `spectra/k01.json`, ... | A key-up's whole `spectra` result with its spectrograms (about 285 KB each); `GET .../keyups/{n}` puts it back in place of the light copy |
+| `fsk4/k02.json`, ... | A key-up's whole `fsk4` result: `values`, `table`, the `histogram`, `response` and `coherence` series and the three `density` eyes (about 120 KB); `GET .../keyups/{n}` puts it back |
+| `clips/k01.wav`, ... | One WAV per key-up, written by `audio` and named by its `clip` value |
+| `meta.json` | Revision number, provisional flag and byte limit |
+
+An analyser that raises gets `status: "error"` and the end of its traceback; the others still run. The clips live
+inside the revision, so a re-analysis writes the new revision's clips beside the old ones and a clip that is playing
+is never cut off; `--only` copies the previous clips over when it keeps the previous `audio.json`, and the previous `spectra/` and `fsk4/` folders over with their files (for `fsk4`, when its `keyups` and `skipped` together cover every key-up).
+
+## Built-in analysers
+
+| Analyser | Scope | Version | Reports |
+| --- | --- | --- | --- |
+| `detector` | capture | 1.2.0 | key-up times, noise floor, power, SNR, in-channel power and clipping series |
+| `levels` | key-up | 1.1.0 | level, SNR, offset (centroid and median), peak and RMS deviation, `silent`, clip share, deviation and SNR series |
+| `spectra` | key-up | 1.0.0 | packed RF and audio spectrograms (series kind `spectrogram`) |
+| `audio` | key-up | 1.0.0 | a 48 kHz WAV clip (`clip`, `duration_s`) |
+| `fsk2` | key-up | 1.0.0 | a generic 2-FSK decode under a [decode profile](../../reference/decode-profile.md): sync, CRC, bit rate, tones, `fields` |
+| `fsk4` | key-up | 1.1.0 | 4FSK eyes, levels, M17 decode, BER estimate, H(f), with a flag for a closed eye; [details](fsk4.md) |
+
+Definitions are in [levels.md](levels.md), [fsk4.md](fsk4.md) and next to each analyser (`analysis/builtins/*.md`). `levels`,
+`fsk2` and `fsk4` cast no verdict: a pass or fail is a project's threshold test. `fsk2` is generic: the UV-5R messaging frame
+(`bk4819-2fsk@2`) is a project's own profile and does not ship with the workbench.
+
+## Fixtures
+
+Real UV-5R Mini and GD77 captures, and two real M17 captures for `fsk4`, are committed under `tests/fixtures/iq/`
+(trimmed from longer recordings by `make_fixtures.py`) with regression tests that pin the measured values. See
+[levels.md](levels.md#fixtures) and [fsk4.md](fsk4.md#fixtures-and-known-answers).
+
+## The server and the page
+
+The analysis lane (`server/analysis_lane.py`) runs one worker at a time, with at most one queued job per run. It
+starts a full pass when a run stops, and **Analyse now** (or `POST /api/runs/current/analyse` with `{"now": true}`)
+runs a provisional pass over the bytes written so far. The lane spawns the worker with `--no-point`, then records
+the new revision in `run.json` itself and prunes old ones, so the server is the only `run.json` writer. A worker
+crash becomes a `job` error and leaves the previous revision current.
+
+The socket carries `job` progress (and a `jobs` state part) and `results {run, rev, keyups, provisional, changed}`
+messages, never result bodies. The page fetches a revision once through `web/results-cache.js` (cached by
+project, run and revision; frozen objects) and shows a "Results updated (rev N): Show" toast. Nothing on screen
+changes until **Show**. A run recorded in this browser session never loads results by itself; a run opened later
+shows its current revision on load.
+
+| Route | Returns |
+| --- | --- |
+| `POST /api/runs/{project}/{id}/analyse` | 202; body `{now?, threshold_db?, only?}`. `now` is for a run still recording; `only` (an analyser name) re-runs just that one and carries the others over |
+| `GET /api/runs/{project}/{id}/revs/{rev}/summary` | `summary.json` |
+| `GET /api/runs/{project}/{id}/revs/{rev}/table` | `table.json`, the results table (404 for a revision made before tables) |
+| `GET .../revs/{rev}/keyups/{n}` | `{n, results: {levels: result, spectra: result, audio: result, fsk2: result, fsk4: result}}`; `fsk4` is present only for a key-up that passed its gate |
+| `GET .../revs/{rev}/capture` | the detector's result and series |
+| `GET .../revs/{rev}/clips/{n}.wav` | the key-up's WAV clip (`audio/wav`) |
+| `GET /api/runs/{project}/{id}/export/{name}` | a download (`Content-Disposition: attachment`): `results.json`, `keyups.csv`, `power_snr.csv`, `table.csv`, `iq.u8` or `run.json`; any other name is 404 |
+
+The runs library (`GET /api/runs`, rename, delete, clear, `GET /api/disk`) is in
+[results review](../results-review/library.md). `current` replaces `{project}/{id}` for the active or latest run. Revision responses are immutable
+(`Cache-Control: private, max-age=31536000, immutable`) at their own `{project}/{id}` URL; the `current`
+alias answers `no-store` because it names a different run over time.
+
+After **Show** on a stopped run the desktop Bench switches to a review layout: the results list takes the left
+column, the live column steps aside, and the band offers **Re-analyse** and **New run**.
+
+The results list has a **Decode** column ("FSK 1200 · CRC ok · seq 3", or "no sync") with an **inferred** badge
+until the decode profile is verified, and an **Export** menu with the three export files and the IQ capture. On a
+phone the level, SNR, offset and RMS columns are hidden to make room for the decode. The IQ download is refused (and
+hidden on a provisional list) while the run is still recording.
+
+## Known gaps
+
+- Project tests run after the analysers (see [tests and verdicts](../tests-and-verdicts/README.md)). A run's own project supplies its decode profiles (project folder first), the `levels`
+  options and its own analysers, which run after the built-ins in their own processes; see [plugins](../plugins/README.md)
+  and [projects](../projects/README.md).
+- `spectra` packs 160 columns by merging whole groups of bins, so the RF spectrogram ends near +9.9 kHz, not +12.5 kHz
+  (the prototype's packing; `f1` says where).
+- `fsk2` departs from the prototype in one way: when the prototype's bit-clock search finds a sync word but no
+  passing CRC, it searches again on a finer scale grid (0.0003 instead of 0.002). The prototype missed 128-byte
+  frames at 1200 bit/s and 44- and 128-byte frames at 450 bit/s that way. Anything it decoded, and every non-decode,
+  is reported as before. No real capture holds a sync word yet, so a real decode is still unproven.
+- `fsk2` searches only the first 20 s of a key-up, `fsk4` the first 10 s, and `spectra` and `audio` stop at 120 s.
+- `fsk4` is 4800 Bd only (see its [known gaps](fsk4.md#known-gaps)); the Inspector draws it as an [eye card](../results-review/eye-panel.md).
+- `power_snr.csv` times sit on the detector's 20 ms grid, up to 10 ms earlier than the prototype's.
+- The channel width for the offset centroid and the silent threshold are project options (`analysers.levels.options`,
+  defaulting to the run's frequency bandwidth, 12.5 kHz, and 10 Hz); the `bandwidth` tag does not set them yet.
+- The noise floor is the 20th percentile of window power, so a key-up covering more than about 80 % of a capture
+  finds nothing. Revisit with the threshold options.
+- Gaps are located only to the second (see `near_gap`).
+- The phone has no review layout: it keeps its tabs and shows the list on **Results**.
+- A hung worker is stopped after three minutes without a progress line, and a worker orphaned by a killed
+  server is killed when the next server starts. A project's own analysers have a time limit each (`timeout_s`, and
+  `status: timeout`); the built-ins have none.
+- `keyups/{n}` returns every analyser file in the revision that holds a `keyups` map, and each of the project's own
+  analysers' whole result from `plugins/`.
+- A mid-run revision is replaced, not appended to: each Show swaps the whole list.

@@ -10,35 +10,67 @@ created before starting the recorder. A start that saves no samples is discarded
 | `iq.u8` | Unsigned 8-bit I and Q bytes interleaved in that order, two bytes per sample. Saved files become read-only (0444). |
 | `rec.json` | The recorder child's latest counter snapshot. It may be absent before the first buffer or stale after a crash. |
 | `rtl.log` | Recorder stderr. |
-| `results/` | Directory reserved for analysis. |
+| `results/` | Directory reserved for later phases (timeline test results). |
+| `actions/` | One `<step uid>.log` per check or action that ran (`actions/send#1.log`): its merged, redacted output (at most 20 MB). Written only when a step ran a command. |
+| `analysis/rev-N/` | Immutable analysis revisions (the newest two); `run.json` `analysis.current_rev` names the current one. A revision holds the analyser JSON files, `clips/k<nn>.wav`, one WAV per key-up, `tests.json` (every vote and the computed run verdict), `table.json` (the results table), and, when the project has its own analysers, `plugins/` (their results and images) and `logs/<name>.log`, and, when an action wrote results, `external/<name>.json` (see [the results file](results-file.md)). See [analysis](../features/analysis/README.md). |
+| `export/` | `results.json`, `keyups.csv`, `power_snr.csv` and `table.csv`, rewritten after every analysis revision. See [export](export.md). |
 
 ## run.json
 
 | Field | Meaning |
 | --- | --- |
-| `schema`, `id`, `project`, `kind` | Schema number (1), directory ID, project ID (`default`) and run kind (`free`). |
+| `schema`, `id`, `project`, `kind` | Schema number (1), directory ID, project ID (`default` unless a registered project was current) and run kind (`free`, or `timeline` for a run driven by a project's timeline). |
 | `state` | `recording`, `stopped`, `interrupted` or `error`. |
 | `started`, `stopped` | ISO 8601 UTC timestamps. `stopped` is null while the run is active. |
-| `label`, `notes` | Optional run label and notes, defaulting to empty strings. |
+| `label`, `notes` | Optional run label (at most 200 characters) and notes (4000), defaulting to empty strings. The Runs list edits them with `PATCH /api/runs/{project}/{id}`. |
 | `frequency_hz`, `tune_hz` | Requested channel frequency and actual tuned centre, in hertz. |
 | `dongle` | Requested settings with `gain` in dB or `"auto"`, `digital_agc` as a boolean, `ppm`, `sample_rate` in samples/s and `offset_hz`. |
 | `recorder` | `source` and `warnings` array. Updated after the child exits to reflect any fallback. New runs also store the recorder `pid` and process group `pgid` for recovery. |
 | `workbench` | `version` and `git_sha` (null when unavailable). |
+| `project_snapshot` | The project as it was when the run started: `{schema, path, builtin, content_hash, manifest, timelines, files}`, where `files` maps each block file's relative path to its SHA-256. The analysis worker reads decode profiles, options and the project folder from it. See [project format](project-format.md). |
+| `firmware` | The manifest's `firmware` block (`{name, expects, commit?, note?}`) or null. |
+| `project_hash` | The project's content hash (the SHA-256 over the sorted `files` map). |
 | `marks` | Array of `{t, key, label, nonce}` objects. `t` is seconds from the first buffer. `key` may be null. The nonce deduplicates retries. |
 | `error` | Plain-words terminal error or null. |
 | `bytes`, `seconds`, `samples` | Final I/Q file size, duration calculated from file size and sample rate, and count of I/Q pairs. |
+| `analysis` | Added by the first analysis: `{current_rev, revs[], provisional, upto_bytes, threshold_db}`. `current_rev` names the revision in `analysis/rev-N/`, `revs` lists the kept revisions with their creation time, and `upto_bytes` is set for a provisional (mid-run) revision. |
 | `expected_samples`, `gaps`, `clip_frac` | Expected sample count and gaps from the last snapshot, and the total clipped byte count divided by the final size. |
 
 A gap entry is `{at_s, missing_samples}`, giving its capture-clock time in seconds and missing I/Q pairs.
 The run's final byte count comes from the file even when the last snapshot predates a crash.
 
+## Timeline keys in run.json
+
+A timeline run (`kind: "timeline"`, folder ID `YYYYMMDD-HHMMSS-<timeline id>`) adds these keys. The run engine writes
+them as the run goes; the analysis worker reads them to bind each final key-up. See
+[timelines](../features/timelines/README.md).
+
+| Key | Meaning |
+| --- | --- |
+| `timeline_id`, `timeline` | The timeline's id, and `{id, name, frequency, recording}` with `recording` as `{from, to, stop_after_s, max_s}`. |
+| `steps` | One entry per step instance: `{uid, step_id, attempt, block, status, t_start, t_end, wall_start, wall_end, reason?, expect?, timer_end?, action?, override?}`. A check or action step has `action: {id, kind, status, argv, parts, cwd, env: [{name, set}], timeout_s, started, ended, exit, log, message, track_s, results?}` (`results` is `{name, path, error?}` for a [results action](results-file.md): where it writes its file; `status` is `waiting`, `blocked`, `running`, `ok`, `failed`, `timeout`, `stopped`, `error` or `aborted`; `started` and `ended` are Unix seconds; no secret value is ever in it; `shell` says the command is a shell given a string; `pgid` is there only while it runs; `interrupted` means the server stopped while it ran) and a check that was overridden has `override: {at, device, note}`. `uid` is `<step_id>#<attempt>`; `status` is `pending`, `active`, `done`, `skipped`, `failed`, `timeout`, `overridden` (an attempt ended by a redo, or a check the owner let pass: that one has `override`) or `aborted`. `t_start` / `t_end` are seconds on the capture clock, null before recording starts; `wall_*` are Unix seconds. A redo inserts attempt n+1 right after attempt n. |
+| `tags_timeline` | `[{t, wall, tags, source}]`: the full tag set in force from `t` (null: from the start of the capture), and what set it (a step uid or `marker:<key>`). |
+| `inputs` | `[{step_uid, bind, t, values, at, device}]`. `bind` is `keyup` (`t` is the midpoint of the key-up it belongs to, seconds) or `run` (`t` is null); `at` is ISO 8601 UTC. |
+| `superseded` | `[{attempt_uid, t_from, t_to}]`: capture-clock spans of attempts a redo ended. A key-up that started inside one is superseded. |
+| `restored` | Start times (`t0`) of superseded key-ups the owner put back. |
+| `verdict` | `{aborted?, computed?, override?}`. `aborted` is the engine's (`<reason>` when the run was aborted); `computed` is the analysis lane's copy of the newest revision's computed verdict (`{status, source, reason, keyup, sources}`); `override` is the owner's (`{status: pass \| warn \| fail, note, at, device}`). Each writer touches only its own key. See [tests and verdicts](../features/tests-and-verdicts/README.md). |
+
+Key-ups in `analysis/rev-N/summary.json` gain `tags`, `step` (the uid active when the key-up started), `marker`,
+`superseded` (bool) and `input` (the typed values bound to it, `{}` when none). A free run's key-ups get empty tags,
+no step, `superseded: false` and no input. A revision made after a results action finished also has `external`
+(`{name: {status, step, scope, producer, verdict, error}}`, one per results action, `status: "did_not_run"` for one the
+timeline uses that never finished) in `summary.json`, and a key-up row has `external` (`{name: values}`) when a results
+file bound values to it by time.
+
+An armed recorder writes `rec.json` with `state: "armed"` (and no samples) until the window opens.
+
 ## rec.json
 
 | Field | Meaning |
 | --- | --- |
-| `state`, `source` | Child state (`recording`, `stopped` or `error`) and actual source (`librtlsdr`, `rtl_sdr` or `demo`). |
+| `state`, `source` | Child state (`armed`, `recording`, `stopped` or `error`) and actual source (`librtlsdr`, `rtl_sdr` or `demo`). |
 | `samples`, `expected_samples` | I/Q pairs received and expected by the monotonic capture clock. |
-| `first_buffer_unix`, `elapsed_s` | Unix seconds at the first buffer (null without samples) and monotonic seconds since that buffer. |
+| `first_buffer_unix`, `first_buffer_samples`, `elapsed_s` | Unix seconds when the first buffer arrived (null without samples), the I/Q pairs it held, and monotonic seconds since that arrival. Marker times add the first buffer's duration so they share the sample clock that key-ups use. |
 | `clip_frac_1s`, `clip_samples` | Fraction of bytes clipped in the latest counter window and cumulative count of clipped bytes. |
 | `gaps` | Array of `{at_s, missing_samples}` entries. |
 | `digital_agc`, `error` | Whether the librtlsdr recorder requested digital AGC, and the child's plain-words error or null. |

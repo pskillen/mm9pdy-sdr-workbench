@@ -1,6 +1,8 @@
 import htm from "htm";
 import { h } from "preact";
+import { analysisJob, onAir, shownResults } from "../state.js";
 import { recorderSource, sampleRate, tuningOffset, useCapture } from "./freerun.js";
+import { WaterfallStrip } from "./live.js";
 
 const html = htm.bind(h);
 
@@ -21,13 +23,15 @@ function mhz(hz) {
   return `${(hz / 1e6).toFixed(3)} MHz`;
 }
 
-export function Band() {
-  const { active, attempt, connected, current, defaults, error, issue, pending, recorder, recording,
+export function Band({ phone }) {
+  const { active, analyse, attempt, connected, current, defaults, error, issue, pending, recorder, stopPending, recording,
     showError, state, stop } = useCapture();
+  const job = analysisJob.value;
   const failed = state === "error";
   const stopped = state === "idle" && current?.state === "stopped";
-  const bandColor = failed ? "error" : active ? "recording" : "idle";
-  const title = { idle: "IDLE", starting: "STARTING", recording: "LISTENING", stopping: "STOPPING",
+  const transmitting = active && connected && onAir.value && state !== "stopping";
+  const bandColor = transmitting ? "on-air" : failed ? "error" : active ? "recording" : "idle";
+  const title = transmitting ? "ON AIR" : { idle: "IDLE", starting: "STARTING", recording: "LISTENING", stopping: "STOPPING",
     error: "NOT RECORDING" }[state];
   const run = active || failed || stopped ? current : null;
   const frequency = run?.frequency_hz ?? (failed ? attempt?.frequency : null) ?? defaults?.frequency_hz;
@@ -41,12 +45,16 @@ export function Band() {
     ok: false, missing_s: current.gaps.reduce((sum, item) => sum + item.missing_samples, 0) / current.dongle.sample_rate,
     at_s: current.gaps.at(-1).at_s, count: current.gaps.length,
   } : recorder?.gapless;
+  const runKey = run && `${run.project}/${run.id}`;
+  const analysing = job && job.run === runKey && ["queued", "running"].includes(job.status);
+  const analysisFailed = job && job.run === runKey && job.status === "error";
   const name = run?.label || run?.id || recording?.run?.id || (failed && attempt?.label);
 
-  return html`<section class=${"band band-" + bandColor} aria-label="Recording status">
+  return html`<div class=${phone && active ? "band-stack with-waterfall" : "band-stack"}>
+  <section class=${"band band-" + bandColor} aria-label="Recording status">
     <div class="band-mode">
       <div class="band-title"><strong role="status">${title}</strong>
-        ${state === "recording" && html`<span class="band-chip">REC</span>`}
+        ${(state === "recording" || transmitting) && html`<span class="band-chip">REC</span>`}
         ${stopped && html`<span class="band-chip">STOPPED</span>`}
       </div>
       ${frequency != null && html`<div>${typeof frequency === "number" ? mhz(frequency) : frequency}
@@ -65,16 +73,27 @@ export function Band() {
       <div class="band-stats">
         ${name && html`<span class="band-name">${name}</span>`}
         ${source && html`<span class="band-chip">${recorderSource(source)}</span>`}
+        ${analysing && html`<span class="band-chip" aria-live="polite">${job.status === "queued" ? "Analysis queued"
+          : "Analysing" + (job.frac ? " " + Math.round(job.frac * 100) + " %" : "…")}</span>`}
+        ${analysisFailed && html`<strong>The analysis stopped unexpectedly. Try Re-analyse.</strong>`}
         ${active && recorder?.warnings.filter((warning) => !warning.startsWith("rtl_sdr does not support"))
           .map((warning) => html`<span key=${warning}>${warning}</span>`)}
       </div>
     </div>
     <div class="band-controls">
       <time class="capture-clock" aria-label="Capture clock">${clock(elapsed)}</time>
-      ${active && html`<button type="button" disabled=${!connected || pending || state === "stopping"}
+      ${state === "recording" && html`<button type="button" disabled=${!connected || pending || !recording?.bytes}
+        onClick=${() => analyse(true)}>Analyse now</button>`}
+      ${!active && ["stopped", "interrupted", "error"].includes(current?.state) && current.bytes > 0 && html`<button type="button" disabled=${!connected || pending || analysing}
+        onClick=${() => analyse(false)}>Re-analyse</button>`}
+      ${stopped && !phone && shownResults.value?.run === runKey && html`<button type="button" class="primary"
+        onClick=${() => { shownResults.value = null; }}>New run</button>`}
+      ${active && html`<button type="button" disabled=${!connected || stopPending || state === "stopping"}
         onClick=${stop}>${state === "stopping" ? "Stopping…" : "Stop"}</button>`}
     </div>
   </section>
+  ${phone && active && html`<${WaterfallStrip} />`}
+  </div>
   ${issue && !(showError && issue === error) && html`<p class="capture-issue" role="alert">${issue}</p>`}`;
 }
 

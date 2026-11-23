@@ -1,0 +1,98 @@
+import htm from "htm";
+import { h } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { columnMaxima, maxOf } from "../plots/envelope.js";
+import { loadCapture } from "../results-cache.js";
+
+const html = htm.bind(h);
+const CLIP_FULL = 0.2;
+
+function token(style, name) {
+  return style.getPropertyValue(name).trim();
+}
+
+function paint(canvas, capture, keyups, selected) {
+  const ratio = window.devicePixelRatio || 1;
+  const box = canvas.getBoundingClientRect();
+  canvas.width = Math.max(1, Math.round(box.width * ratio));
+  canvas.height = Math.max(1, Math.round(box.height * ratio));
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  const style = getComputedStyle(canvas);
+  const total = capture.values.seconds;
+  const { width, height } = box;
+  const x = (t) => (t / total) * width;
+  ctx.fillStyle = token(style, "--panel-alt");
+  ctx.fillRect(0, 0, width, height);
+  keyups.forEach(({ n, t0, t1 }) => {
+    ctx.globalAlpha = n === selected ? 0.3 : 0.12;
+    ctx.fillStyle = token(style, "--accent");
+    ctx.fillRect(x(t0), 0, Math.max(2, x(t1) - x(t0)), height);
+  });
+  ctx.globalAlpha = 1;
+  const snr = capture.series.find((s) => s.name === "snr");
+  if (snr) {
+    const top = maxOf(snr.y, 10);
+    ctx.fillStyle = token(style, "--accent");
+    // One bar per pixel column (the largest SNR in it), however long the capture.
+    const first = x(snr.t0);
+    const span = x(snr.t0 + snr.y.length * snr.dt) - first;
+    const columns = Math.max(1, Math.min(Math.ceil(span), Math.ceil(width)));
+    columnMaxima(snr.y, columns).forEach((v, c) => {
+      if (v == null || v <= 0) return;
+      const bar = Math.min(1, v / top) * (height - 2);
+      ctx.fillRect(first + (c / columns) * span, height - bar, Math.max(1, span / columns), bar);
+    });
+  }
+  const clip = capture.series.find((s) => s.name === "clip_frac");
+  if (clip) {
+    ctx.fillStyle = token(style, "--band-on-air");
+    const first = x(clip.t0);
+    const span = x(clip.t0 + clip.y.length * clip.dt) - first;
+    const columns = Math.max(1, Math.min(Math.ceil(span), Math.ceil(width)));
+    columnMaxima(clip.y, columns).forEach((v, c) => {
+      if (v == null || v <= 0.01) return;
+      ctx.fillRect(first + (c / columns) * span, 0, Math.max(1.5, span / columns), Math.max(4, Math.min(1, v / CLIP_FULL) * height * 0.5));
+    });
+  }
+}
+
+// The whole capture at a glance: SNR (teal) and clipping (orange, along the top) with every key-up's span shaded.
+// A span is a button that selects that key-up. Takes the revision and selection as props; reads no live signal.
+export function Overview({ revision, run, selected, onSelect }) {
+  const canvas = useRef(null);
+  const [capture, setCapture] = useState(null);
+  const { keyups, rev } = revision;
+
+  useEffect(() => {
+    let live = true;
+    setCapture(null);
+    loadCapture(run, rev).then((data) => live && setCapture(data), () => {});
+    return () => { live = false; };
+  }, [run, rev]);
+
+  useEffect(() => {
+    const node = canvas.current;
+    if (!capture?.values?.seconds || !node) return;
+    const draw = () => paint(node, capture, keyups, selected);
+    draw();
+    const observer = new ResizeObserver(draw);
+    observer.observe(node);
+    const scheme = matchMedia("(prefers-color-scheme: dark)");
+    scheme.addEventListener("change", draw);
+    return () => {
+      observer.disconnect();
+      scheme.removeEventListener("change", draw);
+    };
+  }, [capture, keyups, selected]);
+
+  const total = capture?.values?.seconds;
+  if (!total) return null;
+  return html`<div class="overview" role="group" aria-label="Capture overview">
+    <canvas ref=${canvas}></canvas>
+    ${keyups.map(({ n, t0, t1 }) => html`<button type="button" key=${n} class=${"overview-span" + (n === selected ? " is-selected" : "")}
+      style=${`left:${(t0 / total) * 100}%;width:max(8px, ${((t1 - t0) / total) * 100}%)`}
+      aria-label=${`Key-up ${n}`} aria-pressed=${n === selected} title=${`Key-up ${n}`} onClick=${() => onSelect(n)}></button>`)}
+    <span class="overview-scale">0 s</span><span class="overview-scale overview-end">${total.toFixed(0)} s</span>
+  </div>`;
+}

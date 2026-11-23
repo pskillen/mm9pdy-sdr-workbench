@@ -1,0 +1,17 @@
+{
+  "source": "20261118-154528/iq.u8",
+  "trim_start_s": 1.7,
+  "trim_end_s": 8.9,
+  "sample_rate": 240000,
+  "offset_hz": 50000,
+  "frequency_hz": 434000000.0,
+  "gain_db": 28.0,
+  "prototype_keyups": [
+    {
+      "start": 1.08,
+      "length": 5.31,
+      "offset_hz": -114,
+      "peak_dev_hz": 3135
+    }
+  ]
+}

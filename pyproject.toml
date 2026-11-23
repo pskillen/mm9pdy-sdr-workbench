@@ -5,8 +5,8 @@ build-backend = "hatchling.build"
 [project]
 name = "sdr-workbench"
 version = "0.1.0.dev0"
-requires-python = ">=3.12"
-dependencies = ["fastapi", "uvicorn[standard]", "numpy", "scipy", "segno"]
+requires-python = ">=3.14"
+dependencies = ["fastapi", "uvicorn[standard]", "numpy", "scipy", "segno", "pydantic", "packaging", "markdown-it-py"]
 
 [project.optional-dependencies]
 dev = ["pytest", "httpx", "ruff", "playwright"]
@@ -22,7 +22,7 @@ packages = ["src/workbench"]
 
 [tool.ruff]
 line-length = 120
-target-version = "py312"
+target-version = "py312"  # formatting target only; the runtime floor is requires-python
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

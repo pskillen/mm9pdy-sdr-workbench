@@ -30,6 +30,8 @@ class Config:
     dongle: DongleDefaults = field(default_factory=DongleDefaults)
     default_frequency_hz: float = 433_400_000.0
     projects: list[Path] = field(default_factory=list)
+    plugin_memory_bytes: int = 2 * 2**30  # address-space limit of each project analyser's process
+    config_path: Path | None = None  # where this was read from (not a config key); a running server re-reads it
 
 
 def _object(value, key: str, fields: dict) -> dict:
@@ -56,14 +58,17 @@ def load_config(path: Path | None = None, *, data: Path | None = None) -> Config
     except (OSError, ValueError) as exc:
         raise ConfigError(f"Could not read config {path}: {exc}") from exc
 
-    _object(values, "config", Config.__dataclass_fields__)
+    _object(values, "config", {name: None for name in Config.__dataclass_fields__ if name != "config_path"})
     cfg = Config(**values)
+    cfg.config_path = path
     if not isinstance(cfg.bind, str) or not cfg.bind:
         raise ConfigError("bind must be a non-empty address")
     if type(cfg.port) is not int or not 0 <= cfg.port <= 65535:
         raise ConfigError("port must be an integer from 0 to 65535")
     if type(cfg.disk_cap_bytes) is not int or cfg.disk_cap_bytes <= 0:
         raise ConfigError("disk_cap_bytes must be a positive integer")
+    if type(cfg.plugin_memory_bytes) is not int or not 64 * 2**20 <= cfg.plugin_memory_bytes <= 64 * 2**30:
+        raise ConfigError("plugin_memory_bytes must be an integer from 67108864 (64 MiB) to 68719476736 (64 GiB)")
     if cfg.recorder not in ("librtlsdr", "rtl_sdr"):
         raise ConfigError("recorder must be librtlsdr or rtl_sdr")
 

@@ -123,3 +123,50 @@ def test_recorder_does_not_open_iq_if_start_pipe_closes(tmp_path):
     subprocess.run(argv, input=b"", check=True, timeout=5)
     assert not output.exists()
     assert not output.with_name("rec.json").exists()
+
+
+def _stale_action_run(store, argv, pgid):
+    ref = store.create("default", "timeline", {"timeline_id": "t"})
+    steps = [
+        {
+            "uid": "send#1",
+            "step_id": "send",
+            "block": "action",
+            "status": "active",
+            "wall_end": None,
+            "action": {"id": "send6", "kind": "action", "status": "running", "argv": argv, "pgid": pgid},
+        },
+    ]
+    store.update(ref, steps=steps, state="stopped")  # a run whose recording had ended but whose command had not
+    return ref
+
+
+@pytest.mark.parametrize("honest", [True, False])
+def test_recover_stops_a_command_the_server_left_running_only_if_it_is_still_that_command(tmp_path, honest):
+    argv = [sys.executable, "-c", "import time; time.sleep(300)"]
+    command = subprocess.Popen(argv, start_new_session=True)
+    try:
+        store = RunStore(tmp_path, 10000000)
+        recorded = argv if honest else [sys.executable, "-c", "import time; time.sleep(299)"]
+        ref = _stale_action_run(store, recorded, command.pid)
+        store.recover()
+        record = store.read(ref)
+        action = record["steps"][0]["action"]
+        assert action["status"] == "interrupted" and "pgid" not in action
+        assert record["steps"][0]["status"] == "aborted"  # the step that was active stopped with it
+        if honest:
+            assert command.wait(timeout=10) < 0  # killed
+        else:
+            time.sleep(0.2)
+            assert command.poll() is None  # not ours any more: left alone
+    finally:
+        if command.poll() is None:
+            command.kill()
+        command.wait()
+
+
+def test_recover_marks_a_running_action_interrupted_even_when_its_process_is_long_gone(tmp_path):
+    store = RunStore(tmp_path, 10000000)
+    ref = _stale_action_run(store, ["x"], 2_000_000_000)
+    store.recover()
+    assert store.read(ref)["steps"][0]["action"]["status"] == "interrupted"

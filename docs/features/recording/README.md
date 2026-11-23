@@ -3,13 +3,15 @@
 **Status:** In progress
 
 A free run captures one stream of unsigned I/Q samples into its own folder under
-`runs/default/`. There is one shared recorder. Start a run on **Bench** or **Steps**,
-and use **Stop** in the state band to end it. The band says **LISTENING** and shows
-**REC** during capture. After a clean stop it returns to **IDLE** and shows
+`runs/<project>/` (`runs/default/` unless a [project](../projects/README.md) is current, whose frequency and dongle
+settings the form starts with, and which the run snapshots). There is one shared recorder. Start a run on **Bench** or **Steps**,
+and use **Stop** in the state band to end it. The band shows **REC** and switches
+between **LISTENING** and **ON AIR** during capture. After a clean stop it returns to **IDLE** and shows
 **STOPPED** with the saved run's size and duration.
 
 - [Recorder process](recorder.md) covers the sources, counters and lifecycle.
 - [Run folder](../../reference/run-folder.md) lists the files and fields.
+- [Live view](../live-view/README.md) covers the plots, on-air detector, key-up strip and markers.
 - [Browser guide](../../guide/browser.md#record-a-free-run) covers the controls.
 
 ## Sources and settings
@@ -44,9 +46,12 @@ settings available to the browser. **Try again** starts another run with the cur
 | The recorder stopped unexpectedly | Check the USB connection and the run's `rtl.log`, then try again. Captured samples are kept. |
 | Could not save the recording status | Check the recording disk and try again. The workbench saves the previous run's status before starting another run. |
 
-Failures before the first sample leave the library without a new run folder.
+Failures before the first sample leave the library without a new run folder, and without an empty `runs/<project>/`
+folder when it would have held only that run. A free start waits for the recorder's first buffer, like a timeline
+start waits to be armed, so a start the dongle refuses (busy, missing) answers `409` with the same plain message as
+a busy start already did (`POST /api/runs` returns `{"error": ...}`); the page shows it on the Run card as before.
 
 ## Known gaps
 
-Live waterfall, on-air detection, browser markers, timelines and analysis are pending. The error card cannot
+Timelines are pending (analysis of a stopped run is described in [analysis](../analysis/README.md)). The error card cannot
 identify which program holds the dongle.

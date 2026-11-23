@@ -6,7 +6,16 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
 from workbench.config import Config
-from workbench.server import routes_runs, routes_static, routes_system, routes_ws
+from workbench.server import (
+    routes_library,
+    routes_projects,
+    routes_results,
+    routes_runs,
+    routes_static,
+    routes_steps,
+    routes_system,
+    routes_ws,
+)
 from workbench.server.auth import SECURITY_HEADERS, AuthMiddleware
 from workbench.server.runtime import Workbench
 
@@ -17,17 +26,29 @@ def create_app(cfg: Config, *, demo: bool = False, demo_iq: Path | None = None) 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         async with wb.hub.running():
+            wb.projects.startup()
             await run_in_threadpool(wb.recording.startup)
+            wb.engine.startup()
+            wb.analysis.start()
+            wb.projects.start_watching()
             try:
                 yield
             finally:
+                await run_in_threadpool(wb.engine.shutdown)
+                await run_in_threadpool(wb.actions.shutdown)
+                await run_in_threadpool(wb.projects.shutdown)
                 await run_in_threadpool(wb.recording.shutdown)
+                await run_in_threadpool(wb.analysis.shutdown)
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.wb = wb
     app.add_middleware(AuthMiddleware, bind=cfg.bind, tokens=wb.tokens)
     app.include_router(routes_system.router)
+    app.include_router(routes_steps.router)
     app.include_router(routes_runs.router)
+    app.include_router(routes_projects.router)
+    app.include_router(routes_library.router)
+    app.include_router(routes_results.router)
     app.include_router(routes_ws.router)
     app.include_router(routes_static.create_router())
 

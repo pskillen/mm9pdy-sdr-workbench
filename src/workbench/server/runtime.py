@@ -14,7 +14,12 @@ import uvicorn
 
 from workbench import version
 from workbench.config import Config
+from workbench.run.engine import RunEngine
 from workbench.secret import TokenSource
+from workbench.server.action_lane import ActionLane
+from workbench.server.analysis_lane import AnalysisLane
+from workbench.server.jobs import JobsState, LaneHub
+from workbench.server.projects import ProjectManager
 from workbench.server.recording import RecordingController
 from workbench.server.ws import Hub
 
@@ -27,7 +32,22 @@ class Workbench:
         self.demo = demo
         self.demo_iq = demo_iq
         self.hub = Hub(self.tokens, version.describe(), demo=demo)
-        self.recording = RecordingController(cfg, self.hub, demo=demo, demo_iq=demo_iq)
+        self.projects = ProjectManager(cfg, self.hub, demo=demo)
+        self.recording = RecordingController(cfg, self.hub, demo=demo, demo_iq=demo_iq, projects=self.projects)
+        self.jobs = JobsState(self.hub)
+        self.analysis = AnalysisLane(
+            self.recording.store, LaneHub(self.hub, self.jobs), plugin_memory_bytes=cfg.plugin_memory_bytes
+        )
+        self.recording.on_stopped = self.analysis.request
+        # What an action may be given by name (a secret is an environment variable name): read once, here.
+        self.env_snapshot = dict(os.environ)
+        self.actions = ActionLane(self.hub, self.jobs)
+        self.engine = RunEngine(
+            self.recording, self.hub, self.recording.store, self.analysis, lane=self.actions, env=self.env_snapshot
+        )
+        self.recording.on_ended = self.engine.recording_ended
+        self.recording.on_mark = self.engine.mark_added
+        self.recording.keyup_context = self.engine.keyup_context
 
 
 class ServerError(ValueError):
@@ -138,5 +158,8 @@ def serve(cfg: Config, address: IPv4Address | IPv6Address, port: int, *, demo: b
         config = uvicorn.Config(app, host=cfg.bind, port=cfg.port, workers=1, proxy_headers=False, access_log=False)
         try:
             _Server(config, wb).run(sockets=[listener])
+        except KeyboardInterrupt:
+            # Uvicorn re-raises Ctrl-C once the app has shut down (recorders stopped): say so, no traceback.
+            print("Workbench stopped.", flush=True)
         finally:
             (cfg.data_dir / "server.json").unlink(missing_ok=True)

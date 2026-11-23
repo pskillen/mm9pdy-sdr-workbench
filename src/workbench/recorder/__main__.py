@@ -21,6 +21,11 @@ def _arguments():
     parser.add_argument("--demo-iq", type=Path)
     parser.add_argument("--offset", type=int, default=50000)
     parser.add_argument("--wait-for-start", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--armed",
+        action="store_true",
+        help="open the device and read, but write nothing until SIGUSR1 arrives (then from the next buffer)",
+    )
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     if args.rate <= 0 or args.max_samples <= 0:
@@ -36,8 +41,16 @@ def main():
         nonlocal stop
         stop = True
 
+    go = not args.armed
+
+    def begin(_signal, _frame):
+        nonlocal go
+        go = True
+
     signal.signal(signal.SIGTERM, terminate)
     signal.signal(signal.SIGINT, terminate)
+    if args.armed:
+        signal.signal(signal.SIGUSR1, begin)
 
     # EOF means the server died before it could save our process identity.
     if args.wait_for_start and (sys.stdin.buffer.read(1) != b"\x01" or stop):
@@ -48,7 +61,9 @@ def main():
     source = args.source
     error = None
     first_buffer_unix = None
+    first_buffer_samples = None
     last_save = None
+    armed_saved = False
 
     def save(state):
         write_json(
@@ -58,6 +73,7 @@ def main():
                 "source": source,
                 **counters.snapshot(),
                 "first_buffer_unix": first_buffer_unix,
+                "first_buffer_samples": first_buffer_samples,
                 "digital_agc": source == "librtlsdr" and args.dagc == "on",
                 "error": error,
             },
@@ -67,7 +83,13 @@ def main():
         with args.output.open("wb", buffering=0) as iq:
 
             def write(data: bytes) -> int:
-                nonlocal first_buffer_unix, last_save
+                nonlocal first_buffer_unix, first_buffer_samples, last_save, armed_saved
+                if not go:
+                    # Armed: the device is open and streaming. Say so once, and keep nothing.
+                    if not armed_saved:
+                        armed_saved = True
+                        save("armed")
+                    return 0
                 limit = (args.max_samples - counters.samples) * 2
                 data = data[: min(len(data) // 2 * 2, limit)]
                 if not data:
@@ -79,6 +101,7 @@ def main():
                 counters.on_buffer(data, now)
                 if first_buffer_unix is None:
                     first_buffer_unix = time.time() - (time.monotonic() - now)
+                    first_buffer_samples = len(data) // 2
                 if last_save is None or now - last_save >= 1:
                     save("recording")
                     last_save = now
@@ -86,6 +109,8 @@ def main():
 
             def stopped():
                 return stop
+
+            write.waiting = lambda: not go  # sources that read a file keep their place while this is true
 
             if source == "librtlsdr":
                 from workbench.recorder import librtlsdr

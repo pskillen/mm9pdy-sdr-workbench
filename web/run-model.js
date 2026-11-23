@@ -1,0 +1,115 @@
+// Pure helpers for the Run column: no DOM, no signals.
+
+// "Radio {radio} sends" with the tags in force. A name with no value stays as written.
+export function fillTags(text, tags) {
+  return String(text ?? "").replace(/\{([A-Za-z0-9_-]+)\}/g, (whole, name) => (tags?.[name] === undefined ? whole : tags[name]));
+}
+
+// What the owner typed for one step instance, as one short line: "Good · 73". Empty values are left out.
+export function typedLine(values) {
+  return Object.values(values ?? {}).filter((value) => value !== "" && value !== null && value !== undefined)
+    .map(String).join(" · ");
+}
+
+// The typed answer to each key-up: for a key-up `{t0, t1}`, the answer whose bound time falls inside it.
+export function typedFor(row, inputs) {
+  const found = (inputs ?? []).find((item) => item.bind === "keyup" && item.t != null && item.t >= row.t0 && item.t <= row.t1);
+  return found ? typedLine(found.values) : "";
+}
+
+// --- check and action steps ---
+
+const ANSI = /\u001b\[[0-9;?]*[A-Za-z]/g;
+export const OUTPUT_LINES = 200;
+
+// A line of command output as the console shows it: colour codes and carriage returns out.
+export function plainLine(line) {
+  return String(line ?? "").replace(ANSI, "").replace(/\r/g, "");
+}
+
+// The console's lines for one step: `{from, lines, gap, done, exit}` where `from` is the number of the first line held.
+// A `job` message `{from_line, lines, exit?}` extends them. A message that starts after the lines held means some were
+// missed (the socket dropped): `gap` says to read the tail again. Lines already held are dropped, so a tail read and the
+// live batches can overlap without doubling anything.
+export function mergeOutput(held, message, limit = OUTPUT_LINES) {
+  const old = held ?? { from: 0, lines: [], gap: false, done: false, exit: null };
+  const end = old.from + old.lines.length;
+  if (message.from_line > end) return { ...old, gap: true };
+  const fresh = message.lines.slice(Math.max(0, end - message.from_line));
+  const all = [...old.lines, ...fresh];
+  const cut = Math.max(0, all.length - limit);
+  const done = old.done || "exit" in message;
+  return { from: old.from + cut, lines: all.slice(cut), gap: false, done, exit: "exit" in message ? message.exit : old.exit };
+}
+
+// The result of reading the tail (`GET …/output`) against what the socket already delivered: keep whichever runs later.
+export function adoptTail(held, body) {
+  const tail = { from: body.from_line, lines: body.lines, gap: false, done: body.status !== "running", exit: body.exit ?? null };
+  if (held && held.from + held.lines.length > tail.from + tail.lines.length) return { ...held, gap: false };
+  return tail;
+}
+
+// The scale of the action clock's bar (Q18): how long this step took the last time (`trackS`), else 60 s, stretched when
+// the action runs longer and kept wide enough to show the cue. No new project field.
+export function clockScale({ trackS, cue, elapsed }) {
+  const base = trackS > 0 ? trackS : 60;
+  let total = Math.max(base, cue != null ? cue * 1.5 : 0);
+  if (elapsed > total * 0.95) total = Math.ceil((elapsed * 1.1) / 10) * 10;
+  const stretched = total > Math.max(base, cue != null ? cue * 1.5 : 0);
+  return { total, note: trackS > 0 && !stretched ? `scale: last time ${trackS} s` : `scale: ${total} s` };
+}
+
+// The label of the cue tick (Q19): the step's `cue_text` with the time, else "cue · 5 s".
+export function cueLabel(cueText, cue) {
+  const seconds = Number.isInteger(cue) ? String(cue) : cue.toFixed(1);
+  return `${cueText || "cue"} · ${seconds} s`;
+}
+
+// The newest check of this run that passed (not overridden) and had `{firmware}` in its command: `{id, at}`, or null.
+// `at` is the server's wall clock in seconds when it finished.
+export function firmwareChecked(steps) {
+  const found = [...(steps ?? [])].reverse().find((item) => item.block === "check" && item.status === "done"
+    && item.action?.firmware && item.action?.status === "ok");
+  return found ? { id: found.step_id, at: found.wall_end } : null;
+}
+
+// The latest attempt of the step the run is on: active, or failed or timed out and waiting for Redo, Skip or Override.
+export function isCurrent(inst) {
+  return ["active", "failed", "timeout"].includes(inst?.status);
+}
+
+// The status the rail shows for a step instance. The engine's statuses are pending, active, done, skipped, failed,
+// timeout, aborted and overridden, which is two things: a redone attempt, and (with an `override` record) a check
+// the owner let pass. The second is "bypassed" here.
+export function railStatus(inst) {
+  const status = inst?.status ?? "pending";
+  return status === "overridden" && inst.override ? "bypassed" : status;
+}
+
+// The timeline's steps in order, each with its latest attempt (`inst`) and how many attempts were redone, then
+// folded into the rail's entries: a run of two or more consecutive steps with the same `group` is one entry.
+export function railEntries(steps, instances) {
+  const rows = (steps ?? []).map((step, index) => {
+    const mine = (instances ?? []).filter((item) => item.step_id === step.id);
+    const inst = mine.at(-1) ?? null;
+    return { step, number: index + 1, inst, redone: Math.max(0, mine.length - 1) };
+  });
+  const entries = [];
+  for (const row of rows) {
+    const group = row.step.group ?? null;
+    const last = entries.at(-1);
+    if (group !== null && last && last.group === group) last.rows.push(row);
+    else entries.push({ group, rows: [row] });
+  }
+  return entries.map((entry, index) => {
+    const folded = entry.group !== null && entry.rows.length > 1;
+    return {
+      ...entry,
+      key: `${entry.group ?? "-"}@${entry.rows[0].number}`,
+      index,
+      folded,
+      done: entry.rows.filter((row) => ["done", "skipped", "bypassed"].includes(railStatus(row.inst))).length,
+      active: entry.rows.some((row) => isCurrent(row.inst)),
+    };
+  });
+}

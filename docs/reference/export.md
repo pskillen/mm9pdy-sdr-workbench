@@ -1,0 +1,109 @@
+# Export folder
+
+After every analysis revision the worker rewrites `<run>/export/`, so a person or an agent can read a run's results
+from disk without a browser. Each file is replaced atomically (written beside it, then renamed), and
+`results.json` is written last and names the revision it came from. The folder always describes the newest revision
+written, including a provisional one made during a recording.
+
+| File | Content |
+| --- | --- |
+| `results.json` | Everything below in one object |
+| `keyups.csv` | One row per key-up |
+| `power_snr.csv` | The SNR timeline, one row per 20 ms |
+| `table.csv` | The results table grouped by tags, one row per table row and a totals row (see below) |
+
+The same names (and `iq.u8`, the capture, and `run.json`) are served as downloads by
+`GET /api/runs/{project}/{id}/export/{name}` with a token. Any other name is a 404.
+
+## results.json
+
+```json
+{"run": {"project": "default", "id": "20261122-120000-free", "label": "Bench", "started": "2026-11-22T12:00:00+00:00",
+         "frequency_hz": 433400000, "dongle": {"sample_rate": 240000, "offset_hz": 50000},
+         "workbench": {"version": "0.1.0", "git_sha": "abc1234"}},
+ "rev": 2, "provisional": false,
+ "verdict": {"status": "pass", "set_by_you": true, "computed": {"status": "fail", "source": "voice-has-audio",
+              "reason": "needs levels.rms_dev_audio_hz >= 10; got ...", "keyup": 2},
+             "override": {"status": "pass", "note": "Mic muted on purpose", "at": "2026-11-22T12:05:00+00:00", "device": "Phone"},
+             "counts": {"pass": 1, "warn": 0, "fail": 1, "unrated": 0}, "errors": {"analysers": 0, "tests": 0, "items": []}},
+ "keyups": [{"n": 2, "t0": 1.7, "t1": 2.14, "length_s": 0.44, "tags": {}, "marker": "Voice (marker)",
+             "after_gap": false, "near_gap": false,
+             "verdict": {"status": "fail", "source": "voice-has-audio", "reason": "needs levels.rms_dev_audio_hz >= 10; got ..."},
+             "votes": [{"source": "voice-has-audio", "kind": "test", "status": "ok", "verdict": "fail", "reason": "...", "refs": []}],
+             "values": {"levels": {"values": {"level_db": 37.7}, "status": "ok"},
+                        "fsk2": {"values": {"crc_ok": true, "fields": {"seq": 3}}, "status": "ok"}}}],
+ "analysers": [{"name": "detector", "version": "1.2.0", "sha256": "...", "status": "ok"}]}
+```
+
+- `run`: the run's identity and settings, copied from `run.json`.
+- `rev`, `provisional`: the analysis revision, and whether it covers only the bytes written so far.
+- `keyups[]`: `n`, `t0`, `t1` and `length_s` in seconds on the capture clock; `tags` (the tags in force when it started; empty for a free run); `step` (the step uid active then, or null),
+  `superseded` (a redo set it aside) and `input` (typed values bound to it, `{}` when none);
+  `marker`, the label of the nearest marker at or before the key-up's start, or null; `after_gap` and `near_gap`
+  (see [analysis](../features/analysis/README.md)); and `values`, one entry per key-up analyser (`levels`,
+  `spectra`, `audio`, `fsk2`, and `fsk4` for a key-up that looks like 4800 Bd 4FSK) holding that analyser's scalar
+  `values` and its `status`. Series (the deviation trace,
+  the spectrograms) are not exported; read them from the revision API.
+- `verdict`: the run's verdict. `computed` is the worst key-up verdict or run-scope vote with its `source` and the `keyup` it came from (`aborted: <reason>` for an aborted run); `override` is yours (`status`, `note`, `at`, `device`) when you set one, and `status` is the one the page shows (`set_by_you` says which). `counts` are the key-up verdicts, `errors` the analyser and test errors counted apart; they are never verdicts. Rewritten when you set or clear an override.
+- A key-up's `verdict` is `{status, source, reason}` (the worst vote; `unrated` with no source when no test applies, null for a superseded key-up) and `votes[]` every vote: `{source, kind: test | analyser, status: ok | error | timeout, verdict, reason, refs, reads?, why?}`. `refs` are key-up numbers; an error vote has `verdict: null`. See [tests and verdicts](../features/tests-and-verdicts/README.md).
+- `analysers[]`: each analyser's name, version, source SHA-256 and status (`error` if it failed for any key-up).
+- A project's own analysers (see [plugins](../features/plugins/README.md)) appear in `values` and `analysers[]` too, by their name, and their `values` entry also carries their `verdict` (`{status, reason, refs?}` or null). Built-in analysers cast no verdict. In `keyups.csv` a plug-in's scalar values are columns (below); its verdict, series and table are not.
+
+## keyups.csv
+
+Header: `n,t0_s,length_s,marker,level_db,snr_db,offset_hz,peak_dev_hz,rms_dev_audio_hz,silent,clip_frac,fsk_crc_ok,fsk_text,verdict,verdict_reason`.
+One row per key-up. Empty cells are unknown. If any key-up carries a step or is superseded, `step,superseded`
+columns follow (after the fsk4 columns, if any). If any key-up carries tags, a `tag_<name>` column follows for each tag
+name, then an `input_<name>` column for each typed field bound to a key-up. A marker or decoded text that starts with `=`, `+`, `-` or `@` is written with a leading `'` so a
+spreadsheet does not run it as a formula (`results.json` keeps the real text; a destination such as `@ALL` is
+written `'@ALL`; numbers are never quoted, so `-0.1` stays numeric).
+
+When any key-up has an `fsk4` result, fourteen more columns follow, before any tag columns: `fsk4_mode,
+fsk4_outer_hz,fsk4_inner_hz,fsk4_ratio,fsk4_eye_open,fsk4_eye_snr_db,fsk4_m17_src,fsk4_m17_dst,fsk4_ber_est,fsk4_ber_frames,
+fsk4_preamble_raw_peak_hz,fsk4_preamble_raw_rms_hz,fsk4_preamble_matched_hz,fsk4_decisions_reliable`. A run with no 4FSK key-up keeps the
+header above exactly. Key-ups without an `fsk4` result leave these cells empty.
+
+A project's own analysers add one `<analyser>_<value>` column for each scalar value (number, true or false, text or
+null) any key-up got from them, after the fsk4 columns and before `step`: `lab_vs_table_outer_hz`, `fsk_frame_timing_preamble_bits`.
+They are sorted by analyser, then value name; a key-up the analyser did not cover or that has no such value leaves the
+cell empty, booleans read `true` or `false`, and text is quoted against formulas like any other. A name that would repeat
+an existing column (a fixed column, an fsk4 column, a `tag_<name>` or `input_<name>` column, or an earlier plug-in
+column) gets `_2` added, then `_3`, and so on: a plug-in `tag` with a value `kind` becomes `tag_kind_2` when `tag_kind` is
+a tag's column. The renaming depends only on the data, so the same run exports the same header. Without a project analyser the header is unchanged.
+
+| Column | Meaning |
+| --- | --- |
+| `n` | Key-up number, as in the results list |
+| `t0_s`, `length_s` | Start on the capture clock and duration, seconds |
+| `marker` | As in `results.json` |
+| `level_db`, `snr_db` | Mean power over the key-up against the noise floor, and the median SNR (see [levels](../features/analysis/levels.md)) |
+| `offset_hz`, `peak_dev_hz`, `rms_dev_audio_hz` | Carrier offset (centroid), peak deviation, and RMS deviation 300 Hz to 3 kHz |
+| `silent` | `true` or `false`: RMS deviation below 10 Hz |
+| `clip_frac` | Fraction of samples at 0 or 255 (the page flags a key-up above 0.01) |
+| `fsk_crc_ok` | `true` when `fsk2` decoded a frame whose CRC passed; `false` otherwise; empty if `fsk2` did not run |
+| `fsk_text` | The frame's text with trailing spaces removed, when a sync word was found |
+| `verdict`, `verdict_reason` | The key-up's verdict (`pass`, `warn`, `fail`, `unrated`) and the worst vote's `source: reason`'s reason; empty for a superseded key-up |
+| `fsk4_mode` | `4fsk` (random 4-level data) or `preamble` (a steady 2400 Hz tone: the M17 preamble, or any such tone) |
+| `fsk4_outer_hz`, `fsk4_inner_hz`, `fsk4_ratio` | Outer and inner deviation read through the matched RRC filter, and inner over outer (0.333 for an ideal M17 signal). In `preamble` mode `fsk4_outer_hz` is the matched level and the other two are empty |
+| `fsk4_eye_open`, `fsk4_eye_snr_db` | How open the matched eye is (1 is fully open, 0 or below closed) and its SNR |
+| `fsk4_m17_src`, `fsk4_m17_dst` | Callsigns from the M17 link setup frame, when the decoder found one |
+| `fsk4_ber_est`, `fsk4_ber_frames` | The M17 decoder's own pre-error-correction bit error estimate and the number of frames it covers. It is a **lower bound**: the decoder drops frames it cannot decode (15 or more corrected bits, a failed link setup CRC, no sync) and those leave no trace, so a poor link under-reads, and 0.0 over a few frames is not a perfect link. Compare the frame count with `m17_frames_expected` in `results.json` |
+| `fsk4_decisions_reliable` | `true` when the symbol decisions can be trusted, `false` on a closed eye (the matched eye SNR is under 6 dB). When `false`, `fsk4_outer_hz`, `fsk4_inner_hz` and `fsk4_ratio` are **not measurements** (they are fitted to symbols that were decided wrongly) and `results.json` has no `h_*` values. Empty for a preamble key-up |
+| `fsk4_preamble_raw_peak_hz`, `fsk4_preamble_raw_rms_hz`, `fsk4_preamble_matched_hz` | Preamble mode only. Read the outer level from the RMS or matched figure, not the raw peak (see [fsk4](../features/analysis/fsk4.md#reading-the-preamble-t5)) |
+| `<analyser>_<value>` | A project's own analyser's scalar value for this key-up (see above) |
+
+## power_snr.csv
+
+Header `t_s,power_db,snr_db,transmission`. One row per 20 ms step of the detector's SNR trace (steps with no data,
+such as a recorder gap, are left out). `power_db` is the in-channel power the SNR is computed from (the detector's
+`channel_power` series, the prototype's `power_db`); `snr_db` is the SNR described in [levels](../features/analysis/levels.md);
+`transmission` is `1` inside a key-up and `0` outside.
+
+## table.csv
+
+The [results table](../features/timelines/results-table.md) of the revision. Header: a `tag_<name>` column for each of the
+project's `group_by` tags, then one column per table column by its `id` (`sent,on_air,decoded`, any `{id, label, count}`
+columns such as `rx_good,rx_bad,rx_drop`, `verdict`). One row per table row, in the order each combination first
+appeared, then a last row whose first tag cell is `total`. A tag a key-up lacked reads `—`. Counts are numbers and `verdict` is
+`pass`, `unrated`, `warn` or `fail`. Superseded key-ups are in no count. The file is absent for a revision made before
+tables existed and for none else; a run with no group-by tag has a header that starts with `row` and only the totals row (`total`). Text that a spreadsheet would read as a formula gets a leading `'`, as in `keyups.csv`.

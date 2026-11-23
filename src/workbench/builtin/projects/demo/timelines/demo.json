@@ -1,0 +1,17 @@
+{
+  "name": "Demo: a voice key-up and a typed answer",
+  "frequency": "main",
+  "recording": {"from": "keyup", "to": "end", "stop_after_s": 0, "max_s": 600},
+  "steps": [
+    {"id": "tx-a", "block": "set-tags", "group": "Setup", "text": "Radio A is the transmitter", "hint": "Tags set here are carried by every key-up that follows.", "tags": {"radio": "A"}},
+    {"id": "voice", "block": "set-tags", "group": "Setup", "text": "Voice rows", "silent": true, "tags": {"kind": "voice"}},
+    {"id": "keyup", "block": "prompt", "group": "Voice", "text": "Key up on voice", "hint": "Say a callsign for about three seconds, then press Next.", "expect": {"keyups": 1}},
+    {"id": "wait", "block": "timer", "group": "Voice", "seconds": 5, "text": "Let the receiver settle", "hint": "Nothing moves on by itself: press Next when the countdown ends."},
+    {"id": "rx", "block": "set-tags", "group": "Receive", "text": "Which radio listened?", "choose": {"radio": ["A", "B"]}},
+    {"id": "shown", "block": "input", "group": "Receive", "text": "What did Radio B show?", "bind": "latest-keyup", "fields": [
+      {"name": "rx", "type": "choice", "options": ["Good", "Bad", "Drop"], "required": true},
+      {"name": "text", "type": "text", "required": false}
+    ]},
+    {"id": "check", "block": "analyse", "group": "Receive", "text": "Analyse the run"}
+  ]
+}

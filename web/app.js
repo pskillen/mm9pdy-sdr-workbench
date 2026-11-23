@@ -1,7 +1,11 @@
 import htm from "htm";
 import { h, render } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { Bench, Panel, Shell } from "./views/shell.js";
+import { libraryNotice, selectedKeyup, shownResults } from "./state.js";
+import { Compare } from "./views/compare.js";
+import { ProjectView } from "./views/project.js";
+import { Runs } from "./views/runs.js";
+import { Bench, Shell } from "./views/shell.js";
 import { connect, phoneWidth } from "./ws.js";
 
 const html = htm.bind(h);
@@ -23,9 +27,9 @@ const views = new Map([
   ["bench", Bench],
   ["live", Bench],
   ["results", Bench],
-  ["project", () => html`<${Panel} title="Project" />`],
-  ["runs", () => html`<${Panel} title="Runs" />`],
-  ["compare", () => html`<${Panel} title="Compare" />`],
+  ["project", ProjectView],
+  ["runs", Runs],
+  ["compare", Compare],
 ]);
 
 function App() {
@@ -43,13 +47,22 @@ function App() {
     };
   }, []);
 
-  const page = hash.slice(2);
+  // Results of a run that was deleted (here or in another browser) must not stay on screen.
+  const notice = libraryNotice.value;
+  useEffect(() => {
+    const gone = notice && (notice.change === "clear" || notice.change === "delete");
+    if (gone && (notice.change === "clear" || notice.runs.includes(shownResults.peek()?.run))) shownResults.value = null;
+    if (gone && (notice.change === "clear" || notice.runs.includes(selectedKeyup.peek()?.run))) selectedKeyup.value = null;
+  }, [notice]);
+
+  const [page, search = ""] = hash.slice(2).split("?");
+  const query = new URLSearchParams(search);
   const route = hash.startsWith("#/") && views.has(page) ? page : "bench";
   const tabs = phone ? phoneTabs : desktopTabs;
   const active = !phone && (route === "live" || route === "results") ? "bench" : route;
   const View = views.get(route);
   return html`<${Shell} tabs=${tabs} active=${active} phone=${phone}>
-    <${View} route=${route} phone=${phone} />
+    <${View} route=${route} phone=${phone} query=${query} />
   <//>`;
 }
 

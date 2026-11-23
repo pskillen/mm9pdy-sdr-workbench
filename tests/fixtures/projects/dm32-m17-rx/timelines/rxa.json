@@ -1,0 +1,48 @@
+{
+  "name": "L3 RX-A",
+  "frequency": "hotspot",
+  "recording": {"from": "boot", "to": "back", "stop_after_s": 5, "max_s": 300},
+  "steps": [
+    {"id": "pick", "block": "set-tags", "text": "Pick the variant", "choose": {"variant": ["A3-RF", "A1-80"]}},
+    {"id": "link", "block": "check", "action": "link-up", "text": "Reflector link is up"},
+    {"id": "layout", "block": "check", "action": "layout-matches", "text": "Lab layout file is for build {firmware}"},
+    {"id": "chan", "block": "prompt", "text": "On the radio: select the DIG 438.8 channel"},
+    {"id": "var", "block": "prompt", "text": "Lab menu: set the RX-A var row to {variant}"},
+    {"id": "flash", "block": "prompt", "text": "Flash or power-cycle the radio"},
+    {"id": "boot", "block": "timer", "seconds": 8, "text": "Let the radio boot", "hint": "Recording starts now"},
+    {"id": "rx-start", "block": "prompt", "text": "Press OK on the radio to start RX-A, then Next"},
+    {
+      "id": "send",
+      "block": "action",
+      "action": "send6",
+      "text": "Send 6 overs to the reflector (about 40 s)",
+      "hint": "While this runs: press OK on the radio about 5 s after it starts",
+      "cue_s": 5,
+      "cue_text": "press OK"
+    },
+    {
+      "id": "back",
+      "block": "prompt",
+      "text": "Back out of Lab, step the channel away and back",
+      "hint": "Recording stops 5 s after this step opens"
+    },
+    {"id": "usb", "block": "prompt", "text": "Plug in USB, then Next"},
+    {"id": "tty", "block": "check", "action": "tty-present", "text": "USB serial is present"},
+    {"id": "pull", "block": "action", "action": "pull", "text": "Pull the results over USB serial"},
+    {
+      "id": "res",
+      "block": "input",
+      "bind": "run",
+      "text": "Type the radio's Results screen",
+      "fields": [
+        {"name": "halves", "type": "int", "required": true},
+        {"name": "irq", "type": "int"},
+        {"name": "badid", "type": "int"},
+        {"name": "refused", "type": "int"},
+        {"name": "restore", "type": "choice", "options": ["ok", "fail"], "required": true}
+      ]
+    },
+    {"id": "rxchain", "block": "action", "action": "rx-chain", "text": "Run rx_chain on the pull and the capture"},
+    {"id": "an", "block": "analyse", "text": "Analyse the run"}
+  ]
+}

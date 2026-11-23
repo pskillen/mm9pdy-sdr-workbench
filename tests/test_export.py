@@ -1,0 +1,325 @@
+import csv
+import io
+import itertools
+import json
+
+import numpy as np
+import pytest
+
+from tests.test_results_api import _poll
+from tests.test_runs_api import authorize, make_client, wait_for_run
+from workbench.analysis.worker import analyse_run
+from workbench.sdk import synthetic
+from workbench.store.export import EXPORT_NAMES, KEYUP_COLUMNS
+
+KEYUPS_HEADER = "n,t0_s,length_s,marker,level_db,snr_db,offset_hz,peak_dev_hz,rms_dev_audio_hz,silent,clip_frac,fsk_crc_ok,fsk_text,verdict,verdict_reason"
+
+
+def _scene():
+    return np.concatenate(
+        [
+            synthetic.tone_burst(1.0, 0.5, 300.0, 2000.0, 1000.0, amp=50, seed=3),
+            synthetic.fsk_burst(44, 5, 1200, pad=0.4, seed=4),
+        ]
+    )
+
+
+@pytest.fixture
+def exported(make_run):
+    folder = make_run(_scene())
+    record = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+    record.update(
+        id="20261122-120000-free",
+        project="default",
+        label="Bench",
+        started="2026-11-22T12:00:00+00:00",
+        frequency_hz=433400000,
+        workbench={"version": "0.1.0", "git_sha": "abc"},
+        marks=[
+            {"t": 0.2, "key": "1", "label": "Voice (marker)", "nonce": "a"},
+            {"t": 3.0, "key": "3", "label": "Armed send 1200/16", "nonce": "b"},
+        ],
+    )
+    (folder / "run.json").write_text(json.dumps(record), encoding="utf-8")
+    analyse_run(folder, 1)
+    return folder
+
+
+def _results(folder):
+    return json.loads((folder / "export" / "results.json").read_text(encoding="utf-8"))
+
+
+def _rows(folder, name):
+    return list(csv.DictReader(io.StringIO((folder / "export" / name).read_text(encoding="utf-8"))))
+
+
+def test_the_three_files_exist_after_analysis(exported):
+    assert sorted(p.name for p in (exported / "export").iterdir()) == sorted(EXPORT_NAMES)
+    assert not list((exported / "export").glob(".*"))  # no temp files left behind
+
+
+def test_keyups_csv_has_the_header_and_one_row_per_keyup(exported):
+    text = (exported / "export" / "keyups.csv").read_text(encoding="utf-8")
+    assert text.splitlines()[0] == KEYUPS_HEADER == ",".join(KEYUP_COLUMNS)
+    rows = _rows(exported, "keyups.csv")
+    assert [row["n"] for row in rows] == ["1", "2"]
+    voice, data = rows
+    assert voice["marker"] == "Voice (marker)"
+    assert (
+        data["marker"] == "Voice (marker)"
+    )  # the nearest mark at or before the key-up (the 3.0 s mark comes after it)
+    assert voice["silent"] == "false"
+    assert float(voice["length_s"]) == pytest.approx(1.0, abs=0.08)
+    assert float(voice["peak_dev_hz"]) > 1000
+    assert voice["fsk_crc_ok"] == "false"
+    assert voice["fsk_text"] == ""
+    assert data["fsk_crc_ok"] == "true"
+    assert data["fsk_text"] == "MM9PDY TEST 005"
+
+
+def test_power_snr_csv_is_the_prototype_format(exported):
+    text = (exported / "export" / "power_snr.csv").read_text(encoding="utf-8")
+    assert text.splitlines()[0] == "t_s,power_db,snr_db,transmission"
+    rows = _rows(exported, "power_snr.csv")
+    times = [float(r["t_s"]) for r in rows]
+    assert len(rows) == pytest.approx(max(times) / 0.02, rel=0.02)
+    assert [round(b - a, 3) for a, b in itertools.pairwise(times)][:5] == [0.02] * 5
+    on = [float(r["t_s"]) for r in rows if r["transmission"] == "1"]
+    keyups = _results(exported)["keyups"]
+    assert min(on) >= keyups[0]["t0"] - 0.02
+    assert any(r["transmission"] == "0" for r in rows)
+    assert float(next(r for r in rows if r["transmission"] == "1")["snr_db"]) > 10
+
+
+def test_results_json_has_the_documented_shape(exported):
+    results = _results(exported)
+    assert set(results) == {"run", "rev", "provisional", "verdict", "keyups", "analysers"}
+    assert results["run"] == {
+        "project": "default",
+        "id": "20261122-120000-free",
+        "label": "Bench",
+        "started": "2026-11-22T12:00:00+00:00",
+        "frequency_hz": 433400000,
+        "dongle": {"sample_rate": 240000, "offset_hz": 50000},
+        "workbench": {"version": "0.1.0", "git_sha": "abc"},
+    }
+    assert results["rev"] == 1
+    assert results["provisional"] is False
+    voice, data = results["keyups"]
+    for keyup in (voice, data):
+        assert set(keyup) >= {"n", "t0", "t1", "length_s", "tags", "marker", "values"}
+        assert keyup["tags"] == {}
+        assert set(keyup["values"]) == {"levels", "spectra", "audio", "fsk2"}
+        assert all(set(found) == {"values", "status"} for found in keyup["values"].values())
+    assert voice["values"]["audio"]["values"]["clip"] == "k01.wav"
+    assert data["values"]["fsk2"]["values"]["crc_ok"] is True
+    assert data["values"]["fsk2"]["values"]["fields"]["seq"] == 5
+    assert data["values"]["levels"]["values"]["level_db"] > 20
+    names = [a["name"] for a in results["analysers"]]
+    assert names == ["detector", "levels", "spectra", "audio", "fsk2"]
+    assert all(set(a) == {"name", "version", "sha256", "status"} and a["status"] == "ok" for a in results["analysers"])
+    assert all(len(a["sha256"]) == 64 for a in results["analysers"])
+    json.dumps(results, allow_nan=False)  # no NaN or Infinity: any JSON reader takes it
+
+
+def test_the_export_is_rewritten_for_each_revision(exported):
+    assert _results(exported)["rev"] == 1
+    analyse_run(exported, 2, upto_bytes=2 * 240_000 * 2)  # a provisional pass over the first two seconds
+    results = _results(exported)
+    assert results["rev"] == 2 and results["provisional"] is True
+    assert [k["n"] for k in results["keyups"]] == [1]
+    assert [r["n"] for r in _rows(exported, "keyups.csv")] == ["1"]
+    assert not list((exported / "export").glob(".*"))
+
+
+def test_a_failed_export_does_not_fail_the_analysis(make_run, monkeypatch, capsys):
+    from workbench.analysis import worker
+
+    def broken(*args):
+        raise OSError("read-only")
+
+    monkeypatch.setattr(worker, "write_export", broken)
+    folder = make_run(_scene())
+    worker.analyse_run(folder, 1)
+    last = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert last["export_error"] == "OSError: read-only"
+    assert (folder / "analysis" / "rev-1" / "summary.json").is_file()
+
+
+def test_no_export_flag_leaves_the_folder_alone(make_run):
+    folder = make_run(_scene())
+    analyse_run(folder, 1, export=False)
+    assert not (folder / "export").exists()
+
+
+def test_a_run_with_no_keyups_exports_headers_only(make_run):
+    folder = make_run(synthetic.noise(2, sigma=1.0, seed=9))
+    analyse_run(folder, 1)
+    assert (folder / "export" / "keyups.csv").read_text(encoding="utf-8").splitlines() == [KEYUPS_HEADER]
+    assert _results(folder)["keyups"] == []
+
+
+def test_download_and_clip_routes(tmp_path):
+    with make_client(tmp_path) as client:
+        # Every route needs the token.
+        for url in (
+            "/api/runs/current/export/results.json",
+            "/api/runs/default/x/export/keyups.csv",
+            "/api/runs/current/revs/1/clips/1.wav",
+        ):
+            assert client.get(url).status_code == 401
+        authorize(client)
+        assert client.get("/api/runs/current/export/results.json").status_code == 404  # no run yet
+        ref = client.post("/api/runs", json={"label": "Export"}).json()
+        wait_for_run(client, lambda run: run["rec"] and run["rec"]["samples"] >= 4 * 240_000)
+        assert client.post("/api/runs/current/stop").status_code == 204
+        _poll(client, lambda run: run.get("analysis", {}).get("current_rev") == 1)
+        base = f"/api/runs/{ref['project']}/{ref['id']}"
+
+        listing = client.get(f"{base}/export/keyups.csv")
+        assert listing.status_code == 200
+        assert listing.headers["content-type"].startswith("text/csv")
+        assert f'filename="{ref["id"]}-keyups.csv"' in listing.headers["content-disposition"]
+        assert listing.headers["content-disposition"].startswith("attachment")
+        assert listing.text.splitlines()[0] == KEYUPS_HEADER
+        assert len(listing.text.splitlines()) >= 2
+        results = client.get("/api/runs/current/export/results.json")
+        assert results.status_code == 200
+        assert results.headers["content-type"].startswith("application/json")
+        assert results.headers["cache-control"] == "no-store"
+        assert results.json()["run"]["id"] == ref["id"]
+        assert client.get(f"{base}/export/power_snr.csv").status_code == 200
+        record = client.get(f"{base}/export/run.json")
+        assert record.json()["id"] == ref["id"]
+        capture = client.get(f"{base}/export/iq.u8")
+        assert capture.status_code == 200
+        assert capture.headers["content-type"] == "application/octet-stream"
+        assert len(capture.content) >= 4 * 240_000 * 2
+
+        # Only the five names are served, and nothing can leave the run folder.
+        for name in (
+            "rec.json",
+            "rtl.log",
+            "..%2Frun.json",
+            "..%2F..%2Fother%2Frun.json",
+            "analysis",
+            "%2e%2e%2frun.json",
+        ):
+            assert client.get(f"{base}/export/{name}").status_code == 404, name
+        assert client.get("/api/runs/default/..%2F..%2Fetc/export/results.json").status_code == 404
+        assert client.get("/api/runs/default/nothing/export/results.json").status_code == 404
+
+        # Clips: the second key-up of the demo scene is the data burst.
+        summary = client.get(f"{base}/revs/1/summary").json()
+        assert len(summary["keyups"]) >= 2
+        clip = client.get(f"{base}/revs/1/clips/1.wav")
+        assert clip.status_code == 200
+        assert clip.headers["content-type"] == "audio/wav"
+        assert clip.content[:4] == b"RIFF" and clip.content[8:12] == b"WAVE"
+        assert clip.headers["cache-control"] == "private, max-age=31536000, immutable"
+        assert client.get("/api/runs/current/revs/1/clips/1.wav").headers["cache-control"] == "no-store"
+        assert client.get(f"{base}/revs/1/clips/99.wav").status_code == 404
+        assert client.get(f"{base}/revs/9/clips/1.wav").status_code == 404
+        assert client.get(f"{base}/revs/1/clips/0.wav").status_code == 422
+        assert client.get(f"{base}/revs/1/clips/..%2Frun.wav").status_code in (404, 422)
+        # The decode shows in the summary rows.
+        decoded = [k["decode"] for k in summary["keyups"] if k["decode"] and k["decode"]["crc_ok"]]
+        assert decoded and decoded[0]["seq"] == 3 and decoded[0]["profile"] == "bk4819-2fsk@1"
+        assert decoded[0]["inferred"] is True and decoded[0]["bit_rate_nominal"] == 1200
+
+
+def test_power_db_is_the_in_channel_power_of_the_bench_trace(make_run):
+    from workbench.dsp import core
+
+    iq = _scene()
+    folder = make_run(iq)
+    analyse_run(folder, 1)
+    timeline = core.analyse(iq, {"sample_rate": 240_000, "offset_hz": 50_000.0})["timeline"]
+    rows = _rows(folder, "power_snr.csv")
+    count = min(len(rows), len(timeline["power_db"])) - 5
+    assert count > 100
+    ours = np.array([float(r["power_db"]) for r in rows[:count]])
+    assert ours == pytest.approx(np.array(timeline["power_db"][:count]), abs=0.05)
+    assert np.array([float(r["snr_db"]) for r in rows[:count]]) == pytest.approx(
+        np.array(timeline["snr_db"][:count]), abs=0.1
+    )
+
+
+def test_text_a_spreadsheet_would_run_as_a_formula_is_quoted(make_run):
+    from workbench.store.export import _cell
+
+    quoted = [_cell(v) for v in ("=1+1", "+x", "-x", "@sum", "plain", None, 3)]
+    assert quoted == ["'=1+1", "'+x", "'-x", "'@sum", "plain", "", "3"]
+    folder = make_run(_scene())
+    record = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+    record["marks"] = [{"t": 0.1, "key": None, "label": "=HYPERLINK(1)", "nonce": "a"}]
+    (folder / "run.json").write_text(json.dumps(record), encoding="utf-8")
+    analyse_run(folder, 1)
+    assert _rows(folder, "keyups.csv")[0]["marker"] == "'=HYPERLINK(1)"
+    assert _results(folder)["keyups"][0]["marker"] == "=HYPERLINK(1)"  # JSON keeps the real label
+
+
+def test_the_capture_cannot_be_downloaded_while_it_is_still_being_written(tmp_path):
+    with make_client(tmp_path) as client:
+        authorize(client)
+        ref = client.post("/api/runs", json={}).json()
+        wait_for_run(client, lambda run: run["rec"] and run["rec"]["samples"] >= 240_000)
+        url = f"/api/runs/{ref['project']}/{ref['id']}/export/iq.u8"
+        assert client.get(url).status_code == 409
+        client.post("/api/runs/current/stop")
+        wait_for_run(client, lambda run: run["state"] == "stopped")
+        assert client.get(url).status_code == 200
+
+
+def _keyup_row(n, values, tags=None):
+    return {
+        "n": n,
+        "t0": float(n),
+        "t1": n + 0.5,
+        "length_s": 0.5,
+        "marker": None,
+        "values": values,
+        "tags": tags or {},
+        "input": {},
+        "step": None,
+        "superseded": False,
+        "verdict": None,
+    }
+
+
+def test_plugin_columns_cover_a_missing_value_a_collision_and_formula_text():
+    from workbench.store.export import keyups_csv
+
+    lab = {"status": "ok", "verdict": None}
+    results = {
+        "keyups": [
+            _keyup_row(
+                1,
+                {
+                    "lab": {**lab, "values": {"x": 1, "only_first": 5, "words": "=SUM(1)", "flag": True, "none": None}},
+                    "tag": {**lab, "values": {"kind": "ours"}},
+                    "levels": {"status": "ok", "values": {"level_db": -3.0}},
+                },
+                {"kind": "voice"},
+            ),
+            _keyup_row(2, {"lab": {**lab, "values": {"x": 2, "words": "plain", "flag": False}}}),
+        ]
+    }
+    rows = list(csv.DictReader(io.StringIO(keyups_csv(results))))
+    header = list(rows[0])
+    # Sorted by analyser then value; `tag_kind` is the real tag column, so the plug-in's gets `_2`.
+    assert [name for name in header if name.startswith(("lab_", "tag_"))] == [
+        "lab_flag",
+        "lab_none",
+        "lab_only_first",
+        "lab_words",
+        "lab_x",
+        "tag_kind_2",
+        "tag_kind",
+    ]
+    first, second = rows
+    assert first["tag_kind"] == "voice" and first["tag_kind_2"] == "ours" and second["tag_kind_2"] == ""
+    assert first["lab_x"] == "1" and second["lab_x"] == "2"
+    assert first["lab_only_first"] == "5" and second["lab_only_first"] == ""  # missing on key-up 2
+    assert first["lab_none"] == "" and first["lab_flag"] == "true" and second["lab_flag"] == "false"
+    assert first["lab_words"] == "'=SUM(1)" and second["lab_words"] == "plain"

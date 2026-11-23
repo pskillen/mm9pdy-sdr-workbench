@@ -4,6 +4,8 @@
 import argparse
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import time
@@ -15,6 +17,7 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 from urllib.parse import parse_qsl, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
+import numpy as np
 from playwright.sync_api import Page, Response, expect, sync_playwright
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -24,6 +27,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 class DemoServer:
     base_url: str
     cli: tuple[str, ...]
+    data: Path
 
     def token(self) -> str:
         return subprocess.check_output([*self.cli, "token"], text=True, timeout=5).strip()
@@ -31,21 +35,65 @@ class DemoServer:
     def pairing_url(self) -> str:
         return f"{self.base_url}/?{urlencode({'t': self.token()})}"
 
-    def start_run(self) -> None:
+    def stop_run(self) -> None:
+        request = Request(
+            f"{self.base_url}/api/runs/current/stop", method="POST", headers={"Authorization": f"Bearer {self.token()}"}
+        )
+        with urlopen(request, timeout=10) as response:
+            if response.status != 204:
+                raise RuntimeError(f"Could not stop demo recording (HTTP {response.status})")
+
+    def start_run(self, label: str = "Demo free run") -> None:
         request = Request(
             f"{self.base_url}/api/runs",
-            data=b'{"label":"Demo free run"}',
+            data=json.dumps({"label": label}).encode(),
             headers={"Authorization": f"Bearer {self.token()}", "Content-Type": "application/json"},
         )
         with urlopen(request, timeout=5) as response:
             if response.status != 200:
                 raise RuntimeError(f"Could not start demo recording (HTTP {response.status})")
 
+    def api(self, method: str, path: str, body: object = None):
+        """A token-authenticated call to the demo server. Returns the parsed JSON body, or None for no body."""
+        request = Request(
+            f"{self.base_url}{path}",
+            method=method,
+            data=None if body is None else json.dumps(body).encode(),
+            headers={"Authorization": f"Bearer {self.token()}", "Content-Type": "application/json"},
+        )
+        with urlopen(request, timeout=10) as response:
+            text = response.read()
+        return json.loads(text) if text else None
+
+    def runs(self) -> list[dict]:
+        return self.api("GET", "/api/runs")
+
+    def record_run(self, seconds: float, label: str, *, timeout: float = 60) -> dict:
+        """Record for `seconds`, stop, and wait until the automatic analysis has finished. Returns the library row."""
+        self.start_run(label)
+        time.sleep(seconds)
+        self.stop_run()
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            row = next((row for row in self.runs() if row["label"] == label), None)
+            if row and row["state"] == "stopped" and row["current_rev"] is not None and not row["provisional"]:
+                return row
+            time.sleep(0.2)
+        raise RuntimeError(f"The run {label!r} was not analysed in time")
+
 
 @contextmanager
-def start_server(*, demo_fail: str | None = None) -> Iterator[DemoServer]:
+def start_server(
+    *, demo_fail: str | None = None, demo_iq: Path | None = None, projects: tuple[Path, ...] = ()
+) -> Iterator[DemoServer]:
+    """Start `sdr-workbench serve --demo` on a temporary data dir and a free port. `projects` are registered in the
+    temporary config.json before the server starts."""
     with TemporaryDirectory(prefix="sdr-workbench-demo-") as directory:
         data = Path(directory)
+        if projects:
+            (data / "config.json").write_text(
+                json.dumps({"projects": [str(Path(project).resolve()) for project in projects]}), encoding="utf-8"
+            )
         cli = (
             str(Path(sys.executable).with_name("sdr-workbench")),
             "--config",
@@ -54,6 +102,8 @@ def start_server(*, demo_fail: str | None = None) -> Iterator[DemoServer]:
             str(data),
         )
         command = [*cli, "serve", "--demo", "--lan", "127.0.0.1", "--port", "0"]
+        if demo_iq is not None:
+            command += ["--demo-iq", str(demo_iq.resolve())]
         env = os.environ.copy()
         env.pop("WORKBENCH_DEMO_FAIL", None)
         if demo_fail:
@@ -71,7 +121,7 @@ def start_server(*, demo_fail: str | None = None) -> Iterator[DemoServer]:
                         raise RuntimeError(f"Demo server did not start.\n{stderr.read()}")
                     time.sleep(0.025)
                 state = json.loads(state_path.read_text(encoding="utf-8"))
-                yield DemoServer(f"http://127.0.0.1:{state['port']}", cli)
+                yield DemoServer(f"http://127.0.0.1:{state['port']}", cli, data)
             finally:
                 if process.poll() is None:
                     process.terminate()
@@ -129,6 +179,897 @@ def recording_gaps(page: Page) -> None:
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
+# Per waterfall row, whether the channel centre is hotter than the rest of the row. Quiet rows differ by
+# under 20 (sum of RGB); a carrier or FSK burst by about 180 or more.
+WATERFALL_SIGNAL_JS = """() => {
+  const canvas = document.querySelector(".waterfall-chart canvas");
+  const { width, height } = canvas;
+  const data = canvas.getContext("2d").getImageData(0, 0, width, height).data;
+  const rows = [];
+  for (let y = 0; y < height; y++) {
+    let centre = 0, outer = 0, centreCount = 0, outerCount = 0;
+    for (let x = 3; x < 143; x++) {
+      const i = (y * width + x) * 4;
+      const sum = data[i] + data[i + 1] + data[i + 2];
+      if (x >= 61 && x <= 85) { centre += sum; centreCount++; } else { outer += sum; outerCount++; }
+    }
+    rows.push(centre / centreCount - outer / outerCount > 100);
+  }
+  return rows;
+}"""
+
+
+def signal_rows(page: Page) -> list[bool]:
+    """Newest row first: whether each row of the Live waterfall holds a signal."""
+    return page.evaluate(WATERFALL_SIGNAL_JS)
+
+
+def wait_for_signal_rows(page: Page, count: int, *, timeout: float = 15_000) -> None:
+    """Wait until the newest `count` waterfall rows all hold a signal, so the burst has been painting."""
+    page.wait_for_function(
+        f"count => ({WATERFALL_SIGNAL_JS})().slice(0, count).every(Boolean)", arg=count, timeout=timeout
+    )
+
+
+def live_scene(page: Page, server: DemoServer, *, on_air: bool) -> None:
+    phone = page.viewport_size["width"] <= 700
+    if phone:
+        page.get_by_role("navigation", name="Views").get_by_role("link", name="Live", exact=True).click()
+    live = page.get_by_role("region", name="Live", exact=True)
+    band = page.get_by_role("region", name="Recording status")
+    status = band.get_by_role("status")
+    expect(live.get_by_role("img", name="Live RF waterfall, newest at top")).to_be_visible()
+    # Start a fresh run now that the view is open, so the page sees every burst from its start.
+    server.start_run()
+    # The first key-up is the voice burst. The second is the FSK burst, which lasts about 0.4 s.
+    expect(live.locator("tbody tr").first).to_be_visible(timeout=12_000)
+    if on_air:
+        expect(status).to_have_text("ON AIR", timeout=12_000)
+        # Shoot well into the burst: the newest rows hold the carrier and have moved down the plot.
+        wait_for_signal_rows(page, 4 if phone else 6)
+    else:
+        # Shortly after the FSK burst ends its key-up joins and ON AIR clears.
+        expect(live.locator("tbody tr").nth(1)).to_be_visible(timeout=12_000)
+        expect(status).to_have_text("LISTENING", timeout=12_000)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def live_shot_is_valid(page: Page, *, on_air: bool) -> bool:
+    """After the screenshot, the scene must still show the state the picture is meant to show."""
+    status = page.get_by_role("region", name="Recording status").get_by_role("status").text_content()
+    if status != ("ON AIR" if on_air else "LISTENING"):
+        return False
+    return not on_air or all(signal_rows(page)[:4])
+
+
+def record_and_show(page: Page, server: DemoServer, seconds: float):
+    """Record for `seconds`, stop, wait for the toast and press Show. Returns the Results region."""
+    phone = page.viewport_size["width"] <= 700
+    band = page.get_by_role("region", name="Recording status")
+    server.start_run()
+    expect(band.get_by_role("button", name="Stop", exact=True)).to_be_enabled(timeout=10_000)
+    page.wait_for_timeout(int(seconds * 1000))
+    server.stop_run()
+    toast = page.get_by_role("status").filter(has_text="Results updated")
+    expect(toast).to_be_visible(timeout=30_000)
+    toast.get_by_role("button", name="Show").click()
+    if phone:
+        page.get_by_role("navigation", name="Views").get_by_role("link", name="Results", exact=True).click()
+    return page.get_by_role("region", name="Results", exact=True)
+
+
+def analysed_scene(page: Page, server: DemoServer) -> None:
+    """Record the fixture capture for about 13 s, stop, wait for the toast and show the analysed results."""
+    results = record_and_show(page, server, 13)
+    expect(results.locator("tbody tr")).to_have_count(3)
+    expect(results.locator(".badge-silent")).to_have_count(1)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def decoded_scene(page: Page, server: DemoServer) -> None:
+    """Record the default demo source (a voice burst, then a 1200 bit/s 44-byte frame) for 12 s and show the decode."""
+    results = record_and_show(page, server, 12)
+    rows = results.locator("tbody tr")
+    expect(rows.first).to_be_visible()
+    decoded = results.locator("td.decode-ok").first
+    expect(decoded).to_contain_text("FSK 1200 · CRC ok · seq 3")
+    expect(decoded.locator(".badge-inferred")).to_have_text("inferred")
+    expect(results.locator(".export-menu summary")).to_have_text("Export")
+    results.locator(".export-menu summary").click()
+    expect(results.locator(".export-menu a")).to_have_count(5)
+    expect(results.locator(".export-menu a").first).to_be_visible()
+    results.locator(".export-menu summary").click()  # close it again: the picture is about the decode column
+    expect(results.locator(".export-menu a").first).to_be_hidden()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+# For each lane canvas of the open inspector: whether real data has been drawn on it. The dashed key-up marks and
+# the zone fill do not count: spectrogram lanes need many distinct colours in the middle of the lane, trace lanes
+# pixels of the trace colour, and the clip and time-axis lanes (text only) anything but one flat colour.
+LANES_DRAWN_JS = """() => [...document.querySelectorAll(".inspector .lanes canvas")].map((canvas) => {
+  const kind = canvas.closest(".lane").className;
+  const { width, height } = canvas;
+  const data = canvas.getContext("2d").getImageData(0, 0, width, height).data;
+  const x0 = Math.floor(width * 0.3), x1 = Math.floor(width * 0.7);
+  if (/lane-(rf|af)/.test(kind)) {
+    const colours = new Set();
+    for (let y = 0; y < height; y++) for (let x = x0; x < x1; x++) { const i = (y * width + x) * 4; colours.add(data[i] << 16 | data[i + 1] << 8 | data[i + 2]); }
+    return colours.size > 12;
+  }
+  if (/lane-(deviation|snr)/.test(kind)) {
+    const probe = document.createElement("canvas").getContext("2d");
+    probe.fillStyle = getComputedStyle(canvas).getPropertyValue("--accent").trim();
+    probe.fillRect(0, 0, 1, 1);
+    const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
+    let hits = 0;
+    for (let y = 0; y < height; y++) for (let x = x0; x < x1; x++) {
+      const i = (y * width + x) * 4;
+      if (Math.abs(data[i] - r) + Math.abs(data[i + 1] - g) + Math.abs(data[i + 2] - b) < 150) hits++;
+    }
+    return hits > 20;
+  }
+  for (let i = 4; i < data.length; i += 4) {
+    if (data[i] !== data[0] || data[i + 1] !== data[1] || data[i + 2] !== data[2] || data[i + 3] !== data[3]) return true;
+  }
+  return false;
+})"""
+
+# Trace-coloured pixels of the deviation lane that lie outside the dead-carrier band (middle 60 % of the lane).
+DEVIATION_OUTSIDE_ZONE_JS = """() => {
+  const lane = document.querySelector(".inspector .lane-deviation");
+  const canvas = lane.querySelector("canvas");
+  const reach = Number(/±(\\d+)/.exec(lane.querySelector(".lane-label span").textContent)[1]);
+  const { width, height } = canvas;
+  const data = canvas.getContext("2d").getImageData(0, 0, width, height).data;
+  const probe = document.createElement("canvas").getContext("2d");
+  probe.fillStyle = getComputedStyle(canvas).getPropertyValue("--accent").trim();
+  probe.fillRect(0, 0, 1, 1);
+  const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
+  const half = Math.max(3, (100 / reach) * height / 2) + 2;
+  let inside = 0, outside = 0;
+  for (let y = 0; y < height; y++) for (let x = Math.floor(width * 0.2); x < Math.floor(width * 0.8); x++) {
+    const i = (y * width + x) * 4;
+    if (Math.abs(data[i] - r) + Math.abs(data[i + 1] - g) + Math.abs(data[i + 2] - b) >= 150) continue;
+    if (Math.abs(y - height / 2) <= half) inside++; else outside++;
+  }
+  return { inside, outside };
+}"""
+
+
+def wait_for_lanes(page: Page, count: int = 6) -> None:
+    """Wait until the inspector has all its lane canvases (RF, audio, deviation, SNR, clip, axis) and each shows something."""
+    page.wait_for_function(
+        f"count => {{ const drawn = ({LANES_DRAWN_JS})(); return drawn.length === count && drawn.every(Boolean); }}",
+        arg=count,
+        timeout=10_000,
+    )
+
+
+def inspect_keyup(page: Page, results, row, lanes: int = 6) -> None:
+    """Click a results row and wait for the inspector to fill. `results` is the Results region."""
+    row.click()
+    inspector = page.get_by_role("region", name="Inspector", exact=True)
+    expect(inspector.locator(".inspector")).to_be_visible()
+    expect(inspector.locator(".lanes")).to_be_visible(timeout=10_000)
+    wait_for_lanes(page, lanes)
+    page.evaluate("document.fonts.ready.then(() => true)")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def inspector_voice_scene(page: Page, server: DemoServer) -> None:
+    """The fixture capture (a quiet voice key-up, then a dead carrier): open key-up 1, the voice."""
+    results = record_and_show(page, server, 13)
+    rows = results.locator("tbody tr")
+    expect(rows).to_have_count(3)
+    inspect_keyup(page, results, rows.nth(0))
+
+
+def inspector_dead_scene(page: Page, server: DemoServer) -> None:
+    """The fixture capture: open key-up 2, the dead carrier, whose deviation stays inside the shaded zone."""
+    results = record_and_show(page, server, 13)
+    rows = results.locator("tbody tr")
+    expect(rows).to_have_count(3)
+    inspect_keyup(page, results, rows.nth(1))
+    expect(page.get_by_role("region", name="Inspector", exact=True).locator(".badge-silent")).to_be_visible()
+
+
+LIBRARY_RUNS = (
+    (13, "Quiet voice, squelch 3", "UV-5R Mini, stock antenna, speaking quietly from about 2 m."),
+    (13, "Menu, EXIT, PTT (dead key-up)", "Pressed PTT with no audio, to see how a silent carrier looks."),
+    (4, "Antenna out", ""),
+)
+
+
+def library_rows(server: DemoServer) -> list[dict]:
+    """Three labelled runs of the fixture capture. Made once per server, however many layouts are shot."""
+    for seconds, label, notes in LIBRARY_RUNS:
+        if not any(row["label"] == label for row in server.runs()):
+            row = server.record_run(seconds, label)
+            if notes:
+                server.api("PATCH", f"/api/runs/{row['project']}/{row['id']}", {"notes": notes})
+    return {row["label"]: row for row in server.runs()}
+
+
+def dismiss_toast(page: Page) -> None:
+    """Close a "Results updated" toast left over from recording the library, so it does not cover the picture."""
+    dismiss = page.get_by_role("status").get_by_role("button", name="Dismiss")
+    if dismiss.count():
+        dismiss.click()
+        expect(dismiss).to_have_count(0)
+
+
+def open_runs_view(page: Page) -> None:
+    page.get_by_role("navigation", name="Views").get_by_role("link", name="Runs", exact=True).click()
+    expect(page.get_by_role("region", name="Runs", exact=True)).to_be_visible()
+
+
+def runs_library_scene(page: Page, server: DemoServer) -> None:
+    """Three runs in the library, the first with its notes and files opened under it."""
+    rows = library_rows(server)
+    open_runs_view(page)
+    runs = page.get_by_role("region", name="Runs", exact=True)
+    phone = page.viewport_size["width"] <= 700
+    expect(runs.locator("tr[data-run], article.run-card")).to_have_count(3)
+    first = runs.locator(f'[data-run="default/{rows["Quiet voice, squelch 3"]["id"]}"]')
+    dismiss_toast(page)
+    if not phone:  # a phone card with its notes open is a screen long: the card list is the picture
+        first.get_by_role("button", name="Notes and files").click()
+        expect(runs.get_by_label("Notes")).to_have_value(LIBRARY_RUNS[0][2])
+    expect(runs.locator(".gauge-text")).to_contain_text("used of the")
+    page.evaluate("document.fonts.ready.then(() => true)")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def runs_open_scene(page: Page, server: DemoServer) -> None:
+    """A past run opened from the library: results on the left, the first key-up in the inspector."""
+    rows = library_rows(server)
+    open_runs_view(page)
+    runs = page.get_by_role("region", name="Runs", exact=True)
+    runs.locator(f'[data-run="default/{rows["Quiet voice, squelch 3"]["id"]}"]').get_by_role(
+        "button", name="Open", exact=True
+    ).click()
+    expect(page.get_by_text("not live")).to_be_visible()
+    results = page.get_by_role("region", name="Results", exact=True)
+    expect(results.locator("tbody tr")).to_have_count(3)
+    dismiss_toast(page)
+    inspect_keyup(page, results, results.locator("tbody tr").nth(0))
+
+
+def compare_address(a: dict, a_n: int, b: dict, b_n: int) -> str:
+    """The Compare address for key-up `a_n` of library row `a` against key-up `b_n` of row `b`."""
+    ref = lambda row, n: f"{row['project']}/{row['id']}/{row['current_rev']}/{n}"
+    return f"#/compare?a={ref(a, a_n)}&b={ref(b, b_n)}"
+
+
+# Per Compare pane: how many lane canvases it has, and whether each trace lane holds trace-coloured pixels.
+COMPARE_LANES_JS = """() => [...document.querySelectorAll(".compare-pane")].map((pane) => {
+  const canvases = [...pane.querySelectorAll(".lanes canvas")];
+  const probe = document.createElement("canvas").getContext("2d");
+  const traces = canvases.filter((canvas) => /lane-(deviation|snr)/.test(canvas.closest(".lane").className)).map((canvas) => {
+    probe.fillStyle = getComputedStyle(canvas).getPropertyValue("--accent").trim();
+    probe.fillRect(0, 0, 1, 1);
+    const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
+    const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+    let hits = 0;
+    for (let i = 0; i < data.length; i += 4) if (Math.abs(data[i] - r) + Math.abs(data[i + 1] - g) + Math.abs(data[i + 2] - b) < 150) hits++;
+    return hits > 20;
+  });
+  return { canvases: canvases.length, traces };
+})"""
+
+
+def wait_for_compare(page: Page, sides: int = 2) -> None:
+    """Wait until every chosen side has its five lane canvases and its trace lanes show a trace."""
+    page.wait_for_function(
+        f"count => {{ const panes = ({COMPARE_LANES_JS})(); return panes.filter((p) => p.canvases === 5 && p.traces.every(Boolean)).length === count; }}",
+        arg=sides,
+        timeout=15_000,
+    )
+
+
+def compare_scene(page: Page, server: DemoServer) -> None:
+    """The quiet voice (key-up 1 of one run) against the dead carrier (key-up 2 of another) on shared scales."""
+    rows = library_rows(server)
+    page.evaluate(
+        "hash => { location.hash = hash; }",
+        compare_address(rows["Quiet voice, squelch 3"], 1, rows["Menu, EXIT, PTT (dead key-up)"], 2),
+    )
+    expect(page.get_by_role("region", name="Numbers")).to_be_visible()
+    expect(
+        page.get_by_role("region", name="Numbers").locator("tr[data-metric=snr_db] .cell-delta")
+    ).not_to_contain_text("—")
+    wait_for_compare(page)
+    dismiss_toast(page)
+    page.evaluate("document.fonts.ready.then(() => true)")
+    page.wait_for_timeout(300)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def reset_run(server: DemoServer) -> None:
+    """Leave no run going, so each layout's scene starts its own."""
+    run = server.api("GET", "/api/runs/current")
+    if run and run["state"] == "recording":
+        server.stop_run()
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            run = server.api("GET", "/api/runs/current")
+            if run["state"] != "recording":
+                break
+            time.sleep(0.1)
+
+
+def start_demo_timeline(
+    page: Page, server: DemoServer, timeline: str = "demo", first: str = "Radio A is the transmitter"
+):
+    """Choose the demo project, then Start one of its timelines from the page. Returns the step card."""
+    reset_run(server)
+    server.api("POST", "/api/projects/current", {"id": "demo"})
+    new_run = page.get_by_role("button", name="New run", exact=True)  # an earlier run's results fill the page
+    if new_run.is_visible():
+        new_run.click()
+    run = page.get_by_role("region", name="Run", exact=True)
+    expect(run.get_by_label("Timeline")).to_be_visible(timeout=10_000)
+    run.get_by_label("Timeline").select_option(timeline)
+    run.get_by_role("button", name="Start", exact=True).click()
+    card = page.get_by_role("region", name="Run steps")
+    expect(card.get_by_text(first)).to_be_visible(timeout=10_000)
+    return card
+
+
+def start_actions_timeline(page: Page, server: DemoServer, radio: str):
+    """The demo project's `demo-actions` timeline with `radio` chosen: its check runs by itself, then the send waits."""
+    card = start_demo_timeline(page, server, "demo-actions", "Which radio is on the bench?")
+    card.get_by_role("button", name=radio, exact=True).click()
+    return card
+
+
+def show_card(page: Page, button) -> None:
+    """Leave the page where the owner would be looking: at the top on a desktop, and on a phone scrolled just far
+    enough that the card's own button (not the dock) is in view."""
+    page.evaluate("window.scrollTo(0, 0)")
+    if page.viewport_size["width"] <= 700:
+        button.evaluate("node => node.scrollIntoView({ block: 'center' })")
+
+
+def action_confirm_scene(page: Page, server: DemoServer) -> None:
+    """The pretend send waiting for Go: the argv with its filled parts lit, where it runs, the question and Go."""
+    card = start_actions_timeline(page, server, "A")
+    expect(card.get_by_text("Ready to start the pretend send?")).to_be_visible(timeout=10_000)
+    expect(card.get_by_role("button", name="Go", exact=True)).to_be_enabled()
+    expect(card.get_by_label("Command that will run")).to_contain_text("fake_send.py")
+    expect(card.get_by_role("button", name="Stop action…")).to_have_count(0)
+    dismiss_toast(page)
+    show_card(page, card.get_by_role("button", name="Go", exact=True))
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def action_running_scene(page: Page, server: DemoServer) -> None:
+    """The pretend send about 6 s in: the clock counting up, the cue tick passed, the output and Stop action."""
+    card = start_actions_timeline(page, server, "A")
+    card.get_by_role("button", name="Go", exact=True).click()
+    expect(card.get_by_role("log", name="Command output")).to_contain_text("over 1/3", timeout=10_000)
+    page.wait_for_timeout(5500)  # past the cue at 5 s
+    if page.viewport_size["width"] > 700:  # a phone drops Skip and Redo while the command runs
+        expect(card.get_by_role("button", name="Skip", exact=True)).to_be_disabled()
+        expect(card.get_by_role("button", name="Redo", exact=True)).to_be_disabled()
+    else:
+        expect(card.get_by_role("button", name="Skip", exact=True)).to_have_count(0)
+    expect(card.get_by_role("button", name="Stop action…")).to_be_enabled()
+    dismiss_toast(page)
+    show_card(page, card.get_by_role("button", name="Stop action…"))
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def check_failed_scene(page: Page, server: DemoServer) -> None:
+    """Radio B is not paired: the check is red with what it printed, and offers Override, Redo, Skip and Abort."""
+    card = start_actions_timeline(page, server, "B")
+    expect(card.get_by_text("exit 1")).to_be_visible(timeout=10_000)
+    expect(card.get_by_role("log", name="Check output")).to_contain_text("not paired")
+    expect(card.get_by_role("button", name="Override…")).to_be_enabled()
+    dismiss_toast(page)
+    show_card(page, card.get_by_role("button", name="Override…"))
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def results_action_run(page: Page, server: DemoServer, radio: str):
+    """The demo project's `demo-results` timeline with `radio` chosen: its action runs by itself (radio A writes a
+    results file, radio B exits 0 without one), the run ends and the results are shown. Returns the Run analysers
+    region of the Results panel."""
+    phone = page.viewport_size["width"] <= 700
+    card = start_demo_timeline(page, server, "demo-results", "Which radio is on the bench?")
+    card.get_by_role("button", name=radio, exact=True).click()
+    toast = page.get_by_role("status").filter(has_text="Results updated")
+    expect(toast).to_be_visible(timeout=60_000)
+    toast.get_by_role("button", name="Show").click()
+    if phone:
+        page.get_by_role("navigation", name="Views").get_by_role("link", name="Results", exact=True).click()
+    results = page.get_by_role("region", name="Results", exact=True)
+    cards = results.get_by_label("Run analysers")
+    expect(cards.locator('[data-analyser="demo_chain"]')).to_be_visible(timeout=30_000)
+    # The action step asks for a mid-run revision and the run's end for the final one: show the final one.
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline and results.get_by_text("provisional", exact=True).count():
+        later = page.get_by_role("status").filter(has_text="Results updated")
+        if later.count():
+            later.get_by_role("button", name="Show").click()
+        page.wait_for_timeout(300)
+    expect(results.get_by_text("provisional", exact=True)).to_have_count(0)
+    return cards
+
+
+def show_action_card(page: Page, cards) -> None:
+    dismiss_toast(page)
+    if page.viewport_size["width"] <= 700:  # the status band is fixed above the page: leave the card's head clear of it
+        page.evaluate(
+            """node => window.scrollTo(0, Math.min(
+                document.documentElement.scrollHeight - innerHeight,
+                Math.max(0, scrollY + node.getBoundingClientRect().top - 130)))""",
+            cards.element_handle(),
+        )
+    else:
+        cards.evaluate("node => node.scrollIntoView({ block: 'start' })")
+    page.evaluate("document.fonts.ready.then(() => true)")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def action_card_scene(page: Page, server: DemoServer) -> None:
+    """Radio A: the tool's results as a card badged "action": the command that ran and its exit code, three checks
+    with their verdicts, the values, the response plot, the picture and a CSV to download."""
+    cards = results_action_run(page, server, "A")
+    card = cards.locator('[data-analyser="demo_chain"]')
+    expect(card.locator(".badge-action")).to_have_text("action")
+    expect(card.get_by_label("Command that ran")).to_contain_text("fake_results.py")
+    expect(card.locator('[data-check="delay"] .verdict-warn')).to_be_visible()
+    expect(card.locator('[data-series="H(f)"] canvas')).to_be_visible()
+    expect(card.get_by_role("link", name="demo_chain/response.csv")).to_be_visible()
+    expect(card.get_by_role("button", name="Re-run")).to_have_count(0)
+    img = card.get_by_alt_text("demo_chain/response.png")
+    expect(img).to_be_visible()
+    assert img.evaluate("node => node.complete && node.naturalWidth > 0"), "the picture did not load"
+    show_action_card(page, cards)
+
+
+def action_card_error_scene(page: Page, server: DemoServer) -> None:
+    """Radio B: the tool exits 0 and writes no file, so the card says so, with the command's last output lines."""
+    cards = results_action_run(page, server, "B")
+    card = cards.locator('[data-analyser="demo_chain"]')
+    expect(card).to_have_attribute("data-status", "error")
+    expect(card.get_by_role("alert")).to_contain_text("wrote no results file at results/demo_chain.json")
+    expect(card).to_contain_text("radio B has no pull to read")
+    expect(card.get_by_label("Command that ran")).to_contain_text("fake_results.py")
+    show_action_card(page, cards)
+
+
+def step_prompt_scene(page: Page, server: DemoServer) -> None:
+    """The demo timeline at its voice prompt: the step count, the large text, the hint, Next, Skip, Redo and Abort,
+    with the tags set so far."""
+    card = start_demo_timeline(page, server)
+    card.get_by_role("button", name="Next", exact=True).click()
+    expect(card.get_by_text("Key up on voice", exact=True)).to_be_visible(timeout=10_000)
+    dismiss_toast(page)
+    band = page.get_by_role("region", name="Recording status")
+    expect(band.get_by_text("REC", exact=True)).to_be_visible(timeout=10_000)  # samples are being kept
+    expect(card.get_by_text("Step 3 of 7")).to_be_visible()
+    expect(card.get_by_label("Tags in force")).to_contain_text("radio: A")
+    expect(card.get_by_label("Tags in force")).to_contain_text("kind: voice")
+    for name in ("Next", "Skip", "Redo", "Abort"):
+        expect(card.get_by_role("button", name=name, exact=True)).to_be_enabled()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def assert_above_fold(page: Page) -> None:
+    """On the desktop, everything the owner presses (the card's buttons) and the up-next list sit inside the window,
+    beside the Live column, with no page scroll needed. On a phone the dock and its buttons are in view instead."""
+    page.evaluate("window.scrollTo(0, 0)")  # a click may have scrolled the page; the owner starts from the top
+    boxes = page.evaluate(
+        """() => [...document.querySelectorAll('.rstep-panel button, .rstep-panel input, .up-next, .rstep-dock')]
+            .filter((node) => node.getClientRects().length)
+            .map((node) => [String(node.className || node.tagName), node.getBoundingClientRect().bottom])"""
+    )
+    assert boxes, "the run column has nothing to press"
+    height = page.viewport_size["height"]
+    if page.viewport_size["width"] > 700:
+        below = [name for name, bottom in boxes if bottom > height]
+    else:  # the card scrolls on a phone; the dock is what must be in view
+        below = [name for name, bottom in boxes if "rstep-dock" in name and bottom > height]
+    assert not below, f"below the fold at {page.viewport_size}: {below}"
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def walk_demo(page: Page, server: DemoServer, to: str):
+    """Start the demo timeline from the page and walk it to the step whose text is `to`. Returns the step card."""
+    card = start_demo_timeline(page, server)
+
+    def press(name: str, then: str) -> None:
+        card.get_by_role("button", name=name, exact=True).click()
+        expect(card.get_by_text(then, exact=True)).to_be_visible(timeout=10_000)
+
+    press("Next", "Key up on voice")
+    if to == "Key up on voice":
+        return card
+    press("Next", "Let the receiver settle")
+    card.get_by_role("button", name="Start", exact=True).click()
+    if to == "Let the receiver settle":
+        page.wait_for_timeout(2000)  # mid-countdown
+        return card
+    expect(card.get_by_role("button", name="Next", exact=True)).to_be_enabled(timeout=10_000)
+    press("Next", "Which radio listened?")
+    if to == "What did Radio B show?":
+        press("B", to)
+    return card
+
+
+def run_prompt_scene(page: Page, server: DemoServer) -> None:
+    """The demo timeline at its voice prompt, a key-up heard: the tags bar, the large step, the heard tick, Next, Skip,
+    Redo and Abort, up next and the rail, all above the fold."""
+    card = walk_demo(page, server, "Key up on voice")
+    expect(card.get_by_text("heard", exact=False)).to_be_visible(timeout=10_000)
+    dismiss_toast(page)
+    assert_above_fold(page)
+
+
+def run_timer_scene(page: Page, server: DemoServer) -> None:
+    """The demo timeline's timer part-way through its countdown: the clock, its bar and Next waiting for zero."""
+    card = walk_demo(page, server, "Let the receiver settle")
+    dismiss_toast(page)
+    expect(card.get_by_role("button", name="Next", exact=True)).to_be_disabled()
+    assert_above_fold(page)
+
+
+def run_choose_scene(page: Page, server: DemoServer) -> None:
+    """The demo timeline at "Which radio listened?": one large button per value."""
+    card = walk_demo(page, server, "Which radio listened?")
+    dismiss_toast(page)
+    expect(card.get_by_role("button", name="B", exact=True)).to_be_enabled()
+    assert_above_fold(page)
+
+
+def run_input_scene(page: Page, server: DemoServer) -> None:
+    """The demo timeline at its typed answer, bound to the latest key-up, with a choice and an optional text."""
+    card = walk_demo(page, server, "What did Radio B show?")
+    dismiss_toast(page)
+    expect(card.get_by_text("For key-up", exact=False)).to_be_visible(timeout=10_000)
+    card.get_by_role("radio", name="Good", exact=True).click()
+    assert_above_fold(page)
+
+
+def run_rail_groups_scene(page: Page, server: DemoServer) -> None:
+    """The UV-5R project's Bench 2 timeline a few steps in: its groups fold into one rail row each, with counts."""
+    reset_run(server)
+    server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
+    new_run = page.get_by_role("button", name="New run", exact=True)
+    if new_run.is_visible():
+        new_run.click()
+    run = page.get_by_role("region", name="Run", exact=True)
+    expect(run.get_by_label("Timeline")).to_be_visible(timeout=10_000)
+    run.get_by_label("Timeline").select_option("bench2")
+    run.get_by_role("button", name="Start", exact=True).click()
+    card = page.get_by_role("region", name="Run steps")
+    for _ in range(4):  # the two set-tags prompts, then the first two voice prompts
+        card.get_by_role("button", name="Next", exact=True).click()
+        page.wait_for_timeout(500)
+    dismiss_toast(page)
+    assert_above_fold(page)
+
+
+def step_aborted_scene(page: Page, server: DemoServer) -> None:
+    """The demo timeline aborted with a reason after some recording: the reason, and Analyse offered."""
+    card = start_demo_timeline(page, server)
+    card.get_by_role("button", name="Next", exact=True).click()
+    expect(card.get_by_text("Key up on voice", exact=True)).to_be_visible(timeout=10_000)
+    page.wait_for_timeout(2500)  # a few seconds of samples, so there is something to analyse
+    dismiss_toast(page)
+    card.get_by_role("button", name="Abort", exact=True).click()
+    card.get_by_label("Why are you stopping?").fill("Radio B fell off the bench")
+    card.get_by_role("button", name="Abort run", exact=True).click()
+    expect(card.get_by_text("Run aborted", exact=True)).to_be_visible(timeout=10_000)
+    expect(card.get_by_text("Reason: Radio B fell off the bench")).to_be_visible()
+    expect(card.get_by_role("button", name="Analyse", exact=True)).to_be_visible(timeout=15_000)
+    page.wait_for_timeout(1500)
+    dismiss_toast(page)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def inspector_fsk_scene(page: Page, server: DemoServer) -> None:
+    """The default demo source: open the FSK key-up and read its decode."""
+    results = record_and_show(page, server, 12)
+    inspect_keyup(page, results, results.locator("tbody tr").filter(has=page.locator("td.decode-ok")).first)
+    expect(page.get_by_role("region", name="Decode")).to_contain_text("MM9PDY TEST")
+
+
+# For each canvas of the open eye card that is on screen: whether real data has been drawn on it. Eyes sit on the
+# deep-navy floor, so a drawn one has many distinct colours in its middle third; the histogram and H(f) sit on the
+# card, so a drawn one has marks (non-transparent pixels) beyond its frame.
+EYES_DRAWN_JS = """() => [...document.querySelectorAll(".inspector .eye-panel canvas")].filter((canvas) => canvas.offsetParent !== null).map((canvas) => {
+  const { width, height } = canvas;
+  if (width < 4 || height < 4) return false;
+  const data = canvas.getContext("2d").getImageData(0, 0, width, height).data;
+  const colours = new Set();
+  const eye = !!canvas.closest(".eye-view");
+  const x0 = eye ? Math.floor(width / 3) : 0, x1 = eye ? Math.floor(width * 2 / 3) : width;
+  for (let y = 0; y < height; y++) for (let x = x0; x < x1; x++) {
+    const i = (y * width + x) * 4;
+    if (data[i + 3] > 0) colours.add(data[i] << 16 | data[i + 1] << 8 | data[i + 2]);
+  }
+  return colours.size > (eye ? 40 : 6);
+})"""
+
+
+def wait_for_eyes(page: Page, count: int) -> None:
+    """Wait until the eye card shows `count` canvases and each has been drawn."""
+    page.wait_for_function(
+        f"count => {{ const drawn = ({EYES_DRAWN_JS})(); return drawn.length === count && drawn.every(Boolean); }}",
+        arg=count,
+        timeout=10_000,
+    )
+
+
+def take3_iq(path: Path, *, lossy: bool = False, closed: bool = False) -> Path:
+    """Write the synthetic D890 take-3 (0.5 s noise, an M17 burst, 0.5 s noise, one second of preamble, then 1.5 s more noise) as
+    a u8 IQ file at `path` and return it. The demo recorder loops it: record about 5.2 s, one pass and no more.
+    `closed` sends both tables through a radio audio path that high-passes at 600 Hz (and low-passes at 3 kHz): the
+    eye closes, as on the real D890 take 3."""
+    from scipy import signal
+
+    from workbench.sdk import synthetic
+
+    tables = np.load(_ROOT / "tests" / "fixtures" / "m17" / "lab-burst.npz")
+    burst, preamble = tables["burst"] / 16384, tables["preamble"] / 16384
+    if closed:
+        low, high = signal.butter(2, 3000, fs=8000), signal.butter(1, 600, "high", fs=8000)
+        burst, preamble = (signal.lfilter(*high, signal.lfilter(*low, table)) for table in (burst, preamble))
+    iq = synthetic.m17_lab_capture(burst, preamble, path="lossy" if lossy else "ideal")
+    # 1.5 s more noise at the end (the first half second again, three times): the recorder loops the file, so a
+    # recording a little over one pass must end in quiet, not in the start of a second burst.
+    np.concatenate([iq, np.tile(iq[:240_000], 3)]).tofile(path)
+    return path
+
+
+def open_eye_keyup(page: Page, server: DemoServer, index: int, *, seconds: float = 5.2, canvases: int) -> None:
+    """Record, show the results, open row `index` and wait for the eye card with `canvases` drawn canvases."""
+    results = record_and_show(page, server, seconds)
+    rows = results.locator("tbody tr")
+    expect(rows.first).to_be_visible(timeout=10_000)
+    inspect_keyup(page, results, rows.nth(index))
+    card = page.get_by_role("region", name="Eye diagram")
+    card.scroll_into_view_if_needed()
+    expect(card).to_be_visible(timeout=10_000)
+    wait_for_eyes(page, canvases)
+    dismiss_toast(page)
+    card.evaluate("element => element.scrollIntoView({ block: 'start' })")
+    page.evaluate("document.fonts.ready.then(() => true)")
+    page.wait_for_timeout(300)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def eye_take3_scene(page: Page, server: DemoServer) -> None:
+    """The synthetic take-3: key-up 1 is the ideal M17 burst. Three open eyes, ±2402 / ±803, MM9PDY → @ALL."""
+    open_eye_keyup(page, server, 0, canvases=5 if page.viewport_size["width"] > 700 else 3)
+    expect(page.get_by_role("region", name="Eye diagram")).to_contain_text("MM9PDY → @ALL")
+
+
+def eye_closed_scene(page: Page, server: DemoServer) -> None:
+    """The same capture through a high-passing audio path: the eye is shut, the card says so and greys H(f)."""
+    open_eye_keyup(page, server, 0, canvases=5 if page.viewport_size["width"] > 700 else 3)
+    card = page.get_by_role("region", name="Eye diagram")
+    expect(card).to_contain_text("The eye is too closed to trust the symbol decisions")
+    expect(card).to_contain_text("not a measurement")
+
+
+def eye_preamble_scene(page: Page, server: DemoServer) -> None:
+    """The same capture, key-up 2: the preamble alone, with the T5 reading rule."""
+    open_eye_keyup(page, server, 1, canvases=1)
+    expect(page.get_by_role("region", name="Eye diagram")).to_contain_text("RMS or Matched")
+
+
+def eye_real_scene(page: Page, server: DemoServer) -> None:
+    """The real M17 ECHO burst (an M17 radio): the raw eye opens wider than the matched one, and the card says so."""
+    open_eye_keyup(page, server, 0, canvases=5 if page.viewport_size["width"] > 700 else 3)
+    expect(page.get_by_role("region", name="Eye diagram")).to_contain_text("shape its symbols")
+
+
+def project_chip_scene(page: Page, server: DemoServer) -> None:
+    """Three projects are registered (two good, one that does not load). Pick the UV-5R one and leave the switcher
+    open: the header chip with its firmware pin, the list, and the Run form on the project's frequency."""
+    phone = page.viewport_size["width"] <= 700
+    header = page.get_by_role("banner")
+    if phone:
+        header.get_by_label("Device options").click()
+        header.get_by_label("Switch project").select_option("uv5r-mini-messaging")
+        expect(header.locator(".menu-project")).to_have_text("UV-5R Mini FSK messaging")
+        expect(header.get_by_label("Switch project")).to_have_value("uv5r-mini-messaging")
+    else:
+        chip = header.locator(".project-switch summary")
+        chip.click()
+        header.get_by_role("button", name="UV-5R Mini FSK messaging").click()
+        expect(chip).to_contain_text("UV-5R Mini FSK messaging")
+        expect(chip).to_contain_text("fw 0.9.2-rc.1")
+        expect(page.get_by_label("Frequency")).to_have_value("433.4M")
+        chip.click()
+        expect(header.get_by_role("button", name="DM32 M17 RX")).to_be_visible()
+        expect(header.locator(".project-menu-problem")).to_have_count(1)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def project_refresh_scene(page: Page, server: DemoServer) -> None:
+    """Only the UV-5R project was registered when the server started. Register the DM32 one on disk (what
+    `sdr-workbench projects add` does), press Refresh projects and see it appear without a restart."""
+    from workbench.project import registry
+
+    phone = page.viewport_size["width"] <= 700
+    header = page.get_by_role("banner")
+    # The scene runs once per layout on one server: register the project the first time only, and look at the
+    # list the page already has before pressing Refresh.
+    config = server.data / "config.json"
+    added = str(_EXAMPLE_PROJECTS[1].resolve()) in config.read_text(encoding="utf-8")
+    before = 4 if added else 3  # default, demo, UV-5R and, once Refresh has run on this server, DM32
+    if not added:
+        registry.add(_EXAMPLE_PROJECTS[1], config)
+    if phone:
+        header.get_by_label("Device options").click()
+        expect(header.get_by_label("Switch project").locator("option")).to_have_count(before)
+        header.get_by_role("button", name="Refresh projects").click()
+        expect(header.get_by_label("Switch project").locator("option")).to_have_count(4)
+    else:
+        header.locator(".project-switch summary").click()
+        expect(header.locator(".project-menu li")).to_have_count(before)
+        header.get_by_role("button", name="Refresh projects").click()
+        expect(header.locator(".project-menu li")).to_have_count(4)
+        expect(header.get_by_role("button", name="DM32 M17 RX")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def project_view_scene(page: Page, server: DemoServer) -> None:
+    """The UV-5R example project is current and its Timelines section is open: the pins line, the section list (an
+    accordion on a phone) and the timeline as a step list with its groups."""
+    server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
+    page.goto(f"{server.base_url}/#/project?section=timelines")
+    page.reload()
+    expect(page.get_by_role("region", name="Project pins")).to_contain_text("uv5rmini-mod 0.9.2-rc.1")
+    expect(page.get_by_text("Bench 2: Radio A, then Radio B")).to_be_visible(timeout=10_000)
+    expect(page.get_by_text("Msg Test closed: key up on voice").first).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def project_mismatch_scene(page: Page, server: DemoServer) -> None:
+    """A copy of the UV-5R project that asks for workbench >=9,<10 (registered in its place): the pins line turns
+    amber with the read-only banner, over the Overview."""
+    server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
+    page.goto(f"{server.base_url}/#/project?section=overview")
+    page.reload()
+    pins = page.get_by_role("region", name="Project pins")
+    expect(pins).to_contain_text("Read-only")
+    expect(page.get_by_text("the project opens read-only")).to_be_visible(timeout=10_000)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+# Scene project folders by scene name, filled in by `_scene_projects` (a scene that edits a file reads its folder here).
+_SCENE_FOLDERS: dict[str, Path] = {}
+_PLUGIN_FIXTURES = _ROOT / "tests" / "fixtures" / "plugins"
+
+
+def frame_row(results):
+    """The results row of the FSK frame (the one whose decode is ok)."""
+    return results.locator("tbody tr").filter(has=results.page.locator("td.decode-ok")).first
+
+
+def cards_drawn(page: Page) -> None:
+    """Wait for the cards' x-y plots to hold marks and their images to have loaded. The images load lazily, so each is
+    scrolled into view first (the eye card above the analysers, even a short one, can push them off the first screen)."""
+    for image in page.locator(".inspector .acard-image img").all():
+        image.scroll_into_view_if_needed()
+    page.wait_for_function(
+        """() => {
+          const plots = [...document.querySelectorAll(".inspector .acard-plot canvas")];
+          const marked = (c) => c.width > 4 && c.getContext("2d").getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 0);
+          const images = [...document.querySelectorAll(".inspector .acard-image img")];
+          return plots.length > 0 && plots.every(marked) && images.every((img) => img.complete && img.naturalWidth > 0);
+        }""",
+        timeout=10_000,
+    )
+
+
+def open_cards_keyup(page: Page, server: DemoServer, lanes: int = 7):
+    """Record the demo source (a voice burst, then a 1200 bit/s frame), show the results and open the frame's key-up.
+    The project's `card_demo` draws one lane of its own, hence one more lane canvas than the usual six."""
+    server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
+    results = record_and_show(page, server, 12)
+    return results, lanes
+
+
+def cards_scene(page: Page, server: DemoServer) -> None:
+    """The UV-5R project with the preamble timer and `card_demo` (a lane of its own, an x-y plot, two images, a table,
+    notes and a verdict): the frame's key-up shows both cards under the lanes, beside the built-ins' one-line cards."""
+    results, lanes = open_cards_keyup(page, server)
+    inspect_keyup(page, results, frame_row(results), lanes)
+    cards = page.get_by_role("region", name="Analysers")
+    expect(cards.locator('[data-analyser="fsk_frame_timing"]')).to_contain_text("preamble_bits")
+    expect(cards.locator('[data-analyser="card_demo"] .acard-verdict')).to_have_text("warn")
+    cards_drawn(page)
+    cards.locator('[data-analyser="card_demo"]').scroll_into_view_if_needed()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def card_error_scene(page: Page, server: DemoServer) -> None:
+    """The same project with `lab_check` added, which fails because its table is missing: its card shows the error in
+    place with the end of its log and Re-run, beside the working cards, and the lanes still draw."""
+    results, lanes = open_cards_keyup(page, server)
+    inspect_keyup(page, results, frame_row(results), lanes)
+    card = page.locator('.inspector [data-analyser="lab_check"]')
+    expect(card.locator(".acard-error")).to_contain_text("lab-table.json")
+    expect(card.get_by_role("button", name="Re-run")).to_be_visible()
+    expect(page.locator('.inspector [data-analyser="fsk_frame_timing"]')).to_have_attribute("data-status", "ok")
+    cards_drawn(page)
+    card.scroll_into_view_if_needed()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def edit_analyser(folder: Path, name: str, extra: str = "\n# edited\n") -> None:
+    """Change an analyser's file without touching its VERSION."""
+    path = folder / "analysers" / f"{name}.py"
+    path.write_text(path.read_text(encoding="utf-8") + extra, encoding="utf-8")
+
+
+def card_stale_scene(page: Page, server: DemoServer, folder: Path | None = None) -> None:
+    """`card_demo`'s file is edited after the run was analysed, its VERSION left alone: its card shows STALE with the
+    reason and Re-run, still readable; the others are untouched."""
+    results, lanes = open_cards_keyup(page, server)
+    edit_analyser(folder or _SCENE_FOLDERS["card-stale"], "card_demo")
+    inspect_keyup(page, results, frame_row(results), lanes)
+    card = page.locator('.inspector [data-analyser="card_demo"]')
+    expect(card).to_have_attribute("data-status", "stale")
+    expect(card.locator(".acard-stale")).to_contain_text("file changed but VERSION was not bumped")
+    expect(card.get_by_role("button", name="Re-run")).to_be_visible()
+    expect(page.locator('.inspector [data-analyser="fsk_frame_timing"]')).to_have_attribute("data-status", "ok")
+    cards_drawn(page)
+    card.scroll_into_view_if_needed()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def verdict_run(page: Page, server: DemoServer):
+    """The UV-5R project (its `voice-has-audio` applied to a free run, which has no tags) on the fixture capture: record
+    about 13 s, stop and show the results. Returns the Results region."""
+    server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
+    return record_and_show(page, server, 13)
+
+
+def verdicts_scene(page: Page, server: DemoServer) -> None:
+    """The fixture capture (a quiet voice, then a dead carrier) under the UV-5R project's tests: the dead key-up is
+    open and its verdict block says "fail: voice-has-audio" with the RMS value, and which analyser it read."""
+    results = verdict_run(page, server)
+    rows = results.locator("tbody tr")
+    expect(rows).to_have_count(3)
+    expect(rows.nth(0).locator(".verdict-cell .verdict-pass")).to_be_visible()
+    expect(rows.nth(1).locator(".verdict-cell .verdict-fail")).to_be_visible()
+    inspect_keyup(page, results, rows.nth(1))
+    block = page.get_by_role("region", name="Inspector", exact=True).get_by_label("Verdict", exact=True)
+    expect(block.locator(".vote-text").first).to_contain_text("fail: voice-has-audio")
+    expect(block).to_contain_text("rms_dev_audio_hz = 2.23")
+    expect(block.locator("[data-reads=levels]").first).to_be_visible()
+    dismiss_toast(page)
+    page.evaluate("document.querySelector('.inspector-body').scrollTo(0, 0); window.scrollTo(0, 0)")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def run_verdict_override_scene(page: Page, server: DemoServer) -> None:
+    """The same run: the run verdict card at the top of the results says fail, then you override it with a note and
+    the card shows your pass "set by you" beside the computed fail."""
+    results = verdict_run(page, server)
+    card = results.get_by_label("Run verdict", exact=True)
+    expect(card).to_have_attribute("data-verdict", "fail")
+    expect(card).to_contain_text("1 pass · 0 warn · 1 fail · 0 unrated")
+    card.get_by_role("button", name="Override…").click()
+    card.get_by_label("Your verdict").select_option("pass")
+    card.get_by_label("Why").fill("Key-up 2 was me testing PTT with the mic muted, on purpose")
+    card.get_by_role("button", name="Set verdict").click()
+    expect(card).to_have_attribute("data-set-by-you", "true")
+    expect(card).to_contain_text("set by you")
+    expect(card.locator(".rv-computed")).to_contain_text("fail")
+    dismiss_toast(page)
+    page.evaluate("document.fonts.ready.then(() => true)")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 _RUN_WITH_GAPS = {
     "id": "demo-with-gaps",
     "state": "stopped",
@@ -140,6 +1081,168 @@ _RUN_WITH_GAPS = {
     "seconds": 800,
     "gaps": [{"at_s": 240, "missing_samples": 24000}, {"at_s": 761, "missing_samples": 48000}],
 }
+
+# -- the results table: a Bench 2 run, seeded through the run store and analysed by the server -----------------------
+
+_BENCH_RUNS: dict[Path, dict] = {}  # one seeded run per server data folder
+
+
+def seed_bench_run(server: DemoServer, project: Path | None = None, *, label: str = "Bench 2 (seeded)") -> dict:
+    """A finished UV-5R Bench 2 run, made once per server: Radio A voice (two heard, a third skipped), Radio A
+    450 / 16 / IRQ off (one send redone, so its first key-up is set aside, then three heard sends answered Good, Bad,
+    Good) and Radio B on the same row (two heard, answered Good and Drop, a third never heard). The capture is
+    synthetic; the tags, steps, inputs and the redo are written into `run.json` the way the run engine writes them,
+    then the server analyses it. Returns the library row."""
+    if server.data in _BENCH_RUNS:
+        return _BENCH_RUNS[server.data]
+    from workbench.profiles import resolve_profile
+    from workbench.project.loader import load_project, snapshot
+    from workbench.sdk import synthetic
+    from workbench.store.runs import RunStore
+
+    project = project or _ROOT / "tests" / "fixtures" / "projects" / "uv5r-mini-messaging"
+    profile = resolve_profile("bk4819-2fsk@2", project, None)
+    rate = 240_000
+    voice_tags = {"radio": "A", "kind": "voice", "bandwidth": 12500}
+    row_tags = {"radio": "A", "kind": "data", "rate": 450, "length": 16, "irq": "off", "bandwidth": 12500}
+    # (step uid, tags that start here, capture or None for a send nobody heard, answer typed for it)
+    plan = [
+        ("v1#1", voice_tags, "voice", None),
+        ("v2#1", None, "voice", None),
+        ("s1#1", row_tags, "frame", None),  # redone: this key-up is set aside
+        ("s1#2", None, "frame", "Good"),
+        ("s2#1", None, "frame", "Bad"),
+        ("s3#1", None, "frame", "Good"),
+        ("s4#1", {**row_tags, "radio": "B"}, "frame", "Good"),
+        ("s5#1", None, "frame", "Drop"),
+        ("s6#1", None, None, None),
+    ]
+    pieces, steps, timeline, inputs, spans = [], [], [], [], []
+    clock = 0.0
+    for index, (uid, tags, kind, answer) in enumerate(plan):
+        if kind == "voice":
+            iq = synthetic.tone_burst(1.0, 0.5, 300.0, 2000.0, 1000.0, amp=50, seed=index + 1)
+        elif kind == "frame":
+            iq = synthetic.fsk_frame(profile, 16, index, 1200, pad=0.5, seed=index + 1)
+        else:
+            iq = synthetic.noise(2.0, fs=rate, sigma=1.2, seed=index + 1)
+        start = clock
+        clock += len(iq) / 2 / rate
+        pieces.append(np.asarray(iq, np.uint8))
+        step_id = uid.split("#")[0]
+        steps.append(
+            {
+                "uid": uid,
+                "step_id": step_id,
+                "attempt": int(uid.split("#")[1]),
+                "block": "prompt",
+                "status": "overridden" if uid == "s1#1" else "done",
+                "t_start": round(start, 3),
+                "t_end": round(clock, 3),
+                "expect": {"keyups": 1},
+            }
+        )
+        if tags is not None:
+            timeline.append(
+                {"t": None if not timeline else round(start, 3), "wall": index, "tags": tags, "source": uid}
+            )
+        if uid == "s1#1":
+            spans.append({"attempt_uid": uid, "t_from": round(start, 3), "t_to": round(clock, 3)})
+        if answer:
+            inputs.append(
+                {
+                    "step_uid": f"i{index}#1",
+                    "bind": "keyup",
+                    "t": round((start + clock) / 2, 3),
+                    "values": {"rx": answer},
+                    "at": "2026-11-23T12:00:00+00:00",
+                    "device": "bench",
+                }
+            )
+    steps.insert(2, {**steps[1], "uid": "v3#1", "step_id": "v3", "status": "skipped", "t_start": steps[1]["t_end"]})
+    steps[2]["t_end"] = steps[1]["t_end"]
+    store = RunStore(server.data, 10**12)
+    ref = store.create("uv5r-mini-messaging", "timeline", {"timeline_id": "bench2"})
+    np.concatenate(pieces).tofile(ref.dir / "iq.u8")
+    store.update(
+        ref,
+        label=label,
+        dongle={"sample_rate": rate, "offset_hz": 50_000},
+        frequency_hz=433_400_000.0,
+        project_snapshot=snapshot(load_project(project)),
+        tags_timeline=timeline,
+        steps=steps,
+        inputs=inputs,
+        superseded=spans,
+        restored=[],
+    )
+    store.finish(ref, None, (ref.dir / "iq.u8").stat().st_size)
+    server.api("POST", f"/api/runs/uv5r-mini-messaging/{ref.id}/analyse", {})
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        row = next((r for r in server.runs() if r["id"] == ref.id), None)
+        if row and row["current_rev"] and row["verdict"]:
+            _BENCH_RUNS[server.data] = row
+            return row
+        time.sleep(0.2)
+    raise RuntimeError("The seeded Bench 2 run was not analysed in time")
+
+
+def open_bench_run(page: Page, server: DemoServer):
+    """Seed the Bench 2 run (once), open it from the Runs address and wait for its table. Returns the Results region."""
+    row = seed_bench_run(server)
+    server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
+    open_shell(page, server)
+    page.evaluate("hash => { location.hash = hash; }", f"#/runs?open={row['project']}/{row['id']}")
+    results = page.get_by_role("region", name="Results", exact=True)
+    expect(results.get_by_role("table", name="Results by tag")).to_be_visible(timeout=15_000)
+    return results
+
+
+def table_by_tag_scene(page: Page, server: DemoServer) -> None:
+    """The finished Bench 2 run: the By tag table with its totals row, one row chosen, its key-ups as tiles."""
+    results = open_bench_run(page, server)
+    expect(results.locator("tbody tr")).to_have_count(3)
+    dismiss_toast(page)
+    page.evaluate("document.fonts.ready.then(() => true)")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def table_row_open_scene(page: Page, server: DemoServer) -> None:
+    """A table row chosen: its key-ups as tiles with what was typed, and the first one open in the inspector."""
+    results = open_bench_run(page, server)
+    phone = page.viewport_size["width"] <= 700
+    results.get_by_role("row", name=re.compile("A · data")).click()
+    expect(results.locator(".row-tile")).to_have_count(3)
+    if not phone:
+        expect(page.get_by_role("region", name="Inspector").locator("canvas").first).to_be_visible(timeout=15_000)
+        wait_for_lanes(page)
+    dismiss_toast(page)
+    results.locator(".row-tiles").evaluate('node => node.scrollIntoView({ block: "center" })')
+    page.evaluate("document.fonts.ready.then(() => true)")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def superseded_scene(page: Page, server: DemoServer) -> None:
+    """The All key-ups tab: the key-up a Redo set aside is greyed, says which attempt it was, and offers Restore."""
+    results = open_bench_run(page, server)
+    results.get_by_role("tab", name=re.compile("All key-ups")).click()
+    redone = results.locator("tr.is-superseded")
+    expect(redone).to_have_count(1)
+    expect(redone).to_contain_text("attempt 1 (redone)")
+    expect(redone.get_by_role("button", name="Restore")).to_be_visible()
+    dismiss_toast(page)
+    redone.evaluate('node => node.scrollIntoView({ block: "center" })')
+    page.evaluate("document.fonts.ready.then(() => true)")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+RESULTS_SCENES = {
+    "table-by-tag": table_by_tag_scene,
+    "table-row-open": table_row_open_scene,
+    "superseded": superseded_scene,
+}  # a seeded Bench 2 run opened from the Runs view, under the UV-5R project
+
 SCENES = {
     "shell": idle,
     "idle": idle,
@@ -147,6 +1250,120 @@ SCENES = {
     "dongle-busy": dongle_busy,
     "recording-gaps": recording_gaps,
 }
+LIVE_SCENES = {
+    "live-listening": lambda page, server: live_scene(page, server, on_air=False),
+    "live-on-air": lambda page, server: live_scene(page, server, on_air=True),
+}
+FIXTURE_SCENES = {
+    "analysed": analysed_scene,
+    "inspector-voice": inspector_voice_scene,
+    "inspector-dead": inspector_dead_scene,
+    "runs-library": runs_library_scene,
+    "runs-open": runs_open_scene,
+    "compare": compare_scene,
+}
+PROJECT_SCENES = {
+    "project-chip": project_chip_scene,
+    "project-view": project_view_scene,
+    "project-refresh": project_refresh_scene,
+    "project-mismatch": project_mismatch_scene,
+    "cards": cards_scene,
+    "card-error": card_error_scene,
+    "card-stale": card_stale_scene,
+    "run-rail-groups": run_rail_groups_scene,
+}  # on the demo source with the example projects registered
+EYE_SCENES = {
+    "eye-take3": eye_take3_scene,
+    "eye-preamble": eye_preamble_scene,
+    "eye-real": eye_real_scene,
+    "eye-closed": eye_closed_scene,
+}  # each on its own capture: the synthetic take-3, or the real M17 ECHO burst
+VERDICT_SCENES = {
+    "verdicts": verdicts_scene,
+    "run-verdict-override": run_verdict_override_scene,
+}  # the fixture capture under a copy of the UV-5R project whose voice test applies to a free run
+DEMO_SCENES = {
+    "decoded": decoded_scene,
+    "inspector-fsk": inspector_fsk_scene,
+    "step-prompt": step_prompt_scene,
+    "step-aborted": step_aborted_scene,
+    "run-prompt": run_prompt_scene,
+    "run-timer": run_timer_scene,
+    "run-choose": run_choose_scene,
+    "run-input": run_input_scene,
+    "action-confirm": action_confirm_scene,
+    "action-running": action_running_scene,
+    "check-failed": check_failed_scene,
+    "action-card": action_card_scene,
+    "action-card-error": action_card_error_scene,
+}  # run on the built-in demo source, not the fixture capture
+_FIXTURE_IQ = _ROOT / "tests" / "fixtures" / "iq" / "uv5r-131941.u8"
+_ECHO_IQ = _ROOT / "tests" / "fixtures" / "iq" / "m17-155000.u8"
+_EXAMPLE_PROJECTS = tuple(
+    _ROOT / "tests" / "fixtures" / "projects" / name for name in ("uv5r-mini-messaging", "dm32-m17-rx", "broken")
+)
+
+
+def _scene_iq(scene: str, scratch: Path) -> Path | None:
+    if scene in FIXTURE_SCENES or scene in VERDICT_SCENES:
+        return _FIXTURE_IQ
+    if scene == "eye-real":
+        return _ECHO_IQ
+    if scene == "eye-closed":
+        return take3_iq(scratch / "take3.u8", closed=True)
+    return take3_iq(scratch / "take3.u8") if scene in EYE_SCENES else None
+
+
+def _scene_projects(scene: str, scratch: Path) -> tuple[Path, ...]:
+    if scene == "project-mismatch":  # the UV-5R project, made for a workbench that does not exist yet
+        folder = scratch / "uv5r-mini-messaging"
+        shutil.copytree(_EXAMPLE_PROJECTS[0], folder, ignore=shutil.ignore_patterns("__pycache__"))
+        manifest = json.loads((folder / "project.json").read_text(encoding="utf-8"))
+        manifest["workbench"] = ">=9,<10"
+        (folder / "project.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        return (folder,)
+    if scene in ("cards", "card-error", "card-stale"):  # the UV-5R project plus card_demo (and lab_check, which fails)
+        folder = scratch / "uv5r-mini-messaging"
+        shutil.copytree(_EXAMPLE_PROJECTS[0], folder, ignore=shutil.ignore_patterns("__pycache__"))
+        names = ["card_demo"]
+        for name in names:
+            for suffix in (".py", ".md"):
+                shutil.copyfile(_PLUGIN_FIXTURES / f"{name}{suffix}", folder / "analysers" / f"{name}{suffix}")
+        manifest = json.loads((folder / "project.json").read_text(encoding="utf-8"))
+        manifest["analysers"]["card_demo"] = {}
+        if scene == "card-error":
+            (folder / "analysers" / "lab_check.py").write_text(_LAB_CHECK, encoding="utf-8")
+            (folder / "analysers" / "lab_check.md").write_text(
+                "# lab_check\n\nCompares the decoded frame.\n", encoding="utf-8"
+            )
+            manifest["analysers"]["lab_check"] = {}
+        (folder / "project.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        _SCENE_FOLDERS[scene] = folder
+        return (folder,)
+    if scene in VERDICT_SCENES:  # the UV-5R project, its voice test without the `kind: voice` tag a free run lacks
+        folder = scratch / "uv5r-mini-messaging"
+        shutil.copytree(_EXAMPLE_PROJECTS[0], folder, ignore=shutil.ignore_patterns("__pycache__"))
+        manifest = json.loads((folder / "project.json").read_text(encoding="utf-8"))
+        next(test for test in manifest["tests"] if test["id"] == "voice-has-audio").pop("applies")
+        (folder / "project.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        return (folder,)
+    if scene == "project-refresh":
+        return _EXAMPLE_PROJECTS[:1]
+    if scene in RESULTS_SCENES:
+        return _EXAMPLE_PROJECTS[:1]
+    return _EXAMPLE_PROJECTS if scene in PROJECT_SCENES else ()
+
+
+_LAB_CHECK = """VERSION = "0.1.0"
+SCOPE = "keyup"
+
+
+def analyse(keyup, ctx):
+    with open(ctx.project_dir / "data" / "lab-table.json") as handle:
+        return {"values": {"rows": len(handle.read())}}
+"""
+
+
 _LAYOUTS = (
     ("desktop-light.png", 1440, 900, "light"),
     ("desktop-dark.png", 1440, 900, "dark"),
@@ -156,13 +1373,33 @@ _LAYOUTS = (
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("scene", choices=SCENES)
+    parser.add_argument(
+        "scene",
+        choices=[
+            *SCENES,
+            *LIVE_SCENES,
+            *FIXTURE_SCENES,
+            *EYE_SCENES,
+            *DEMO_SCENES,
+            *PROJECT_SCENES,
+            *VERDICT_SCENES,
+            *RESULTS_SCENES,
+        ],
+    )
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
 
     args.out.mkdir(parents=True, exist_ok=True)
     busy = args.scene == "dongle-busy"
-    with start_server(demo_fail="busy" if busy else None) as server, sync_playwright() as playwright:
+    with (
+        TemporaryDirectory(prefix="sdr-workbench-projects-") as scratch,
+        start_server(
+            demo_fail="busy" if busy else None,
+            demo_iq=_scene_iq(args.scene, Path(scratch)),
+            projects=_scene_projects(args.scene, Path(scratch)),
+        ) as server,
+        sync_playwright() as playwright,
+    ):
         if args.scene == "recording" or busy:
             server.start_run()
         if args.scene == "recording":
@@ -179,9 +1416,33 @@ def main() -> None:
                     if args.scene == "recording-gaps":
                         page.route("**/api/runs/current", lambda route: route.fulfill(json=_RUN_WITH_GAPS))
                     open_shell(page, server)
-                    SCENES[args.scene](page)
                     page.evaluate("document.fonts.ready.then(() => true)")
-                    page.screenshot(path=args.out / name)
+                    if args.scene in LIVE_SCENES:
+                        # Each layout gets its own run, so the burst always starts from the same point.
+                        for _ in range(3):
+                            LIVE_SCENES[args.scene](page, server)
+                            page.screenshot(path=args.out / name)
+                            valid = live_shot_is_valid(page, on_air=args.scene == "live-on-air")
+                            server.stop_run()
+                            if valid:
+                                break
+                        else:
+                            raise RuntimeError(f"{name}: the burst ended before the screenshot, three times")
+                    elif args.scene in (
+                        every := {
+                            **FIXTURE_SCENES,
+                            **EYE_SCENES,
+                            **DEMO_SCENES,
+                            **PROJECT_SCENES,
+                            **VERDICT_SCENES,
+                            **RESULTS_SCENES,
+                        }
+                    ):
+                        every[args.scene](page, server)
+                        page.screenshot(path=args.out / name)
+                    else:
+                        SCENES[args.scene](page)
+                        page.screenshot(path=args.out / name)
                     if errors:
                         raise RuntimeError(f"{name}: browser logged errors\n" + "\n".join(errors))
                 finally:

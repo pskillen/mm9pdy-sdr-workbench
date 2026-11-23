@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "id": "demo",
+  "name": "Demo project",
+  "description": "A short guided run to try the workbench: two tags, one voice key-up, a timer and a typed answer. It works on the demo source and on a real dongle.",
+  "workbench": ">=0.1,<0.2",
+  "frequencies": [{"id": "main", "label": "Demo channel", "hz": 433400000, "bandwidth_hz": 12500}],
+  "tags": {
+    "radio": {"values": ["A", "B"]},
+    "kind": {"values": ["voice", "data"]}
+  },
+  "markers": [
+    {"key": "1", "label": "Voice (marker)", "tags": {"kind": "voice"}},
+    {"key": "2", "label": "Data (marker)", "tags": {"kind": "data"}},
+    {"key": "3", "label": "Other"}
+  ],
+  "tests": [
+    {
+      "id": "voice-has-audio",
+      "kind": "threshold",
+      "applies": {"tags": {"kind": "voice"}},
+      "pass": "levels.rms_dev_audio_hz >= 20 and levels.peak_dev_hz >= 100",
+      "warn": "levels.rms_dev_audio_hz >= 10",
+      "why": "Under 10 Hz RMS in 300 Hz to 3 kHz is a dead carrier (fail); under 20 Hz is a quiet voice (warn)"
+    }
+  ],
+  "timelines": {
+    "demo": "timelines/demo.json",
+    "demo-actions": "timelines/demo-actions.json",
+    "demo-results": "timelines/demo-results.json"
+  },
+  "actions": {
+    "fake-results": {
+      "kind": "action",
+      "argv": ["python3", "{project_dir}/files/fake_results.py", "{radio}", "{run_dir}"],
+      "timeout_s": 30,
+      "results": {"name": "demo_chain", "path": "{run_dir}/results/demo_chain.json"}
+    },
+    "bench-ready": {"kind": "check", "argv": ["python3", "{project_dir}/files/ok.py", "{radio}"], "timeout_s": 10},
+    "fake-send": {"kind": "action", "argv": ["python3", "{project_dir}/files/fake_send.py", "--overs", "3"], "timeout_s": 60}
+  }
+}

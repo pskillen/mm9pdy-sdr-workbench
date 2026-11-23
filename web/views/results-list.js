@@ -1,0 +1,145 @@
+import htm from "htm";
+import { Component, h } from "preact";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { eyeSummaryText, m17Text, preambleTitle } from "../eye-model.js";
+import { supersededText, visibleKeyups } from "../table-model.js";
+import { clipText, isClipped } from "../verdict-model.js";
+import { captureTime } from "./keyup-strip.js";
+import { Overview } from "./overview.js";
+import { VerdictChip } from "./verdicts.js";
+
+const html = htm.bind(h);
+
+function number(value, digits = 1, unit = "") {
+  return value == null ? "—" : `${value.toFixed(digits)}${unit}`;
+}
+
+// "FSK 1200 · CRC ok · seq 3", "FSK 1200 · CRC fail" or "no sync", with an inferred badge until a profile is verified.
+export function decodeText(decode) {
+  if (!decode?.sync_found) return "no sync";
+  const parts = [`FSK ${decode.bit_rate_nominal ?? "?"}`, `CRC ${decode.crc_ok ? "ok" : "fail"}`];
+  if (decode.crc_ok && decode.seq != null) parts.push(`seq ${decode.seq}`);
+  return parts.join(" · ");
+}
+
+function Decode({ decode, eye }) {
+  // An M17 key-up the FSK decoder found nothing in reads as its M17 decode (green when the LSF CRC is ok).
+  const m17 = !decode?.sync_found ? m17Text(eye) : null;
+  if (m17) return html`<td class=${"decode" + (eye.m17_lsf_crc_ok ? " decode-ok" : "")}>${m17}</td>`;
+  if (!decode) return html`<td class="decode">—</td>`;
+  const found = decode.sync_found;
+  return html`<td class=${"decode" + (found && decode.crc_ok ? " decode-ok" : "")}>
+    ${decodeText(decode)}${decode.inferred && html` <span class="badge badge-inferred" title="Decoded with a profile nobody has verified against a real capture yet">inferred</span>`}
+  </td>`;
+}
+
+// A revision is immutable, so a row renders again only for a different row object or a change of selection.
+class ResultRow extends Component {
+  shouldComponentUpdate(next) {
+    return next.row !== this.props.row || next.selected !== this.props.selected || next.onRestore !== this.props.onRestore;
+  }
+
+  render({ row: { n, t0, length_s, after_gap, near_gap, values, decode, eye, verdict, superseded, step }, selected, onSelect, onRestore }) {
+    return html`<tr data-keyup=${n} class=${(values.silent ? "is-silent" : "") + (selected ? " is-selected" : "") + (superseded ? " is-superseded" : "")}
+      data-selected=${selected} data-superseded=${superseded ? "true" : undefined} onClick=${() => onSelect(n)}>
+      <td>${n}</td><td>${captureTime(t0)}</td><td>${length_s.toFixed(2)}</td>
+      <td class="verdict-cell">${superseded
+        ? html`<div class="superseded-cell">
+          <span class="badge badge-superseded" title="A redo set this key-up aside: it is left out of the tests and the table">${supersededText(step)}</span>
+          ${onRestore && html`<button type="button" class="restore-button" data-restore=${n} onClick=${(event) => { event.stopPropagation(); onRestore(t0); }}>Restore</button>`}
+        </div>`
+        : html`<${VerdictChip} status=${verdict?.status ?? null} title=${verdict ? `${verdict.source ?? "no test"}: ${verdict.reason}` : "No verdict"} />`}</td>
+      <td class="minor">${number(values.level_db)}</td><td class="minor">${number(values.snr_db)}</td>
+      <td class="minor">${number(values.offset_hz, 0)}</td><td>${number(values.peak_dev_hz, 0)}</td>
+      <td class="minor">${number(values.rms_dev_audio_hz)}</td>
+      <td class="minor eye-cell" title=${preambleTitle(eye)}>${eyeSummaryText(eye)}</td>
+      <${Decode} decode=${decode} eye=${eye} />
+      <td><div class="result-flags">
+        ${values.silent && html`<span class="badge badge-silent">silent</span>`}
+        ${isClipped(values.clip_frac) && html`<span class="badge badge-clip" title="More than 1 % of the samples clipped: lower the gain">${clipText(values.clip_frac)}</span>`}
+        ${after_gap && html`<span class="badge">after gap</span>`}
+        ${near_gap && html`<span class="badge" title="Samples went missing within a second after this key-up">near gap</span>`}
+      </div></td>
+    </tr>`;
+  }
+}
+
+const EXPORTS = [
+  ["results.json", "results.json"],
+  ["keyups.csv", "keyups.csv"],
+  ["power_snr.csv", "power_snr.csv"],
+  ["table.csv", "table.csv"],
+  ["iq.u8", "IQ capture (iq.u8)"],
+];
+
+// Download links for the run's export folder and capture. The run is "project/id".
+export function ExportMenu({ run, provisional }) {
+  return html`<details class="export-menu">
+    <summary>Export</summary>
+    <ul>${EXPORTS.filter(([name]) => !(provisional && name === "iq.u8")).map(([name, label]) => html`<li key=${name}><a href=${`/api/runs/${run}/export/${name}`} download>${label}</a></li>`)}</ul>
+  </details>`;
+}
+
+// Up and down arrows move the selection by one row. `selected` is a key-up number or null.
+function step(keyups, selected, delta) {
+  const at = keyups.findIndex(({ n }) => n === selected);
+  const next = at < 0 ? (delta > 0 ? 0 : keyups.length - 1) : Math.min(Math.max(at + delta, 0), keyups.length - 1);
+  return keyups[next]?.n ?? null;
+}
+
+// Takes one analysis revision summary (and the run it belongs to) as props and reads no live signal. The selected
+// key-up (a number, or null) and `onSelect(n)` belong to the caller, which decides what a selection opens.
+//
+// `only` (a list of key-up numbers) and `filter` (the chip's text) show one results-table row's key-ups; `onClear`
+// shows them all again. A superseded key-up has a Restore button: the run's tests and table are then made again, and
+// the new revision is offered with Show, as ever.
+export function ResultsList({ summary, run, selected = null, onSelect = () => {}, showExport = true, only = null, filter = null, onClear = null }) {
+  const { rev, provisional } = summary;
+  const keyups = visibleKeyups(summary.keyups, only);
+  const scroller = useRef(null);
+  const [restoring, setRestoring] = useState(null);
+  const restore = useCallback(async (t0) => {
+    const [project, id] = run.split("/");
+    setRestoring("Restoring…");
+    try {
+      const response = await fetch(`/api/runs/${project}/${id}/keyups/restore`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ t0 }),
+      });
+      const data = await response.json().catch(() => ({}));
+      setRestoring(response.ok ? "Restored. New results follow in a moment; press Show when they are ready." : (data.error || "Could not restore that key-up."));
+    } catch {
+      setRestoring("Could not restore that key-up. Try again.");
+    }
+  }, [run]);
+  useEffect(() => {
+    scroller.current?.querySelector("tr.is-selected")?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
+  const onKeyDown = (event) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const next = step(keyups, selected, event.key === "ArrowDown" ? 1 : -1);
+    if (next != null) onSelect(next);
+  };
+  return html`<div class="results-list">
+    <div class="results-top">
+      <p class="results-head">Rev ${rev}${provisional && html` <span class="badge badge-provisional">provisional</span>`}
+${" "}· ${keyups.length} ${keyups.length === 1 ? "key-up" : "key-ups"}</p>
+      ${run && showExport && html`<${ExportMenu} run=${run} provisional=${provisional} />`}
+    </div>
+    ${filter && html`<p class="filter-chip" role="status"><span class="badge">${filter}</span> <button type="button" class="link-button" onClick=${onClear}>Show all key-ups</button></p>`}
+    ${restoring && html`<p class="live-muted" role="status">${restoring}</p>`}
+    ${run && keyups.length > 0 && html`<${Overview} revision=${summary} run=${run} selected=${selected} onSelect=${onSelect} />`}
+    ${!keyups.length && html`<p class="live-muted">No key-ups found in this recording.</p>`}
+    <div class="results-scroll" ref=${scroller} tabindex="0" role="group" aria-label="Key-ups. Up and down arrows choose one." onKeyDown=${onKeyDown}>
+      <table hidden=${!keyups.length}>
+        <thead><tr><th scope="col">#</th><th scope="col">Time</th><th scope="col">Length s</th><th scope="col">Verdict</th>
+          <th scope="col" class="minor">Level dB</th><th scope="col" class="minor">SNR dB</th>
+          <th scope="col" class="minor">Offset Hz</th><th scope="col">Peak Hz</th>
+          <th scope="col" class="minor">RMS Hz</th><th scope="col" class="minor">Eye</th><th scope="col">Decode</th><th scope="col">Flags</th></tr></thead>
+        <tbody>${keyups.map((row) => html`<${ResultRow} key=${row.n} row=${row} selected=${row.n === selected} onSelect=${onSelect} onRestore=${run ? restore : null} />`)}</tbody>
+      </table>
+    </div>
+  </div>`;
+}

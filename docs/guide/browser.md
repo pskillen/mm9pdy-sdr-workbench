@@ -8,8 +8,20 @@ On desktop, **Bench** shows Run, Live, Results and Inspector together. **Project
 have their own views. On a phone, use the bottom tabs to move between **Steps**, **Live**, **Results**,
 **Project** and **Runs**. The free-run controls are in **Run** on the desktop and **Steps** on a phone.
 
-On a phone, the header shows **Connected** when the page is ready. Open **Device options** (⋯) to see the
-current project.
+The **Project** tab shows what is in the current project (frequencies, tags, analysers, tests, timelines, actions
+and files); on a phone it is an accordion with one section open. Under the state band, a pins line says which
+workbench the project was made for and which firmware it expects.
+
+The header shows the current project. On desktop, click its name to see the registered projects and pick one; the
+list shows each project's folder and why one cannot be opened. On a phone, open **Device options** (⋯) and use
+**Switch project**. Every browser follows the choice, and it is kept when the server restarts. You cannot switch
+while a run is recording. A project that needs another workbench version is marked **read-only** and cannot start
+a run; **changed on disk** means the project's files were edited since it was loaded, and the next run uses the
+edit. A project you registered after starting the workbench (`sdr-workbench projects add`) appears after you choose
+**Refresh projects** in the same menu (or in the Project tab); you do not need to restart. To write and register a
+project, see [writing a project](writing-a-project.md).
+
+On a phone, the header shows **Connected** when the page is ready.
 
 ## Record a free run
 
@@ -18,7 +30,11 @@ current project.
    Digital AGC is a separate checkbox supported by librtlsdr.
 3. Set the PPM correction, sample rate and maximum length in seconds. The estimate below the sample rate shows
    how much time will fit on disk at that rate. Add a label if you want the band to show a name for the run.
-4. Choose **Start**. The band shows **LISTENING**, **REC** and the capture clock as samples arrive. **CLIP**
+4. Choose **Start**. The band shows **LISTENING**, **REC** and the capture clock as samples arrive. The band
+   changes to **ON AIR** during a detected transmission. The **Live** panel shows three large readouts while
+   recording: **RX level** in dBFS (the channel's level against full scale), **SNR** in dB and **Clip 1 s**, the
+   share of I/Q bytes clipped in the last second (red above 1%). Set the gain on the clip readout: a project's
+   `gain_db` is a starting point, not a promise. **CLIP**
    appears when more than 1% of I/Q bytes clip in the latest counter window. When the recorder detects gaps,
    the band shows the total missing time, how many gaps it detected and when the latest gap appeared on the capture clock.
 5. Choose **Stop** in the band. The controls return to **IDLE**. **STOPPED** accompanies the saved totals.
@@ -28,6 +44,93 @@ If the band turns red and says **NOT RECORDING**, read the Run card for the caus
 If the workbench could not save the recording status, check the recording disk. **Try again** saves the previous
 run's status before starting a new run.
 Use `sdr-workbench serve --demo` to try the controls with synthetic samples.
+
+## Run a timeline
+
+When the current project has timelines, the Run card has a **Run** select: **Free run** (the default) or a timeline.
+Choose one and press **Start**; the frequency comes from the timeline. The card then shows the current step, large,
+with its hint, one main button (**Next**, **Start** for a timer, a button per choice, or **Submit** for a form) and
+**Skip**, **Redo** and **Abort**. Abort asks why. Every paired browser sees the same step and can press its buttons;
+a press that arrives after another browser's is ignored. **Stop** in the state band ends a timeline run as an abort.
+A **check** step runs a command by itself and goes on when it passes; when it fails it turns red with what it printed
+and offers **Override** (it asks why, and the run record keeps that you let it pass and the reason), **Redo**, **Skip** and
+**Abort**.
+An **action** step shows the exact command first and, if the project asks for it, waits for **Go**; then its clock counts
+up, a tick marks the moment you are asked to act ("press OK · 5 s"), the output follows the newest line, and **Stop
+action…** ends it (it asks first). **Skip** and **Redo** wait until it has exited or been stopped. See [actions](../features/actions/README.md)
+and [timelines](../features/timelines/README.md).
+
+## Watch and mark a live run
+
+On desktop, **Live** is to the right of **Run**. On a phone, use the **Live** tab for the full waterfall,
+FFT, SNR meter and markers. The strip under the phone's recording band shows the most recent RF activity
+on every tab. New waterfall rows appear at the top and scroll down.
+
+Click or tap a numbered marker to stamp its label on the capture. On the desktop Bench, press **1–9**
+when you are outside a text field. To stamp your own label, enter it in **Marker text** and choose
+**Add marker**. Check **Key-ups this run** after a transmission ends for its capture time, duration and
+the last marker set before it started. The live timing is provisional.
+
+## Read the results of a run
+
+Stopping a run starts an analysis. When it finishes a toast says "Results updated (rev N)". Choose **Show** to
+list the run's key-ups: time, length, level, SNR, offset, peak and RMS deviation. A **silent** badge marks a
+carrier whose audio deviation is under 10 Hz RMS (a transmitter sending no voice), and a **clip 5.2 %** badge
+marks a key-up where more than 1% of the samples clipped: lower the gain. The run's verdict card adds "3 key-ups
+clipped" when any did. **after gap** and **near gap** mark key-ups next to a stretch of lost samples; a near-gap key-up may have a glitch at its end. **Analyse now** during a recording gives a provisional list from the samples so
+far, and **Re-analyse** repeats the analysis of a stopped run. The list only changes when you press **Show** on a
+newer revision. On the desktop the list takes over the left column; **New run** brings the controls back. On a
+phone the list is on the **Results** tab, which shows fewer columns.
+
+## Inspect a key-up
+
+Click a row in **Results**, or focus the list and press **Up** or **Down**, to open the **Inspector** beside it.
+The strip above the list shows the whole capture (SNR in teal, clipping in orange) with each key-up shaded;
+click a span to open that key-up. On a phone, tap a row to open the inspector full width and use **Back** to
+return to the list.
+
+The inspector shows the key-up's numbers, then lanes that share one time axis: RF spectrogram, audio
+spectrogram, deviation, SNR and clipping. Dashed lines mark where the key-up starts and ends. On a **silent**
+key-up the deviation trace stays inside the shaded **dead carrier** band (±100 Hz). Scroll or pinch to zoom,
+drag to pan, double-click or **Reset zoom** to go back. **Play** (or **Space**) plays the audio clip from the
+start of the key-up and a playhead moves across every lane; click or tap a lane to jump there. The decode
+panel under the lanes lists tones, bit rate, CRC, the decoded fields, the payload and the text, or why no
+frame was found.
+
+The inspector stays as it is when a newer revision arrives: you get the **Results updated** toast, and a clip
+that is playing keeps playing. **Show** swaps to the new revision and keeps the same transmission open.
+See [results review](../features/results-review/README.md) for the details.
+
+When the project groups key-ups by tags, **By tag**, **All key-ups** and **Steps** tabs sit above the list. **By tag**
+is the bench sheet: one row per combination of tags with what was sent, heard and decoded, the answers you typed and
+the worst verdict; click a row to see its key-ups and open one. In **All key-ups** a key-up a Redo set aside is greyed
+with **Restore**; press it and **Show** the new results when they are ready. See
+[results table](../features/timelines/results-table.md).
+
+The **Decode** column reads a data burst: "FSK 1200 · CRC ok · seq 3" when a frame decoded, "no sync" when
+no frame was found (voice always reads "no sync"). The **inferred** badge means the frame format has not been
+confirmed against a real capture yet, so treat a decode as a strong hint. The **Export** menu downloads
+`results.json`, `keyups.csv`, `power_snr.csv`, `table.csv` or the IQ capture; the same results are written to the run's `export/`
+folder for scripts and agents to read (see [reading results without a browser](agents-reading-results.md)).
+
+## Find a past run
+
+**Runs** lists every run, newest first, with a gauge of the disk used against the cap. Type in the search box to
+match a label, notes, run ID or frequency. Click a label to rename it. **Notes and files** opens the notes and the
+downloads (`results.json`, `keyups.csv`, `power_snr.csv`, `table.csv`, the IQ capture and `run.json`). **Open** shows the run
+in Results and the Inspector under a bar that says "Viewing run ..., not live"; **All runs** goes back.
+**Re-analyse** repeats the analysis and shows its progress in the row. **Delete** asks first, and **Clear all...**
+asks you to type `delete all`. A run that is recording, or being analysed, cannot be deleted.
+See [the runs library](../features/results-review/library.md).
+
+## Compare two key-ups
+
+In the Inspector choose **Compare with...**; the open key-up becomes **A**. In **B** choose a run and a key-up.
+Both sides use the same time scale (from each key-up's start), the same dB range and the same deviation range, and
+the **Numbers** table shows A, B and **B - A**. Scroll or drag on one side and the other follows. **Swap A ↔ B**
+exchanges the sides, and the address of the page reopens the same comparison. On a phone A sits above B.
+See [compare](../features/results-review/compare.md), and the [bench quick start](bench-quick-start.md) for a walk
+through from set-up to export.
 
 ## Pair a phone
 

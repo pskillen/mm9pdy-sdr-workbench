@@ -1,6 +1,7 @@
 import errno
 import json
 import os
+import subprocess
 import time
 from importlib.util import find_spec
 from pathlib import Path
@@ -11,8 +12,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from workbench.config import Config
+from workbench.live import LiveTail
 from workbench.server.app import create_app
-from workbench.server.recording import RecordingController, RunRequest
+from workbench.server.recording import RecordingController, RecordingError, RunRequest
 from workbench.store import runs
 from workbench.store.disk import DiskCapError
 
@@ -96,6 +98,19 @@ def test_start_mark_stop_and_read_demo(client, tmp_path):
     assert client.post("/api/runs/current/stop").status_code == 409
 
 
+def test_marker_time_includes_the_first_buffers_duration(client):
+    authorize(client)
+    assert client.post("/api/runs", json={}).status_code == 200
+    rec = wait_for_run(client, lambda run: run and run["rec"] and run["rec"]["first_buffer_unix"])["rec"]
+    lead = rec["first_buffer_samples"] / 240_000
+    assert lead > 0.05
+    before = time.time() - rec["first_buffer_unix"] + lead
+    mark = client.post("/api/runs/current/markers", json={"nonce": "clock"}).json()
+    after = time.time() - rec["first_buffer_unix"] + lead
+    assert before <= mark["t"] <= after
+    assert client.post("/api/runs/current/stop").status_code == 204
+
+
 @pytest.mark.parametrize(
     "body",
     [
@@ -132,16 +147,12 @@ def test_recording_stops_at_cap(tmp_path):
         assert run["bytes"] == 65536
 
 
-def test_empty_start_failure_is_discarded(tmp_path):
+def test_empty_start_failure_is_refused_and_discarded(tmp_path):
     with make_client(tmp_path, demo_iq=tmp_path / "missing.u8") as client:
         authorize(client)
         response = client.post("/api/runs", json={})
-        assert response.status_code == 200
-        deadline = time.monotonic() + 8
-        folder = tmp_path / "runs" / "default" / response.json()["id"]
-        while folder.exists() and time.monotonic() < deadline:
-            time.sleep(0.025)
-        assert not folder.exists()
+        assert response.status_code == 409 and "demo IQ" in response.json()["error"]
+        assert not (tmp_path / "runs" / "default").exists()
         assert client.get("/api/runs/current").json() is None
 
 
@@ -195,6 +206,7 @@ def test_start_checks_free_space_on_the_project_directory(tmp_path, monkeypatch)
     controller = RecordingController(Config(data_dir=tmp_path), Mock(), demo=True, demo_iq=None)
     controller.startup()
     project_dir = tmp_path / "runs" / "default"
+    project_dir.mkdir(parents=True)
     checked = []
 
     def statvfs(path):
@@ -220,3 +232,68 @@ def test_gap_status_reports_cumulative_duration_count_and_latest_time(tmp_path):
     )
     _, recorder = hub.publish_state.call_args_list[-2].args
     assert recorder["gapless"] == {"ok": False, "count": 2, "missing_s": 0.3, "at_s": 761}
+
+
+def test_failed_watcher_startup_stops_the_recorder_and_settles_the_run(tmp_path, monkeypatch):
+    controller = RecordingController(Config(data_dir=tmp_path), Mock(), demo=True, demo_iq=None)
+    controller.startup()
+    children = []
+    popen = subprocess.Popen
+
+    def spy(*args, **kwargs):
+        children.append(popen(*args, **kwargs))
+        return children[-1]
+
+    def fail(self, run=None):
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(subprocess, "Popen", spy)
+    monkeypatch.setattr(LiveTail, "start", fail)
+    with pytest.raises(RecordingError, match="Could not start the recorder"):
+        controller.start(RunRequest())
+    [child] = children
+    assert child.poll() is not None
+    assert controller._active is None
+    assert controller._pending_finish is None or controller._pending_finish.changes is not None
+    # A later run can start, so nothing is left blocking the controller.
+    monkeypatch.undo()
+    controller.start(RunRequest(max_s=1))
+    controller.stop()
+
+
+def test_a_busy_dongle_fails_a_free_start_with_409_and_leaves_no_runs_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKBENCH_DEMO_FAIL", "busy")
+    with make_client(tmp_path) as client:
+        authorize(client)
+        response = client.post("/api/runs", json={})
+        assert response.status_code == 409 and "Dongle busy" in response.json()["error"]
+        assert client.get("/api/runs/current").json() is None
+        assert client.get("/api/runs").json() == []
+        assert not (tmp_path / "runs" / "default").exists()
+
+
+def test_stop_during_a_free_start_finishes_the_run_once_and_leaves_recording_usable(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    monkeypatch.setenv("WORKBENCH_DEMO_START_DELAY", "3")  # the recorder holds before its first buffer
+    with make_client(tmp_path) as client:
+        authorize(client)
+        with ThreadPoolExecutor(1) as pool:
+            starting = pool.submit(client.post, "/api/runs", json={})
+            deadline = time.monotonic() + 8
+            while time.monotonic() < deadline:  # provably waiting: the run exists and has no samples yet
+                wb = client.app.state.wb.recording
+                if wb._active is not None and wb._active.arming and wb._read_rec(wb._active.ref) is None:
+                    break  # the recorder is held: no first buffer, and the start is waiting for it
+                time.sleep(0.01)
+            else:
+                pytest.fail("the start never reached the waiting state")
+            assert client.post("/api/runs/current/stop").status_code == 204
+            started = starting.result(timeout=10)
+        assert started.status_code == 200, started.text  # the normal stopped result, not 409
+        assert client.get("/api/runs/current").status_code == 200
+        monkeypatch.setenv("WORKBENCH_DEMO_START_DELAY", "0")
+        again = client.post("/api/runs", json={})
+        assert again.status_code == 200, again.text
+        wait_for_run(client, lambda run: run and run["rec"] and run["rec"]["samples"] > 0)
+        assert client.post("/api/runs/current/stop").status_code == 204

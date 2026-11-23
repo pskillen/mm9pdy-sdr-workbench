@@ -72,6 +72,9 @@ def test_dongle_busy_explains_how_to_retry(browser):
                 retry.click()
             assert sent.value.post_data_json["gain"] == 28
             expect(alert).to_have_text("Dongle busy: another program has it open")
-            assert not errors, errors
+            # The refused start answers 409 (the browser logs each one); nothing else may go wrong.
+            unexpected = [item for item in errors if "409" not in item]
+            assert not unexpected, errors
+            assert any(item.startswith("HTTP 409") and item.endswith("/api/runs") for item in errors), errors
         finally:
             page.close()

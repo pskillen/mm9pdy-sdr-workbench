@@ -1,14 +1,35 @@
 import htm from "htm";
 import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { browserId, conn, presence, serverState } from "../state.js";
+import { browserId, conn, presence, serverState, shownResults } from "../state.js";
 import { Band, DonglePanel } from "./band.js";
-import { CaptureControls, FreeRun } from "./freerun.js";
+import { CaptureControls, FreeRun, useCapture } from "./freerun.js";
+import { Live } from "./live.js";
+import { Pins } from "./pins.js";
+import { ProjectChip, ProjectSelect } from "./project-chip.js";
+import { Results } from "./results.js";
+import { RunColumn } from "./run-column.js";
+import { ResultsToast } from "./toast.js";
 
 const html = htm.bind(h);
 
 function Navigation({ tabs, active, phone }) {
-  return html`<nav class=${phone ? "phone-tabs" : "desktop-tabs"} aria-label="Views">
+  const nav = useRef(null);
+  // The phone's tab bar publishes its own height as --tabs-h, so whatever docks above it follows its size.
+  useEffect(() => {
+    const bar = nav.current;
+    if (!phone || !bar) return;
+    const root = document.documentElement;
+    const measure = () => root.style.setProperty("--tabs-h", bar.getBoundingClientRect().height + "px");
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(bar);
+    return () => {
+      watch.disconnect();
+      root.style.removeProperty("--tabs-h");
+    };
+  }, [phone]);
+  return html`<nav ref=${nav} class=${phone ? "phone-tabs" : "desktop-tabs"} aria-label="Views">
     ${tabs.map(([key, name]) => html`<a key=${key} href=${"#/" + key}
       aria-current=${key === active ? "page" : undefined}>${name}</a>`)}
   </nav>`;
@@ -84,7 +105,6 @@ function PairDialog({ dialog }) {
 function Header({ navigation, phone }) {
   const status = conn.value;
   const server = serverState.value.server?.value;
-  const projectName = "Default project";
   const signedOut = status === "signed-out";
   const [error, setError] = useState("");
   const [rotating, setRotating] = useState(false);
@@ -123,7 +143,7 @@ function Header({ navigation, phone }) {
 
   return html`<header class="app-header">
     <div class="brand">SDR WORKBENCH${!phone && html`<small>MM9PDY${server?.version ? " · v" + server.version : ""}</small>`}</div>
-    ${!phone && html`<div class="project-name">${projectName}</div>`}
+    ${!phone && html`<${ProjectChip} />`}
     ${navigation}
     <${Presence} phone=${phone} />
     ${server?.demo && html`<span class="demo">Demo</span>`}
@@ -132,7 +152,7 @@ function Header({ navigation, phone }) {
       <details ref=${menu} class="device-menu">
         <summary aria-label="Device options">⋯</summary>
         <div class="options">
-          ${phone && html`<p class="menu-project">${projectName}</p>`}
+          ${phone && html`<${ProjectSelect} />`}
           ${!signedOut && html`<button type="button" onClick=${confirmRotation}>Forget all devices</button>`}
         </div>
       </details>
@@ -154,14 +174,19 @@ export function Panel({ title }) {
 }
 
 export function Bench({ route, phone }) {
-  return html`<div class="bench-grid">
+  const { active, current } = useCapture();
+  const shown = shownResults.value;
+  // Review: once results of the stopped run are on screen they take the desktop's left column and the live
+  // column steps aside. The same elements stay mounted, so nothing re-renders when the layout flips.
+  const review = !phone && !active && Boolean(shown && current && shown.run === `${current.project}/${current.id}`);
+  return html`<div class=${review ? "bench-grid review" : "bench-grid"}>
     ${(!phone || route === "bench") && html`
-      <div class="bench-column"><${FreeRun} />${phone && html`<${DonglePanel} />`}</div>
+      <div class="bench-column" hidden=${review}><${RunColumn} phone=${phone} /><${FreeRun} />${phone && html`<${DonglePanel} />`}</div>
     `}
     ${(!phone || route === "live") && html`
-      <div class="bench-column"><${Panel} title="Live" /><${DonglePanel} /></div>
+      <div class="bench-column" hidden=${review}><${Live} phone=${phone} />${!phone && html`<${DonglePanel} />`}</div>
     `}
-    ${(!phone || route === "results") && html`<${Panel} title="Results" /><${Panel} title="Inspector" />`}
+    ${(!phone || route === "results") && html`<${Results} phone=${phone} />`}
   </div>`;
 }
 
@@ -171,7 +196,9 @@ export function Shell({ tabs, active, phone, children }) {
     <${Header} navigation=${!phone && navigation} phone=${phone} />
     <main>
       <${CaptureControls}>
-        <${Band} />
+        <${Band} phone=${phone} />
+        ${["bench", "live", "results"].includes(active) && html`<${Pins} phone=${phone} />`}
+        <${ResultsToast} />
         ${children}
       <//>
     </main>

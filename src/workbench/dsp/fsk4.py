@@ -1,0 +1,282 @@
+"""4-level FSK measurements at 4800 symbols/s: symbol clock, channel front end, eyes, levels, density and H(f).
+
+Pure numpy and scipy, no I/O. Everything works on a frequency-discriminator signal `f` in hertz at `F4` (192 kS/s,
+40 samples per symbol). The matched view is a unit-energy root-raised-cosine filter (alpha 0.5), scaled so an ideal
+M17 signal reads outer +-2400 Hz and inner +-800 Hz; the raw discriminator reads about 7 % higher on an ideal signal
+because the RRC pulse overshoots between symbols. See docs/features/analysis/fsk4.md.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+from scipy import signal
+
+BAUD = 4800
+F4 = 192_000
+SPS = F4 // BAUD  # 40
+IN_RATE = 48_000
+TRIM = 9600  # 50 ms at F4: dropped from each end for every eye statistic
+HIST_BINS = 60
+DENSITY_ROWS = 96
+DENSITY_COLS = 2 * SPS
+BLOCK_SYMBOLS = 2400  # symbols per timing block (0.5 s)
+_FIT_STRIDE = 7  # prime to SPS, so a subsample still visits every phase
+_BLOCK = 4000  # symbols per density block
+
+
+def rrc_taps(alpha: float, sps: int = SPS, span: int = 8) -> np.ndarray:
+    """Root-raised-cosine taps scaled to a unit-energy transmit pulse: matched to it, an ideal outer symbol reads
+    its nominal deviation."""
+    t = np.arange(-span * sps, span * sps + 1) / sps
+    r = np.empty_like(t)
+    for i, x in enumerate(t):
+        if abs(x) < 1e-9:
+            r[i] = 1 - alpha + 4 * alpha / np.pi
+        elif abs(abs(x) - 1 / (4 * alpha)) < 1e-9:
+            r[i] = (
+                alpha
+                / np.sqrt(2)
+                * ((1 + 2 / np.pi) * np.sin(np.pi / (4 * alpha)) + (1 - 2 / np.pi) * np.cos(np.pi / (4 * alpha)))
+            )
+        else:
+            r[i] = (np.sin(np.pi * x * (1 - alpha)) + 4 * alpha * x * np.cos(np.pi * x * (1 + alpha))) / (
+                np.pi * x * (1 - (4 * alpha * x) ** 2)
+            )
+    return r / np.sqrt(sps * np.sum(r**2))
+
+
+def fit_levels(f: np.ndarray, stride: int = 1) -> np.ndarray:
+    """The four symbol levels by 1-D k-means, sorted. `stride` fits on a subsample."""
+    f = f[::stride] if stride > 1 else f
+    c = np.percentile(f, [10, 35, 65, 90])
+    for _ in range(50):
+        idx = np.argmin(np.abs(f[:, None] - c[None, :]), axis=1)
+        new = np.array([f[idx == k].mean() if np.any(idx == k) else c[k] for k in range(4)])
+        done = np.allclose(new, c, rtol=0, atol=1e-6)
+        c = new
+        if done:
+            break
+    return np.sort(c)
+
+
+def discriminate(x: np.ndarray, fs: float) -> np.ndarray:
+    return np.angle(x[1:] * np.conj(x[:-1])) * fs / (2 * np.pi)
+
+
+def sym_rate(f: np.ndarray, fs: float) -> tuple[float, float]:
+    """The clock line in the spectrum of the squared derivative: (rate in Hz, prominence over the band median)."""
+    d = np.diff(f) ** 2
+    d -= d.mean()
+    n = 1 << int(np.ceil(np.log2(max(len(d), 2))))
+    spec = np.abs(np.fft.rfft(d * np.hanning(len(d)), n))
+    fr = np.fft.rfftfreq(n, 1 / fs)
+    band = (fr > 1500) & (fr < 12000)
+    k = np.argmax(spec * band)
+    if 0 < k < len(spec) - 1:  # parabolic refinement
+        a, b, c = spec[k - 1 : k + 2]
+        denominator = a - 2 * b + c
+        if denominator != 0:
+            k = k + 0.5 * (a - c) / denominator
+    median = float(np.median(spec[band]))
+    return float(k * fs / n), float(spec[int(k)] / median) if median > 0 else 0.0
+
+
+def front_end(bb: np.ndarray) -> tuple[float, np.ndarray]:
+    """A key-up's 48 kHz complex baseband to the 192 kS/s discriminator, median removed.
+
+    Returns (carrier offset in hertz, `full`). The offset is the spectral centroid within +-6 kHz. `full` is not
+    trimmed: the M17 LSF sits 40-80 ms in, and a trim loses it."""
+    spectrum = np.abs(np.fft.fft(bb * np.hanning(len(bb)))) ** 2
+    freq = np.fft.fftfreq(len(bb), 1 / IN_RATE)
+    near = np.abs(freq) < 6000
+    f0 = float(np.sum(freq[near] * spectrum[near]) / np.sum(spectrum[near]))
+    mixed = bb * np.exp(-2j * np.pi * f0 / IN_RATE * np.arange(len(bb)))
+    x = signal.resample_poly(mixed, 4, 1)
+    x = signal.lfilter(signal.firwin(255, 9000, fs=F4), 1, x)[255:]
+    full = discriminate(x, F4)
+    full -= np.median(full)
+    return f0, full
+
+
+def clock_drift(g: np.ndarray, lv: np.ndarray) -> float:
+    """How far the symbol instants walk, in samples per symbol (0.0 when under one sample over the whole signal).
+
+    The best phase is found for every block of about 0.5 s and a robust line (the median of the pairwise slopes, a
+    refit on the blocks that agree) is fitted through them, so a clock a few tens of ppm off 4800 Bd is followed over
+    a long key-up. Measured on the matched view, whose eye is the widest."""
+    block = BLOCK_SYMBOLS * SPS
+    phases, centres = [], []
+    for start in range(0, len(g), block):
+        part = g[start : start + block]
+        n = len(part) // SPS
+        if n < 8:
+            break
+        grid = part[: n * SPS].reshape(n, SPS)  # grid[:, k] is phase k
+        phases.append(int(np.argmin(np.min((grid[:, :, None] - lv[None, None, :]) ** 2, axis=2).mean(axis=0))))
+        centres.append((start + n * SPS / 2) / SPS)
+    if len(phases) < 3:
+        return 0.0
+    phases, centres = np.array(phases, float), np.array(centres)
+    phases = np.unwrap(phases, period=SPS)  # a clock off by tens of ppm walks through more than one symbol
+    pairs = [
+        (phases[k] - phases[i]) / (centres[k] - centres[i])
+        for i in range(len(phases))
+        for k in range(i + 1, len(phases))
+    ]
+    slope = float(np.median(pairs))
+    offsets = phases - slope * centres
+    good = np.abs(offsets - np.median(offsets)) <= 2.0
+    if good.sum() >= 3:
+        slope = float(np.polyfit(centres[good], phases[good], 1)[0])
+    return slope if abs(slope) * (len(g) // SPS) >= 1.0 else 0.0
+
+
+def symbol_instants(g: np.ndarray, lv: np.ndarray, slope: float = 0.0) -> np.ndarray:
+    """Sample indices of the symbol instants: the phase that fits the levels best over the whole signal, moving by
+    `slope` samples per symbol."""
+    n = len(g) // SPS
+    j = np.arange(n)
+    best, best_cost = None, np.inf
+    for k in range(SPS):
+        at = np.rint(SPS * j + k + slope * j).astype(np.int64)
+        at = at[(at >= 0) & (at < len(g))]
+        cost = float(np.mean(np.min((g[at][:, None] - lv[None, :]) ** 2, axis=1)))
+        if cost < best_cost:
+            best, best_cost = at, cost
+    if best is None or len(best) < 8:
+        raise ValueError("too short for an eye")
+    return best
+
+
+def eye(f: np.ndarray, alpha: float | None, slope: float | None = None) -> tuple[dict, np.ndarray, np.ndarray]:
+    """One eye view of a trimmed discriminator signal: `alpha` None is the raw discriminator, else a matched RRC.
+
+    `slope` is the clock drift in samples per symbol (see `clock_drift`); None measures it on this view.
+
+    Returns (measurements, the filtered signal with its level mean removed, the symbol-instant samples)."""
+    g = f if alpha is None else signal.fftconvolve(f, rrc_taps(alpha), "same")
+    g = g[16 * SPS : -16 * SPS]
+    lv = fit_levels(g, _FIT_STRIDE)
+    g, lv = g - lv.mean(), lv - lv.mean()
+    if slope is None:
+        slope = clock_drift(g, lv)
+    instants = symbol_instants(g, lv, slope)
+    pv = g[instants]
+    lv = fit_levels(pv)
+    pv, lv = pv - lv.mean(), lv - lv.mean()
+    idx = np.argmin(np.abs(pv[:, None] - lv[None, :]), 1)
+    err = pv - lv[idx]
+    openings = []
+    for k in range(3):
+        low, high = pv[idx == k], pv[idx == k + 1]
+        openings.append(
+            (np.percentile(high, 1) - np.percentile(low, 99)) / (lv[k + 1] - lv[k])
+            if len(low) and len(high)
+            else np.nan
+        )
+    rms = float(np.sqrt(np.mean(err**2)))
+    return (
+        {
+            "levels_hz": lv,
+            "outer_hz": float((lv[3] - lv[0]) / 2),
+            "inner_hz": float((lv[2] - lv[1]) / 2),
+            "ratio": float((lv[2] - lv[1]) / (lv[3] - lv[0])) if lv[3] != lv[0] else float("nan"),
+            "eye_snr_db": float(20 * np.log10(np.min(np.diff(lv)) / 2 / rms)) if rms > 0 else float("inf"),
+            "eye_open": float(min(openings)),
+            "symbols": len(pv),
+            "phase": int(instants[0]),
+            "instants": instants,
+            "slope": float(slope),
+        },
+        g,
+        pv,
+    )
+
+
+def eye_density(g: np.ndarray, instants: np.ndarray, radius: float) -> list[list[int]]:
+    """A 2-D histogram of every eye trace: 96 rows (hertz, from -radius up) by 80 columns (-1 to +1 symbol, the
+    symbol instant at column 40). Counted in blocks of symbols, so the traces are never all in memory at once."""
+    counts = np.zeros(DENSITY_ROWS * DENSITY_COLS, np.int64)
+    instants = instants[(instants >= SPS) & (instants + SPS <= len(g))]
+    step = 2 * radius / DENSITY_ROWS
+    columns = np.arange(-SPS, SPS)
+    for start in range(0, len(instants), _BLOCK):
+        block = instants[start : start + _BLOCK]
+        traces = g[block[:, None] + columns[None, :]]
+        rows = np.floor((traces + radius) / step).astype(np.int64)
+        inside = (rows >= 0) & (rows < DENSITY_ROWS)
+        flat = rows * DENSITY_COLS + np.arange(DENSITY_COLS)[None, :]
+        counts += np.bincount(flat[inside], minlength=counts.size)
+    return counts.reshape(DENSITY_ROWS, DENSITY_COLS).tolist()
+
+
+def histogram(symbols: np.ndarray, radius: float) -> tuple[list[float], list[int]]:
+    counts, edges = np.histogram(symbols, bins=HIST_BINS, range=(-radius, radius))
+    centres = (edges[:-1] + edges[1:]) / 2
+    return [round(float(c), 1) for c in centres], [int(c) for c in counts]
+
+
+def view_radius(raw_levels: np.ndarray) -> float:
+    """Histogram and density half-range: at least 3600 Hz, 1.5 times the raw view's outer level, rounded up to 100."""
+    wanted = max(3600.0, 1.5 * float(np.max(np.abs(raw_levels))))
+    return float(np.ceil(wanted / 100.0) * 100.0)
+
+
+def inner_share(symbols: np.ndarray) -> float:
+    """The share of symbols near zero. Alternating +3/-3 (the M17 preamble) leaves almost none; random 4FSK has about
+    half its symbols at +-1."""
+    top = float(np.percentile(np.abs(symbols), 95))
+    return float(np.mean(np.abs(symbols) < 0.5 * top)) if top > 0 else 0.0
+
+
+def preamble_levels(core: np.ndarray) -> dict:
+    """Raw peak, raw RMS and matched level of a key-up that is a steady tone (the M17 preamble).
+
+    At a correct +-2400 Hz outer deviation the preamble is a near-pure 2400 Hz tone: it peaks at about 3.4 kHz raw
+    (sqrt 2 times the deviation) and reads about 2400 Hz as RMS or through the matched filter."""
+    matched = signal.fftconvolve(core, rrc_taps(0.5), "same")[16 * SPS : -16 * SPS]
+    return {
+        "raw_peak_hz": float(np.percentile(np.abs(core), 99.5)),
+        "raw_rms_hz": float(np.sqrt(np.mean(core**2))),
+        "matched_hz": float(np.percentile(np.abs(matched), 99.5)),
+    }
+
+
+def dd_response(f: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
+    """Decision-directed H(f) of the FM path, reference-free: decide the symbols from the matched view, rebuild the
+    ideal M17 signal from them, and compare. `f` is the untrimmed 192 kS/s discriminator, median removed.
+
+    Returns (frequencies, |H| relative to 1 kHz, coherence, Hz of deviation per outer symbol at 1 kHz)."""
+    tx = rrc_taps(0.5) * SPS
+    mf = signal.fftconvolve(f, rrc_taps(0.5), "same")
+    core = mf[640:-640]
+    lv = fit_levels(core, _FIT_STRIDE)
+    idx = symbol_instants(core, lv, clock_drift(core, lv)) + 640
+    dec = np.array([-3, -1, 1, 3])[np.argmin(np.abs(mf[idx][:, None] - lv[None, :]), 1)] / 3.0
+    imp = np.zeros(len(f))
+    imp[idx] = dec
+    xh = signal.fftconvolve(imp, tx, "same")
+    a, b = 2000, len(f) - 2000
+    x48, y48 = signal.resample_poly(xh[a:b], 1, 4), signal.resample_poly(f[a:b], 1, 4)
+    fr, pxy = signal.csd(x48, y48, IN_RATE, nperseg=4096)
+    _, pxx = signal.welch(x48, IN_RATE, nperseg=4096)
+    _, coh = signal.coherence(x48, y48, IN_RATE, nperseg=4096)
+    h = np.abs(pxy / pxx)
+    ref = float(h[np.argmin(np.abs(fr - 1000))])
+    return fr, h / ref, coh, ref
+
+
+def ber_estimate(frames: list[dict]) -> tuple[float | None, int, int]:
+    """The decoder's own pre-FEC bit error estimate: its Viterbi path metrics over the coded bits of every LSF
+    (368), stream (272) and packet (368) frame found. Returns (rate or None, bits counted, frames counted). It is a lower bound: a Viterbi path metric is the fewest
+    errors that explain the frame, and frames the decoder drops leave no trace."""
+    bits_per = {"LSF": 368, "stream": 272, "packet": 368}
+    errors = total = counted = 0
+    for frame in frames:
+        size = bits_per.get(frame.get("kind"))
+        if size is None or "bit_errors" not in frame:
+            continue
+        errors += int(frame["bit_errors"])
+        total += size
+        counted += 1
+    return (errors / total if total else None), total, counted

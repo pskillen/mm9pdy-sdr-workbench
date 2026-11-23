@@ -1,6 +1,7 @@
 import htm from "htm";
 import { createContext, h } from "preact";
-import { useContext, useEffect, useState } from "preact/hooks";
+import { useContext, useEffect, useRef, useState } from "preact/hooks";
+import { formatFrequency } from "../format.js";
 import { conn, serverState } from "../state.js";
 import { RecorderError } from "./errors.js";
 
@@ -44,8 +45,17 @@ export function CaptureControls({ children }) {
   const [edits, setEdits] = useState({});
   const [attempt, setAttempt] = useState(null);
   const [pending, setPending] = useState(false);
+  const [stopPending, setStopPending] = useState(false);
   const [issue, setIssue] = useState("");
   const [editingError, setEditingError] = useState(null);
+
+  // A run starts with the current project's frequency and dongle settings, so a new project means new defaults
+  // and drops what was typed for the old one.
+  const projectId = parts.project?.value.id;
+  const readOnly = parts.project?.value.read_only ? parts.project.value.reason : null;
+  useEffect(() => {
+    setEdits({});
+  }, [projectId]);
 
   useEffect(() => {
     if (!connected) return;
@@ -58,7 +68,7 @@ export function CaptureControls({ children }) {
       if (!request.signal.aborted) setLoadFailed(true);
     });
     return () => request.abort();
-  }, [connected, reload]);
+  }, [connected, reload, projectId]);
 
   useEffect(() => {
     if (!connected || !currentKey) return;
@@ -88,13 +98,16 @@ export function CaptureControls({ children }) {
     sample_rate: defaults.sample_rate,
     max_s: 3600,
     label: "",
+    timeline: "", // "" is a free run
     ...edits,
   };
 
   async function post(path, fallback, body) {
-    if (!connected || pending) return;
+    // Stop has its own flag: it must work while a Start still waits for the recorder's first buffer.
+    const isStop = path.endsWith("/stop");
+    if (!connected || (isStop ? stopPending : pending)) return;
     setIssue("");
-    setPending(true);
+    (isStop ? setStopPending : setPending)(true);
     try {
       const response = await fetch(path, {
         method: "POST",
@@ -115,13 +128,13 @@ export function CaptureControls({ children }) {
     } catch {
       setIssue(fallback);
     } finally {
-      setPending(false);
+      (isStop ? setStopPending : setPending)(false);
     }
   }
 
   function start() {
     if (!form || !connected || pending || active) return;
-    const { gain_mode, ...settings } = form;
+    const { gain_mode, timeline, ...settings } = form;
     const body = {
       ...settings,
       frequency: settings.frequency.trim(),
@@ -129,16 +142,22 @@ export function CaptureControls({ children }) {
       ppm: Number(settings.ppm),
       max_s: Number(settings.max_s),
     };
+    // A timeline run tunes to the timeline's own frequency and keeps to its recording window.
+    if (timeline) {
+      delete body.frequency;
+      body.timeline = timeline;
+    }
     setAttempt(body);
     post("/api/runs", "Could not start the recording. Try again.", body);
   }
 
   const capture = {
-    connected, recording, recorder, error, state, active, current, defaults, attempt, form, issue, pending,
+    connected, recording, recorder, error, state, active, current, defaults, attempt, form, issue, pending, stopPending, readOnly,
     loadFailed, retryLoad: () => { setLoadFailed(false); setReload(reload + 1); },
     edit: (name, value) => setEdits((previous) => ({ ...previous, [name]: value })),
     start,
     stop: () => post("/api/runs/current/stop", "Could not stop the recording. Try again."),
+    analyse: (now) => post("/api/runs/current/analyse", "Could not start the analysis. Try again.", { now }),
     showError: state === "error" && error && editingError !== parts.error.rev,
     editSettings: () => { setEditingError(parts.error.rev); setIssue(""); },
   };
@@ -146,9 +165,48 @@ export function CaptureControls({ children }) {
   return html`<${Capture.Provider} value=${capture}>${children}<//>`;
 }
 
+// "433.4M": how the Frequency field spells a project frequency.
+const spell = (hz) => `${hz / 1e6}M`;
+
+// The project's frequencies as a select, with "Other…" for anything else. The Frequency field stays the value that
+// is sent, so typing still works and a choice here only fills it.
+function Channel({ frequencies, form, edit, input }) {
+  const [other, setOther] = useState(false);
+  const project = serverState.value.project?.value.id;
+  useEffect(() => setOther(false), [project]);
+  const match = frequencies.find((item) => spell(item.hz) === form.frequency.trim());
+  const value = !other && match ? match.id : "other";
+  function choose(event) {
+    const item = frequencies.find((entry) => entry.id === event.currentTarget.value);
+    setOther(!item);
+    if (item) edit("frequency", spell(item.hz));
+    else input.current?.focus();
+  }
+  return html`<label>Channel <select aria-label="Channel" value=${value} onChange=${choose}>
+    ${frequencies.map((item) => html`<option key=${item.id} value=${item.id}>${item.label} · ${formatFrequency(item.hz)}</option>`)}
+    <option value="other">Other…</option>
+  </select></label>`;
+}
+
+// Free run, or one of the current project's timelines.
+function TimelineChoice({ timelines, form, edit }) {
+  return html`<label class="run-timeline">Run <select aria-label="Timeline" value=${form.timeline}
+    onChange=${(event) => edit("timeline", event.currentTarget.value)}>
+    <option value="">Free run</option>
+    ${timelines.map((item) => html`<option key=${item.id} value=${item.id}>${item.name}</option>`)}
+  </select></label>`;
+}
+
 export function FreeRun() {
   const { active, connected, defaults, edit, editSettings, error, form, loadFailed, pending,
-    recording, retryLoad, showError, start, state } = useCapture();
+    readOnly, recording, retryLoad, showError, start, state } = useCapture();
+  const frequencyInput = useRef(null);
+  const frequencies = serverState.value.project?.value.frequencies ?? [];
+  const timelines = serverState.value.project?.value.timelines ?? [];
+  const run = serverState.value.run?.value;
+  // While a timeline run is going, the step card has the Run column.
+  if (run && run.state !== "ended" && !showError) return null;
+  const chosen = timelines.find((item) => item.id === form?.timeline);
 
   return html`<section class="panel run-panel" aria-label="Run">
     <h2>Run</h2>
@@ -159,11 +217,14 @@ export function FreeRun() {
       ${loadFailed && html`<button type="button" disabled=${!connected} onClick=${retryLoad}>Reload settings</button>`}
     </div>`}
     ${!showError && form && html`<div class="run-content">
-      <h3>Free run</h3>
+      <h3>${chosen ? chosen.name : "Free run"}</h3>
       <form onSubmit=${(event) => { event.preventDefault(); start(); }}>
         <fieldset disabled=${active || pending}>
-          <label>Frequency <input type="text" spellcheck="false" required value=${form.frequency}
-            onInput=${(event) => edit("frequency", event.currentTarget.value)} /></label>
+          ${timelines.length > 0 && html`<${TimelineChoice} timelines=${timelines} form=${form} edit=${edit} />`}
+          ${!chosen && frequencies.length > 0 && html`<${Channel} frequencies=${frequencies} form=${form} edit=${edit} input=${frequencyInput} />`}
+          ${!chosen && html`<label>Frequency <input ref=${frequencyInput} type="text" spellcheck="false" required value=${form.frequency}
+            onInput=${(event) => edit("frequency", event.currentTarget.value)} /></label>`}
+          ${chosen && html`<p class="field-hint">The timeline sets the frequency and how long it records.</p>`}
           <label>Gain <select aria-label="Gain" value=${form.gain_mode}
             onChange=${(event) => edit("gain_mode", event.currentTarget.value)}>
             <option value="auto">Auto</option><option value="manual">Manual</option>
@@ -191,7 +252,8 @@ export function FreeRun() {
           <label>Label (optional) <input type="text" maxLength="80" value=${form.label}
             onInput=${(event) => edit("label", event.currentTarget.value)} /></label>
         </fieldset>
-        <button class="primary" disabled=${!connected || pending || active}>Start</button>
+        ${readOnly && html`<p class="field-hint" role="status">This project is read-only: it was ${readOnly}.</p>`}
+        <button class="primary" disabled=${!connected || pending || active || Boolean(readOnly)}>Start</button>
       </form>
     </div>`}
   </section>`;

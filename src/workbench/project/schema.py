@@ -1,0 +1,279 @@
+"""The `project.json` schema (version 1), timeline files and their steps, as pydantic models.
+
+Unknown keys are errors everywhere, so a typo is caught instead of ignored. The models check shape and types;
+the cross-checks (ids that must exist, tag values that must be declared, executables that must be there) live in
+`workbench.project.validate`. The format is described in docs/reference/project-format.md.
+
+Python names that clash with a keyword or with pydantic (`schema`, `pass`, `from`) carry the JSON name as an alias;
+`model_dump()` writes the JSON names.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+SCHEMA_VERSION = 1
+
+PROJECT_ID = r"^[a-z0-9][a-z0-9-]{0,63}$"
+ITEM_ID = r"^[a-z0-9][a-z0-9_-]{0,63}$"
+NAME = r"^[a-z][a-z0-9_]{0,63}$"
+ENV_NAME = r"^[A-Z_][A-Z0-9_]*$"
+PROFILE_REF = r"^[a-z0-9][a-z0-9_-]*@[0-9]+$"
+
+BUILTIN_COLUMNS = ("sent", "on_air", "decoded", "verdict")
+BUILTIN_ANALYSERS = ("detector", "levels", "spectra", "audio", "fsk2", "fsk4")
+BLOCKS = ("prompt", "timer", "input", "set-tags", "check", "action", "analyse")
+PLACEHOLDERS = ("run_dir", "run_id", "project_dir", "step", "capture", "firmware")
+
+ProjectId = Annotated[str, StringConstraints(pattern=PROJECT_ID)]
+ItemId = Annotated[str, StringConstraints(pattern=ITEM_ID)]
+Name = Annotated[str, StringConstraints(pattern=NAME)]
+Text = Annotated[str, StringConstraints(min_length=1)]
+Number = int | float
+TagValue = str | int | float
+Reference = Annotated[str, StringConstraints(pattern=PROFILE_REF)]
+EnvName = Annotated[str, StringConstraints(pattern=ENV_NAME)]
+
+
+class Model(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        strict=True,
+        validate_by_alias=True,
+        validate_by_name=False,
+        serialize_by_alias=True,
+    )
+
+
+class Firmware(Model):
+    name: Text
+    expects: Text
+    commit: str | None = None
+    note: str | None = None
+
+
+class Frequency(Model):
+    id: ItemId
+    label: Text
+    hz: Annotated[Number, Field(gt=0)]
+    bandwidth_hz: Annotated[Number, Field(gt=0)]
+
+
+class Dongle(Model):
+    gain_db: Number | Literal["auto"]
+    digital_agc: bool | None = None
+    ppm: int | None = None
+    sample_rate: int | None = None
+    offset_hz: int | None = None
+
+
+class TagDef(Model):
+    values: list[TagValue] | None = None
+    pattern: str | None = None
+
+    @model_validator(mode="after")
+    def one_form(self):
+        if (self.values is None) == (self.pattern is None):
+            raise ValueError("give either 'values' (a list) or 'pattern' (a regular expression), not both")
+        if self.values is not None and not self.values:
+            raise ValueError("'values' needs at least one value")
+        if self.pattern is not None:
+            try:
+                re.compile(self.pattern)
+            except re.error as error:
+                raise ValueError(f"'pattern' is not a valid regular expression: {error}") from None
+            if re.search(r"\([^()]*[*+][^()]*\)[*+{]", self.pattern):
+                raise ValueError(
+                    "'pattern' repeats a group that itself repeats, which can make matching hang; "
+                    "write it without nested repeats"
+                )
+        return self
+
+
+class Marker(Model):
+    key: Annotated[str, StringConstraints(pattern=r"^[1-9]$")]
+    label: Text
+    tags: dict[Name, TagValue] | None = None
+
+
+class AnalyserSettings(Model):
+    enabled: bool = True
+    options: dict[str, object] = Field(default_factory=dict)
+    timeout_s: Annotated[Number, Field(ge=1, le=600)] | None = None
+    # Project files the analyser reads, by the name it asks for (`ctx.reference(name)`): a lab table, a known vector.
+    references: dict[Name, Annotated[str, StringConstraints(min_length=1, max_length=256)]] = Field(
+        default_factory=dict
+    )
+
+
+class Applies(Model):
+    tags: dict[Name, TagValue] | None = None
+    steps: list[str] | None = None
+    markers: list[str] | None = None
+    scope: Literal["keyup", "run"] | None = None
+
+
+class ThresholdTest(Model):
+    id: ItemId
+    kind: Literal["threshold"]
+    applies: Applies | None = None
+    pass_: Annotated[str, StringConstraints(min_length=1)] = Field(alias="pass")
+    warn: str | None = None
+    why: str | None = None
+
+
+class PythonTest(Model):
+    id: ItemId
+    kind: Literal["python"]
+    file: Text
+    applies: Applies | None = None
+
+
+Test = Annotated[ThresholdTest | PythonTest, Field(discriminator="kind")]
+
+
+class Column(Model):
+    id: ItemId
+    label: Text
+    count: Text
+
+
+class ResultsTable(Model):
+    group_by: list[Name]
+    columns: list[Text | Column] = Field(min_length=1)
+
+
+class ActionResults(Model):
+    name: Text
+    path: Text
+
+
+class Action(Model):
+    kind: Literal["action", "check"]
+    argv: list[str] = Field(min_length=1)
+    cwd: str | None = None
+    env: list[EnvName] = Field(default_factory=list)
+    timeout_s: Annotated[Number, Field(ge=1, le=3600)] | None = None
+    results: ActionResults | None = None
+
+
+class Manifest(Model):
+    schema_: Literal[1] = Field(alias="schema")
+    id: ProjectId
+    name: Text
+    description: str | None = None
+    workbench: Text
+    firmware: Firmware | None = None
+    frequencies: list[Frequency] = Field(min_length=1)
+    dongle: Dongle | None = None
+    tags: dict[Name, TagDef] = Field(default_factory=dict)
+    markers: list[Marker] = Field(default_factory=list)
+    decode_profiles: list[Reference] = Field(default_factory=lambda: ["bk4819-2fsk@1"])
+    analysers: dict[Name, AnalyserSettings] = Field(default_factory=dict)
+    tests: list[Test] = Field(default_factory=list)
+    results_table: ResultsTable | None = None
+    timelines: dict[ItemId, Text] = Field(default_factory=dict)
+    actions: dict[ItemId, Action] = Field(default_factory=dict)
+
+
+# --- timeline files -------------------------------------------------------------------------------------------
+
+
+class Recording(Model):
+    from_: str = Field(default="start", alias="from")
+    to: str = "end"
+    stop_after_s: Annotated[Number, Field(ge=0)] = 0
+    max_s: Annotated[int, Field(ge=1, le=3600)] = 3600
+
+
+class _Step(Model):
+    id: ItemId
+    text: str
+    hint: str | None = None
+    group: str | None = None
+
+
+class Expect(Model):
+    keyups: Annotated[int, Field(ge=0)]
+
+
+class Prompt(_Step):
+    block: Literal["prompt"]
+    expect: Expect | None = None
+
+
+class Timer(_Step):
+    block: Literal["timer"]
+    seconds: Annotated[int, Field(ge=1, le=3600)]
+
+
+class InputField(Model):
+    name: Name
+    type: Literal["choice", "text", "int", "number"]
+    options: list[str] | None = None
+    required: bool = True
+
+    @model_validator(mode="after")
+    def choice_needs_options(self):
+        if self.type == "choice" and not self.options:
+            raise ValueError("a 'choice' field needs a non-empty 'options' list")
+        if self.type != "choice" and self.options is not None:
+            raise ValueError("'options' belongs to 'choice' fields only")
+        return self
+
+
+class Input(_Step):
+    block: Literal["input"]
+    fields: list[InputField] = Field(min_length=1)
+    bind: Literal["latest-keyup", "pick", "run"]
+
+
+class SetTags(_Step):
+    block: Literal["set-tags"]
+    tags: dict[Name, TagValue] | None = None
+    choose: dict[Name, list[TagValue]] | None = None
+    silent: bool = False
+
+    @model_validator(mode="after")
+    def one_form(self):
+        if (self.tags is None) == (self.choose is None):
+            raise ValueError("give either 'tags' (set them) or 'choose' (ask for them), not both")
+        return self
+
+
+class Check(_Step):
+    block: Literal["check"]
+    action: ItemId
+
+
+class ActionStep(_Step):
+    block: Literal["action"]
+    action: ItemId
+    confirm: str | None = None
+    cue_s: Annotated[Number, Field(ge=0)] | None = None
+    cue_text: Annotated[str, StringConstraints(max_length=20)] | None = None
+
+    @model_validator(mode="after")
+    def cue_text_needs_cue(self):
+        if self.cue_text is not None and self.cue_s is None:
+            raise ValueError("'cue_text' labels the tick that 'cue_s' draws, so it needs 'cue_s'")
+        return self
+
+
+class Analyse(_Step):
+    block: Literal["analyse"]
+    analysers: list[Name] = Field(default_factory=list)
+    tests: list[ItemId] = Field(default_factory=list)
+
+
+Step = Annotated[Prompt | Timer | Input | SetTags | Check | ActionStep | Analyse, Field(discriminator="block")]
+
+
+class Timeline(Model):
+    name: Text
+    frequency: ItemId
+    recording: Recording = Field(default_factory=Recording)
+    steps: list[Step] = Field(min_length=1)

@@ -1,0 +1,329 @@
+"""The run's `export/` folder: results an agent can read from disk without a browser.
+
+`write_export(run_dir, rev)` rewrites `results.json`, `keyups.csv`, `power_snr.csv` and `table.csv` from one analysis
+revision.
+Each file is replaced atomically; `results.json` goes last and names the revision, so a reader that sees a new
+`results.json` sees the CSVs of the same revision or newer. See docs/reference/export.md.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import os
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+from workbench.analysis import revs
+from workbench.analysis.verdicts import run_verdict_view
+
+EXPORT_NAMES = ("results.json", "keyups.csv", "power_snr.csv", "table.csv")
+DOWNLOADS = (*EXPORT_NAMES, "iq.u8", "run.json")
+KEYUP_COLUMNS = (
+    "n",
+    "t0_s",
+    "length_s",
+    "marker",
+    "level_db",
+    "snr_db",
+    "offset_hz",
+    "peak_dev_hz",
+    "rms_dev_audio_hz",
+    "silent",
+    "clip_frac",
+    "fsk_crc_ok",
+    "fsk_text",
+    "verdict",
+    "verdict_reason",
+)
+# Appended (before any tag columns) only when some key-up has an fsk4 result: (column, fsk4 value).
+FSK4_COLUMNS = (
+    ("fsk4_mode", "mode"),
+    ("fsk4_outer_hz", "outer_hz"),
+    ("fsk4_inner_hz", "inner_hz"),
+    ("fsk4_ratio", "ratio"),
+    ("fsk4_eye_open", "eye_open"),
+    ("fsk4_eye_snr_db", "eye_snr_db"),
+    ("fsk4_m17_src", "m17_src"),
+    ("fsk4_m17_dst", "m17_dst"),
+    ("fsk4_ber_est", "ber_est"),
+    ("fsk4_ber_frames", "ber_frames"),
+    ("fsk4_preamble_raw_peak_hz", "preamble_raw_peak_hz"),
+    ("fsk4_preamble_raw_rms_hz", "preamble_raw_rms_hz"),
+    ("fsk4_preamble_matched_hz", "preamble_matched_hz"),
+    (
+        "fsk4_decisions_reliable",
+        "decisions_reliable",
+    ),  # false: H(f), the fitted levels and the ratio are not measurements
+)
+RUN_FIELDS = ("project", "id", "label", "started", "frequency_hz", "dongle", "workbench")
+
+
+def export_dir(run_dir: Path) -> Path:
+    return Path(run_dir) / "export"
+
+
+def _replace(path: Path, text: str) -> None:
+    with NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, prefix=f".{path.name}-", delete=False) as file:
+        temporary = Path(file.name)
+        try:
+            file.write(text)
+            file.flush()
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def _load(directory: Path, name: str):
+    try:
+        return json.loads((directory / name).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _keyup_files(directory: Path) -> dict[str, dict]:
+    """Every revision file that holds a `keyups` map, by file name."""
+    found = {}
+    # Built-ins in their usual order, then any other analyser's file by name.
+    order = {f"{name}.json": index for index, name in enumerate(("levels", "spectra", "audio", "fsk2", "fsk4"))}
+    for path in sorted(directory.glob("*.json"), key=lambda p: (order.get(p.name, len(order)), p.name)):
+        body = _load(directory, path.name)
+        if isinstance(body, dict) and isinstance(body.get("keyups"), dict) and path.name != "summary.json":
+            found[path.name] = body["keyups"]
+    for path in sorted((directory / "plugins").glob("*.json")):  # the project's own analysers, after the built-ins
+        body = _load(directory, f"plugins/{path.name}")
+        if isinstance(body, dict) and isinstance(body.get("keyups"), dict):
+            found[f"plugins/{path.name}"] = body["keyups"]
+    return found
+
+
+def nearest_marker(marks: list[dict], t0: float) -> str | None:
+    earlier = [mark for mark in marks if isinstance(mark.get("t"), int | float) and mark["t"] <= t0]
+    return max(earlier, key=lambda mark: mark["t"])["label"] if earlier else None
+
+
+def _flag(value) -> str:
+    return "" if value is None else "true" if value else "false"
+
+
+def _cell(value) -> str:
+    """A CSV cell. Text that a spreadsheet would read as a formula (it starts with = + - @ or a control character,
+    and marker labels and decoded text are not ours to trust) gets a leading quote."""
+    text = "" if value is None else str(value)
+    if not isinstance(value, str):
+        return text  # a number is never a formula: -0.1 stays numeric
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+def build_results(run_dir: Path, rev: int) -> dict:
+    directory = revs.rev_dir(run_dir, rev)
+    record = _load(run_dir, "run.json") or {}
+    summary = _load(directory, "summary.json") or {}
+    per_keyup = _keyup_files(directory)
+    marks = [m for m in record.get("marks", []) if isinstance(m, dict) and m.get("label")]
+    tests = _load(directory, "tests.json")
+    tests = tests if isinstance(tests, dict) else {}
+    judged = tests.get("keyups") if isinstance(tests.get("keyups"), dict) else {}
+    keyups = []
+    for row in summary.get("keyups", []):
+        n = str(row["n"])
+        judged_row = judged.get(n) if isinstance(judged.get(n), dict) else {}
+        roll = judged_row.get("verdict") if isinstance(judged_row.get("verdict"), dict) else None
+        values = {}
+        for found in per_keyup.values():
+            result = found.get(n)
+            if isinstance(result, dict) and "name" in result:
+                values[result["name"]] = {"values": result.get("values", {}), "status": result.get("status", "ok")}
+                if result.get("source") == "plugin":
+                    values[result["name"]]["verdict"] = result.get("verdict")
+        keyups.append(
+            {
+                "n": row["n"],
+                "t0": row["t0"],
+                "t1": row["t1"],
+                "length_s": row["length_s"],
+                "tags": row.get("tags", {}),
+                "step": row.get("step"),
+                "superseded": bool(row.get("superseded")),
+                "input": row.get("input") or {},
+                "marker": nearest_marker(marks, row["t0"]),
+                "after_gap": row.get("after_gap", False),
+                "near_gap": row.get("near_gap", False),
+                "values": values,
+                "verdict": (
+                    {"status": roll["verdict"], "source": roll.get("source"), "reason": roll.get("reason", "")}
+                    if roll
+                    else None
+                ),
+                "votes": judged_row.get("votes", []),
+            }
+        )
+    analysers = []
+    detector = _load(directory, "detector.json")
+    if isinstance(detector, dict) and "name" in detector:
+        analysers.append({k: detector[k] for k in ("name", "version", "sha256", "status")})
+    seen: dict[str, dict] = {}
+    for found in per_keyup.values():
+        for result in found.values():
+            if not isinstance(result, dict) or "name" not in result:
+                continue
+            entry = seen.setdefault(
+                result["name"], {k: result.get(k) for k in ("name", "version", "sha256")} | {"status": "ok"}
+            )
+            if result.get("status", "ok") != "ok":
+                entry["status"] = result["status"]
+    analysers.extend(seen.values())
+    run_part = tests.get("run") if isinstance(tests.get("run"), dict) else {}
+    verdict = run_verdict_view(run_part.get("computed"), record.get("verdict"))
+    verdict["counts"] = run_part.get("counts")
+    verdict["errors"] = run_part.get("errors")
+    verdict["votes"] = run_part.get("votes", [])
+    return {
+        "run": {key: record.get(key) for key in RUN_FIELDS},
+        "rev": rev,
+        "provisional": bool(summary.get("provisional")),
+        "verdict": verdict,
+        "keyups": keyups,
+        "analysers": analysers,
+    }
+
+
+def _plugin_columns(results: dict) -> list[tuple[str, str, str]]:
+    """`(column, analyser, value)` for each scalar value a project's own analyser gave any key-up, as `<analyser>_<value>`
+    (the built-ins' way), by analyser then value name. A column whose name is already a fixed column, an fsk4
+    column, a `tag_*` or `input_*` column or an earlier plug-in column gets `_2` (then `_3`, ...) added, so the
+    names are the same on every export of the same data."""
+    taken = {*KEYUP_COLUMNS, *(name for name, _ in FSK4_COLUMNS), "step", "superseded"}
+    for keyup in results["keyups"]:
+        taken.update(f"tag_{name}" for name in keyup.get("tags", {}))
+        taken.update(f"input_{name}" for name in keyup.get("input", {}))
+    found: set[tuple[str, str]] = set()
+    for keyup in results["keyups"]:
+        for name, entry in keyup["values"].items():
+            if "verdict" not in entry:  # only a plug-in's entry carries one (null when it cast none)
+                continue
+            found.update((name, value) for value, item in entry["values"].items() if not isinstance(item, dict | list))
+    columns = []
+    for name, value in sorted(found):
+        column = base = f"{name}_{value}"
+        count = 1
+        while column in taken:
+            count += 1
+            column = f"{base}_{count}"
+        taken.add(column)
+        columns.append((column, name, value))
+    return columns
+
+
+def keyups_csv(results: dict) -> str:
+    tags = sorted({name for keyup in results["keyups"] for name in keyup.get("tags", {})})
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    with_fsk4 = any("fsk4" in keyup["values"] for keyup in results["keyups"])
+    columns = [name for name, _ in FSK4_COLUMNS] if with_fsk4 else []
+    own = _plugin_columns(results)
+    # Timeline columns only when some key-up has them: a free run's file keeps its old shape.
+    with_run = any(keyup.get("step") or keyup.get("superseded") for keyup in results["keyups"])
+    typed = sorted({name for keyup in results["keyups"] for name in keyup.get("input", {})})
+    writer.writerow(
+        [
+            *KEYUP_COLUMNS,
+            *columns,
+            *(column for column, _, _ in own),
+            *(["step", "superseded"] if with_run else []),
+            *(f"tag_{name}" for name in tags),
+            *(f"input_{name}" for name in typed),
+        ]
+    )
+    for keyup in results["keyups"]:
+        levels = keyup["values"].get("levels", {}).get("values", {})
+        fsk = keyup["values"].get("fsk2", {}).get("values", {})
+        text = fsk.get("text_stripped") if fsk.get("sync_found") else None
+        judged = keyup.get("verdict") or {}
+        row = [
+            keyup["n"],
+            keyup["t0"],
+            keyup["length_s"],
+            keyup["marker"],
+            levels.get("level_db"),
+            levels.get("snr_db"),
+            levels.get("offset_hz"),
+            levels.get("peak_dev_hz"),
+            levels.get("rms_dev_audio_hz"),
+            _flag(levels.get("silent")),
+            levels.get("clip_frac"),
+            _flag(fsk.get("crc_ok")) if fsk else "",
+            text,
+            judged.get("status"),
+            judged.get("reason"),
+        ]
+        if with_fsk4:
+            eye = keyup["values"].get("fsk4", {}).get("values", {})
+            row.extend(
+                _flag(eye.get(value)) if value == "decisions_reliable" else eye.get(value) for _, value in FSK4_COLUMNS
+            )
+        for _, name, value in own:
+            item = keyup["values"].get(name, {}).get("values", {}).get(value)
+            row.append(_flag(item) if isinstance(item, bool) else item)
+        if with_run:
+            row.extend([keyup.get("step"), _flag(bool(keyup.get("superseded")))])
+        row.extend(keyup["tags"].get(name) for name in tags)
+        row.extend(keyup.get("input", {}).get(name) for name in typed)
+        writer.writerow([_cell(v) for v in row])
+    return out.getvalue()
+
+
+def table_csv(table: dict) -> str:
+    """The results table as the page shows it: `tag_<name>` for each group-by tag, then each column by its id, one row
+    per table row, then a totals row (`total` in the first tag column). With no group-by tag the header starts with `row` and only
+    the totals row follows. Counts are numbers; `verdict` is the status."""
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    group = table.get("group_by") or []
+    columns = [column["id"] for column in table.get("columns") or []]
+    labels = [f"tag_{name}" for name in group] or ["row"]  # with no group-by tag only the totals row is written
+    writer.writerow([*labels, *columns])
+    for row in table.get("rows") or [] if group else []:
+        cells = [row["key"].get(name) for name in group] + [row["cells"].get(name) for name in columns]
+        writer.writerow([_cell(value) for value in cells])
+    totals = table.get("totals") or {}
+    first = [("total" if index == 0 else "") for index in range(len(labels))]
+    writer.writerow([*first, *(_cell((totals.get("cells") or {}).get(name)) for name in columns)])
+    return out.getvalue()
+
+
+def power_snr_csv(detector: dict | None, results: dict) -> str:
+    """One row per 20 ms SNR step: `t_s,power_db,snr_db,transmission`, the prototype's file. `power_db` is the
+    detector's `channel_power` (in-channel power, the quantity the SNR is computed from); `transmission` is 1 inside
+    a key-up. Steps with no data (a recorder gap) are left out."""
+    lines = ["t_s,power_db,snr_db,transmission"]
+    series = {s["name"]: s for s in (detector or {}).get("series", [])}
+    snr, power = series.get("snr"), series.get("channel_power")
+    if snr and power and len(power["y"]) == len(snr["y"]):
+        spans = [(k["t0"], k["t1"]) for k in results["keyups"]]
+        for index, (value, level) in enumerate(zip(snr["y"], power["y"], strict=True)):
+            if value is None or level is None:
+                continue
+            t = snr["t0"] + index * snr["dt"]
+            on = any(a <= t <= b for a, b in spans)
+            lines.append(f"{t:.3f},{level:.2f},{value:.2f},{1 if on else 0}")
+    return "\n".join(lines) + "\n"
+
+
+def write_export(run_dir: Path, rev: int) -> Path:
+    """Rewrite `<run>/export/` from revision `rev`. Returns the folder."""
+    run_dir = Path(run_dir)
+    directory = export_dir(run_dir)
+    directory.mkdir(exist_ok=True)
+    results = build_results(run_dir, rev)
+    detector = _load(revs.rev_dir(run_dir, rev), "detector.json")
+    _replace(directory / "power_snr.csv", power_snr_csv(detector, results))
+    _replace(directory / "keyups.csv", keyups_csv(results))
+    table = _load(revs.rev_dir(run_dir, rev), "table.json")
+    if isinstance(table, dict) and isinstance(table.get("rows"), list):
+        _replace(directory / "table.csv", table_csv(table))
+    else:  # a revision made before tables existed
+        (directory / "table.csv").unlink(missing_ok=True)
+    _replace(directory / "results.json", json.dumps(results, indent=2) + "\n")
+    return directory

@@ -10,7 +10,9 @@ scripts while keying a radio was impractical. The aim is a bench tool that stand
 narrowband analogue or simple-digital transmitter test: does it transmit, is it on frequency, is the deviation right,
 does the audio come through, does the data burst decode, and is the second key-up the same as the first.
 
-> **Status:** early. The CLI, authenticated browser and free-run recorder are available.
+> **Status:** early, but complete enough for the bench. The CLI, authenticated browser, free-run recorder, live view,
+> analysis, inspector, runs library and compare are available. Start with the
+> [bench quick start](docs/guide/bench-quick-start.md).
 
 ## Principles
 
@@ -42,18 +44,80 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
 
 - Start and stop a free run from a desktop or phone. The band shows the capture clock, file size, remaining room,
   clipping and a summary of sample gaps. Each run saves I/Q and capture metadata together.
+- Follow the live FFT, waterfall, SNR and **ON AIR** band while recording, with large **RX level** (dBFS), **SNR**
+  and **Clip 1 s** readouts to set the gain by (a project's `gain_db` is only a starting point). Stamp numbered or
+  free-text markers and see completed key-ups as they arrive. The phone has a dedicated **Live** tab.
+- Stop a run and get a key-up results list: time, length, level, SNR, offset, peak and RMS deviation, with a
+  `silent` flag on a carrier that carries no audio (a dead microphone or a faulty modulator) and a
+  "clip 5.2 %" flag on any key-up where more than 1 % of the samples clipped. **Analyse now** gives a provisional list while still recording.
+- Read a data burst: each key-up is tried against a decode profile (the built-in `bk4819-2fsk@1`, a 2-FSK frame
+  with sync word, length and CRC) and the list shows "FSK 1200 · CRC ok · seq 3" or "no sync", marked **inferred**
+  until a profile is verified.
+- Inspect a key-up: click a row (or use the up and down arrows) and the **Inspector** opens beside the list with
+  RF and audio spectrograms, deviation (with the shaded dead-carrier zone), SNR and clipping on one shared time
+  axis, an audio player whose playhead moves across every lane, the numbers and the decode. A strip above the
+  list shows the whole capture. Nothing on screen changes when a new analysis arrives until you press **Show**.
+- Keep and find your runs: **Runs** lists every run with its label, notes, length, key-ups and size, with a gauge
+  against the disk cap. Search, rename, open a past run in Results and the Inspector, re-analyse it with progress,
+  download its files, and delete one (asked first) or clear all (type `delete all`).
+- Measure 4-level FSK (M17, DMR, NXDN96): each key-up with a 4800 symbol/s clock gets eye levels, the outer to
+  inner deviation ratio, eye opening and SNR, an M17 decode (callsigns, CRC) with the decoder's bit error estimate, and
+  the FM path's response, written to the export. A key-up that is only the M17 preamble reads its level in a mode of
+  its own.  See [fsk4](docs/features/analysis/fsk4.md). The Inspector draws the three eyes, the levels, the M17 decode
+  and H(f) in an Eye card, the results list shows the eye figure and the M17 callsigns, and Compare lists the eye
+  figures. See [checking a 4FSK or M17 transmitter](docs/guide/m17-eye.md).
+- Compare two key-ups, from any runs, side by side on the same time, dB and deviation scales, with a **B - A**
+  column for the numbers; zooming one side moves the other, and the address reopens the comparison.
+- Replace the bench sheet: a project's `results_table` groups the run's key-ups by tags (radio, rate, length, ...) into
+  a table of sent, on air, decoded, what you typed and the worst verdict. Click a row to see its key-ups; a key-up a
+  Redo set aside shows greyed with one-click Restore. See [results table](docs/features/timelines/results-table.md).
+- Export a run: after each analysis the run's `export/` folder holds `results.json`, `keyups.csv`,
+  `power_snr.csv` and `table.csv`, so an agent can read results without a browser. See
+  [reading results without a browser](docs/guide/agents-reading-results.md).
+- Work in projects: a folder with a versioned `project.json` (frequencies, dongle settings, tags, markers, decode
+  profiles, and timelines, tests and actions that are stored and checked; timelines, checks and actions run, and its own analysers do too).
+  `sdr-workbench validate <folder>` lists every problem with a fix, `sdr-workbench projects add <folder>` registers
+  it, and the header's project chip picks the current project. Runs start under it with its frequency and dongle
+  settings and keep a snapshot of it. See [writing a project](docs/guide/writing-a-project.md).
+- Look into a project: the **Project** tab shows its frequencies, tags and markers, analysers and tests with their
+  rendered notes, decode profiles, timelines as step lists, actions (argv, and which environment names are set) and
+  files. A line under the state band says whether the project was made for this workbench and which firmware it
+  expects; the free-run card offers the project's frequencies. See [the Project view](docs/features/projects/project-view.md).
+- Write a project's own analyser: `analysers/<name>.py` and a note, run on every key-up beside the built-ins in
+  its own process with time, memory and file limits, and a small SDK that hands it the IQ, the demodulated audio
+  and the built-ins' values. Its values, series, tables, images and verdict are checked, stored in the revision and
+  marked stale when the file or `VERSION` changes; a crash in it never hides another result. `sdr-workbench selftest
+  <folder>` runs every analyser's own test on synthetic IQ. See [writing an analyser](docs/guide/writing-an-analyser.md).
+- Run a project's timeline: pick it in the Run card's **Run** select and walk its steps (prompts, timers, typed
+  answers, tags, analyse) from any paired browser. Recording follows the timeline's window, each key-up carries the
+  tags in force when it started, and Skip, Redo and Abort (with a reason) work from any browser without
+  double-advancing. The Bench becomes a run column: the tags in force, the current step large with its
+  buttons (and a countdown for a timer), up next and a step rail with groups, with Enter, S and R as keys, and on a phone
+  a dock with Stop and Next above the tab bar. The built-in Demo project has a short timeline to try. See [timelines](docs/features/timelines/README.md).
+- Run a project's own commands from a timeline: a **check** (exit 0 is OK, otherwise red with its output and an
+  **Override** that records who let it pass) or an **action** (an optional Go, the exact argv shown first, output
+  streamed live, a clock with a tick for "press OK about 5 s in", the exit code, Stop). Commands come only from
+  the project's allow-list, run as argv lists with no shell, one at a time, with secrets passed by environment
+  variable name and hidden from the output. They may make other equipment transmit; the project that lists them is
+  responsible. See [actions](docs/features/actions/README.md).
+- Show a tool that cannot be a plug-in as a card: an action that writes a results file (a JSON file in the run folder)
+  is read when it exits 0, checked against a documented schema and kept in the analysis revision. It shows as a card
+  badged "action" (the command, exit code, checks, values, plots, pictures and files), a test can read its values
+  (`rx_chain.corner_hz <= 300`), its own checks vote in the run verdict, and `sdr-workbench validate --results <file>`
+  checks a file before the owner sees it. See [results actions](docs/features/actions/results-actions.md) and
+  [the results file](docs/reference/results-file.md).
+- Test what a run showed: a project's `tests` are one-line threshold tests (`levels.rms_dev_audio_hz >= 20`,
+  parsed by a tiny expression language, never `eval`) and Python tests that can compare key-ups ("seq is the
+  previous send's plus one, unless the radio was power-cycled"). Every key-up gets a verdict with its source
+  ("fail: voice-has-audio: ...") in the list and the Inspector, the run gets a computed verdict you can override
+  with a note (shown as "set by you"), errors are counted apart, and the verdicts reach the export and the Runs
+  list. See [tests and verdicts](docs/features/tests-and-verdicts/README.md).
 - Try the recorder without hardware with `sdr-workbench serve --demo`. The demo source writes synthetic I/Q
   at the selected sample rate.
 
 ## Planned features
 
-- Channel set-up with presets (frequency, bandwidth, gain, PPM, markers).
-- Live view while recording: level/SNR meter, RF waterfall, an "on air" indicator, one-key markers.
-- Per-transmission results: timing, level, SNR, offset, peak and RMS deviation, stacked RF and audio spectrograms,
-  playable audio.
-- Configurable data-burst decoding (2-FSK frame profiles).
-- Side-by-side comparison of two transmissions.
-- A capture library: label, notes, search, re-analyse, export, delete.
+- An action's results file read into the run (the next version).
 
 ## Hardware
 

@@ -1,0 +1,9 @@
+{
+  "source": "d890-m17-take3/20261122-194439-free/iq.u8",
+  "what": "key-up 3, first 1.17 s: a closed-eye M17 burst",
+  "trim_start_s": 34.4,
+  "trim_end_s": 36.0,
+  "sample_rate": 240000,
+  "offset_hz": 50000,
+  "frequency_hz": 433950000.0
+}

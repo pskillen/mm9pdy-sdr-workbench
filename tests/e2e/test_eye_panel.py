@@ -1,0 +1,366 @@
+import re
+
+import pytest
+from playwright.sync_api import expect
+
+from scripts.demo_shot import (
+    EYES_DRAWN_JS,
+    inspect_keyup,
+    open_shell,
+    record_and_show,
+    start_server,
+    take3_iq,
+    wait_for_eyes,
+    watch_errors,
+)
+from tests.conftest import FIXTURES
+
+pytestmark = pytest.mark.e2e
+
+DESKTOP = {"width": 1440, "height": 900}
+PHONE = {"width": 390, "height": 844}
+
+
+@pytest.fixture
+def take3_server(tmp_path):
+    with start_server(demo_iq=take3_iq(tmp_path / "take3.u8")) as server:
+        yield server
+
+
+@pytest.fixture
+def voice_server():
+    with start_server(demo_iq=FIXTURES / "uv5r-131941.u8") as server:
+        yield server
+
+
+def card(page):
+    return page.get_by_role("region", name="Eye diagram")
+
+
+def figure(page, key):
+    """The matched (alpha 0.5) column of one row of the figures table, as a number."""
+    text = card(page).locator(f"tr[data-figure={key}] td.is-matched").inner_text()
+    return float(text.replace(",", "").replace("−", "-"))
+
+
+def open_row(page, server, index, *, seconds=5.2):
+    results = record_and_show(page, server, seconds)
+    rows = results.locator("tbody tr")
+    expect(rows.first).to_be_visible(timeout=10_000)
+    inspect_keyup(page, results, rows.nth(index))
+    return results, rows
+
+
+def test_the_burst_shows_three_drawn_eyes_the_figures_and_the_m17_decode(browser, take3_server):
+    page = browser.new_page(viewport=DESKTOP)
+    try:
+        errors = watch_errors(page)
+        open_shell(page, take3_server)
+        open_row(page, take3_server, 0)
+        expect(card(page)).to_be_visible(timeout=10_000)
+        # Three eyes, the histogram and H(f): five canvases, each drawn.
+        wait_for_eyes(page, 5)
+        assert page.evaluate(f"({EYES_DRAWN_JS})()") == [True] * 5
+        assert page.locator(".inspector .eye-panel .eye-view canvas").count() == 3
+        # The eye card is the common card shape: name and built-in badge in its header, the eyes as its body.
+        expect(card(page).locator(".acard-head .acard-name")).to_have_text("fsk4")
+        expect(card(page).locator(".acard-head .badge-builtin")).to_have_text("built-in")
+        assert abs(figure(page, "outer_hz") - 2402) <= 20
+        assert abs(figure(page, "inner_hz") - 803) <= 20
+        assert abs(figure(page, "eye_open") - 0.98) <= 0.03
+        expect(card(page).locator(".eye-headline")).to_contain_text("±2402 / ±803 Hz")
+        expect(card(page)).to_contain_text("MM9PDY → @ALL")
+        expect(card(page)).to_contain_text("LSF CRC ok")
+        expect(card(page).locator(".eye-ber")).to_contain_text("Pre-FEC BER")
+        expect(card(page).locator(".eye-ber")).to_have_attribute("title", re.compile("Frames it could not decode"))
+        for name in ("Raw eye", "Matched eye, RRC alpha 0.5", "RRC alpha 0.2 eye"):
+            expect(page.locator(f'.eye-panel canvas[aria-label^="{name}"]')).to_have_count(1)
+        # The existing inspector counts are untouched by the card.
+        assert page.locator(".inspector .tile").count() == 6
+        assert page.locator(".inspector .lanes canvas").count() == 6
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_the_preamble_alone_reads_in_preamble_mode_with_the_t5_rule(browser, take3_server):
+    page = browser.new_page(viewport=DESKTOP)
+    try:
+        errors = watch_errors(page)
+        open_shell(page, take3_server)
+        open_row(page, take3_server, 1)
+        expect(card(page)).to_be_visible(timeout=10_000)
+        expect(card(page).locator(".eye-mode")).to_have_text("Preamble")
+        assert page.locator(".inspector .eye-panel .eye-view").count() == 0
+        figures = card(page).locator(".eye-preamble-figures")
+        expect(figures).to_contain_text("Raw peak")
+        expect(figures).to_contain_text("3.49 kHz")
+        expect(figures).to_contain_text("2.41 kHz")
+        expect(card(page).locator(".eye-rule")).to_contain_text("Read the outer deviation from RMS or Matched")
+        expect(card(page).locator(".eye-rule")).to_contain_text("3.4 kHz")
+        expect(card(page)).to_contain_text("No M17 sync")
+        wait_for_eyes(page, 1)  # the histogram only: no eyes and no H(f)
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_a_voice_key_up_of_a_voice_project_shows_nothing_about_an_eye(browser, voice_server):
+    page = browser.new_page(viewport=DESKTOP)
+    try:
+        errors = watch_errors(page)
+        open_shell(page, voice_server)
+        results = record_and_show(page, voice_server, 13)
+        rows = results.locator("tbody tr")
+        expect(rows).to_have_count(2)
+        inspect_keyup(page, results, rows.nth(0))
+        expect(page.get_by_role("region", name="Decode")).to_be_visible()
+        expect(card(page)).to_have_count(0)
+        expect(page.locator(".inspector .eye-skipped")).to_have_count(0)
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_a_skipped_key_up_gets_one_line_saying_why_where_4fsk_is_in_play(browser, take3_server):
+    page = browser.new_page(viewport=DESKTOP)
+
+    def patch(route):
+        body = route.fetch().json()
+        body["results"].pop("fsk4")
+        body["skipped"] = {"fsk4": "too short (0.12 s)"}
+        route.fulfill(json=body)
+
+    try:
+        errors = watch_errors(page)
+        page.route(re.compile(r"/keyups/1$"), patch)
+        open_shell(page, take3_server)
+        open_row(page, take3_server, 0)
+        line = page.locator(".inspector .eye-skipped")
+        expect(line).to_have_text("Eye: none. Too short (0.12 s).")
+        assert line.bounding_box()["height"] < 24  # one line
+        expect(card(page)).to_have_count(0)
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_the_results_list_has_an_eye_column_and_the_m17_decode(browser, take3_server):
+    page = browser.new_page(viewport=DESKTOP)
+    try:
+        errors = watch_errors(page)
+        open_shell(page, take3_server)
+        results = record_and_show(page, take3_server, 5.2)
+        rows = results.locator("tbody tr")
+        expect(rows).to_have_count(2, timeout=10_000)
+        expect(results.locator("thead th", has_text="Eye")).to_be_visible()
+        expect(rows.nth(0).locator("td.eye-cell")).to_have_text(re.compile(r"^±24\d\d / ±80\d · 0\.9\d$"))
+        expect(rows.nth(1).locator("td.eye-cell")).to_have_text(re.compile(r"^pre 24\d\d$"))
+        expect(rows.nth(1).locator("td.eye-cell")).to_have_attribute("title", re.compile(r"^Preamble: raw peak 3\d{3}"))
+        decode = rows.nth(0).locator("td.decode")
+        expect(decode).to_contain_text("M17 MM9PDY → @ALL")
+        expect(decode).to_have_class(re.compile("decode-ok"))
+        expect(rows.nth(1).locator("td.decode")).to_contain_text("no sync")
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_a_voice_run_has_a_dash_in_the_eye_column(browser, voice_server):
+    page = browser.new_page(viewport=DESKTOP)
+    try:
+        open_shell(page, voice_server)
+        results = record_and_show(page, voice_server, 13)
+        cells = results.locator("tbody td.eye-cell")
+        expect(cells).to_have_count(2)
+        expect(cells.nth(0)).to_have_text("—")
+        expect(cells.nth(1)).to_have_text("—")
+    finally:
+        page.close()
+
+
+def test_the_card_stays_put_until_show_and_then_shows_the_new_revision(browser, take3_server):
+    page = browser.new_page(viewport=DESKTOP)
+    try:
+        errors = watch_errors(page)
+        open_shell(page, take3_server)
+        open_row(page, take3_server, 0)
+        wait_for_eyes(page, 5)
+        panel = page.get_by_role("region", name="Inspector", exact=True)
+        expect(panel.locator(".inspector")).to_have_attribute("data-rev", "1")
+        element = card(page).element_handle()
+        before = card(page).inner_text()
+        band = page.get_by_role("region", name="Recording status")
+        band.get_by_role("button", name="Re-analyse").click()
+        toast = page.get_by_role("status").filter(has_text="Results updated (rev 2)")
+        expect(toast).to_be_visible(timeout=40_000)
+        # Nothing moved: the same card element, the same text, the same revision.
+        expect(panel.locator(".inspector")).to_have_attribute("data-rev", "1")
+        assert card(page).element_handle().evaluate("(a, b) => a === b", element)
+        assert card(page).inner_text() == before
+        toast.get_by_role("button", name="Show").click()
+        expect(panel.locator(".inspector")).to_have_attribute("data-rev", "2")
+        expect(card(page)).to_contain_text("MM9PDY → @ALL", timeout=10_000)
+        wait_for_eyes(page, 5)
+        assert abs(figure(page, "outer_hz") - 2402) <= 20
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_the_phone_shows_one_eye_at_a_time_with_a_switch_and_never_scrolls_sideways(browser, take3_server):
+    page = browser.new_page(viewport=PHONE, is_mobile=True, has_touch=True)
+    try:
+        errors = watch_errors(page)
+        open_shell(page, take3_server)
+        open_row(page, take3_server, 0)
+        switch = card(page).get_by_role("radiogroup", name="Eye view")
+        switch.scroll_into_view_if_needed()
+        expect(switch).to_be_visible()
+        wait_for_eyes(page, 3)  # one eye, the histogram and H(f)
+        matched = card(page).locator('.eye-view[data-view="rrc0.5"]')
+        raw = card(page).locator('.eye-view[data-view="raw"]')
+        expect(matched).to_be_visible()
+        expect(raw).to_be_hidden()
+        assert matched.bounding_box()["width"] > 300
+        expect(switch.get_by_role("radio", name="α 0.5")).to_have_attribute("aria-checked", "true")
+        switch.get_by_role("radio", name="Raw").click()
+        expect(raw).to_be_visible()
+        expect(matched).to_be_hidden()
+        expect(switch.get_by_role("radio", name="Raw")).to_have_attribute("aria-checked", "true")
+        wait_for_eyes(page, 3)  # the raw eye was drawn once it had a size
+        assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_compare_shows_the_eye_rows_with_a_delta_between_an_ideal_and_a_lossy_take(browser, tmp_path):
+    iq = tmp_path / "take3.u8"
+    with start_server(demo_iq=take3_iq(iq)) as server:
+        ideal = server.record_run(5.2, "Ideal path")
+        take3_iq(iq, lossy=True)
+        lossy = server.record_run(5.2, "Lossy path")
+        page = browser.new_page(viewport=DESKTOP)
+        try:
+            errors = watch_errors(page)
+            open_shell(page, server)
+            ref = lambda row: f"{row['project']}/{row['id']}/{row['current_rev']}/1"
+            page.evaluate("hash => { location.hash = hash; }", f"#/compare?a={ref(ideal)}&b={ref(lossy)}")
+            numbers = page.get_by_role("region", name="Numbers")
+            expect(numbers.locator("tr[data-metric=eye_open]")).to_be_visible(timeout=15_000)
+            for key in ("eye_outer_hz", "eye_inner_hz", "eye_ratio", "eye_open", "eye_snr_db", "ber_est"):
+                expect(numbers.locator(f"tr[data-metric={key}]")).to_have_count(1)
+            line = numbers.locator("tr[data-metric=eye_open]")
+            a, b, delta = (line.locator(f".cell-{part}").inner_text() for part in ("a", "b", "delta"))
+            assert float(a.split()[0]) == pytest.approx(0.98, abs=0.03)
+            assert float(b.split()[0]) == pytest.approx(0.25, abs=0.06)
+            assert float(delta.split()[0].replace("−", "-")) == pytest.approx(-0.73, abs=0.06)
+            assert not errors, errors
+        finally:
+            page.close()
+
+
+def test_a_narrow_inspector_shows_one_wide_eye_with_the_switch(browser, take3_server):
+    page = browser.new_page(viewport={"width": 1000, "height": 800})
+    try:
+        errors = watch_errors(page)
+        open_shell(page, take3_server)
+        open_row(page, take3_server, 0)
+        switch = card(page).get_by_role("radiogroup", name="Eye view")
+        expect(switch).to_be_visible(timeout=10_000)
+        matched = card(page).locator('.eye-view[data-view="rrc0.5"] canvas')
+        expect(matched).to_be_visible()
+        assert matched.bounding_box()["width"] >= 200
+        expect(card(page).locator('.eye-view[data-view="raw"]')).to_be_hidden()
+        wait_for_eyes(page, 3)
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_the_eye_switch_moves_with_the_arrow_keys(browser, take3_server):
+    page = browser.new_page(viewport=PHONE, is_mobile=True, has_touch=True)
+    try:
+        open_shell(page, take3_server)
+        open_row(page, take3_server, 0)
+        switch = card(page).get_by_role("radiogroup", name="Eye view")
+        switch.get_by_role("radio", name="α 0.5").focus()
+        page.keyboard.press("ArrowRight")
+        expect(switch.get_by_role("radio", name="α 0.2")).to_have_attribute("aria-checked", "true")
+        expect(switch.get_by_role("radio", name="α 0.2")).to_be_focused()
+        page.keyboard.press("ArrowLeft")
+        page.keyboard.press("ArrowLeft")
+        expect(switch.get_by_role("radio", name="Raw")).to_have_attribute("aria-checked", "true")
+        assert switch.locator("button[tabindex='0']").count() == 1
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize(
+    "fsk4",
+    [
+        {
+            "status": "error",
+            "values": {},
+            "notes": ["The eye analysis failed: no usable symbols"],
+            "error": 'File "fsk4.py", line 9, in run\nValueError: bad',
+        },
+        {"status": "ok"},
+    ],
+)
+def test_a_failed_or_empty_fsk4_result_shows_a_short_card_and_the_page_survives(browser, take3_server, fsk4):
+    page = browser.new_page(viewport=DESKTOP)
+
+    def patch(route):
+        body = route.fetch().json()
+        body["results"]["fsk4"] = {"name": "fsk4", **fsk4}
+        route.fulfill(json=body)
+
+    try:
+        errors = watch_errors(page)
+        page.route(re.compile(r"/keyups/1$"), patch)
+        open_shell(page, take3_server)
+        open_row(page, take3_server, 0)
+        expect(card(page)).to_be_visible(timeout=10_000)
+        expect(card(page)).not_to_contain_text("No M17 sync")
+        expect(card(page)).not_to_contain_text("No protocol")
+        assert page.locator(".inspector .eye-panel canvas").count() == 0
+        if fsk4["status"] == "error":
+            # The error block holds the plain reason (not the traceback line) and the log lines under it.
+            block = card(page).locator(".acard-error")
+            expect(block).to_be_visible()
+            expect(block.locator("p")).to_have_text("The eye analysis failed: no usable symbols")
+            expect(block.locator(".acard-tail")).to_contain_text("ValueError: bad")
+            expect(card(page).get_by_role("button", name="Re-run")).to_be_visible()
+        else:
+            expect(card(page)).to_contain_text("This key-up has no eye figures.")
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+@pytest.fixture
+def closed_server(tmp_path):
+    with start_server(demo_iq=take3_iq(tmp_path / "take3.u8", closed=True)) as server:
+        yield server
+
+
+def test_a_closed_eye_is_flagged_with_its_reason_and_h_of_f_is_not_a_measurement(browser, closed_server):
+    page = browser.new_page(viewport=DESKTOP)
+    try:
+        errors = watch_errors(page)
+        open_shell(page, closed_server)
+        open_row(page, closed_server, 0)
+        expect(card(page)).to_be_visible(timeout=10_000)
+        wait_for_eyes(page, 5)
+        reason = card(page).locator(".eye-unreliable")
+        expect(reason).to_contain_text("The eye is too closed to trust the symbol decisions")
+        expect(reason).to_contain_text("not measurements")
+        expect(card(page).locator(".eye-headline")).to_contain_text("Levels unreliable (closed eye)")
+        assert card(page).locator("tr.is-unreliable").count() == 3  # outer, inner, ratio
+        expect(card(page).locator(".eye-plot .eye-title").nth(1)).to_contain_text("not a measurement")
+        expect(card(page).locator(".eye-response")).to_contain_text("not a measurement")
+        assert errors == []
+    finally:
+        page.close()

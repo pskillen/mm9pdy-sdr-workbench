@@ -1,0 +1,31 @@
+{
+  "schema": "sdr-workbench.results/1",
+  "producer": {"name": "rx_chain", "version": "0.4.0"},
+  "scope": "run",
+  "values": {
+    "delay_ms": 38.2,
+    "corner_hz": 240,
+    "order": 1,
+    "misses": 1,
+    "halves": 12,
+    "restore": "ok"
+  },
+  "units": {"delay_ms": "ms", "corner_hz": "Hz"},
+  "series": [
+    {
+      "name": "H(f)",
+      "unit": "dB",
+      "x_unit": "Hz",
+      "x": [100, 200, 400, 800, 1600, 3200],
+      "y": [0.0, -0.2, -0.9, -3.0, -8.0, -15.0]
+    }
+  ],
+  "checks": [
+    {"id": "corner", "status": "pass", "reason": "240 Hz <= 300 Hz, order 1"},
+    {"id": "misses", "status": "fail", "reason": "1 miss in rxa_halves.tsv"}
+  ],
+  "verdict": {"status": "fail", "reason": "1 miss"},
+  "keyups": [{"t": 12.4, "values": {"lsf_ok": true}}],
+  "files": ["rx_chain/A1-80/hf.png"],
+  "notes": ["pull taken after the third over"]
+}
