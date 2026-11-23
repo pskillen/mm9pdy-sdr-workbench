@@ -1268,6 +1268,7 @@ RESULTS_SCENES = {
     "superseded": superseded_scene,
 }  # a seeded Bench 2 run opened from the Runs view, under the UV-5R project
 
+
 def figure_modal_scene(page: Page, server: DemoServer) -> None:
     """The take-3 eye card with its H(f) figure open in the figure modal, drawn at the modal's size."""
     open_eye_keyup(page, server, 0, canvases=5 if page.viewport_size["width"] > 700 else 3)
@@ -1381,7 +1382,12 @@ def _scene_projects(scene: str, scratch: Path) -> tuple[Path, ...]:
         manifest["workbench"] = ">=9,<10"
         (folder / "project.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         return (folder,)
-    if scene in ("cards", "card-error", "card-stale", "figure-modal-picture"):  # the UV-5R project plus card_demo (and lab_check, which fails)
+    if scene in (
+        "cards",
+        "card-error",
+        "card-stale",
+        "figure-modal-picture",
+    ):  # the UV-5R project plus card_demo (and lab_check, which fails)
         folder = scratch / "uv5r-mini-messaging"
         shutil.copytree(_EXAMPLE_PROJECTS[0], folder, ignore=shutil.ignore_patterns("__pycache__"))
         names = ["card_demo"]
