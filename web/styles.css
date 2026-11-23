@@ -1371,6 +1371,16 @@ button kbd { display: inline-grid; place-items: center; min-width: 17px; height:
 .scr-aligner-frame { position: absolute; pointer-events: none; z-index: 2; }
 .scr-aligner-actions { margin-top: 10px; }
 .scr-zoom { min-width: 44px; min-height: 44px; font-size: 20px; line-height: 1; }
+@media (min-width: 701px) {
+  .scr-aligner-actions .scr-zoom,
+  .scr-aligner-actions .primary,
+  .scr-aligner-actions > button:not(.scr-zoom) {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
 .scr-outline { width: 100%; height: 100%; display: block; }
 .scr-ignore { fill: var(--warn); opacity: .2; stroke: var(--warn); stroke-dasharray: 4 3; }
 .scr-rule { stroke: var(--accent); opacity: .35; }
