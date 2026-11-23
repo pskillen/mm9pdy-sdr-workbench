@@ -95,6 +95,12 @@ The inspector stays as it is when a newer revision arrives: you get the **Result
 that is playing keeps playing. **Show** swaps to the new revision and keeps the same transmission open.
 See [results review](../features/results-review/README.md) for the details.
 
+When the project groups key-ups by tags, **By tag**, **All key-ups** and **Steps** tabs sit above the list. **By tag**
+is the bench sheet: one row per combination of tags with what was sent, heard and decoded, the answers you typed and
+the worst verdict; click a row to see its key-ups and open one. In **All key-ups** a key-up a Redo set aside is greyed
+with **Restore**; press it and **Show** the new results when they are ready. See
+[results table](../features/timelines/results-table.md).
+
 The **Decode** column reads a data burst: "FSK 1200 · CRC ok · seq 3" when a frame decoded, "no sync" when
 no frame was found (voice always reads "no sync"). The **inferred** badge means the frame format has not been
 confirmed against a real capture yet, so treat a decode as a strong hint. The **Export** menu downloads

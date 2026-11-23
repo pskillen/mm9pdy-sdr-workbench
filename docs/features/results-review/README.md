@@ -36,6 +36,15 @@ the list's own Export menu. The **Inspector** opens with the key-up's verdict bl
 "fail: seq-increments: seq 14, expected 13 (key-up 7)"; a key-up number selects that key-up and "reads levels" scrolls to
 that analyser's card.
 
+## Results by tag
+
+A run whose project groups key-ups by tags (a `results_table`, or tags on the key-ups) gets three tabs above the
+list: **By tag** (the table, one row per combination of tags, with a totals row), **All key-ups** (the list below)
+and **Steps** (the run's step instances and statuses). A run that walked a timeline opens on By tag; a free run opens
+on All key-ups. Choosing a row filters the list to its key-ups, shows them as tiles and opens the first. In the list a
+key-up a Redo set aside is greyed, says which attempt it was and has **Restore**, which queues a tests-only pass; the
+result arrives as a new revision like any other (Show). See [results table](../timelines/results-table.md).
+
 ## Results list
 
 One row per key-up: number, capture time, length, a **Verdict** chip (the worst vote of the project's tests; hover for its source and reason), level, SNR, offset, peak and RMS deviation, an **Eye** figure (desktop), the decode
