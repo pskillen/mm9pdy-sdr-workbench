@@ -142,11 +142,13 @@ def test_ctrl_c_ends_with_one_line_and_no_traceback(tmp_path):
     path = tmp_path / "server.json"
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as server:
         try:
-            deadline = time.monotonic() + 10
+            # server.json appears once uvicorn is up and holds its signal handlers; under load that takes a while.
+            deadline = time.monotonic() + 60
             while not path.exists() and server.poll() is None and time.monotonic() < deadline:
                 time.sleep(0.025)
+            assert path.exists(), "the server did not come up in time"
             server.send_signal(signal.SIGINT)
-            stdout, stderr = server.communicate(timeout=10)
+            stdout, stderr = server.communicate(timeout=30)
         finally:
             if server.poll() is None:
                 server.kill()
