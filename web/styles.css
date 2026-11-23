@@ -1405,14 +1405,14 @@ button kbd { display: inline-grid; place-items: center; min-width: 17px; height:
 .row-tiles { margin-top: 10px; }
 .row-tiles h3 { margin: 0 0 6px; font-size: 13px; }
 .row-tiles h3 small { color: var(--muted); font-weight: 500; margin-left: 6px; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; }
-.tile { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 48px; padding: 6px 4px; border: 2px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: 12px var(--font); }
-.tile span { color: var(--muted); font-size: 11px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tile-pass { border-color: var(--connected); }
-.tile-warn { border-color: var(--warn-line); background: var(--warn-bg); }
-.tile-fail { border-color: var(--danger); background: var(--error-panel); }
-.tile-unrated, .tile-none { border-style: dashed; }
-.tile.is-selected { box-shadow: 0 0 0 2px var(--accent); }
+.row-tiles .tile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; }
+.row-tile { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 48px; padding: 6px 4px; border: 2px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: 12px var(--font); }
+.row-tile span { color: var(--muted); font-size: 11px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-tile-pass { border-color: var(--connected); }
+.row-tile-warn { border-color: var(--warn-line); background: var(--warn-bg); }
+.row-tile-fail { border-color: var(--danger); background: var(--error-panel); }
+.row-tile-unrated, .row-tile-none { border-style: dashed; }
+.row-tile.is-selected { box-shadow: 0 0 0 2px var(--accent); }
 .results-list tbody tr.is-superseded td { opacity: 0.55; background: var(--panel-alt); }
 .badge-superseded { border-style: dashed; color: var(--muted); }
 .restore-button { min-height: 26px; padding: 0 10px; font-size: 12px; }
@@ -1422,7 +1422,7 @@ button kbd { display: inline-grid; place-items: center; min-width: 17px; height:
   .results-tabs { display: flex; width: 100%; }
   .results-tabs button { flex: 1; min-height: 44px; padding: 6px 4px; }
   .table-scroll { max-height: none; }
-  .tile, .restore-button { min-height: 44px; }
+  .row-tile, .restore-button { min-height: 44px; }
 }
 .superseded-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .results-list tr.is-superseded td.verdict-cell { opacity: 1; }

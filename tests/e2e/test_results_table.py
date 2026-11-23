@@ -47,7 +47,7 @@ def test_a_row_filters_the_list_and_opens_its_first_key_up(desktop):
     page, server, errors = desktop
     results = open_bench_run(page, server)
     results.get_by_role("row", name=re.compile("B · data")).click()
-    tiles = results.locator(".tile")
+    tiles = results.locator(".row-tile")
     expect(tiles).to_have_count(2)
     expect(tiles.nth(0)).to_contain_text("Good")
     expect(tiles.nth(1)).to_contain_text("Drop")

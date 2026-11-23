@@ -1087,7 +1087,7 @@ def table_row_open_scene(page: Page, server: DemoServer) -> None:
     results = open_bench_run(page, server)
     phone = page.viewport_size["width"] <= 700
     results.get_by_role("row", name=re.compile("A · data")).click()
-    expect(results.locator(".tile")).to_have_count(3)
+    expect(results.locator(".row-tile")).to_have_count(3)
     if not phone:
         expect(page.get_by_role("region", name="Inspector").locator("canvas").first).to_be_visible(timeout=15_000)
         wait_for_lanes(page)

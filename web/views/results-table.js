@@ -61,11 +61,11 @@ export function RowTiles({ table, row, summary, tests, selected, onSelect }) {
   return html`<section class="row-tiles" aria-label=${`Key-ups in ${rowLabel(table, row)}`}>
     <h3>Key-ups in ${rowLabel(table, row)} <small>${row.keyups.length} on air · sent ${row.cells.sent}</small></h3>
     ${!row.keyups.length && html`<p class="live-muted">Nothing was heard in this row.</p>`}
-    <div class="tiles">${row.keyups.map((n) => {
+    <div class="tile-grid">${row.keyups.map((n) => {
       const keyup = byN.get(n);
       const status = tests?.keyups?.[String(n)]?.verdict?.verdict ?? keyup?.verdict?.status ?? null;
       const typed = typedLine(keyup?.input);
-      return html`<button type="button" key=${n} data-tile=${n} class=${`tile tile-${status ?? "none"}${selected === n ? " is-selected" : ""}`}
+      return html`<button type="button" key=${n} data-tile=${n} class=${`row-tile row-tile-${status ?? "none"}${selected === n ? " is-selected" : ""}`}
         aria-pressed=${selected === n} title=${`Key-up ${n}: ${status ?? "no verdict"}${typed ? `, typed ${typed}` : ""}`} onClick=${() => onSelect(n)}>
         <strong>#${n}</strong><span>${typed || "—"}</span>
       </button>`;
