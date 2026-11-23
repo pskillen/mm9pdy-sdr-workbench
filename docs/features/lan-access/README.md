@@ -40,12 +40,14 @@ The certificates come from the workbench itself (made in-process; no `openssl` o
   `tls ca [--json]` prints the CA path, SHA-256 fingerprint (colon-separated, as Android and Chrome show it) and
   expiry; `tls rotate-ca --yes` makes a new CA, which every phone must install again (restart a running workbench).
 
-The page has two token-checked routes for the CA: `GET /api/tls` returns `{"on", "fingerprint", "not_after"}`, and
+The page has three token-checked routes for the CA: `GET /api/tls` returns `{"on", "fingerprint", "not_after"}`, and
 `GET /api/tls/ca.crt` (DER, `application/x-x509-ca-cert`, which Android's certificate picker accepts) and
 `GET /api/tls/ca.pem` (PEM) return the CA certificate as an attachment with `Cache-Control: no-store`. Both
 download routes answer 404 when HTTPS is off. No route serves a key or takes a file name. On an HTTPS page that its
-browser does not yet trust, a **certificate banner** offers the download, the fingerprint to compare and the Android
-steps; a browser that already trusts the workbench sees a one-time hint it can dismiss (remembered per browser).
+browser does not yet trust, a **certificate banner** offers the download, the fingerprint to compare with
+`sdr-workbench tls ca` on the computer (the value on the page is a convenience once the connection is trusted), and
+the Android steps; a browser that already trusts the workbench sees a one-time hint it can dismiss (remembered per
+browser).
 
 ## Request checks
 
@@ -59,8 +61,9 @@ steps; a browser that already trusts the workbench sees a one-time hint it can d
 | CORS | Preflights get 403. The server offers no cross-origin access. |
 | Response headers | Responses include `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and a Content Security Policy for same-origin resources. |
 
-`GET /api/health` returns the package version and source commit when available. `GET /api/pair` returns the
-pairing URL (`https://` when the page was served over HTTPS) and `GET /api/pair.svg` renders its QR code. `POST /api/token/rotate` rotates the token and returns 204.
+`GET /api/health` returns the package version and source commit when available. `GET /api/pair` returns the pairing
+URL (`https://` when the page was served over HTTPS) and `GET /api/pair.svg` renders its QR code.
+`POST /api/token/rotate` rotates the token and returns 204.
 
 ## CLI
 
@@ -141,8 +144,10 @@ kill "$PID"
   **Nearby devices**) to reach any LAN address, HTTP or HTTPS. If it is already on, switch it off and on again.
 - The browser warns that the connection is not private: install the CA ([phone camera guide](../../guide/phone-camera.md)),
   or choose Advanced, then Proceed for the first visit.
-- The camera is still missing after installing the CA: reload, and compare the fingerprint on the page with the one
-  Android shows for the installed certificate.
+- The camera is still missing after installing the CA: reload, and compare Android's fingerprint with the one from
+  `sdr-workbench tls ca` on the computer.
+- After switching a paired phone back to `--no-tls` on the same address, clear site data for that address so the
+  browser can pair again.
 
 ## Known gaps
 

@@ -19,7 +19,9 @@ def test_the_certificate_banner_and_download_over_https(browser):
             banner = page.get_by_role("region", name="Workbench certificate")
             expect(banner).to_be_visible()
             expect(banner.get_by_text("Install the workbench certificate to use the camera")).to_be_visible()
-            expect(banner.locator("code")).to_have_text(re.compile(r"^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$"))
+            expect(banner.locator(".cert-print code").last).to_have_text(
+                re.compile(r"^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$")
+            )
             expect(banner.get_by_role("button", name="Dismiss")).to_have_count(0)  # not trusted: no dismissing
             with page.expect_download() as download:
                 banner.get_by_role("link", name="Download certificate").click()
@@ -42,6 +44,7 @@ def test_a_trusting_browser_gets_a_dismissable_hint_that_stays_dismissed(browser
             open_shell(page, server)
             banner = page.get_by_role("region", name="Workbench certificate")
             expect(banner).to_be_visible()
+            expect(banner.get_by_text("This browser trusts the workbench certificate")).to_be_visible()
             banner.get_by_role("button", name="Dismiss").click()
             expect(banner).to_have_count(0)
             page.reload()

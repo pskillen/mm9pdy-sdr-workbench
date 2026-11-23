@@ -21,8 +21,9 @@ The CA can only vouch for private addresses (`10.x`, `172.16-31.x`, `192.168.x`,
    `.crt` file is the one Android's picker accepts; **PEM copy** is the same certificate as `.pem`.)
 5. Open Settings and search for "certificate". Choose **Install a certificate**, then **CA certificate**, and pick
    the downloaded file. Android warns that the network may be monitored: that is expected for any CA you install.
-6. Compare the fingerprint Android shows with the one on the page (or `sdr-workbench tls ca`). They must match.
-7. Reload the workbench page. The banner goes away and the padlock is clean.
+6. Compare the fingerprint Android shows with the one printed by `sdr-workbench tls ca` on the computer. They must
+   match. The fingerprint on the page is only a convenience after the connection is trusted.
+7. Reload the workbench page. The banner turns into a short confirmation you can **Dismiss**; the padlock is clean.
 
 Chrome keeps a camera permission you grant to the page across reloads. Firefox on Android reaches the workbench but
 offers no zoom, focus or torch controls, so use Chrome.
