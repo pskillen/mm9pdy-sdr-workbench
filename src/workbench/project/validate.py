@@ -30,11 +30,13 @@ from workbench.project.schema import (
     ActionStep,
     Analyse,
     Check,
+    Input,
     Manifest,
     SetTags,
     TagDef,
     Timeline,
 )
+from workbench.screen_presets import PresetError, preset_problems, preset_warnings, resolve_preset
 from workbench.store.paths import PathError, inside
 
 RATE_RANGES = ((225_001, 300_000), (900_001, 3_200_000))
@@ -171,6 +173,7 @@ class _Checker:
         self.tests()
         self.results_table()
         self.actions()
+        self.screens()
         for key, timeline in self.project.timelines.items():
             self.timeline(key, timeline)
         return self.report
@@ -272,6 +275,19 @@ class _Checker:
                 load_profile(self.project.dir / relative)
             except ProfileError as error:
                 self.error(relative, str(error), "Fix the profile (see docs/reference/decode-profile.md)")
+
+    def screens(self) -> None:
+        for name, preset in self.manifest.screens.items():
+            for problem in preset_problems(preset):
+                self.error(
+                    f"{MANIFEST}: screens.{name}", problem, "Fix the numbers (see docs/reference/screen-presets.md)"
+                )
+            for problem in preset_warnings(preset):
+                self.warn(
+                    f"{MANIFEST}: screens.{name}.sample",
+                    problem,
+                    "Shorten the sample row, or raise max_chars if the radio really fits more",
+                )
 
     def analyser_code(self, relative: str) -> None:
         """What can be checked about an analyser without importing it: it parses, defines `analyse`, and its `SCOPE`
@@ -698,6 +714,17 @@ class _Checker:
                 for name, values in (step.choose or {}).items():
                     for value in values:
                         self.tag_value(f"{where}.choose.{name}", name, value)
+            if isinstance(step, Input):
+                for field in step.fields:
+                    if field.type == "screen-log" and field.screen:
+                        try:
+                            resolve_preset(field.screen, self.manifest)
+                        except PresetError as error:
+                            self.error(
+                                f"{where}.fields.{field.name}.screen",
+                                str(error),
+                                f"Name a built-in preset (d890-list@1) or add it under `screens` in {MANIFEST}",
+                            )
             if isinstance(step, Check | ActionStep):
                 wanted = "check" if isinstance(step, Check) else "action"
                 action = self.manifest.actions.get(step.action)

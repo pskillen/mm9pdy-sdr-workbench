@@ -66,6 +66,16 @@ export function narrow(catalog, query) {
   };
   const actionCount = actions.kinds.length + actions.fields.length + actions.results_fields.length + actions.placeholders.length;
 
+  const sc = catalog.screens;
+  const screens = {
+    ...sc,
+    field_types: sc.field_types.filter((item) => matches(query, item.type, item.meaning, "field type input")),
+    preset_fields: keep(sc.preset_fields, "screen preset field"),
+    presets: sc.presets.filter((item) =>
+      matches(query, item.ref, item.label, item.hint, item.ignore.map((box) => box.name), item.regions.map((box) => box.name))),
+  };
+  const screenCount = screens.field_types.length + screens.preset_fields.length + screens.presets.length;
+
   const sdk = catalog.sdk.filter((item) =>
     matches(query, item.name, item.summary, item.signature, item.fields, item.members?.map((m) => [m.name, m.summary])));
 
@@ -74,13 +84,14 @@ export function narrow(catalog, query) {
 
   return {
     ...catalog,
-    analysers, tests, values, blocks, actions, sdk, results,
+    analysers, tests, values, blocks, actions, screens, sdk, results,
     counts: {
       analysers: analysers.length,
       tests: testCount,
       values: values.namespaces.length + values.refs.length,
       blocks: blocks.length,
       actions: actionCount,
+      screens: screenCount,
       sdk: sdk.length,
       results: results.keys.length,
     },

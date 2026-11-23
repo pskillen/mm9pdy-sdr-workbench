@@ -289,3 +289,20 @@ def test_waiting_for_the_dongle_does_not_hold_the_recording_lock(rig, monkeypatc
         assert rig.post("/api/runs", json={}).status_code == 409  # and a second start is told one is going
         assert time.monotonic() - began < 1.0
         assert starting.result().status_code == 200
+
+
+def test_a_screen_log_is_typed_up_to_8000_characters_and_keeps_its_lines():
+    from workbench.project.schema import Input
+    from workbench.run.steps import StepError, clean_values
+
+    field = {"name": "log", "type": "screen-log", "screen": "d890-list@1"}
+    step = Input.model_validate({"id": "i", "block": "input", "text": "x", "bind": "run", "fields": [field]})
+    assert clean_values(step, {"log": "x" * 8000}) == {"log": "x" * 8000}
+    with pytest.raises(StepError) as error:
+        clean_values(step, {"log": "x" * 8001})
+    assert error.value.fields == {"log": "Enter a log of at most 8000 characters"}
+    assert clean_values(step, {"log": "1 a  \r\n2 b\n\n3 c   "}) == {"log": "1 a\n2 b\n\n3 c"}
+    with pytest.raises(StepError):
+        clean_values(step, {"log": "   "})
+    with pytest.raises(StepError):
+        clean_values(step, {"log": 5})

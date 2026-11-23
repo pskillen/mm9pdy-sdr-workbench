@@ -54,10 +54,19 @@ def test_an_analyser_name_keeps_all_its_values():
     )
 
 
+def test_filtering_by_a_preset_name_keeps_the_preset_and_the_screen_log_type():
+    found = narrowed("d890")
+    assert [item["ref"] for item in found["screens"]["presets"]] == ["d890-list@1"]
+    assert found["counts"]["screens"] >= 1
+    assert [item["type"] for item in narrowed("screen-log")["screens"]["field_types"]] == ["screen-log"]
+    assert narrowed("zzzz")["screens"]["presets"] == []
+
+
 def test_a_query_reaches_every_section():
     assert narrowed("timer")["counts"]["blocks"] >= 1
     assert narrowed("verdict")["counts"]["sdk"] >= 1
     assert narrowed("argv")["counts"]["actions"] >= 1
     assert narrowed("producer")["counts"]["results"] >= 1
     assert narrowed("threshold")["counts"]["tests"] >= 1
+    assert narrowed("badge")["counts"]["screens"] >= 1
     assert narrowed("zzzz")["counts"] == dict.fromkeys(narrowed("zzzz")["counts"], 0)

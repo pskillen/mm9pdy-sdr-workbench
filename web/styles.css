@@ -1309,11 +1309,12 @@ button kbd { display: inline-grid; place-items: center; min-width: 17px; height:
 .rstep-required { color: var(--danger); }
 .rstep-field > .rstep-error { grid-column: 2; }
 .rstep-abort label { display: grid; gap: 4px; font-weight: 650; }
-.rstep-form input, .rstep-form select, .rstep-abort input, .rstep-bound select {
+.rstep-form input, .rstep-form select, .rstep-form textarea, .rstep-abort input, .rstep-bound select {
   width: 100%; min-width: 0; min-height: 34px; padding: 6px 8px; border: 1px solid var(--line);
   border-radius: 6px; background: var(--panel-alt); color: var(--ink); font: 500 14px var(--mono);
 }
-.rstep-form input:focus, .rstep-abort input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+.rstep-form textarea { resize: vertical; line-height: 1.4; }
+.rstep-form input:focus, .rstep-form textarea:focus, .rstep-abort input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
 .segments { display: inline-flex; width: max-content; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .segments button { border: 0; border-radius: 0; min-height: 36px; padding: 6px 16px; font-size: 14px; background: var(--panel-alt); }
 .segments button + button { border-left: 1px solid var(--line); }
@@ -1422,7 +1423,7 @@ button kbd { display: inline-grid; place-items: center; min-width: 17px; height:
 @media (max-width: 700px) {
   .run-column { flex: none; }
   .rstep-body button { min-height: 44px; }
-  .rstep-form input, .rstep-form select, .rstep-abort input, .rstep-bound select { min-height: 44px; font-size: 16px; }
+  .rstep-form input, .rstep-form select, .rstep-form textarea, .rstep-abort input, .rstep-bound select { min-height: 44px; font-size: 16px; }
   .rstep-text { font-size: 22px; }
   .rstep-field { grid-template-columns: minmax(0, 1fr); }
   .rstep-field > .rstep-error { grid-column: 1; }
@@ -1578,6 +1579,7 @@ button kbd { display: inline-grid; place-items: center; min-width: 17px; height:
 .cat-fields caption { text-align: left; color: var(--muted); font-size: 12px; padding: 6px 0 2px; }
 .cat-grammar, .cat-sig { margin: 6px 0; padding: 8px 10px; border-radius: 6px; background: var(--chip); overflow-x: auto; font: 500 12px var(--mono); }
 .cat-sig-inline { font: 500 11.5px var(--mono); }
+.cat-screen { display: block; width: 100%; max-width: 320px; height: auto; margin: 8px 0 2px; color: var(--muted, currentColor); }
 .cat-examples { margin: 6px 0; padding: 0; list-style: none; display: grid; gap: 6px; }
 .cat-sidecar { margin-top: 10px; }
 .cat-sidecar summary { cursor: pointer; color: var(--accent); font-weight: 600; }

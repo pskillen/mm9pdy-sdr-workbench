@@ -968,6 +968,58 @@ def catalog_filter_scene(page: Page, server: DemoServer) -> None:
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
+def screen_log_project(scratch: Path) -> Path:
+    """A copy of the UV-5R project with one more timeline, `log`, whose only step asks for a D890 screen log."""
+    folder = scratch / "uv5r-mini-messaging"
+    shutil.copytree(_EXAMPLE_PROJECTS[0], folder, ignore=shutil.ignore_patterns("__pycache__"))
+    manifest = json.loads((folder / "project.json").read_text(encoding="utf-8"))
+    manifest["timelines"]["log"] = "timelines/log.json"
+    (folder / "project.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    step = {
+        "id": "photo",
+        "block": "input",
+        "bind": "run",
+        "text": "Type the log from the radio's screen",
+        "fields": [{"name": "dpmr_log", "type": "screen-log", "screen": "d890-list@1"}],
+    }
+    timeline = {"name": "Screen log", "frequency": manifest["frequencies"][0]["id"], "steps": [step]}
+    (folder / "timelines" / "log.json").write_text(json.dumps(timeline, indent=2), encoding="utf-8")
+    return folder
+
+
+def start_screen_log_timeline(page: Page, server: DemoServer):
+    """Choose the UV-5R project, Start its `log` timeline from the page and return the step card."""
+    reset_run(server)
+    server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
+    new_run = page.get_by_role("button", name="New run", exact=True)
+    if new_run.is_visible():
+        new_run.click()
+    run = page.get_by_role("region", name="Run", exact=True)
+    expect(run.get_by_label("Timeline")).to_be_visible(timeout=10_000)
+    run.get_by_label("Timeline").select_option("log")
+    run.get_by_role("button", name="Start", exact=True).click()
+    card = page.get_by_role("region", name="Run steps")
+    expect(card.get_by_label("dpmr log")).to_be_visible(timeout=10_000)
+    return card
+
+
+def run_screen_log_scene(page: Page, server: DemoServer) -> None:
+    """A timeline step asking for a screen log: the six-row text box, filled with a few lines of a D890 log."""
+    card = start_screen_log_timeline(page, server)
+    card.get_by_label("dpmr log").fill("1 P2 S0 done 15/\n2 rx 15 ref 8 ok\n3 > 20 30\n4 < 20 30 n=0C")
+    dismiss_toast(page)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def catalog_screens_scene(page: Page, server: DemoServer) -> None:
+    """The Catalog filtered to `d890`: the Screen presets section with the built-in preset and its layout drawing."""
+    open_catalog(page, server)
+    page.get_by_role("searchbox", name="Filter the catalog").fill("d890")
+    expect(page.locator("[data-preset='d890-list@1']")).to_be_visible()
+    expect(page.locator("[data-preset='d890-list@1'] svg.cat-screen")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 # Scene project folders by scene name, filled in by `_scene_projects` (a scene that edits a file reads its folder here).
 _SCENE_FOLDERS: dict[str, Path] = {}
 _PLUGIN_FIXTURES = _ROOT / "tests" / "fixtures" / "plugins"
@@ -1393,6 +1445,8 @@ DEMO_SCENES = {
     "action-card-error": action_card_error_scene,
     "catalog": catalog_scene,
     "catalog-filter": catalog_filter_scene,
+    "catalog-screens": catalog_screens_scene,
+    "run-screen-log": run_screen_log_scene,
 }  # run on the built-in demo source, not the fixture capture
 _FIXTURE_IQ = _ROOT / "tests" / "fixtures" / "iq" / "uv5r-131941.u8"
 _ECHO_IQ = _ROOT / "tests" / "fixtures" / "iq" / "m17-155000.u8"
@@ -1442,6 +1496,8 @@ def _scene_projects(scene: str, scratch: Path) -> tuple[Path, ...]:
         (folder / "project.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         _SCENE_FOLDERS[scene] = folder
         return (folder,)
+    if scene == "run-screen-log":
+        return (screen_log_project(scratch),)
     if scene in VERDICT_SCENES:  # the UV-5R project, its voice test without the `kind: voice` tag a free run lacks
         folder = scratch / "uv5r-mini-messaging"
         shutil.copytree(_EXAMPLE_PROJECTS[0], folder, ignore=shutil.ignore_patterns("__pycache__"))

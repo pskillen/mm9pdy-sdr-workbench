@@ -14,6 +14,7 @@ written by hand beside it. Open it from the tab bar (desktop and phone) or at
 | Values a test can read | The namespaces (`tags.*`, `input.*`, an analyser's values, an action's results) and every `<analyser>.<value>`, with a Copy button | `expr.ROOTS`, `tests_eval.NAME_ROOTS` and the same declarations as Analysers |
 | Timeline step blocks | `prompt`, `timer`, `input`, `set-tags`, `check`, `action`, `analyse` with each field, required or optional, and its type | The step models in `project/schema.py` (`BLOCKS`) |
 | Action kinds | `check`, `action` and a results action, the fields of an action and of its `results`, and the argument placeholders | `schema.Action`, `schema.ACTION_KINDS`, `schema.PLACEHOLDERS` |
+| Screen presets | The input field types (`choice`, `text`, `int`, `number`, `screen-log`), the fields of a screen preset, and each built-in preset with a drawing of its layout | `schema.InputField` and `schema.INPUT_FIELD_TYPES`, `schema.ScreenPreset`, `screen_presets.builtin_presets()` |
 | SDK helpers | Each name in `workbench.sdk.__all__` with its signature and first sentence, and the members of the classes | `inspect` on `workbench.sdk` |
 | Results-file format | Top-level keys (required or optional, type, meaning) with the shape of series, checks and key-up entries, and a download of the full schema | `schemas/results-1.json` and `external.FIELD_MEANING` |
 
@@ -37,6 +38,7 @@ line.
   result). Units in the result come from the same dict.
 - **A new option:** add it to `OPTIONS` and make `run` take it.
 - **A new built-in analyser:** add it to `builtins.NAMES` with a sidecar.
+- **A new built-in screen preset:** add `<name>@<N>.json` to `src/workbench/builtin/screen-presets/`.
 - **A new step block, test kind or action kind:** add the model or constant where it lives; the catalog picks it up.
 
 `tests/test_catalog_declared.py` is the guard. It runs every built-in on synthetic captures (a voice burst, a dead

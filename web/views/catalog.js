@@ -12,6 +12,7 @@ const SECTION_NOTES = {
   values: "Every name a threshold expression can read. Analyser values are the lists above, read from the same declarations.",
   blocks: "The steps a timeline file can hold, with the fields each takes.",
   actions: "The commands a project allows and what the workbench does with each kind.",
+  screens: "Input field types, and the screen presets a screen-log field can name (built in, or declared under screens in project.json).",
   sdk: "What a project's own analyser or Python test may import from workbench.sdk.",
   results: "What a tool run as an action writes for the workbench to show as a card and to test.",
 };
@@ -180,6 +181,42 @@ function Actions({ data }) {
       ${a.placeholders.map((name) => html`<code key=${name} class="chip">{${name}}</code> `)}</p>`}`;
 }
 
+// -- 5b. Screen presets ---------------------------------------------------------------------------------------------
+
+// The layout drawn from the preset's own boxes, in screen pixels: ignored areas shaded, rows outlined, badges filled, the text start dashed.
+function ScreenPicture({ preset }) {
+  const [w, h] = preset.size;
+  return html`<svg class="cat-screen" viewBox=${`0 0 ${w} ${h}`} role="img" aria-label=${`Layout of ${preset.label}`}>
+    <rect width=${w} height=${h} fill="none" stroke="currentColor" opacity="0.5" />
+    ${preset.ignore.map((item) => html`<rect key=${"i" + item.name} x=${item.box[0]} y=${item.box[1]} width=${item.box[2]}
+      height=${item.box[3]} fill="currentColor" opacity="0.15"><title>${item.name} (ignored)</title></rect>`)}
+    ${preset.row_boxes.map((box, index) => html`<rect key=${"r" + index} x=${box[0] + 0.5} y=${box[1] + 0.5} width=${box[2] - 1}
+      height=${box[3] - 1} fill="none" stroke="var(--accent, currentColor)" />`)}
+    ${preset.badge_boxes.map((box, index) => html`<rect key=${"b" + index} x=${box[0]} y=${box[1]} width=${box[2]}
+      height=${box[3]} fill="var(--accent, currentColor)" opacity="0.45"><title>badge</title></rect>`)}
+    ${preset.text_x != null && preset.row_boxes.map((box, index) => html`<line key=${"t" + index} x1=${preset.text_x} x2=${preset.text_x}
+      y1=${box[1] + 3} y2=${box[1] + box[3] - 3} stroke="currentColor" opacity="0.6" stroke-dasharray="2 2" />`)}
+  </svg>`;
+}
+
+function Screens({ data }) {
+  const s = data.screens;
+  if (!s.field_types.length && !s.preset_fields.length && !s.presets.length) return html`<${Empty} />`;
+  return html`
+    ${s.field_types.length > 0 && html`<h4>Input field types</h4><ul class="cat-rows">${s.field_types.map((item) => html`<li key=${item.type} data-field-type=${item.type}>
+      <span class="cat-name"><b>${item.type}</b></span><span class="cat-text">${item.meaning}</span></li>`)}</ul>`}
+    ${s.presets.length > 0 && html`<h4>Built-in presets</h4><ul class="cards">${s.presets.map((preset) => html`<li key=${preset.ref} class="card cat-item" data-preset=${preset.ref}>
+      <div class="card-head"><b><code>${preset.ref}</code></b> <span class="badge">${preset.size[0]} × ${preset.size[1]} px</span>
+        <${Copy} text=${preset.ref} label="Copy preset name" /></div>
+      <p>${preset.label}. ${preset.hint}</p>
+      ${preset.rows != null && html`<p class="muted small">${preset.rows} rows, about ${preset.max_chars} characters each (advisory).
+        Ignored: ${preset.ignore.map((item) => item.name).join(", ") || "nothing"}.</p>`}
+      <${ScreenPicture} preset=${preset} />
+    </li>`)}</ul>`}
+    <${FieldTable} rows=${s.preset_fields} caption="Fields of a preset under screens in project.json" />
+    <p class="muted small">Full format: <code>${s.doc}</code> in the repository.</p>`;
+}
+
 // -- 6. SDK ----------------------------------------------------------------------------------------------------------
 
 function Sdk({ data }) {
@@ -213,7 +250,7 @@ function Results({ data }) {
     <p class="muted small">Full format and an example: <code>${r.doc}</code> in the repository.</p>`;
 }
 
-const BODIES = { analysers: Analysers, tests: Tests, values: Values, blocks: Blocks, actions: Actions, sdk: Sdk, results: Results };
+const BODIES = { analysers: Analysers, tests: Tests, values: Values, blocks: Blocks, actions: Actions, screens: Screens, sdk: Sdk, results: Results };
 
 // The Catalog view: one page of everything a project author can use, read from the code of this build. Desktop: an
 // index at the left; phone: a single column with the index as links above it. The section in the address
