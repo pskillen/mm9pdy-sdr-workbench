@@ -323,7 +323,7 @@ def test_a_dropped_row_can_be_restored(browser, server):
         errors = watch(page)
         open_shell(page, server)
         card = with_photo_and_rows(page, server)
-        expect(card.locator(".scr-row-ghost span.scr-doubt")).to_have_count(1)
+        expect(card.locator(".scr-row-ghost span.scr-doubt")).to_have_count(1)  # demo reader doubt on row 1 only
         card.get_by_role("button", name="Drop row 3").click()
         dropped = card.locator('[data-badge="3"]')
         expect(dropped).to_contain_text("Dropped", timeout=10_000)

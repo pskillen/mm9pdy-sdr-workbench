@@ -19,7 +19,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "httpx", "ruff", "playwright"]
+reader = ["anthropic", "Pillow"]
+dev = ["pytest", "httpx", "ruff", "playwright", "anthropic", "Pillow"]
 
 [project.scripts]
 sdr-workbench = "workbench.cli:main"

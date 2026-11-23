@@ -1751,6 +1751,7 @@ dialog.cap-sheet[open] { display: flex; flex-direction: column; }
   border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
 }
 .cap-log-head { margin: 0; padding: 6px 10px; border-bottom: 1px solid var(--line); color: var(--muted); font: 500 12px var(--mono); }
+.cap-sheet .cap-log .scr-reader, .rev-sheet .rev-scroll > .scr-reader { padding: 4px 10px 0; line-height: 1.35; word-break: break-word; }
 .cap-log-head strong { color: var(--ink); }
 .cap-log-body { flex: 1 1 auto; min-height: 0; padding: 4px 10px; overflow-y: auto; font: 500 14px/1.5 var(--mono); }
 .cap-log-empty { margin: 8px 0; color: var(--muted); font-size: 13px; }

@@ -12,7 +12,7 @@ from contextlib import suppress
 from dataclasses import replace
 from threading import Event, Lock, Thread
 
-from workbench.reader import Reader, ReadError
+from workbench.reader import Reader, ReadError, mark_confusions
 
 READ_TIMEOUT_S = 30.0
 _SHUTDOWN_JOIN_S = 1.0
@@ -66,7 +66,8 @@ class ReaderLane:
 
         def run_read() -> None:
             try:
-                outcome["reading"] = self.reader.read(replace(image, jpeg=path.read_bytes()), self.timeout_s)
+                reading = self.reader.read(replace(image, jpeg=path.read_bytes()), self.timeout_s)
+                outcome["reading"] = replace(reading, rows=[mark_confusions(row) for row in reading.rows])
             except ReadError as problem:
                 text = str(problem)
                 outcome["error"] = f"Not read: {problem}" if not text.startswith("Not read") else text

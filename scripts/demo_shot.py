@@ -95,6 +95,7 @@ class DemoServer:
 def start_server(
     *,
     demo_fail: str | None = None,
+    demo_anthropic_line: bool = False,
     demo_iq: Path | None = None,
     projects: tuple[Path, ...] = (),
     tls: bool = False,
@@ -124,8 +125,11 @@ def start_server(
             command += ["--demo-iq", str(demo_iq.resolve())]
         env = os.environ.copy()
         env.pop("WORKBENCH_DEMO_FAIL", None)
+        env.pop("WORKBENCH_DEMO_ANTHROPIC_LINE", None)
         if demo_fail:
             env["WORKBENCH_DEMO_FAIL"] = demo_fail
+        if demo_anthropic_line:
+            env["WORKBENCH_DEMO_ANTHROPIC_LINE"] = "1"
         with (
             NamedTemporaryFile(mode="w+", encoding="utf-8", dir=data) as stderr,
             subprocess.Popen(command, cwd=_ROOT, env=env, stdout=subprocess.DEVNULL, stderr=stderr) as process,
@@ -529,6 +533,7 @@ def start_demo_timeline(
     run = page.get_by_role("region", name="Run", exact=True)
     expect(run.get_by_label("Timeline")).to_be_visible(timeout=10_000)
     run.get_by_label("Timeline").select_option(timeline)
+    dismiss_toast(page)
     run.get_by_role("button", name="Start", exact=True).click()
     card = page.get_by_role("region", name="Run steps")
     expect(card.get_by_text(first)).to_be_visible(timeout=10_000)
@@ -1063,10 +1068,9 @@ def screen_log_desktop_scene(page: Page, server: DemoServer) -> None:
     third.evaluate("(node) => node.blur()")
     expect(card.locator('[data-badge="3"]')).to_contain_text("edited")
     assert_above_fold(page)
-    if (
-        page.viewport_size["width"] <= 700
-    ):  # the card scrolls on a phone: show the strip, the buttons and the first rows
-        page.evaluate("document.querySelector('.scr-toolbar').scrollIntoView({ block: 'center' })")
+    if page.viewport_size["width"] <= 700:  # the card scrolls on a phone: show the strip, buttons, rows and reader line
+        page.evaluate("document.querySelector('.scr-toolbar')?.scrollIntoView({ block: 'center' })")
+        page.evaluate("document.querySelector('.scr-reader')?.scrollIntoView({ block: 'center' })")
     dismiss_toast(page)
 
 
@@ -1775,6 +1779,8 @@ def main() -> None:
         TemporaryDirectory(prefix="sdr-workbench-projects-") as scratch,
         start_server(
             demo_fail="busy" if busy else None,
+            demo_anthropic_line=args.scene.startswith("screen-log")
+            or args.scene in ("screen-capture-phone", "screen-review-phone"),
             demo_iq=_scene_iq(args.scene, Path(scratch)),
             projects=_scene_projects(args.scene, Path(scratch)),
             tls=args.scene in TLS_SCENES,

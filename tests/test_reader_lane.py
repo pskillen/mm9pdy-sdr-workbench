@@ -6,7 +6,7 @@ import time
 import pytest
 from run_helpers import make_engine, prompt
 
-from workbench.reader import FakeReader, OffReader, ReadError, ShotImage, build_reader
+from workbench.reader import FakeReader, OffReader, ReadError, Row, ShotImage, build_reader, mark_confusions
 from workbench.run.engine import RunError
 from workbench.screen_presets import resolve_preset
 from workbench.server.reader_lane import ReaderLane
@@ -233,6 +233,56 @@ def test_with_the_off_reader_shots_are_marked_none_and_nothing_is_queued(tmp_pat
             engine.read_again(UID, "rows", "s01")
         assert str(refused.value) == "No reader is set up: type the rows"
         assert lane._thread is None  # the worker never started
+    finally:
+        lane.shutdown()
+
+
+@pytest.mark.parametrize(
+    ("text", "doubt"),
+    [
+        ("0C 5S", (4,)),
+        ("OC 1A", (0,)),
+        ("1I", (1,)),
+        ("2l", (1,)),
+        ("5B", (1,)),
+        ("BASS", ()),
+        ("ICE", ()),
+        ("SOS 1", ()),
+    ],
+)
+def test_mark_confusions_flags_lookalike_letters_not_digits(text, doubt):
+    assert mark_confusions(Row(1, text, ())).doubt == doubt
+    assert mark_confusions(Row(None, "hello", ())).doubt == ()
+
+
+def test_the_lane_marks_lookalikes_on_a_hex_row(tmp_path):
+    from workbench.reader import Reading
+
+    class HexSample(FakeReader):
+        def read(self, shot, timeout_s):
+            began = time.monotonic()
+            return Reading([Row(1, "5B", (), False)], self.name, round(time.monotonic() - began, 3))
+
+    engine, lane, hub, ref = rig(tmp_path, HexSample())
+    try:
+        upload(engine, ref, "client-0001")
+        wait_for(lambda: field(hub)["shots"][0]["state"] == "read", "the hex row")
+        assert field(hub)["rows"][0]["doubt"] == [1]
+    finally:
+        lane.shutdown()
+
+
+def test_a_reader_with_a_problem_marks_the_shot_failed(tmp_path):
+    class Blocked(FakeReader):
+        def problem(self):
+            return "Need a key first"
+
+    engine, lane, hub, ref = rig(tmp_path, Blocked())
+    try:
+        upload(engine, ref, "client-0001")
+        shot = field(hub)["shots"][0]
+        assert shot["state"] == "failed" and shot["error"] == "Not read: Need a key first"
+        assert lane._thread is None
     finally:
         lane.shutdown()
 

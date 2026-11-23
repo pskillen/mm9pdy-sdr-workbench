@@ -134,6 +134,7 @@ def test_the_screens_part_has_the_documented_shape_and_no_image_bytes(rig):
         "dropped_rows",
         "unnumbered",
         "reader",
+        "crop",
     }
     assert (
         set(field["screen"]) == {"ref", "size", "ignore", "regions", "rows"} and field["screen"]["ref"] == "d890-list@1"
@@ -260,6 +261,41 @@ def test_the_same_client_id_returns_the_same_shot(rig):
         "s01.jpg",
         "s02.jpg",
     ]
+
+
+def test_part_rows_returns_a_jpeg_smaller_than_the_frame(rig):
+    import io
+
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (1080, 1920), (30, 30, 30)).save(buffer, format="JPEG")
+    rig.shot(body=buffer.getvalue())
+    full = rig.client.get("/api/runs/current/inputs/copy-log%231/log/s01.jpg")
+    crop = rig.client.get("/api/runs/current/inputs/copy-log%231/log/s01.jpg?part=rows")
+    assert full.status_code == crop.status_code == 200
+    assert len(crop.content) < len(full.content)
+    assert rig.screens()["crop"] is True
+
+
+def test_part_rows_is_not_available_without_pillow(rig, monkeypatch):
+    rig.shot()
+    monkeypatch.setattr("workbench.reader.crop.pillow_available", lambda: False)
+    answer = rig.client.get("/api/runs/current/inputs/copy-log%231/log/s01.jpg?part=rows")
+    assert answer.status_code == 404
+    assert answer.json()["error"] == "Not available"
+
+
+def test_a_finished_runs_photo_is_served_after_another_run_starts(rig):
+    rig.shot()
+    ref = rig.client.app.state.wb.recording.current_ref()
+    path = f"/api/runs/{ref.project}/{ref.id}/inputs/copy-log%231/log/s01.jpg"
+    assert rig.client.get(path).content == JPEG
+    assert rig.client.post("/api/runs/current/abort", json={"reason": "done for test"}).status_code == 200
+    assert rig.client.post("/api/runs", json={"timeline": "t"}).status_code == 200
+    assert rig.client.post("/api/runs/current/steps/first%231/next").status_code == 200
+    again = rig.client.get(path)
+    assert again.status_code == 200 and again.content == JPEG
 
 
 def test_the_frame_is_served_with_no_store_and_the_strict_policy(rig):

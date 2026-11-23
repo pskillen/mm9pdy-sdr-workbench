@@ -676,6 +676,7 @@ def test_the_screens_part_is_null_except_on_a_step_with_a_screen_log(tmp_path):
         "dropped_rows",
         "unnumbered",
         "reader",
+        "crop",
     }
     assert set(part["fields"]["rows"]) == keys
     assert engine.view()["current"]["screens"] is True
