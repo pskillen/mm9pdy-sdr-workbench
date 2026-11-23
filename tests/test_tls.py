@@ -2,6 +2,7 @@ import datetime as dt
 import ipaddress
 import json
 import re
+import socket
 import ssl
 
 import pytest
@@ -205,6 +206,51 @@ def test_cli_setup_and_ca(tmp_path, capsys):
     assert shown["path"] == str(tmp_path / "tls" / "ca.pem")
     assert shown["fingerprint"] == tls.fingerprint((tmp_path / "tls" / "ca.pem").read_bytes())
     dt.datetime.fromisoformat(shown["not_after"])
+
+
+def test_a_long_host_name_still_makes_a_ca(tmp_path, monkeypatch):
+    long_name = "a" * 80
+    monkeypatch.setattr(socket, "gethostname", lambda: long_name)
+    files = tls.ensure(tmp_path, "192.168.1.20")
+    cn = _cert(files.ca).subject.get_attributes_for_oid(x509.oid.NameOID.COMMON_NAME)[0].value
+    assert len(cn) <= 64
+    assert long_name[: tls._CA_CN_HOST_MAX] in cn
+
+
+def test_a_mismatched_ca_key_is_refused(tmp_path):
+    files = tls.ensure(tmp_path, "192.168.1.20")
+    other = tls.ensure(tmp_path / "other", "192.168.1.20")
+    (files.ca.parent / "ca.pem").write_bytes(other.ca.read_bytes())
+    with pytest.raises(tls.TlsError, match="rotate-ca --yes"):
+        tls.ensure(tmp_path, "192.168.1.20")
+
+
+def test_a_missing_ca_key_with_ca_pem_makes_a_new_ca(tmp_path, capsys):
+    files = tls.ensure(tmp_path, "192.168.1.20")
+    ca = files.ca.read_bytes()
+    (files.ca.parent / "ca-key.pem").unlink()
+    again = tls.ensure(tmp_path, "192.168.1.20")
+    assert again.ca.read_bytes() != ca
+    assert "every phone must install it again" in capsys.readouterr().err
+
+
+def test_ipv6_bind_reissues_and_keeps_the_ca(tmp_path):
+    first = tls.ensure(tmp_path, "fd00::1")
+    ca = first.ca.read_bytes()
+    server = first.cert.read_bytes()
+    second = tls.ensure(tmp_path, "::1")
+    assert second.ca.read_bytes() == ca
+    assert second.cert.read_bytes() != server
+    ips, _ = _sans(_cert(second.cert))
+    assert ipaddress.ip_address("::1") in ips
+
+
+@pytest.mark.parametrize("contents", [b"", b"not a certificate"])
+def test_unreadable_ca_pem_is_refused(tmp_path, contents):
+    tls.ensure(tmp_path, "192.168.1.20")
+    (tmp_path / "tls" / "ca.pem").write_bytes(contents)
+    with pytest.raises(tls.TlsError, match="Could not read the workbench CA"):
+        tls.ensure(tmp_path, "192.168.1.20")
 
 
 def test_cli_rotate_needs_yes(tmp_path, capsys):

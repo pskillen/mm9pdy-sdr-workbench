@@ -10,6 +10,7 @@ import ipaddress
 import os
 import socket
 import stat
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,6 +22,9 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 PERMITTED_NETWORKS = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "::1/128", "fd00::/8")
 PERMITTED_DNS = "localhost"
+_CA_CN_PREFIX = "SDR Workbench local CA ("
+_CA_CN_SUFFIX = ")"
+_CA_CN_HOST_MAX = 64 - len(_CA_CN_PREFIX) - len(_CA_CN_SUFFIX)
 CA_DAYS = 3650
 SERVER_DAYS = 397
 RENEW_BEFORE = dt.timedelta(days=30)
@@ -119,10 +123,10 @@ def check_bind(bind: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
 
 def _make_ca() -> tuple[x509.Certificate, ec.EllipticCurvePrivateKey]:
     key = ec.generate_private_key(ec.SECP256R1())
-    host = socket.gethostname() or "this computer"
+    host = (socket.gethostname() or "this computer")[:_CA_CN_HOST_MAX]
     name = x509.Name(
         [
-            x509.NameAttribute(NameOID.COMMON_NAME, f"SDR Workbench local CA ({host})"),
+            x509.NameAttribute(NameOID.COMMON_NAME, f"{_CA_CN_PREFIX}{host}{_CA_CN_SUFFIX}"),
             x509.NameAttribute(NameOID.ORGANIZATION_NAME, "SDR Workbench"),
         ]
     )
@@ -216,6 +220,13 @@ def _load_ca(directory: Path) -> tuple[x509.Certificate, ec.EllipticCurvePrivate
         ) from None
     if not isinstance(key, ec.EllipticCurvePrivateKey):
         raise TlsError("ca-key.pem is not an EC key: run sdr-workbench tls rotate-ca --yes")
+    if cert.public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+    ) != key.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo):
+        raise TlsError(
+            "The workbench CA certificate and ca-key.pem do not match: run sdr-workbench tls rotate-ca --yes "
+            "(every phone then needs the new CA)"
+        )
     return cert, key
 
 
@@ -259,8 +270,11 @@ def ensure(data_dir: Path, bind: str, *, now: dt.datetime | None = None) -> TlsF
     when = now if now is not None else dt.datetime.now(dt.UTC)
     directory = tls_dir(data_dir)
     _check_dir(directory)
+    ca_pem = directory / "ca.pem"
     loaded = _load_ca(directory)
     if loaded is None:
+        if ca_pem.is_file():
+            print("Made a new workbench CA: every phone must install it again.", file=sys.stderr, flush=True)
         ca, ca_key = _make_ca()
         _write(directory / "ca-key.pem", _key_pem(ca_key), 0o600)
         _write(directory / "ca.pem", ca.public_bytes(serialization.Encoding.PEM), 0o644)
