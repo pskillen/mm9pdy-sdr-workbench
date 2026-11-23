@@ -75,7 +75,7 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   `power_snr.csv` and `table.csv`, so an agent can read results without a browser. See
   [reading results without a browser](docs/guide/agents-reading-results.md).
 - Work in projects: a folder with a versioned `project.json` (frequencies, dongle settings, tags, markers, decode
-  profiles, and timelines, tests and actions that are stored and checked; timelines run and its own analysers do too).
+  profiles, and timelines, tests and actions that are stored and checked; timelines, checks and actions run, and its own analysers do too).
   `sdr-workbench validate <folder>` lists every problem with a fix, `sdr-workbench projects add <folder>` registers
   it, and the header's project chip picks the current project. Runs start under it with its frequency and dongle
   settings and keep a snapshot of it. See [writing a project](docs/guide/writing-a-project.md).
@@ -94,6 +94,12 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   double-advancing. The Bench becomes a run column: the tags in force, the current step large with its
   buttons (and a countdown for a timer), up next and a step rail with groups, with Enter, S and R as keys, and on a phone
   a dock with Stop and Next above the tab bar. The built-in Demo project has a short timeline to try. See [timelines](docs/features/timelines/README.md).
+- Run a project's own commands from a timeline: a **check** (exit 0 is OK, otherwise red with its output and an
+  **Override** that records who let it pass) or an **action** (an optional Go, the exact argv shown first, output
+  streamed live, a clock with a tick for "press OK about 5 s in", the exit code, Stop). Commands come only from
+  the project's allow-list, run as argv lists with no shell, one at a time, with secrets passed by environment
+  variable name and hidden from the output. They may make other equipment transmit; the project that lists them is
+  responsible. See [actions](docs/features/actions/README.md).
 - Test what a run showed: a project's `tests` are one-line threshold tests (`levels.rms_dev_audio_hz >= 20`,
   parsed by a tiny expression language, never `eval`) and Python tests that can compare key-ups ("seq is the
   previous send's plus one, unless the radio was power-cycled"). Every key-up gets a verdict with its source
@@ -105,7 +111,7 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
 
 ## Planned features
 
-- Checks and allow-listed actions in timelines.
+- An action's results file read into the run (the next version).
 
 ## Hardware
 

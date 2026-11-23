@@ -118,6 +118,7 @@ def test_a_failed_check_is_red_with_its_output_and_override_lets_the_run_go_on(p
         expect(card.get_by_text("Exited with code 1")).to_be_visible(timeout=10_000)
         expect(card.get_by_role("log", name="Check output")).to_contain_text("not paired")
     expect(_card(desktop).locator(".act-exit")).to_have_text("exit 1")
+    expect(desktop.get_by_role("region", name="All steps").get_by_role("img", name="failed")).to_be_visible()
 
     _card(desktop).get_by_role("button", name="Override…").click()
     dialog = desktop.get_by_role("dialog", name="Override this check")

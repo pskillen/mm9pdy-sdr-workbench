@@ -75,9 +75,9 @@ The `project` state part is `{id, name, read_only, reason, workbench, firmware, 
 
 ## Known gaps
 
-- Self-test results, and the "checked by" line on the firmware pin, are not there yet (the view has the slot).
-- Python and threshold tests, timelines, actions and the results table are stored and validated but not run. Custom
-  analysers run (see [plugins](../plugins/README.md)).
+- Self-test results are not there yet (the view has the slot). The firmware pin says "checked by" only while a run is current.
+- An action's `results` file is stored and validated but not read yet. Custom analysers run (see
+  [plugins](../plugins/README.md)); checks and actions run (see [actions](../actions/README.md)).
 - The snapshot keeps hashes of the block files, not their contents; a project-local decode profile edited after a run
   is read in its new form when that run is re-analysed.
 - Expressions (`pass`, `warn`, `count`, `applies`) are stored as text and not checked for syntax yet.

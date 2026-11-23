@@ -47,7 +47,8 @@ function useRunData(state) {
     return () => request.abort();
   }, [connected, key]);
 
-  const moved = `${state.run.id}/${state.state}/${state.current?.uid}/${state.index}`;
+  // Read again when the step moves, and when its command fails or times out (the rail shows that).
+  const moved = `${state.run.id}/${state.state}/${state.current?.uid}/${state.index}/${state.current?.status}`;
   useEffect(() => {
     if (!connected) return;
     const request = new AbortController();

@@ -8,6 +8,7 @@
 | [live-view](live-view/README.md) | Live RF plots, ON AIR, markers and completed key-ups | In progress |
 | [results-review](results-review/README.md) | Results list, capture overview, the inspector, the runs library and compare | In progress |
 | [timelines](timelines/README.md) | A project's timeline driving a run: steps, tags, the recording window, skip, redo, abort and typed input, and the results table grouped by tags | In progress |
+| [actions](actions/README.md) | A project's allow-listed commands as timeline steps: checks with Override, actions with a running clock and cue, streamed output, secrets by name, no shell | In progress |
 | [projects](projects/README.md) | Project folders: `project.json` format, registration, validate, the current project and run snapshots | In progress |
 | [tests-and-verdicts](tests-and-verdicts/README.md) | A project's tests (one-line thresholds and Python tests), the verdict of every key-up and run, and your override | In progress |
 | [plugins](plugins/README.md) | A project's own analysers: the SDK, the isolated harness, stale results and self-tests | In progress |

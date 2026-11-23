@@ -2,7 +2,7 @@ import htm from "htm";
 import { h } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { blockIcon } from "../project-model.js";
-import { fillTags, railEntries, railStatus, typedLine } from "../run-model.js";
+import { fillTags, isCurrent, railEntries, railStatus, typedLine } from "../run-model.js";
 import { captureTime } from "./keyup-strip.js";
 
 const html = htm.bind(h);
@@ -19,8 +19,8 @@ function Row({ row, tags, inputs, compact }) {
   const status = railStatus(row.inst);
   const [icon, name] = blockIcon(row.step.block);
   const answer = row.step.block === "input" && row.inst ? typedLine(inputs.find((item) => item.step_uid === row.inst.uid)?.values) : "";
-  return html`<li class=${"rail-row rail-" + status} aria-current=${status === "active" ? "step" : undefined}
-    data-active=${status === "active" ? "1" : undefined}>
+  return html`<li class=${"rail-row rail-" + status} aria-current=${isCurrent(row.inst) ? "step" : undefined}
+    data-active=${isCurrent(row.inst) ? "1" : undefined}>
     <span class="rail-mark" role="img" aria-label=${WORD[status]}>${MARK[status]}</span>
     <span class="rail-n">${row.number}</span>
     <span class="rail-block" title=${name}>${compact ? icon : name}</span>
@@ -37,7 +37,7 @@ export function Rail({ steps, instances, inputs, tags, phone }) {
   const entries = useMemo(() => railEntries(steps, instances), [steps, instances]);
   const [toggled, setToggled] = useState({});
   const box = useRef(null);
-  const currentUid = instances.find((item) => item.status === "active")?.uid;
+  const currentUid = [...instances].reverse().find(isCurrent)?.uid;
 
   // Keep the current row in the scroller (not the page) when the step changes.
   useEffect(() => {

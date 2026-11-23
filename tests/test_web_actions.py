@@ -13,7 +13,7 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is no
 
 def run_model(source: str):
     script = f"""
-import {{ adoptTail, clockScale, cueLabel, firmwareChecked, mergeOutput, plainLine, railEntries, railStatus }} from "{WEB / "run-model.js"}";
+import {{ adoptTail, clockScale, cueLabel, firmwareChecked, isCurrent, mergeOutput, plainLine, railEntries, railStatus }} from "{WEB / "run-model.js"}";
 {source}
 """
     out = subprocess.run(
@@ -119,12 +119,18 @@ const instances = [
   { uid: "a#2", step_id: "a", status: "active" },
 ];
 const entries = railEntries(steps, instances);
+const waiting = railEntries([{ id: "c", block: "check", text: "C", group: "G" }, { id: "d", block: "check", text: "D", group: "G" }],
+  [{ uid: "c#1", step_id: "c", status: "failed" }, { uid: "d#1", step_id: "d", status: "pending" }]);
 console.log(JSON.stringify({
+  current: ["active", "failed", "timeout", "done", "skipped", "pending", "overridden"].map((status) => isCurrent({ status })),
+  groupOpen: waiting[0].active,
   statuses: instances.map(railStatus),
   redone: entries.map((entry) => entry.rows[0].redone),
   done: entries.map((entry) => entry.done),
 }));
 """)
+    assert result["current"] == [True, True, True, False, False, False, False]  # a failed step is still the one in hand
+    assert result["groupOpen"] is True
     assert result["statuses"] == ["bypassed", "failed", "active"]
     assert result["redone"] == [0, 1]
     assert result["done"] == [1, 0]

@@ -1,9 +1,8 @@
 # Project format (schema 1)
 
 A project is a folder with a versioned `project.json`. `sdr-workbench validate <folder>` checks it and lists every
-problem with a fix. The whole schema is accepted today, timelines and actions included; the workbench runs the
-parts it knows how to run (free runs under a project, decode profiles, built-in analyser options) and keeps the rest
-for later. Unknown keys are errors everywhere.
+problem with a fix. The whole schema is accepted today; the workbench runs timelines (with their checks and actions), decode profiles
+and built-in analyser options, and keeps what it cannot run yet (an action's `results` file) for later. Unknown keys are errors everywhere.
 
 ## Folder layout
 
@@ -81,10 +80,14 @@ the run's frequency `bandwidth_hz` is used (12500 for the default project).
 ```
 
 - `kind` is `check` (read-only; exit 0 means OK) or `action`.
-- `argv` is a list, never a string, and is never run through a shell. `env` holds variable **names**, read from the
-  server's environment when an action starts; a value never appears in a project.
+- `argv` is a list, never a string, and is never run through a shell. Placeholders (`{run_dir}`, `{run_id}`,
+  `{project_dir}`, `{step}`, `{capture}`, `{firmware}`, any declared tag) are filled inside one argument only. `env` holds
+  variable **names**, read from the server's environment when the server starts; a value never appears in a project.
+- `cwd` (default: the project folder) may use `~` and the same placeholders. `timeout_s` defaults to 60 for a check
+  and 600 for an action.
 - `results: {name, path}` names a JSON file the action writes; `path` must be under `{run_dir}`.
-- Nothing runs actions yet; the format is fixed now so projects can be written ahead of it.
+- Checks and actions run as timeline steps; see [actions](../features/actions/README.md). The `results` file is not
+  read yet.
 
 ## Timeline files
 

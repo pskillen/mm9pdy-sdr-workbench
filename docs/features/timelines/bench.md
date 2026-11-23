@@ -70,6 +70,6 @@ under it so the last up-next row can be scrolled clear of the dock.
 ## Known gaps
 
 - Superseded key-ups are not greyed in the lists and there is no Restore button yet.
-- Check and action steps, the action console and the running clock with a cue come with the actions version.
+- The action console is described in [actions](../actions/README.md).
 - A phone paired to a project with no timeline still opens on **Steps**, because that tab holds the Run card that
   starts a free run.

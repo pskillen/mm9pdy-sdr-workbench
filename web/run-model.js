@@ -73,6 +73,11 @@ export function firmwareChecked(steps) {
   return found ? { id: found.step_id, at: found.wall_end } : null;
 }
 
+// The latest attempt of the step the run is on: active, or failed or timed out and waiting for Redo, Skip or Override.
+export function isCurrent(inst) {
+  return ["active", "failed", "timeout"].includes(inst?.status);
+}
+
 // The status the rail shows for a step instance. The engine's statuses are pending, active, done, skipped, failed,
 // timeout, aborted and overridden, which is two things: a redone attempt, and (with an `override` record) a check
 // the owner let pass. The second is "bypassed" here.
@@ -104,7 +109,7 @@ export function railEntries(steps, instances) {
       index,
       folded,
       done: entry.rows.filter((row) => ["done", "skipped", "bypassed"].includes(railStatus(row.inst))).length,
-      active: entry.rows.some((row) => row.inst?.status === "active"),
+      active: entry.rows.some((row) => isCurrent(row.inst)),
     };
   });
 }

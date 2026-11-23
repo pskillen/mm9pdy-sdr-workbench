@@ -28,9 +28,9 @@ a five second timer, choose a radio, type what Radio B showed, analyse. Recordin
 | `input` | A form from `fields` (choice, text, whole number, number; required unless `required: false`) and **Submit**. `bind` says which key-up it belongs to (below). |
 | `set-tags` | `tags`: **Next** applies them. `choose`: a button per value (or one pick per tag, then **OK**). `silent: true` with `tags` applies them and moves on without a click. |
 | `analyse` | Runs an analysis of what has been captured so far (provisional while recording; the normal one once it has stopped) and moves on. |
-| `check`, `action` | Not run yet. A timeline that uses them cannot start: "This timeline uses checks or actions, which arrive in a later version". `validate` still accepts it. |
+| `check`, `action` | Run the project's own command named by `action` (see [actions](../actions/README.md)). A check goes on when it exits 0, else it is red with **Override**; an action shows its argv, an optional **Go** (`confirm`), a running clock with the `cue_s` tick and the output, and goes on when it exits 0. |
 
-Every step also has **Skip**, **Redo** and **Abort**. `text` and `hint` have their `{placeholders}` filled for display
+Every step also has **Skip**, **Redo** and **Abort** (a running action greys Skip and Redo until it is stopped or exits). `text` and `hint` have their `{placeholders}` filled for display
 (`{firmware}`, `{run_id}` and the tags in force; a name with no value stays as written).
 
 ## Engine rules
@@ -110,7 +110,7 @@ keyboard and the above-the-fold rule are in [bench.md](bench.md).
 
 ## Known gaps
 
-- Checks and actions (`check`, `action`) arrive with a later version; `analyse` ignores its `analysers` and `tests`.
+- `analyse` ignores its `analysers` and `tests`. An action's `results` file is not read yet.
 - The page has no countdown to the recording window.
 - The state band reads **STARTING** while an armed recorder waits for its window to open.
 - `bandwidth` reaches plug-in analysers as the run's first tagged key-up's value; each key-up's own tags are exact.

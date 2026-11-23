@@ -54,6 +54,7 @@ edit. Then pick the project in the header's project chip (or the device menu on 
 - **Commands are argv lists.** `"argv": ["python3", "tools/send.py", "--repeat", "6"]`, never one string and never
   through a shell (`bash -c` is warned about). Give the working directory as `cwd`; `{project_dir}` is the project
   folder and `{run_dir}` the run's own folder.
+- **A timeline runs your commands as `check` and `action` steps.** See [Checks and actions](#checks-and-actions).
 - **Tools with their own Python run as actions.** Code that needs its own virtual environment or imports from another
   repository cannot be an analyser, because analysers run with the workbench's Python. Run it as an action with that
   environment's interpreter as `argv[0]`, and let it write a results file under `{run_dir}`.
@@ -65,6 +66,46 @@ edit. Then pick the project in the header's project chip (or the device menu on 
   not checked unless the project has a step that checks it.
 - **A run snapshots the project** when it starts. Edit the folder while recording and nothing changes for that run;
   the page says "changed on disk" and the next run uses the edit.
+
+## Checks and actions
+
+List a command once under `actions`, then use it from a step. A **check** reads something and exits 0 when it is
+fine; an **action** does something and may run for a while. The step names the action by id.
+
+```json
+"actions": {
+  "layout-matches": {"kind": "check", "timeout_s": 2,
+                     "argv": ["grep", "-q", "{firmware}", "{project_dir}/files/lab_layout.json"]},
+  "send6": {"kind": "action", "cwd": "~/git/radios/dm32-lab", "env": ["LAB_SRC"], "timeout_s": 120,
+            "argv": ["python3", "-I", "tools/lab/bench/m17_bench_refl.py", "send", "--repeat", "6"]},
+  "pull": {"kind": "action", "cwd": "{project_dir}",
+           "argv": ["python3", "tools/lab_pull.py", "--out", "{run_dir}/pull/{variant}"]}
+}
+```
+
+```json
+{"id": "layout", "block": "check", "action": "layout-matches", "text": "Lab layout file is for build {firmware}"},
+{"id": "send", "block": "action", "action": "send6", "text": "Send 6 overs (about 40 s)",
+ "hint": "While this runs: press OK on the radio about 5 s after it starts", "cue_s": 5, "cue_text": "press OK"}
+```
+
+- **Use `cue_s` for timed presses.** The card's clock counts up and puts a tick at `cue_s`, labelled by `cue_text`
+  (20 characters at most, else "cue · 5 s"); the step's `hint` lights up as the tick passes. Put the recording window
+  around the send (`recording.from` the step before, `to` the step after) so the capture covers it.
+- **Add `confirm`** (a question such as "Is the radio in Lab mode?") to make the card wait for **Go** before the command
+  starts. Without it the command starts as soon as the step opens.
+- **Placeholders** are `{run_dir}`, `{run_id}`, `{project_dir}`, `{step}`, `{capture}` (the run's `iq.u8`),
+  `{firmware}` and your tag names. A placeholder fills inside one argument and never splits it; a tag value with a
+  space or a `;` in it is refused unless you declared it.
+- **A check that uses `{firmware}`** is how the pins line learns the firmware was checked: when it passes, the line says
+  "checked by `<step id>`". A passing check that does not use `{firmware}` does not confirm the pin.
+- **Secrets by name.** `"env": ["LAB_SRC"]` hands the command the variable `LAB_SRC` from the environment the workbench
+  was started in. If it is not set the step says "needs LAB_SRC in the server's environment" and offers Skip or Abort.
+  Its value is hidden (`***`) in the output.
+- **One command at a time**, no shell, killed after `timeout_s` (60 s for a check, 600 s for an action). A running
+  action blocks the timeline until it exits, or until the owner presses **Stop action**.
+- **Remember receive only.** A command you list may make other equipment transmit. The workbench does not check what it
+  does; you are responsible for it.
 
 ## How it looks in the workbench
 
@@ -80,7 +121,8 @@ Register the folder and open the **Project** tab: that page is what the owner se
 - **Actions** shows each argv as chips with `{placeholders}` highlighted, and each `env` name as set or missing in
   the server's environment. Never put a secret in `argv`: list its name under `env` and set it where the workbench starts.
 - The **pins line** under the state band says whether the project was made for this workbench version (green) or
-  not (amber: the project opens read-only, with the reason) and shows the firmware you pinned as shown only.
+  not (amber: the project opens read-only, with the reason) and shows the firmware you pinned: "shown only", or
+  "checked by `<step id>`" once a check step that uses `{firmware}` has passed in the run.
 
 ## Writing a timeline
 
