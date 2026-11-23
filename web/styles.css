@@ -1269,6 +1269,43 @@ button kbd { display: inline-grid; place-items: center; min-width: 17px; height:
 .clock-cue { position: absolute; top: 0; transform: translateX(-30%); color: var(--warn); font: 700 11px var(--mono); white-space: nowrap; }
 .clock-axis { display: flex; justify-content: space-between; color: var(--muted); font: 500 10.5px var(--mono); }
 .clock[data-cue-active] { border-color: var(--warn-line); }
+.clock-soon { margin-left: 4px; padding: 0 5px; border-radius: 4px; background: var(--warn-bg); color: var(--warn); outline: 1px solid var(--warn-line); }
+
+/* Checks and actions: the command that will run, its clock, the hint lit at the cue, its output and exit code. */
+:root { --console-bg: #0c141d; --console-ink: #dbe6ef; --console-quiet: #8da0b3; }
+.act-body { display: grid; gap: 8px; min-width: 0; }
+.act-callout { margin: 0; padding: 9px 12px; border-left: 4px solid var(--accent); border-radius: 0 6px 6px 0; background: color-mix(in srgb, var(--accent) 13%, var(--panel)); font-weight: 650; }
+.act-callout.cue-now { border-left-color: var(--warn); background: var(--warn-bg); outline: 1px solid var(--warn-line); }
+.act-confirm { margin: 0; padding: 7px 10px; border: 1px dashed var(--warn-line); border-radius: 6px; background: var(--warn-bg); font-weight: 650; }
+.act-argv, .act-meta { margin: 0; color: var(--muted); font: 500 12px/1.55 var(--mono); overflow-wrap: anywhere; }
+.act-label { margin-right: 6px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
+.act-arg { margin-right: 2px; color: var(--ink); font-weight: 650; }
+.act-lit { padding: 0 3px; border-radius: 3px; background: color-mix(in srgb, var(--accent) 24%, transparent); color: var(--ink); }
+.act-meta { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.act-meta code { color: var(--ink); font: inherit; }
+.act-env { margin-right: 6px; color: var(--ink); }
+.act-env b { color: var(--ok); }
+.act-env.missing b { color: var(--danger); }
+.act-console { margin: 0; min-height: 5em; max-height: 11.5em; overflow: auto; padding: 9px 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--console-bg); color: var(--console-ink); font: 12.5px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.act-quiet { color: var(--console-quiet); }
+.act-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; color: var(--muted); font: 500 12.5px var(--mono); }
+.act-status.bad { color: var(--danger); font-weight: 700; }
+.act-status.ok { color: var(--ok); font-weight: 700; }
+.act-dot { width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--band-on-air); animation: act-pulse 1.2s ease-in-out infinite; }
+.act-spin { width: 14px; height: 14px; flex: none; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: act-spin .8s linear infinite; }
+@keyframes act-spin { to { transform: rotate(360deg); } }
+@keyframes act-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .act-spin, .act-dot { animation: none; } }
+.act-exit.ok { border-color: var(--ok); color: var(--ok); }
+.act-exit.bad { border-color: var(--danger); color: var(--danger); }
+.act-check.red { padding-left: 10px; border-left: 4px solid var(--danger); }
+.act-when { color: var(--muted); font: 500 12px var(--mono); }
+.act-stop { margin-left: auto; }
+.act-stop ~ .rstep-abort-open { margin-left: 0; }
+.rail-failed .rail-mark, .rail-timeout .rail-mark { color: var(--danger); }
+.rail-bypassed .rail-mark { color: var(--warn); }
+.pin-checked { border-style: solid; border-color: var(--ok); color: var(--ink); }
+.pin-checked span { color: var(--ok); font-weight: 800; }
 
 .up-next ol, .rail-list { list-style: none; margin: 0; padding: 0; }
 .up-next h2 small, .rail-panel h2 small { margin-left: 8px; font: 500 11px var(--font); letter-spacing: 0; text-transform: none; }
@@ -1329,6 +1366,8 @@ button kbd { display: inline-grid; place-items: center; min-width: 17px; height:
   .rstep-dock .primary { flex: 1 1 auto; }
   .run-column:has(.rstep-dock) { padding-bottom: 78px; }
   .rstep-bound .link-button { min-height: 0; padding: 2px 0; white-space: nowrap; }
+  .act-console { max-height: 9em; font-size: 12px; }
+  .act-stop { flex: 1 1 100%; margin-left: 0; justify-content: center; }
 }
 .run-content label.run-timeline { grid-column: 1 / -1; }
 

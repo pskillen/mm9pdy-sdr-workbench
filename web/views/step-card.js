@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { useKeys } from "../keyboard.js";
 import { blockIcon } from "../project-model.js";
 import { analysisJob, clockOffset, liveKeyups, typingKeyup } from "../state.js";
+import { CommandBlock, OverrideDialog, stepPath } from "./action-card.js";
 import { Clock, useNow } from "./clock.js";
 import { useCapture } from "./freerun.js";
 import { captureTime } from "./keyup-strip.js";
@@ -30,8 +31,6 @@ async function send(path, body) {
   if (response.status === 409 && data.stale) return { ok: false, stale: true };
   return { ok: false, error: data.error || "Could not do that. Try again.", fields: data.fields ?? {} };
 }
-
-const stepPath = (uid, verb) => `/api/runs/current/steps/${encodeURIComponent(uid)}/${verb}`;
 
 export function secondsLeft(timerEnd, now) {
   return timerEnd == null ? null : Math.max(0, Math.ceil(timerEnd - now / 1000));
@@ -232,6 +231,11 @@ function TimerClock({ current }) {
 
 // The buttons the owner presses to move on: what the current step's primary action is, if it has one.
 function primaryFor(current, left) {
+  if (current.block === "check" || current.block === "action") {
+    // Go starts a command that waits for it; while one runs there is nothing to press until it exits.
+    if (current.action?.status === "waiting") return { label: "Go", verb: "go" };
+    return current.action?.status === "running" ? { label: "Next", verb: "next", off: true, note: "when it exits" } : null;
+  }
   if (current.block === "prompt" || (current.block === "set-tags" && current.tags && !current.choose)) {
     return { label: "Next", verb: "next" };
   }
@@ -247,7 +251,12 @@ function Active({ run: state, current, phone, groupPos }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [aborting, setAborting] = useState(false);
+  const [overriding, setOverriding] = useState(false);
   const timer = current.block === "timer";
+  const command = current.block === "check" || current.block === "action";
+  const act = current.action;
+  const frozen = act?.status === "running"; // Skip and Redo wait until the command is stopped or has exited
+  const canOverride = current.block === "check" && ["failed", "timeout"].includes(current.status);
   const now = useNow(timer && current.timer_end != null) + clockOffset;
   const left = secondsLeft(current.timer_end, now);
   const root = useRef(null);
@@ -277,14 +286,15 @@ function Active({ run: state, current, phone, groupPos }) {
   const [icon, name] = blockIcon(current.block);
 
   useKeys({
-    Enter: () => (!primary || primary.off || off || aborting ? false : press()),
-    s: () => (off || aborting ? false : run(stepPath(uid, "skip"))),
-    r: () => (off || aborting ? false : run(stepPath(uid, "redo"))),
+    Enter: () => (!primary || primary.off || off || aborting || overriding ? false : press()),
+    s: () => (off || aborting || overriding || frozen ? false : run(stepPath(uid, "skip"))),
+    r: () => (off || aborting || overriding || frozen ? false : run(stepPath(uid, "redo"))),
   });
 
   const primaryButton = primary && html`<button type=${primary.form ? "submit" : "button"} form=${primary.form ? FORM : undefined}
     class="primary" aria-keyshortcuts="Enter" disabled=${off || primary.off}
     onClick=${primary.form ? undefined : press}>${primary.label}${!phone && html` <${Kbd}>↵<//>`}</button>`;
+  const primaryNote = primary?.note && !phone && html`<span class="act-when">${primary.note}</span>`;
 
   return html`<div class="rstep-body" ref=${root}>
     <div class="rstep-head">
@@ -294,7 +304,8 @@ function Active({ run: state, current, phone, groupPos }) {
       <span class="rstep-count">Step ${state.index + 1} of ${state.total}${groupPos ? ` · ${groupPos}` : ""}</span>
     </div>
     <p class="rstep-text" role="status">${current.text}</p>
-    ${current.hint && html`<p class="rstep-hint">${current.hint}</p>`}
+    ${current.hint && !command && html`<p class="rstep-hint">${current.hint}</p>`}
+    ${command && html`<${CommandBlock} current=${current} runKey=${`${state.run.project}/${state.run.id}`} />`}
     ${current.block === "prompt" && html`<${KeyupHeard} current=${current} uid=${uid} />`}
     ${timer && html`<${TimerClock} current=${current} />`}
     ${current.block === "set-tags" && current.tags && html`<p class="rstep-hint">Sets ${Object.entries(current.tags)
@@ -303,11 +314,14 @@ function Active({ run: state, current, phone, groupPos }) {
     ${current.block === "set-tags" && current.choose && html`<${Choose} key=${uid} step=${current} uid=${uid} busy=${off} run=${run} />`}
     ${problem && html`<p class="rstep-error" role="alert">${problem}</p>`}
     <div class="rstep-actions">
-      ${!phone && primaryButton}
-      <button type="button" disabled=${off} aria-keyshortcuts="s" onClick=${() => run(stepPath(uid, "skip"))}>Skip${
+      ${!phone && primaryButton}${primaryNote}
+      <button type="button" disabled=${off || frozen} aria-keyshortcuts="s" onClick=${() => run(stepPath(uid, "skip"))}>Skip${
         !phone && html` <${Kbd}>S<//>`}</button>
-      <button type="button" disabled=${off} aria-keyshortcuts="r" onClick=${() => run(stepPath(uid, "redo"))}>Redo${
-        !phone && html` <${Kbd}>R<//>`}</button>
+      <button type="button" disabled=${off || frozen || act?.status === "blocked"} aria-keyshortcuts="r"
+        onClick=${() => run(stepPath(uid, "redo"))}>Redo${!phone && html` <${Kbd}>R<//>`}</button>
+      ${canOverride && html`<button type="button" class="danger" disabled=${off} onClick=${() => setOverriding(true)}>Override…</button>`}
+      ${frozen && html`<button type="button" class="danger act-stop" disabled=${off || act.stopping}
+        onClick=${() => run(stepPath(uid, "stop"))}>${act.stopping ? "Stopping…" : "Stop action"}</button>`}
       ${!phone && html`<button type="button" class="danger rstep-abort-open" disabled=${!connected}
         onClick=${() => setAborting(true)}>Abort…</button>`}
     </div>
@@ -316,6 +330,7 @@ function Active({ run: state, current, phone, groupPos }) {
       ${primaryButton}
     </div>`}
     ${aborting && html`<${Abort} busy=${off} run=${run} cancel=${() => setAborting(false)} />`}
+    ${overriding && html`<${OverrideDialog} uid=${uid} busy=${off} run=${run} cancel=${() => setOverriding(false)} />`}
   </div>`;
 }
 

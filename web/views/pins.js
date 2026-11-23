@@ -1,19 +1,23 @@
 import htm from "htm";
 import { h } from "preact";
 import { pinState } from "../project-model.js";
-import { serverState } from "../state.js";
+import { firmwareChecked } from "../run-model.js";
+import { runSteps, serverState } from "../state.js";
 
 const html = htm.bind(h);
 
 // The pins line: which workbench the project was made for against the one running, and the firmware build it
-// expects. The firmware pin is shown and recorded only (a project may check it with its own check step; until one
-// has run, the line says "shown only"). Two banners follow: a project outside its range is read-only with the
+// expects. The firmware pin is recorded, and checked only by a project's own check step that uses `{firmware}`: once
+// one has passed in this run (not overridden) the line says which and when; until then it says "shown only". Two
+// banners follow: a project outside its range is read-only with the
 // reason, and a project edited on disk says the next run uses the new version.
 export function Pins({ phone = false }) {
   const project = serverState.value.project?.value;
   const running = serverState.value.server?.value.version;
   const pin = pinState(project, running);
   if (!pin) return null;
+  const run = serverState.value.run?.value;
+  const checked = run && runSteps.value.run?.id === run.run.id ? firmwareChecked(runSteps.value.steps) : null;
   return html`<section class="pins-block" aria-label="Project pins">
     <div class="pins">
       <span class=${"pin " + (pin.ok ? "pin-ok" : "pin-bad")}>
@@ -25,7 +29,10 @@ export function Pins({ phone = false }) {
       ${pin.firmware && html`<span class="pin">
         <span class="pin-key">Firmware</span>
         <b>${pin.firmware.text}</b>${pin.firmware.detail && html` (${pin.firmware.detail})`}
-        <span class="pin-note">shown only</span>
+        ${checked
+          ? html`<span class="pin-note pin-checked">checked by <b>${checked.id}</b> <span aria-label="passed">✓</span> at ${
+            new Date(checked.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>`
+          : html`<span class="pin-note">shown only</span>`}
       </span>`}
       ${!pin.firmware && !phone && html`<span class="pin pin-quiet"><span class="pin-key">Firmware</span>not pinned</span>`}
     </div>

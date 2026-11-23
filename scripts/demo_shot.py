@@ -498,8 +498,10 @@ def reset_run(server: DemoServer) -> None:
             time.sleep(0.1)
 
 
-def start_demo_timeline(page: Page, server: DemoServer):
-    """Choose the demo project, then Start its timeline from the page. Returns the step card."""
+def start_demo_timeline(
+    page: Page, server: DemoServer, timeline: str = "demo", first: str = "Radio A is the transmitter"
+):
+    """Choose the demo project, then Start one of its timelines from the page. Returns the step card."""
     reset_run(server)
     server.api("POST", "/api/projects/current", {"id": "demo"})
     new_run = page.get_by_role("button", name="New run", exact=True)  # an earlier run's results fill the page
@@ -507,11 +509,63 @@ def start_demo_timeline(page: Page, server: DemoServer):
         new_run.click()
     run = page.get_by_role("region", name="Run", exact=True)
     expect(run.get_by_label("Timeline")).to_be_visible(timeout=10_000)
-    run.get_by_label("Timeline").select_option("demo")
+    run.get_by_label("Timeline").select_option(timeline)
     run.get_by_role("button", name="Start", exact=True).click()
     card = page.get_by_role("region", name="Run steps")
-    expect(card.get_by_text("Radio A is the transmitter")).to_be_visible(timeout=10_000)
+    expect(card.get_by_text(first)).to_be_visible(timeout=10_000)
     return card
+
+
+def start_actions_timeline(page: Page, server: DemoServer, radio: str):
+    """The demo project's `demo-actions` timeline with `radio` chosen: its check runs by itself, then the send waits."""
+    card = start_demo_timeline(page, server, "demo-actions", "Which radio is on the bench?")
+    card.get_by_role("button", name=radio, exact=True).click()
+    return card
+
+
+def show_card(page: Page, button) -> None:
+    """Leave the page where the owner would be looking: at the top on a desktop, and on a phone scrolled just far
+    enough that the card's own button (not the dock) is in view."""
+    page.evaluate("window.scrollTo(0, 0)")
+    if page.viewport_size["width"] <= 700:
+        button.evaluate("node => node.scrollIntoView({ block: 'center' })")
+
+
+def action_confirm_scene(page: Page, server: DemoServer) -> None:
+    """The pretend send waiting for Go: the argv with its filled parts lit, where it runs, the question and Go."""
+    card = start_actions_timeline(page, server, "A")
+    expect(card.get_by_text("Ready to start the pretend send?")).to_be_visible(timeout=10_000)
+    expect(card.get_by_role("button", name="Go", exact=True)).to_be_enabled()
+    expect(card.get_by_label("Command that will run")).to_contain_text("fake_send.py")
+    expect(card.get_by_role("button", name="Stop action")).to_have_count(0)
+    dismiss_toast(page)
+    show_card(page, card.get_by_role("button", name="Go", exact=True))
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def action_running_scene(page: Page, server: DemoServer) -> None:
+    """The pretend send about 6 s in: the clock counting up, the cue tick passed, the output and Stop action."""
+    card = start_actions_timeline(page, server, "A")
+    card.get_by_role("button", name="Go", exact=True).click()
+    expect(card.get_by_role("log", name="Command output")).to_contain_text("over 1/3", timeout=10_000)
+    page.wait_for_timeout(5500)  # past the cue at 5 s
+    expect(card.get_by_role("button", name="Skip", exact=True)).to_be_disabled()
+    expect(card.get_by_role("button", name="Redo", exact=True)).to_be_disabled()
+    expect(card.get_by_role("button", name="Stop action")).to_be_enabled()
+    dismiss_toast(page)
+    show_card(page, card.get_by_role("button", name="Stop action"))
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def check_failed_scene(page: Page, server: DemoServer) -> None:
+    """Radio B is not paired: the check is red with what it printed, and offers Override, Redo, Skip and Abort."""
+    card = start_actions_timeline(page, server, "B")
+    expect(card.get_by_text("exit 1")).to_be_visible(timeout=10_000)
+    expect(card.get_by_role("log", name="Check output")).to_contain_text("not paired")
+    expect(card.get_by_role("button", name="Override…")).to_be_enabled()
+    dismiss_toast(page)
+    show_card(page, card.get_by_role("button", name="Override…"))
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
 def step_prompt_scene(page: Page, server: DemoServer) -> None:
@@ -1165,6 +1219,9 @@ DEMO_SCENES = {
     "run-timer": run_timer_scene,
     "run-choose": run_choose_scene,
     "run-input": run_input_scene,
+    "action-confirm": action_confirm_scene,
+    "action-running": action_running_scene,
+    "check-failed": check_failed_scene,
 }  # run on the built-in demo source, not the fixture capture
 _FIXTURE_IQ = _ROOT / "tests" / "fixtures" / "iq" / "uv5r-131941.u8"
 _ECHO_IQ = _ROOT / "tests" / "fixtures" / "iq" / "m17-155000.u8"

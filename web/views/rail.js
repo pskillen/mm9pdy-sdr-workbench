@@ -2,16 +2,21 @@ import htm from "htm";
 import { h } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { blockIcon } from "../project-model.js";
-import { fillTags, railEntries, typedLine } from "../run-model.js";
+import { fillTags, railEntries, railStatus, typedLine } from "../run-model.js";
 import { captureTime } from "./keyup-strip.js";
 
 const html = htm.bind(h);
 
-const MARK = { done: "✓", skipped: "⤼", active: "●", pending: "○", overridden: "↺", aborted: "✕" };
-const WORD = { done: "done", skipped: "skipped", active: "now", pending: "to do", overridden: "redone", aborted: "aborted" };
+const MARK = {
+  done: "✓", skipped: "⤼", active: "●", pending: "○", overridden: "↺", aborted: "✕", failed: "✗", timeout: "⏱", bypassed: "⚠",
+};
+const WORD = {
+  done: "done", skipped: "skipped", active: "now", pending: "to do", overridden: "redone", aborted: "aborted",
+  failed: "failed", timeout: "timed out", bypassed: "check overridden",
+};
 
 function Row({ row, tags, inputs, compact }) {
-  const status = row.inst?.status ?? "pending";
+  const status = railStatus(row.inst);
   const [icon, name] = blockIcon(row.step.block);
   const answer = row.step.block === "input" && row.inst ? typedLine(inputs.find((item) => item.step_uid === row.inst.uid)?.values) : "";
   return html`<li class=${"rail-row rail-" + status} aria-current=${status === "active" ? "step" : undefined}

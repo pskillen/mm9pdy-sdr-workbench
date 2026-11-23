@@ -1,6 +1,7 @@
 import { batch } from "@preact/signals";
 import {
-  browserId, conn, libraryNotice, liveKeyups, liveRun, onAir, resultsNotice, serverState, waterfallFrames,
+  browserId, conn, libraryNotice, liveKeyups, liveRun, noteActionJob, onAir, resultsNotice, serverState,
+  waterfallFrames,
 } from "./state.js";
 
 export const phoneWidth = matchMedia("(max-width: 700px)");
@@ -160,6 +161,8 @@ export function connect() {
           run: `${project}/${id}`, rev: message.rev, keyups: message.keyups,
           provisional: message.provisional, seq: message.seq,
         };
+      } else if (ready && message.type === "job") {
+        if (message.lane === "action") noteActionJob(message);
       } else if (ready && message.type === "library") {
         libraryNotice.value = { change: message.change, runs: message.runs, seq: message.seq };
       } else if (ready && message.type === "state") {

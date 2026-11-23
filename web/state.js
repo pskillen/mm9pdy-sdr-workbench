@@ -1,4 +1,5 @@
 import { computed, effect, signal } from "@preact/signals";
+import { mergeOutput } from "./run-model.js";
 
 // Results stay put. Result components never read live signals (including state,
 // presence, and any future waterfall or on-air signals). Pass immutable
@@ -19,6 +20,14 @@ export const shownResults = signal(null);
 // reads it to refresh itself; no result component does.
 export const libraryNotice = signal(null);
 export const analysisJob = computed(() => serverState.value.jobs?.value.analysis ?? null);
+// What a check's or action's command has printed, by `"project/run|step uid"`: `{from, lines, gap, done, exit}` (see
+// `mergeOutput`). The `job` messages with `lane: "action"` fill it; the step card reads the tail from the server when
+// it opens late or a batch was missed.
+export const actionOutput = signal({});
+export function noteActionJob(message) {
+  const key = `${message.run}|${message.step}`;
+  actionOutput.value = { ...actionOutput.peek(), [key]: mergeOutput(actionOutput.peek()[key], message) };
+}
 // The key-up open in the inspector: `{run, rev, n, t0, t1, open}`. Not a live signal: only a click, a keypress or a
 // Show changes it. `open` is the phone's "inspector is full width" flag.
 export const selectedKeyup = signal(null);

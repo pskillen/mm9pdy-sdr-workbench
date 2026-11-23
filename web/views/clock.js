@@ -34,23 +34,26 @@ export function useNow(active, every = 250) {
 //   total    the scale of the bar: the timer's seconds, or the action's scale
 //   cue      seconds into the scale where the tick sits (optional), with `cueText` as its label
 //   note     a line under the number ("started 23:36.0", "running since 00:31.6")
-export function Clock({ mode, elapsed, total, cue, cueText, note }) {
+//   label    what an upward clock says it is doing, "running" unless told ("ready", "finished")
+export function Clock({ mode, elapsed, total, cue, cueText, note, label }) {
   const down = mode === "down";
   const shown = down ? Math.ceil(Math.max(0, total - elapsed)) : elapsed;
   const fraction = total > 0 ? Math.min(1, Math.max(0, elapsed / total)) : 0;
   const toCue = cue == null ? null : cue - elapsed;
-  const cueLabel = cue == null ? null : toCue > 3 || toCue < 0 ? (cueText ?? "cue")
-    : toCue > 0 ? `${cueText ?? "cue"} in ${toCue.toFixed(1)} s` : (cueText ?? "now");
+  // The label sits over the tick; in the last 3 s before it a badge counts down to it.
+  const cueLabel = cue == null ? null : cueText ?? "cue";
+  const soon = toCue != null && toCue > 0 && toCue <= 3 ? `in ${toCue.toFixed(1)} s` : null;
   const ticks = [0, 0.2, 0.4, 0.6, 0.8, 1].map((part) => Math.round(total * part));
   return html`<div class=${"clock clock-" + mode} data-cue-active=${toCue != null && toCue <= 0 && toCue > -1 ? "1" : undefined}>
     <div class="clock-read">
       <time class="clock-number" aria-label=${down ? "Seconds left" : "Seconds running"}>${
         down ? mmss(shown) : mmss(shown, true)}</time>
-      <span class="clock-sub">${down ? `left of ${total} s` : "running"}${note ? " · " + note : ""}</span>
+      <span class="clock-sub">${down ? `left of ${total} s` : (label ?? "running")}${note ? " · " + note : ""}</span>
     </div>
     <div class="clock-scale">
       ${cueLabel && html`<span class=${"clock-cue" + (toCue < 0 ? " done" : "")}
-        style=${{ left: Math.min(94, (cue / total) * 100) + "%" }}>${cueLabel}</span>`}
+        style=${{ left: Math.min(94, (cue / total) * 100) + "%" }}><span aria-hidden="true">▼</span> ${cueLabel}${
+        soon && html` <b class="clock-soon">${soon}</b>`}</span>`}
       <div class="clock-bar" role="presentation">
         <div class="clock-fill" style=${{ width: fraction * 100 + "%" }}></div>
         ${cue != null && html`<div class=${"clock-tick" + (toCue < 0 ? " done" : "")}
