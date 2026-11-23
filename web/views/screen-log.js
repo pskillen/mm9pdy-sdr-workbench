@@ -18,7 +18,7 @@ import {
 import { screenDraft } from "../state.js";
 import { CaptureSheet, ReviewSheet } from "./capture-sheet.js";
 import { openFigureImage } from "./figure-modal.js";
-import { Aligner, shotsJson, stepShotPath, uploadShot } from "./screen-shared.js";
+import { Aligner, readerLine, shotsJson, stepShotPath, uploadShot } from "./screen-shared.js";
 
 const html = htm.bind(h);
 const ACCEPT = "image/jpeg,image/png";
@@ -435,14 +435,6 @@ export function ScreenLogField({ uid, field, draft, phone, sheet, onSheet, sheet
     setPlain(false);
   }
 
-  const reader = draft.reader;
-  const readerLine =
-    reader?.problem ??
-    (reader?.engine?.startsWith("anthropic:")
-      ? "Read by the Claude API: photos leave this computer"
-      : reader?.label
-        ? `Read by ${reader.label}`
-        : "");
   const waiting = unresolvedChoices(draft);
   const shotCount = draft.shots?.length ?? 0;
   const canPickRows = !noReader || (draft.rows?.length ?? 0) > 0;
@@ -482,7 +474,7 @@ export function ScreenLogField({ uid, field, draft, phone, sheet, onSheet, sheet
     <${RowsEditor} field=${draft} uid=${uid} name=${name} plain=${plain} ctl=${plainCtl} onProblem=${show}
       onPlainUnsent=${onPlainUnsent} />
     ${plainToggle}
-    <p class="scr-reader" role="status">${readerLine}</p>
+    <p class="scr-reader" role="status">${readerLine(draft.reader)}</p>
     ${draft.shots?.filter((shot) => shot.state === "failed").map(
       (shot) => html`<p key=${shot.id} class="scr-shot-error" role="alert">
         Screen ${shot.n}: ${shot.error || "Not read"}

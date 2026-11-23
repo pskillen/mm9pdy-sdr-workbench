@@ -1779,7 +1779,8 @@ def main() -> None:
         TemporaryDirectory(prefix="sdr-workbench-projects-") as scratch,
         start_server(
             demo_fail="busy" if busy else None,
-            demo_anthropic_line=args.scene.startswith("screen-log"),
+            demo_anthropic_line=args.scene.startswith("screen-log")
+            or args.scene in ("screen-capture-phone", "screen-review-phone"),
             demo_iq=_scene_iq(args.scene, Path(scratch)),
             projects=_scene_projects(args.scene, Path(scratch)),
             tls=args.scene in TLS_SCENES,

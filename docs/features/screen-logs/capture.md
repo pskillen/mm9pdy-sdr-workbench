@@ -9,6 +9,8 @@ the server reads it in the background, and the log so far builds under a strip o
 Nothing is saved without a tap: there is no auto-capture and no "hold steady" hint, and the camera runs only while the
 sheet is open and visible.
 
+Both the capture sheet and **Review** show the same reader status line as the [desktop panel](README.md).
+
 ## The sheet, top to bottom (390 × 844)
 
 | Part | What it does |

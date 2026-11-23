@@ -32,6 +32,16 @@ def server_no_reader():
         yield demo
 
 
+@pytest.fixture
+def server_claude_line():
+    """Demo server with the Claude API reader line, without calling the API."""
+    with start_server(demo_anthropic_line=True) as demo:
+        yield demo
+
+
+CLAUDE_READER_LINE = "Read by the Claude API: photos leave this computer"
+
+
 def phone_page(browser, **camera):
     page = browser.new_page(viewport=PHONE, is_mobile=True, has_touch=True)
     install_fake_camera(page, **camera)
@@ -92,6 +102,62 @@ def three_shots(page, sheet):
         expect(sheet.locator(".cap-strip .cap-shot-range")).to_have_count(count, timeout=20_000)
     expect(sheet.locator(".cap-log-head")).to_contain_text("12 rows", timeout=20_000)
     expect(sheet.locator(".cap-log-head")).not_to_contain_text("reading", timeout=20_000)
+
+
+# -- reader line --
+
+
+def test_the_capture_sheet_shows_the_claude_reader_line(browser, server_claude_line):
+    page = phone_page(browser)
+    try:
+        errors = watch(page)
+        _, sheet = open_sheet(page, server_claude_line)
+        wait_ready(page)
+        line = sheet.locator(".cap-log .scr-reader")
+        expect(line).to_have_text(CLAUDE_READER_LINE)
+        assert line.bounding_box()["x"] >= 0
+        assert line.bounding_box()["x"] + line.bounding_box()["width"] <= PHONE["width"] + 0.5
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_the_review_sheet_shows_the_claude_reader_line(browser, server_claude_line):
+    page = phone_page(browser)
+    try:
+        errors = watch(page)
+        _, sheet = open_sheet(page, server_claude_line)
+        wait_ready(page)
+        sheet.get_by_role("button", name="Review").click()
+        review = page.get_by_role("dialog", name="Review sheet")
+        line = review.locator(".rev-scroll > .scr-reader")
+        expect(line).to_have_text(CLAUDE_READER_LINE)
+        assert line.bounding_box()["x"] >= 0
+        assert line.bounding_box()["x"] + line.bounding_box()["width"] <= PHONE["width"] + 0.5
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_the_sheets_reader_line_matches_the_desktop_panel(browser, server):
+    page = phone_page(browser)
+    desktop = browser.new_page(viewport=DESKTOP)
+    try:
+        errors = watch(page)
+        open_shell(desktop, server)
+        card = start_demo_screens(desktop, server)
+        desktop_line = card.locator(".scr-reader").inner_text()
+        _, sheet = open_sheet(page, server)
+        wait_ready(page)
+        expect(sheet.locator(".cap-log .scr-reader")).to_have_text(desktop_line)
+        sheet.get_by_role("button", name="Review").click()
+        review = page.get_by_role("dialog", name="Review sheet")
+        expect(review.locator(".rev-scroll > .scr-reader")).to_have_text(desktop_line)
+        assert desktop_line == "Read by Demo reader"
+        assert not errors, errors
+    finally:
+        page.close()
+        desktop.close()
 
 
 # -- opening, layout, zoom --

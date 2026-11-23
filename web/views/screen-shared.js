@@ -11,6 +11,18 @@ const html = htm.bind(h);
 const DOES_NOT_FIT = "The screen's outline does not fit in the photo. Move or zoom the photo so the whole box is on it.";
 const enc = encodeURIComponent;
 
+/** The reader status line the desktop panel and the phone's capture and review sheets share. */
+export function readerLine(reader) {
+  return (
+    reader?.problem ??
+    (reader?.engine?.startsWith("anthropic:")
+      ? "Read by the Claude API: photos leave this computer"
+      : reader?.label
+        ? `Read by ${reader.label}`
+        : "")
+  );
+}
+
 export function stepShotPath(uid, tail) {
   return `/api/runs/current/steps/${enc(uid)}/shots${tail}`;
 }

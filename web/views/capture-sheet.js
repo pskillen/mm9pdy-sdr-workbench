@@ -20,7 +20,7 @@ import { conn, screenDraft } from "../state.js";
 import { mmss } from "./clock.js";
 import { openFigureImage } from "./figure-modal.js";
 import { useCapture } from "./freerun.js";
-import { Aligner, shotsJson, stepShotPath, uploadShot } from "./screen-shared.js";
+import { Aligner, readerLine, shotsJson, stepShotPath, uploadShot } from "./screen-shared.js";
 
 const html = htm.bind(h);
 const enc = encodeURIComponent;
@@ -610,6 +610,7 @@ export function CaptureSheet({ uid, name, draft, run, title, onSheet, onStop, on
   const rows = draft.rows ?? [];
   const checks = rows.filter(needsCheck).length;
   const noReader = Boolean(draft.reader?.problem);
+  const readerStatus = readerLine(draft.reader);
   const lastWaiting = waiting.at(-1);
   const full = waiting.length >= MAX_PENDING;
 
@@ -638,6 +639,7 @@ export function CaptureSheet({ uid, name, draft, run, title, onSheet, onStop, on
       <p class="cap-log-head"><strong>Log so far</strong> · ${rows.length} ${rows.length === 1 ? "row" : "rows"}${
         draft.reading ? ` · ${draft.reading} ${draft.reading === 1 ? "reading" : "readings"}` : ""}${
         waiting.length ? ` · ${waiting.length} waiting to send` : ""}${checks ? ` · ${checks} to check` : ""}</p>
+      ${readerStatus && html`<p class="scr-reader" role="status">${readerStatus}</p>`}
       <div class="cap-log-body" ref=${logRef} tabIndex="0">
         ${rows.length === 0 && html`<p class="cap-log-empty">${noReader ? "No reader is set up: type the rows in Review"
           : waiting.length ? "Waiting to send…"
@@ -722,6 +724,7 @@ export function ReviewSheet({ draft, uid, name, run, title, onSheet, onStop, bou
   const strays = rows.filter((row) => !(row.seen ?? []).some((id) => known.has(id)));
   const have = new Set((draft.shots ?? []).map((shot) => shot.client_id));
   const unsent = sendQueue.value.filter((item) => item.uid === uid && !have.has(item.clientId)).length;
+  const readerStatus = readerLine(draft.reader);
   return html`<${SheetDialog} label="Review sheet" className="rev-sheet" onEscape=${() => onSheet("camera")}>
     <${Header} back="Camera" onBack=${() => onSheet("camera")} kicker=${`Review · ${rows.length} ${rows.length === 1 ? "row" : "rows"}`}
       title=${"Review the log"} onStop=${onStop} />
@@ -730,6 +733,7 @@ export function ReviewSheet({ draft, uid, name, run, title, onSheet, onStop, bou
     <div class="rev-scroll">
       ${bound}
       <p class="rev-step">${title}</p>
+      ${readerStatus && html`<p class="scr-reader" role="status">${readerStatus}</p>`}
       ${waiting.length > 0 && !plain && html`<p class="scr-choose" role="alert">Row ${waiting[0].badge} was read two ways: pick one before you submit</p>`}
       ${plain
         ? renderRows(draft)
