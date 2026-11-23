@@ -66,6 +66,9 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   its own.  See [fsk4](docs/features/analysis/fsk4.md). The Inspector draws the three eyes, the levels, the M17 decode
   and H(f) in an Eye card, the results list shows the eye figure and the M17 callsigns, and Compare lists the eye
   figures. See [checking a 4FSK or M17 transmitter](docs/guide/m17-eye.md).
+- See what you can use: the **Catalog** tab lists the built-in analysers (version, scope, options, every value with
+  its unit), the test kinds and expression names, timeline blocks, action kinds, SDK helpers and the results-file
+  format, read from the code of this build and filterable. See [catalog](docs/features/catalog/README.md).
 - Compare two key-ups, from any runs, side by side on the same time, dB and deviation scales, with a **B - A**
   column for the numbers; zooming one side moves the other, and the address reopens the comparison.
 - Replace the bench sheet: a project's `results_table` groups the run's key-ups by tags (radio, rate, length, ...) into

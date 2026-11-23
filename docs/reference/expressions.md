@@ -32,6 +32,9 @@ There is no arithmetic, no `not` and no other function than `abs`. Write `x > 1 
 
 ## What a name can read
 
+The **Catalog** tab in the workbench is the live list of these names: every analyser value with its unit and
+meaning, read from the code of the build you are running. This page describes the rules; the catalog is the list.
+
 The first name of a REF picks where the value comes from:
 
 | Starts with | Reads | Example |

@@ -4,9 +4,11 @@ Start the workbench with `sdr-workbench serve`. Open the pairing link printed in
 `sdr-workbench open` from a second terminal for a server running on loopback. The header shows
 **Connected: this browser** when the page is ready. The page follows your system's light or dark appearance.
 
-On desktop, **Bench** shows Run, Live, Results and Inspector together. **Project**, **Runs** and **Compare**
+On desktop, **Bench** shows Run, Live, Results and Inspector together. **Project**, **Runs**, **Compare** and **Catalog**
 have their own views. On a phone, use the bottom tabs to move between **Steps**, **Live**, **Results**,
-**Project** and **Runs**. The free-run controls are in **Run** on the desktop and **Steps** on a phone.
+**Project**, **Runs** and **Catalog**. **Catalog** lists everything a project can use (the built-in analysers and
+their values, tests, timeline steps, actions, SDK helpers and the results-file format); type in its filter box to
+narrow every section. The free-run controls are in **Run** on the desktop and **Steps** on a phone.
 
 The **Project** tab shows what is in the current project (frequencies, tags, analysers, tests, timelines, actions
 and files); on a phone it is an accordion with one section open. Under the state band, a pins line says which
