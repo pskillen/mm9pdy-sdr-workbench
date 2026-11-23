@@ -42,7 +42,7 @@ class Context(Protocol):
     def start_when_ready(self, step, inst: dict) -> None: ...
     def run_action(self, step, inst: dict) -> None: ...
     def stop_action(self, inst: dict) -> None: ...
-    def record_override(self, inst: dict) -> None: ...
+    def record_override(self, inst: dict, note: str) -> None: ...
 
 
 def fill(text: str | None, values: dict) -> str | None:
@@ -277,7 +277,12 @@ class CommandHandler(Handler):
         if verb == "override" and step.block == "check":
             if inst["status"] not in ("failed", "timeout"):
                 raise StepError("Only a check that did not pass can be overridden")
-            ctx.record_override(inst)
+            note = " ".join(str(body.get("note") or "").split())
+            if not note:
+                raise StepError("Say why you are letting this check pass", 400, {"note": "A reason is needed"})
+            if len(note) > 200:
+                raise StepError("Keep the reason to 200 characters", 400, {"note": "Too long"})
+            ctx.record_override(inst, note)
             return True
         return super().command(ctx, step, inst, verb, body)
 

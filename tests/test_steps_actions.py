@@ -108,12 +108,18 @@ def test_a_check_that_exits_1_is_red_with_its_output_and_can_be_overridden_with_
     assert view["current"]["action"]["exit"] == 1
     assert engine.output("c#1")["lines"] == ["link is down"]
     clock.advance(3)
-    press(engine, "override", {"device": "Phone"})
+    with pytest.raises(RunError, match="Say why") as unsaid:  # an override needs a reason, like the verdict's
+        press(engine, "override", {"device": "Phone"})
+    assert unsaid.value.status == 400 and unsaid.value.fields == {"note": "A reason is needed"}
+    with pytest.raises(RunError, match="200 characters"):
+        press(engine, "override", {"note": "x" * 201})
+    press(engine, "override", {"device": "Phone", "note": "  link is fine,\n the probe is flaky "})
     after = engine.view()
     assert after["current"]["step_id"] == "next"
     record = saved_steps(store, recorder)["c#1"]
     assert record["status"] == "overridden"
     assert record["override"]["device"] == "Phone" and record["override"]["at"].startswith("1970-01-12")
+    assert record["override"]["note"] == "link is fine, the probe is flaky"
     assert record["action"]["status"] == "failed"  # what the command did is kept as it was
 
 
@@ -224,20 +230,24 @@ def test_a_placeholder_that_cannot_be_filled_fails_the_step_in_plain_words(tmp_p
     engine, recorder, clock, hub, store = build(
         tmp_path,
         [action_step(), prompt("after")],
-        {"act": {"kind": "action", "argv": [PY, "{variant}"]}},
+        {"act": {"kind": "action", "argv": [PY, "{radio}"]}},  # `radio` is declared but no step has set it
     )
     engine.start(None, "t")
     shown = current(engine)
     assert shown["status"] == "failed" and shown["action"]["status"] == "error"
-    assert "variant" in shown["action"]["message"]
+    assert "radio" in shown["action"]["message"]
     press(engine, "skip")
     assert current(engine)["step_id"] == "after"
 
 
-def test_a_missing_action_is_a_failed_step_not_a_crash(tmp_path):
-    engine, *_ = build(tmp_path, [action_step(action="nope")], {})
-    engine.start(None, "t")
-    assert current(engine)["action"]["message"] == "This project has no action called 'nope'"
+def test_a_project_that_does_not_validate_is_refused_at_start(tmp_path):
+    engine, recorder, *_ = build(tmp_path, [action_step(action="nope")], {})
+    with pytest.raises(RunError, match="No action has the id 'nope'"):
+        engine.start(None, "t")
+    assert recorder.ref is None  # nothing was started, so no run folder
+    engine, recorder, *_ = build(tmp_path / "two", [action_step()], {"act": {"kind": "action", "argv": [PY, "{nope}"]}})
+    with pytest.raises(RunError, match="Unknown placeholder"):
+        engine.start(None, "t")
 
 
 def test_the_timeout_marks_the_step_timeout_and_offers_redo(tmp_path):
@@ -354,6 +364,7 @@ def test_the_last_run_of_a_step_sets_the_clock_scale(tmp_path):
     )
     engine._run = None
     engine._bind = (None, (), ())
+    engine._durations.clear()  # as after a restart: read from the folders again
     clock.advance(10)
     engine.start(None, "t")
     assert current(engine)["action"]["track_s"] == 39.6
@@ -430,3 +441,29 @@ def test_the_demo_project_has_a_check_that_fails_for_radio_b_and_a_pretend_send(
     failed = subprocess.run([PY, str(ok), "B"], capture_output=True, text=True, check=False)
     assert failed.returncode == 1 and "not paired" in failed.stdout
     assert "--overs" in (demo.dir / "files" / "fake_send.py").read_text(encoding="utf-8")
+
+
+def test_a_shell_command_still_runs_but_the_card_says_it_runs_a_shell(tmp_path):
+    engine, *_ = build(tmp_path, [action_step()], {"act": {"kind": "action", "argv": ["sh", "-c", "echo hi"]}})
+    engine.start(None, "t")
+    assert current(engine)["action"]["shell"] is True
+    settle(engine, lambda view: view["state"] != "running")
+    assert engine.output("a#1")["lines"] == ["hi"]
+    other, *_ = build(tmp_path / "two", [action_step()], {"act": {"kind": "action", "argv": lines()}})
+    other.start(None, "t")
+    assert current(other)["action"]["shell"] is False
+
+
+def test_only_an_action_reads_the_last_duration_and_a_check_has_none(tmp_path):
+    engine, *_ = build(
+        tmp_path,
+        [check_step(), action_step()],
+        {"probe": {"kind": "check", "argv": [PY, "-c", "pass"]}, "act": {"kind": "action", "argv": lines()}},
+    )
+    engine.start(None, "t")
+    assert engine._durations == {}  # a check never looked
+    settle(engine, lambda view: view["current"]["step_id"] == "a")
+    assert current(engine)["action"]["track_s"] is None
+    assert list(engine._durations) == [("rig", "t")]
+    settle(engine, lambda view: view["state"] != "running")
+    assert engine._durations[("rig", "t")]["a"] > 0  # kept up to date when the action finished

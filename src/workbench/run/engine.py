@@ -12,6 +12,7 @@ no lock at all, so a live thread can never wait on a command that is waiting on 
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from collections import deque
@@ -23,8 +24,17 @@ from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event, RLock, Thread
 
-from workbench.actions import ResolveContext, TemplateError, child_env, default_timeout, resolve, secrets_of
+from workbench.actions import (
+    PLACEHOLDER,
+    ResolveContext,
+    TemplateError,
+    child_env,
+    default_timeout,
+    resolve,
+    secrets_of,
+)
 from workbench.project.schema import Action, Timeline
+from workbench.project.validate import check_project
 from workbench.run import record as keys
 from workbench.run.steps import REGISTRY, StepError, fill
 from workbench.run.tags import TagState, tags_at
@@ -34,6 +44,8 @@ from workbench.store.runs import RunRef, RunStore
 _NO_STEP = "That step is not active"
 _REASON_LIMIT = 200
 _UP_NEXT = 3
+_SCAN_RUNS = 20
+_NOTE_LIMIT = 200
 
 
 class RunError(ValueError):
@@ -103,6 +115,7 @@ class RunEngine:
         self._events: deque[tuple] = deque()
         self._bind: tuple[RunRef | None, tuple, tuple] = (None, (), ())
         self._device = ""
+        self._durations: dict[tuple[str, str], dict[str, float]] = {}  # (project, timeline) -> step id -> last seconds
         self.lane = lane  # the action lane; without one a check or action step cannot run
         self.env = dict(os.environ if env is None else env)  # read once: the values secrets are taken from
         self._stop = Event()
@@ -174,6 +187,11 @@ class RunEngine:
             timeline = project.timelines.get(timeline_id)
             if timeline is None:
                 raise RunError(f"This project has no timeline called {timeline_id!r}", 404)
+            problems = check_project(project).errors
+            if problems:  # an edited project that no longer validates must not run commands
+                first = problems[0]
+                more = f" (and {len(problems) - 1} more)" if len(problems) > 1 else ""
+                raise RunError(f"This project has a problem: {first.message} in {first.where}{more}. Fix it first.")
             ref = self.recorder.start(req, timeline_id)
             # What the run really holds is its own snapshot, not what the folder says a moment later.
             try:
@@ -490,8 +508,13 @@ class RunEngine:
             ended=None,
             exit=None,
             log=None,
-            firmware=any("{firmware}" in item for item in action.argv),
-            track_s=self._last_duration(run, step.id),
+            shell=resolved.shell,
+            firmware=any(
+                match.group(1) == "firmware"
+                for item in [*action.argv, action.cwd or ""]
+                for match in PLACEHOLDER.finditer(item)
+            ),
+            track_s=self._last_duration(run, step.id) if step.block == "action" else None,
         )
         if resolved.missing_env:
             rec.update(status="blocked", message=f"needs {', '.join(resolved.missing_env)} in the server's environment")
@@ -501,18 +524,37 @@ class RunEngine:
         self._close(run, inst, "failed", reason=message)
 
     def _last_duration(self, run: _Run, step_id: str) -> float | None:
-        """How long this step ran the last time this timeline did it (the action clock's scale), if it ever did."""
+        """How long this step ran the last time this timeline did it (the action clock's scale), if it ever did.
+        Read from the project's 20 newest run folders once per (project, timeline), then kept up to date as actions finish."""
+        key = (run.ref.project, run.timeline_id)
+        if key not in self._durations:
+            self._durations[key] = self._scan_durations(run)
+        return self._durations[key].get(step_id)
+
+    def _scan_durations(self, run: _Run) -> dict[str, float]:
+        found: dict[str, float] = {}
         with suppress(Exception):
-            for record in self.store.list(run.ref.project)[:20]:
-                if record.get("id") == run.ref.id or (record.get("timeline") or {}).get("id") != run.timeline_id:
+            folders = sorted(
+                (item for item in self.store.project_dir(run.ref.project).iterdir() if item.is_dir()), reverse=True
+            )
+            for folder in [item for item in folders if item.name != run.ref.id][:_SCAN_RUNS]:  # ids sort by time
+                try:
+                    record = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                if (record.get("timeline") or {}).get("id") != run.timeline_id:
                     continue
                 for inst in reversed(record.get("steps") or []):
                     rec = inst.get("action") or {}
-                    if inst.get("step_id") == step_id and rec.get("status") == "ok":
-                        started, ended = rec.get("started"), rec.get("ended")
-                        if isinstance(started, int | float) and isinstance(ended, int | float) and ended > started:
-                            return round(ended - started, 1)
-        return None
+                    started, ended = rec.get("started"), rec.get("ended")
+                    if (
+                        rec.get("status") == "ok"
+                        and isinstance(started, int | float)
+                        and isinstance(ended, int | float)
+                        and ended > started
+                    ):
+                        found.setdefault(inst.get("step_id"), round(ended - started, 1))
+        return found
 
     def run_action(self, step, inst: dict) -> None:
         """Start the prepared command. Raises `StepError` when it cannot be started now."""
@@ -534,6 +576,7 @@ class RunEngine:
             timeout_s=rec["timeout_s"],
             log=self.store.path(ref, f"actions/{uid}.log"),
             on_exit=lambda outcome: self._events.append(("action", ref, uid, outcome)),
+            on_start=lambda pgid: self._events.append(("pgid", ref, uid, pgid)),
         )
         try:
             self.lane.start(job)
@@ -558,8 +601,8 @@ class RunEngine:
             self.lane.cancel("stopped")
         rec["stopping"] = True
 
-    def record_override(self, inst: dict) -> None:
-        inst["override"] = {"at": _iso(self.now()), "device": self._device}
+    def record_override(self, inst: dict, note: str) -> None:
+        inst["override"] = {"at": _iso(self.now()), "device": self._device, "note": note}
         inst["close_as"] = "overridden"
 
     def _action_exited(self, run: _Run, uid: str, outcome) -> None:
@@ -569,6 +612,11 @@ class RunEngine:
             return
         rec.pop("stopping", None)
         rec.update(ended=outcome.ended, exit=outcome.exit, status=outcome.status)
+        rec.pop("pgid", None)
+        if outcome.status == "ok" and isinstance(rec.get("started"), int | float) and rec["kind"] == "action":
+            self._durations.setdefault((run.ref.project, run.timeline_id), {})[inst["step_id"]] = round(
+                max(0.1, self.now() - rec["started"]), 1
+            )
         if run.cur is not inst:
             self._save(run)
             return
@@ -659,7 +707,12 @@ class RunEngine:
             run = self._run
             if run is None or run.phase == "ended" or event[1] != run.ref:
                 continue
-            if event[0] == "action":
+            if event[0] == "pgid":
+                inst = next((item for item in run.steps if item["uid"] == event[2]), None)
+                if inst is not None and (inst.get("action") or {}).get("status") == "running":
+                    inst["action"]["pgid"] = event[3]  # so a restart can find a command the server left behind
+                    self._save(run)
+            elif event[0] == "action":
                 self._action_exited(run, event[2], event[3])
             elif event[0] == "mark":
                 _, _, mark, tags = event
@@ -793,15 +846,20 @@ class RunEngine:
             if not rec.get("log"):
                 raise RunError("That step has no output", 404)
             ref, status, code = run.ref, rec["status"], rec.get("exit")
-        found = self.lane.tail(uid) if self.lane is not None else None
+        found = self.lane.tail(uid, f"{ref.project}/{ref.id}") if self.lane is not None else None
         if found is not None:
             return {"lines": found["lines"], "from_line": found["from_line"], "exit": found["exit"], "status": status}
+        lines, total = [], 0
         try:
-            lines = self.store.path(ref, rec["log"]).read_text(encoding="utf-8", errors="replace").splitlines()
+            with open(self.store.path(ref, rec["log"]), "rb") as file:  # count every line, keep only the last 200
+                keep: deque[bytes] = deque(maxlen=200)
+                for raw in file:
+                    total += 1
+                    keep.append(raw)
+            lines = [raw.decode("utf-8", errors="replace").rstrip("\r\n") for raw in keep]
         except OSError:
-            lines = []
-        keep = lines[-200:]
-        return {"lines": keep, "from_line": len(lines) - len(keep), "exit": code, "status": status}
+            pass
+        return {"lines": lines, "from_line": total - len(lines), "exit": code, "status": status}
 
     def view(self) -> dict | None:
         with self._lock:

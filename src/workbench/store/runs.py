@@ -74,6 +74,35 @@ def _stop_orphan(record: dict, iq: Path) -> None:
         pass
 
 
+def _action_matches(pgid: int, argv: list) -> bool:
+    """Whether process group `pgid` is still the command a run recorded: its own session leader, with that argv."""
+    try:
+        if os.getpgid(pgid) != pgid or os.getsid(pgid) != pgid:
+            return False
+        found = Path(f"/proc/{pgid}/cmdline").read_bytes().rstrip(b"\0").split(b"\0")
+    except (OSError, OverflowError):
+        return False
+    return found == [os.fsencode(item) for item in argv]
+
+
+def _stop_action_orphan(action: dict) -> bool:
+    """Kill an action command a dead server left running (SIGTERM, then SIGKILL), if it is still the one recorded."""
+    pgid, argv = action.get("pgid"), action.get("argv")
+    if type(pgid) is not int or pgid <= 1 or not isinstance(argv, list) or not _action_matches(pgid, argv):
+        return False
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(pgid, sig)
+        except ProcessLookupError:
+            return True
+        deadline = time.monotonic() + 1.0
+        while _action_matches(pgid, argv) and time.monotonic() < deadline:
+            time.sleep(0.025)
+        if not _action_matches(pgid, argv):
+            return True
+    return True
+
+
 class RunStore:
     def __init__(self, data_dir: Path, disk_cap_bytes: int):
         self.root = inside(data_dir, Path("runs"))
@@ -318,9 +347,30 @@ class RunStore:
                 self.delete(ref)
             return [ref for ref, _ in entries]
 
+    def _stop_action_orphans(self, ref: RunRef, record: dict) -> dict:
+        """A command still marked running belongs to a server that is gone: stop it if it lives, and say `interrupted`."""
+        steps = record.get("steps")
+        running = [
+            item
+            for item in steps or []
+            if isinstance(item, dict)
+            and isinstance(item.get("action"), dict)
+            and item["action"].get("status") == "running"
+        ]
+        if not running:
+            return record
+        reason = "The workbench stopped while this was running"
+        for item in running:
+            _stop_action_orphan(item["action"])
+            item["action"].pop("pgid", None)
+            item["action"].update(status="interrupted", message=reason)
+        interrupt_steps(record, reason)
+        return self.update(ref, steps=steps)
+
     def recover(self) -> None:
         with self._lock:
             for ref, record in self._entries(None):
+                record = self._stop_action_orphans(ref, record)
                 if record.get("state") != "recording":
                     continue
                 iq = self.path(ref, "iq.u8")

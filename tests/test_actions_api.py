@@ -106,7 +106,7 @@ def test_a_secret_never_reaches_an_api_response_a_websocket_message_a_log_or_the
         assert current(rig)["current"]["action"]["exit"] == 1
         output = rig.get("/api/runs/current/steps/c%231/output")
         assert output.json()["lines"] == ["probe says no"] and output.json()["exit"] == 1
-        override = step(rig, "c#1", "override", {"device": "Phone"})
+        override = step(rig, "c#1", "override", {"device": "Phone", "note": "probe is flaky"})
         assert override.status_code == 200, override.text
         bodies.append(override.text)
 
@@ -146,7 +146,7 @@ def test_a_second_command_is_refused_with_409_and_its_words(rig, tmp_path):
     wb = rig.app.state.wb
     step(rig, "pick#1", "choose", {"radio": "B"})
     wait_for(lambda: current(rig)["current"]["action"]["status"] == "failed", "the check")
-    step(rig, "c#1", "override")
+    step(rig, "c#1", "override", {"note": "ok"})
     done: list = []
     wb.actions.start(
         Job(
@@ -171,7 +171,7 @@ def test_a_second_command_is_refused_with_409_and_its_words(rig, tmp_path):
 
 def test_a_press_for_a_step_that_moved_on_is_marked_stale(rig):
     rig.post("/api/runs", json={"timeline": "t"}).raise_for_status()
-    stale = step(rig, "c#1", "override")
+    stale = step(rig, "c#1", "override", {"note": "ok"})
     assert stale.status_code == 409 and stale.json()["stale"] is True
     assert rig.get("/api/runs/current/steps/pick%231/output").status_code == 404
 
@@ -180,7 +180,7 @@ def test_stopping_a_running_action_over_the_api_marks_the_step_failed(rig):
     rig.post("/api/runs", json={"timeline": "t"}).raise_for_status()
     step(rig, "pick#1", "choose", {"radio": "A"})
     wait_for(lambda: current(rig)["current"]["action"]["status"] == "failed", "the check")
-    step(rig, "c#1", "override")
+    step(rig, "c#1", "override", {"note": "ok"})
     step(rig, "s#1", "go")
     wait_for(lambda: current(rig)["current"]["step_id"] == "w", "the send")
     wait_for(lambda: current(rig)["current"]["action"]["status"] == "running", "the slow action")
