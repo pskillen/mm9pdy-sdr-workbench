@@ -2,6 +2,7 @@ import htm from "htm";
 import { h, render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { libraryNotice, selectedKeyup, shownResults } from "./state.js";
+import { CatalogView } from "./views/catalog.js";
 import { Compare } from "./views/compare.js";
 import { ProjectView } from "./views/project.js";
 import { Runs } from "./views/runs.js";
@@ -14,6 +15,7 @@ const desktopTabs = [
   ["project", "Project"],
   ["runs", "Runs"],
   ["compare", "Compare"],
+  ["catalog", "Catalog"],
 ];
 const phoneTabs = [
   ["bench", "Steps"],
@@ -21,6 +23,7 @@ const phoneTabs = [
   ["results", "Results"],
   ["project", "Project"],
   ["runs", "Runs"],
+  ["catalog", "Catalog"],
 ];
 
 const views = new Map([
@@ -30,6 +33,7 @@ const views = new Map([
   ["project", ProjectView],
   ["runs", Runs],
   ["compare", Compare],
+  ["catalog", CatalogView],
 ]);
 
 function App() {

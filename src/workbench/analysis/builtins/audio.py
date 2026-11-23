@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from workbench.analysis.declare import units, value
 from workbench.analysis.keyup_audio import KeyAudio
 from workbench.analysis.result import make_result, source_sha256
 from workbench.store import wav
@@ -12,6 +13,17 @@ NAME = "audio"
 VERSION = "1.0.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
+SUMMARY = "Writes a WAV clip of each key-up, with 200 ms of context either side, for the Inspector's player."
+OPTIONS = ()
+VALUES = {
+    "clip": value(None, "File name of the key-up's WAV clip inside the revision's clips folder, such as k01.wav."),
+    "duration_s": value("s", "Length of the clip, context included."),
+    "rate": value("Hz", "Sample rate of the clip (48000)."),
+    "start_s": value(
+        "s",
+        "Capture time of the clip's first sample; the key-up starts 0.2 s later when that much capture precedes it.",
+    ),
+}
 
 
 def clip_name(n: int) -> str:
@@ -40,6 +52,6 @@ def run(n: int, audio: KeyAudio, clips_dir: Path) -> dict:
             "rate": audio.rate,
             "start_s": round(audio.t0, 3),
         },
-        units={"duration_s": "s", "rate": "Hz", "start_s": "s"},
+        units=units(VALUES),
         notes=notes,
     )

@@ -8,16 +8,16 @@ import re
 from pathlib import Path
 
 from workbench import markdown
+from workbench.analysis import builtins
 from workbench.profiles import BUILTIN_DIR as BUILTIN_PROFILES
 from workbench.profiles import load_profile
 from workbench.project import Project, read_text_limited
 from workbench.store.paths import PathError, inside
 
-BUILTIN_ANALYSERS = Path(__file__).resolve().parents[1] / "analysis" / "builtins"
+BUILTIN_ANALYSERS = builtins.FOLDER
 DOC_LIMIT = 200_000
 FILES_LIMIT = 500
 _NAME = re.compile(r"[a-z][a-z0-9_]*")
-_TITLE = re.compile(r"#\s+(\S+)\s+(\S+)")
 
 
 def selftest_record(record: dict | None, sha256: str | None, version: str | None) -> dict | None:
@@ -35,16 +35,17 @@ def selftest_record(record: dict | None, sha256: str | None, version: str | None
 
 
 def builtin_analysers() -> list[dict]:
-    """The analysers that ship with the workbench: name, version, scope and the sidecar to render."""
-    rows = []
-    for doc in sorted(BUILTIN_ANALYSERS.glob("*.md")):
-        text = doc.read_text(encoding="utf-8")
-        title = _TITLE.match(text)
-        scope = "capture" if "Capture scope" in text[:400] else "key-up"
-        rows.append(
-            {"name": doc.stem, "version": title.group(2) if title else None, "scope": scope, "builtin": doc.stem}
-        )
-    return rows
+    """The analysers that ship with the workbench, as their own modules declare them: name, version, scope
+    ("capture" or "key-up") and the sidecar to render."""
+    return [
+        {
+            "name": row["name"],
+            "version": row["version"],
+            "scope": builtins.SCOPE_WORDS[row["scope"]],
+            "builtin": row["name"],
+        }
+        for row in builtins.declared()
+    ]
 
 
 def render_builtin(name: str) -> str | None:

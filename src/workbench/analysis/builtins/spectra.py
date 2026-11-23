@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from workbench.analysis.declare import units, value
 from workbench.analysis.keyup_audio import KeyAudio
 from workbench.analysis.result import make_result, make_spectrogram, source_sha256
 from workbench.dsp import core
@@ -12,6 +13,12 @@ NAME = "spectra"
 VERSION = "1.0.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
+SUMMARY = "Draws the RF and audio spectrograms of each key-up for the Inspector; it reports no verdict."
+OPTIONS = ()
+VALUES = {
+    "rf_rows": value("rows", "Time steps in the RF spectrogram (0 when the key-up is too short)."),
+    "af_rows": value("rows", "Time steps in the audio spectrogram (0 when the key-up is too short)."),
+}
 
 RF_NFFT = 1024
 AF_NFFT = 2048
@@ -59,7 +66,7 @@ def run(audio: KeyAudio) -> dict:
         SHA256,
         SCOPE,
         values={"rf_rows": len(rf["rows"]) if rf else 0, "af_rows": len(af["rows"]) if af else 0},
-        units={"rf_rows": "rows", "af_rows": "rows"},
+        units=units(VALUES),
         series=series,
         notes=notes,
     )

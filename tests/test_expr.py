@@ -236,3 +236,15 @@ def test_the_source_never_calls_eval():
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
     }
     assert not called & {"eval", "exec", "compile", "__import__", "getattr", "open"}
+
+
+def test_catalog_examples_parse_and_name_real_analyser_values():
+    from workbench.analysis import builtins
+
+    declared = {f"{row['name']}.{item['name']}" for row in builtins.declared() for item in row["values"]}
+    for example in expr.EXAMPLES:
+        tree = parse(example)  # a broken example raises ExprError
+        for ref in refs(tree):
+            if ref.split(".")[0] in expr.ROOTS:
+                continue
+            assert ref in declared, f"{example!r} reads {ref}, which no analyser declares"

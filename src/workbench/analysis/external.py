@@ -31,6 +31,20 @@ from workbench.store.paths import PathError, inside
 
 SCHEMA_ID = "sdr-workbench.results/1"
 SCHEMA_FILE = Path(__file__).resolve().parent.parent / "schemas" / "results-1.json"
+FIELD_MEANING = {  # what each top-level key of the file is for, shown by the catalog page
+    "schema": 'Exactly "sdr-workbench.results/1".',
+    "producer": "The tool that wrote the file ({name, version?}), shown on the card.",
+    "scope": 'run (the default: values are about the whole run) or keyup (values come only through "keyups").',
+    "values": "Name to a number, a short text, true, false or null: the values tests read as <results.name>.<name>.",
+    "units": "Value name to a unit string.",
+    "series": "Plots. Each is {name, unit?, x_unit?, x, y} for an x-y curve, or {name, unit?, t0, dt, y} for a time "
+    "series; null in y is a gap.",
+    "checks": "The tool's own checks, each {id, status, reason?}; every one votes on the run's verdict.",
+    "verdict": "The tool's overall verdict, {status, reason?}, status being pass, warn, fail or unrated.",
+    "keyups": "Per-key-up values, each {t, values}; t is capture seconds and binds to the key-up covering that time.",
+    "files": "Paths under the run folder. PNG and SVG files show on the card as pictures, others as downloads.",
+    "notes": "Plain-text lines shown on the card.",
+}
 FILE_BYTES = 2 * 1024 * 1024
 FILES_MAX = 20
 TAIL_LINES = 8

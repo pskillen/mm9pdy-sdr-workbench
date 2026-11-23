@@ -151,7 +151,19 @@ class ActionResults(Model):
     path: Text
 
 
+ACTION_KINDS = {
+    "check": "A command that answers whether the bench is ready: exit 0 lets the run go on, anything else is red "
+    "with its output, and the person may Override with a reason.",
+    "action": "A command that does something (send a test, pull results over a cable): shown with its argv, a "
+    "running clock and the streamed output, and the run goes on when it exits 0.",
+    "results": "An action or check with `results` set: when it exits 0 the workbench reads the file it wrote "
+    "(results-1 format), shows it as a card and lets tests read its values as <results.name>.<value>.",
+}
+
+
 class Action(Model):
+    """A command a project allows: a list of arguments (never a shell string), run from a timeline step."""
+
     kind: Literal["action", "check"]
     argv: list[str] = Field(min_length=1)
     cwd: str | None = None
@@ -201,11 +213,15 @@ class Expect(Model):
 
 
 class Prompt(_Step):
+    """Show an instruction and wait for Next; `expect` shows how many key-ups to look for."""
+
     block: Literal["prompt"]
     expect: Expect | None = None
 
 
 class Timer(_Step):
+    """A countdown of `seconds` that must reach zero before Next is accepted."""
+
     block: Literal["timer"]
     seconds: Annotated[int, Field(ge=1, le=3600)]
 
@@ -226,12 +242,16 @@ class InputField(Model):
 
 
 class Input(_Step):
+    """Ask for typed values (`fields`), tied to a key-up by `bind`, for tests to read as input.<name>."""
+
     block: Literal["input"]
     fields: list[InputField] = Field(min_length=1)
     bind: Literal["latest-keyup", "pick", "run"]
 
 
 class SetTags(_Step):
+    """Set tags for the key-ups that follow: fixed (`tags`), picked by the person (`choose`), or silently."""
+
     block: Literal["set-tags"]
     tags: dict[Name, TagValue] | None = None
     choose: dict[Name, list[TagValue]] | None = None
@@ -245,11 +265,15 @@ class SetTags(_Step):
 
 
 class Check(_Step):
+    """Run the project's check action; the run goes on when it exits 0, else it is red with Override."""
+
     block: Literal["check"]
     action: ItemId
 
 
 class ActionStep(_Step):
+    """Run the project's action (a command) with a running clock and an optional cue tick."""
+
     block: Literal["action"]
     action: ItemId
     confirm: str | None = None
@@ -264,6 +288,8 @@ class ActionStep(_Step):
 
 
 class Analyse(_Step):
+    """Run an analysis of what has been captured so far and move on."""
+
     block: Literal["analyse"]
     analysers: list[Name] = Field(default_factory=list)
     tests: list[ItemId] = Field(default_factory=list)

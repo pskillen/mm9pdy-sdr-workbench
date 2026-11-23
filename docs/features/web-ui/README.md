@@ -7,8 +7,8 @@ pairing and signing out devices. See the [browser guide](../../guide/browser.md)
 
 ## Page and layout
 
-- `web/app.js` registers hash routes. Desktop has Bench, Project, Runs and Compare. At widths up to 700 px the
-  bottom bar offers Steps, Live, Results, Project and Runs. A route may carry a query: `#/runs?open=<project>/<id>`
+- `web/app.js` registers hash routes. Desktop has Bench, Project, Runs, Compare and Catalog. At widths up to 700 px the
+  bottom bar offers Steps, Live, Results, Project, Runs and Catalog (see [catalog](../catalog/README.md)). A route may carry a query: `#/runs?open=<project>/<id>`
   shows a past run and `#/compare?a=...&b=...` a comparison (see [results review](../results-review/README.md)).
   The Project view shows the current project and takes `#/project?section=<name>`
   (see [the Project view](../projects/project-view.md)). The pins line (workbench range and firmware pin, with the

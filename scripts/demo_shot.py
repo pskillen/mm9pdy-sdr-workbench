@@ -943,6 +943,31 @@ def project_mismatch_scene(page: Page, server: DemoServer) -> None:
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
+def open_catalog(page: Page, server: DemoServer) -> None:
+    page.goto(f"{server.base_url}/#/catalog")
+    page.reload()
+    expect(page.get_by_role("region", name="Catalog", exact=True)).to_be_visible()
+    expect(page.locator("[data-analyser]")).to_have_count(6, timeout=10_000)
+
+
+def catalog_scene(page: Page, server: DemoServer) -> None:
+    """The Catalog tab: the filter, the section index (links above the page on a phone) and the built-in analysers,
+    the `levels` card open to show its options and what each value means."""
+    open_catalog(page, server)
+    page.locator("[data-analyser=levels] > details > summary").click()
+    expect(page.get_by_text("levels.rms_dev_audio_hz").first).to_be_visible()
+    page.evaluate("scrollTo(0, 0)")  # the click scrolled the card into view; the picture starts at the top
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def catalog_filter_scene(page: Page, server: DemoServer) -> None:
+    """The filter narrowed to `rms_dev`: the index counts what is left, the analyser cards open on the matching values."""
+    open_catalog(page, server)
+    page.get_by_role("searchbox", name="Filter the catalog").fill("rms_dev")
+    expect(page.locator("[data-ref='levels.rms_dev_audio_hz']")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 # Scene project folders by scene name, filled in by `_scene_projects` (a scene that edits a file reads its folder here).
 _SCENE_FOLDERS: dict[str, Path] = {}
 _PLUGIN_FIXTURES = _ROOT / "tests" / "fixtures" / "plugins"
@@ -1296,6 +1321,8 @@ DEMO_SCENES = {
     "check-failed": check_failed_scene,
     "action-card": action_card_scene,
     "action-card-error": action_card_error_scene,
+    "catalog": catalog_scene,
+    "catalog-filter": catalog_filter_scene,
 }  # run on the built-in demo source, not the fixture capture
 _FIXTURE_IQ = _ROOT / "tests" / "fixtures" / "iq" / "uv5r-131941.u8"
 _ECHO_IQ = _ROOT / "tests" / "fixtures" / "iq" / "m17-155000.u8"

@@ -7,6 +7,7 @@ from starlette.responses import JSONResponse
 
 from workbench.config import Config
 from workbench.server import (
+    routes_catalog,
     routes_library,
     routes_projects,
     routes_results,
@@ -47,6 +48,7 @@ def create_app(cfg: Config, *, demo: bool = False, demo_iq: Path | None = None) 
     app.include_router(routes_steps.router)
     app.include_router(routes_runs.router)
     app.include_router(routes_projects.router)
+    app.include_router(routes_catalog.router)
     app.include_router(routes_library.router)
     app.include_router(routes_results.router)
     app.include_router(routes_ws.router)
