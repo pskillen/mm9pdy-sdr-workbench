@@ -273,9 +273,6 @@ function Strip({ draft, pending, count }) {
 // -- the capture sheet --
 
 export function CaptureSheet({ uid, name, draft, run, title, onSheet, onStop, onProblem }) {
-  useEffect(() => {
-    captureNotice.value = ""; // a line left from an earlier sheet is old news
-  }, []);
   const preset = draft.screen;
   const camRef = useRef(null);
   const beginRef = useRef(null);
@@ -286,7 +283,6 @@ export function CaptureSheet({ uid, name, draft, run, title, onSheet, onStop, on
   const pointers = useRef(new Map());
   const gesture = useRef(null);
   const zooming = useRef({ busy: false, latest: null });
-  const grabbing = useRef(false);
   const [cam, setCam] = useState({ status: "idle", kind: "" });
   const [zoom, setZoomState] = useState({ zoom: 1, digital: false });
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -461,8 +457,7 @@ export function CaptureSheet({ uid, name, draft, run, title, onSheet, onStop, on
 
   async function capture() {
     const stream = camRef.current;
-    if (grabbing.current || !live || !stream?.running) return;
-    grabbing.current = true;
+    if (!live || !stream?.running) return;
     setFlash(true);
     setTimeout(() => setFlash(false), FLASH_MS);
     try {
@@ -471,6 +466,7 @@ export function CaptureSheet({ uid, name, draft, run, title, onSheet, onStop, on
       // no vibration here
     }
     try {
+      // grab() reads the frame the moment it is called, so two quick presses are two pictures.
       const shot = await stream.grab(outline);
       enqueueShot({
         clientId: newClientId(),
@@ -483,8 +479,6 @@ export function CaptureSheet({ uid, name, draft, run, title, onSheet, onStop, on
       setProblem("");
     } catch (error) {
       say(error?.message || "Could not take that picture. Try again.");
-    } finally {
-      grabbing.current = false;
     }
   }
 
@@ -571,7 +565,6 @@ export function CaptureSheet({ uid, name, draft, run, title, onSheet, onStop, on
   const noReader = Boolean(draft.reader?.problem);
   const lastWaiting = waiting.at(-1);
   const full = waiting.length >= MAX_PENDING;
-  const canReview = total > 0 || rows.length > 0 || Boolean(draft.text?.trim());
 
   return html`<${SheetDialog} label="Capture sheet" onEscape=${() => onSheet(null)}>
     <${Header} back="Step" onBack=${() => onSheet(null)} kicker="Input · screen log" title=${title} onStop=${onStop} />
@@ -616,7 +609,7 @@ export function CaptureSheet({ uid, name, draft, run, title, onSheet, onStop, on
         onClick=${undoLast}><span aria-hidden="true">↶</span> Undo last</button>
       <button type="button" class="quiet" disabled=${busy || !total} onClick=${clearAll}>${
         clearing ? `Clear ${total}?` : "Clear…"}</button>
-      <button type="button" class="cap-review" disabled=${!canReview} onClick=${() => onSheet("review")}>Review <span aria-hidden="true">▸</span> ${rows.length}</button>
+      <button type="button" class="cap-review" onClick=${() => onSheet("review")}>Review <span aria-hidden="true">▸</span> ${rows.length}</button>
     </div>
     <input ref=${fileRef} type="file" accept="image/*" capture="environment" class="sr-only" tabIndex="-1" aria-hidden="true" onChange=${onFile} />
     ${noCamera

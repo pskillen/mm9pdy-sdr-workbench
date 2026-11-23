@@ -400,9 +400,11 @@ function Active({ run: state, current, phone, groupPos }) {
   const screenField = current.fields?.find((item) => item.type === "screen-log");
   const screenDraftField = screenField && screenDraft.value?.uid === uid ? screenDraft.value.fields?.[screenField.name] : null;
   if (screenDraftField) shotsSeen.current = screenDraftField.shots?.length ?? 0;
-  const primary = primaryFor(current, left, phone && screenField ? { hasText: hasScreenText(screenDraftField) } : null);
+  // Text typed in the panel and not sent yet counts: the button has to say Review for a log the owner just typed.
+  const primary = primaryFor(current, left,
+    phone && screenField ? { hasText: hasScreenText(screenDraftField) || submitReady } : null);
   const press = primary && (primary.form ? () => document.getElementById(FORM)?.requestSubmit()
-    : primary.sheet ? () => setSheet(primary.sheet)
+    : primary.sheet ? () => openSheet(primary.sheet)
     : () => run(stepPath(uid, primary.verb)));
 
   // The step moved, or the run ended, while the sheet was open. Our own Submit log is no surprise; someone else's Skip is,
@@ -422,6 +424,12 @@ function Active({ run: state, current, phone, groupPos }) {
     setSheet(null);
   }, [uid]);
   useEffect(() => () => sheetLost(), []);
+  async function openSheet(next) {
+    if (next) captureNotice.value = ""; // a line left by an earlier sheet is old news, and a "kept" one would close this
+    // A row edited or text typed a moment ago goes to the draft first: the panel it was typed in is about to be replaced.
+    await settleScreenSaves(uid, (current.fields ?? []).filter((item) => item.type === "screen-log").map((item) => item.name));
+    setSheet(next);
+  }
   const sheetOpen = phone && screenField && current.block === "input" ? sheet : null;
   const [icon, name] = blockIcon(current.block);
 
@@ -455,7 +463,7 @@ function Active({ run: state, current, phone, groupPos }) {
       onReady=${screenStep ? setSubmitReady : null}
       sheet=${phone && screenStep ? {
         open: sheetOpen,
-        onSheet: setSheet,
+        onSheet: openSheet,
         run: { index: state.index, total: state.total },
         onStop: () => setAborting(true),
         onSubmit: () => {

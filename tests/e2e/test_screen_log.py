@@ -486,7 +486,13 @@ def test_plain_text_submit_on_the_first_tap_after_typing(browser):
             typed = "1 P2 S0 done 15/\n2 rx 15 ref 8 ok"
             box.click()
             box.press_sequentially(typed, delay=30)
-            submit_button(card).click()
+            # On a phone the card's button is Review (not Submit), and it already says so for text not sent yet. One tap
+            # opens Review with what was typed; one tap on Submit log sends it.
+            card.get_by_role("button", name="Review", exact=True).click()
+            review = page.get_by_role("dialog", name="Review sheet")
+            expect(review).to_be_visible(timeout=10_000)
+            expect(review.get_by_label("Log as plain text")).to_have_value(typed)
+            review.get_by_role("button", name="Submit log").click()
             expect(card.get_by_text("Run complete", exact=False)).to_be_visible(timeout=15_000)
             assert run_log(server) == typed
             assert not errors, errors

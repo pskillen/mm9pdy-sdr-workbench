@@ -542,6 +542,17 @@ def test_with_no_reader_the_sheet_says_to_type_the_rows_in_review(browser, serve
         _, sheet = open_sheet(page, server_no_reader)
         wait_ready(page)
         expect(sheet.locator(".cap-log-body")).to_contain_text("No reader is set up: type the rows in Review")
+        # Review is open to the owner with no photos at all: the text box is there, and Submit log sends what was just typed.
+        sheet.get_by_role("button", name="Review").click()
+        review = page.get_by_role("dialog", name="Review sheet")
+        box = review.get_by_label("Log as plain text")
+        expect(box).to_be_visible()
+        typed = "1 P2 S0 done 15/\n2 rx 15 ref 8 ok"
+        box.click()
+        box.press_sequentially(typed, delay=30)
+        review.get_by_role("button", name="Submit log").click()  # the first tap after typing
+        expect(page.get_by_role("region", name="Run steps")).to_contain_text("Run complete", timeout=15_000)
+        assert run_log(server_no_reader) == typed
         assert not errors, errors
     finally:
         page.close()
@@ -596,6 +607,15 @@ def test_a_capture_after_the_step_finished_is_kept_and_the_sheet_closes(browser,
         capture(page)
         expect(sheet).to_have_count(0, timeout=10_000)
         expect(page.get_by_role("region", name="Run steps").locator(".cap-notice")).to_contain_text(KEPT)
+        # The unsent shot was dropped, not retried; and the old notice does not close the next sheet at once.
+        page.unroute("**/shots?*")
+        page.get_by_role("region", name="Run steps").get_by_role("button", name="Open camera", exact=True).click()
+        sheet = page.get_by_role("dialog", name="Capture sheet")
+        wait_ready(page)
+        page.wait_for_timeout(800)
+        expect(sheet).to_be_visible()
+        expect(page.locator(".cap-notice")).to_have_count(0)
+        expect(sheet.locator(".cap-shot-sending")).to_have_count(0)
         assert not errors, errors
     finally:
         page.close()
