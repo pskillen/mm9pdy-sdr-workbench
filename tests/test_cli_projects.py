@@ -27,9 +27,9 @@ def test_validate_with_only_warnings_exits_zero_and_prints_them(tmp_path, capsys
 def test_validate_errors_exit_one_and_each_has_a_fix(tmp_path, capsys):
     assert run(tmp_path, "validate", str(BROKEN)) == 1
     out = capsys.readouterr().out
-    assert out.count("ERROR  ") == 44 and out.count("WARNING") == 5
-    assert out.count("fix: ") == 49
-    assert out.strip().endswith("44 error(s), 5 warning(s)")
+    assert out.count("ERROR  ") == 45 and out.count("WARNING") == 5
+    assert out.count("fix: ") == 50
+    assert out.strip().endswith("45 error(s), 5 warning(s)")
 
 
 def test_validate_json_shape(tmp_path, capsys):

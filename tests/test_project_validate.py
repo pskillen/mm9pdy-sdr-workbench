@@ -84,6 +84,7 @@ BROKEN_ERRORS = [
     ("project.json: results_table.group_by", "Tag 'nope' is not declared"),
     ("project.json: results_table.columns", "'bogus' is not a built-in column"),
     ("project.json: results_table.columns", "'sent' is a built-in column name"),
+    ("project.json: results_table.columns[2].count", "Expected one of =="),
     ("project.json: actions.missing-exe.argv[0]", "not an executable file"),
     ("project.json: actions.not-exec.argv[0]", "not an executable file"),
     ("project.json: actions.not-on-path.argv[0]", "not on PATH"),
@@ -238,6 +239,18 @@ CASES = {
         _manifest(lambda m: m["results_table"]["columns"].append("rx_good")),
         "results_table.columns",
         "not a built-in column",
+    ),
+    "count expression": (
+        UV5R,
+        _manifest(lambda m: m["results_table"]["columns"].append({"id": "x", "label": "X", "count": "input.rx =="})),
+        "results_table.columns[7].count",
+        "ends too soon",
+    ),
+    "count reads an undeclared tag": (
+        UV5R,
+        _manifest(lambda m: m["results_table"]["columns"].append({"id": "x", "label": "X", "count": "tags.nope == 1"})),
+        "results_table.columns[7].count",
+        "Tag 'nope' is not declared",
     ),
     "bash -c": (
         DM32,

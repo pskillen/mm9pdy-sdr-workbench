@@ -552,7 +552,7 @@ class _Checker:
                     f"Add {name!r} under `tags`, or group by a declared tag",
                 )
         custom = []
-        for column in table.columns:
+        for index, column in enumerate(table.columns):
             if isinstance(column, str):
                 if column not in BUILTIN_COLUMNS:
                     self.error(
@@ -564,6 +564,7 @@ class _Checker:
                 custom.append(column.id)
                 if column.id in BUILTIN_COLUMNS:
                     self.error(f"{where}.columns", f"{column.id!r} is a built-in column name", "Pick another id")
+                self.expression(f"{where}.columns[{index}].count", column.count)
         self.duplicates(f"{where}.columns", "columns", custom)
 
     def actions(self) -> None:
