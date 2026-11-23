@@ -144,11 +144,13 @@ def test_the_sheets_reader_line_matches_the_desktop_panel(browser, server):
     desktop = browser.new_page(viewport=DESKTOP)
     try:
         errors = watch(page)
-        open_shell(desktop, server)
-        card = start_demo_screens(desktop, server)
-        desktop_line = card.locator(".scr-reader").inner_text()
+        # The phone starts the run; the desktop then joins the same step (a second Start would race a toast).
         _, sheet = open_sheet(page, server)
         wait_ready(page)
+        open_shell(desktop, server)
+        desktop_reader = desktop.locator(".scr-panel .scr-reader")
+        expect(desktop_reader).to_have_text("Read by Demo reader", timeout=10_000)
+        desktop_line = desktop_reader.inner_text()
         expect(sheet.locator(".cap-log .scr-reader")).to_have_text(desktop_line)
         sheet.get_by_role("button", name="Review").click()
         review = page.get_by_role("dialog", name="Review sheet")
