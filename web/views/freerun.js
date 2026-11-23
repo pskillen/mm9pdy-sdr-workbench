@@ -188,13 +188,12 @@ function Channel({ frequencies, form, edit, input }) {
   </select></label>`;
 }
 
-// Free run, or one of the current project's timelines. A timeline that uses checks or actions cannot start yet.
+// Free run, or one of the current project's timelines.
 function TimelineChoice({ timelines, form, edit }) {
   return html`<label class="run-timeline">Run <select aria-label="Timeline" value=${form.timeline}
     onChange=${(event) => edit("timeline", event.currentTarget.value)}>
     <option value="">Free run</option>
-    ${timelines.map((item) => html`<option key=${item.id} value=${item.id} disabled=${!item.runnable}>${item.name}${
-      item.runnable ? "" : " (needs checks or actions: a later version)"}</option>`)}
+    ${timelines.map((item) => html`<option key=${item.id} value=${item.id}>${item.name}</option>`)}
   </select></label>`;
 }
 

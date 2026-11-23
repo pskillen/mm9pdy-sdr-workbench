@@ -13,7 +13,7 @@ from workbench.store.runs import SLUG
 
 router = APIRouter()
 Uid = Annotated[str, PathParam(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}#[0-9]{1,4}$")]
-Verb = Literal["next", "skip", "redo", "start-timer", "input", "choose"]
+Verb = Literal["next", "skip", "redo", "start-timer", "input", "choose", "go", "override", "stop"]
 
 
 class AbortRequest(BaseModel):
@@ -38,6 +38,15 @@ def steps(request: Request):
     wb = request.app.state.wb
     found = wb.engine.snapshot(wb.recording.current_ref())
     return found if found is not None else {"run": None, "steps": []}
+
+
+@router.get("/api/runs/current/steps/{uid}/output")
+def output(request: Request, uid: Uid):
+    """The last lines a check's or action's command printed, for a page that opened after they were sent."""
+    try:
+        return request.app.state.wb.engine.output(uid)
+    except RunError as error:
+        return refusal(error)
 
 
 @router.post("/api/runs/current/steps/{uid}/{verb}")

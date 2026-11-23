@@ -35,6 +35,7 @@ def create_app(cfg: Config, *, demo: bool = False, demo_iq: Path | None = None) 
                 yield
             finally:
                 await run_in_threadpool(wb.engine.shutdown)
+                await run_in_threadpool(wb.actions.shutdown)
                 await run_in_threadpool(wb.projects.shutdown)
                 await run_in_threadpool(wb.recording.shutdown)
                 await run_in_threadpool(wb.analysis.shutdown)

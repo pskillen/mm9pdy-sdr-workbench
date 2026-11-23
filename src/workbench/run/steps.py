@@ -3,17 +3,18 @@
 A handler's `activate` runs when its step becomes active and returns True when the step finishes by itself (a
 silent set-tags, an analyse step). `command` runs when a browser sends a verb for the active step and returns True
 when that finishes the step. Both may raise `StepError`: status 409 for "this step is not waiting for that", 400
-(with `fields`) for input that does not fit. `check` and `action` have no handler yet: the engine refuses a
-timeline that uses them.
+(with `fields`) for input that does not fit. A `check` or `action` step stays active while its command runs; the
+engine finishes or fails it when the action lane reports the exit (see `RunEngine._action_exited`).
 """
 
 from __future__ import annotations
 
 import math
 import re
+from copy import deepcopy
 from typing import Protocol
 
-from workbench.project.schema import Analyse, Input, Prompt, SetTags, Timer
+from workbench.project.schema import ActionStep, Analyse, Check, Input, Prompt, SetTags, Timer
 
 _PLACEHOLDER = re.compile(r"\{\{|\}\}|\{([a-z][a-z0-9_]*)\}")
 _TEXT_LIMIT = 500
@@ -36,6 +37,12 @@ class Context(Protocol):
     def record_input(self, uid: str, step: Input, values: dict, keyup_t: float | None) -> None: ...
     def latest_keyup_t(self) -> float | None: ...
     def run_analysis(self, step: Analyse) -> None: ...
+    def device(self) -> str: ...
+    def prepare_action(self, step, inst: dict) -> None: ...
+    def start_when_ready(self, step, inst: dict) -> None: ...
+    def run_action(self, step, inst: dict) -> None: ...
+    def stop_action(self, inst: dict) -> None: ...
+    def record_override(self, inst: dict) -> None: ...
 
 
 def fill(text: str | None, values: dict) -> str | None:
@@ -237,8 +244,48 @@ class AnalyseHandler(Handler):
         return True
 
 
+class CommandHandler(Handler):
+    """A check or an action: the project's own command, named by the step and run by the action lane.
+
+    The step's `action` record (`inst["action"]`) says where it is: `waiting` (Go starts it), `blocked` (a secret's
+    environment variable is missing), `running`, then `ok`, `failed`, `timeout`, `stopped` or `error`.
+    """
+
+    def view(self, step: Check | ActionStep, inst):
+        return {
+            "action": deepcopy(inst.get("action")),
+            "cue_text": getattr(step, "cue_text", None),
+            "confirm": getattr(step, "confirm", None),
+        }
+
+    def activate(self, ctx, step, inst):
+        ctx.prepare_action(step, inst)
+        if inst["status"] == "active":
+            ctx.start_when_ready(step, inst)
+        return False
+
+    def command(self, ctx, step, inst, verb, body):
+        rec = inst.get("action") or {}
+        if verb == "go":
+            if rec.get("status") != "waiting":
+                raise StepError("This step is not waiting to start")
+            ctx.run_action(step, inst)
+            return False
+        if verb == "stop":
+            ctx.stop_action(inst)
+            return False
+        if verb == "override" and step.block == "check":
+            if inst["status"] not in ("failed", "timeout"):
+                raise StepError("Only a check that did not pass can be overridden")
+            ctx.record_override(inst)
+            return True
+        return super().command(ctx, step, inst, verb, body)
+
+
 REGISTRY: dict[str, Handler] = {
     handler.block: handler
     for handler in (PromptHandler(), TimerHandler(), InputHandler(), SetTagsHandler(), AnalyseHandler())
 }
-VERBS = ("next", "skip", "redo", "start-timer", "input", "choose")
+for _block in ("check", "action"):
+    REGISTRY[_block] = CommandHandler()
+VERBS = ("next", "skip", "redo", "start-timer", "input", "choose", "go", "override", "stop")

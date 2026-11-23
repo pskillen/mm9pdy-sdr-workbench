@@ -12,6 +12,7 @@ no lock at all, so a live thread can never wait on a command that is waiting on 
 
 from __future__ import annotations
 
+import os
 import time
 from collections import deque
 from collections.abc import Callable
@@ -19,15 +20,17 @@ from contextlib import suppress
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from threading import Event, RLock, Thread
 
-from workbench.project.schema import ActionStep, Check, Timeline
+from workbench.actions import ResolveContext, TemplateError, child_env, default_timeout, resolve, secrets_of
+from workbench.project.schema import Action, Timeline
 from workbench.run import record as keys
 from workbench.run.steps import REGISTRY, StepError, fill
 from workbench.run.tags import TagState, tags_at
+from workbench.server.action_lane import Job, LaneBusy
 from workbench.store.runs import RunRef, RunStore
 
-_LATER = "This timeline uses checks or actions, which arrive in a later version"
 _NO_STEP = "That step is not active"
 _REASON_LIMIT = 200
 _UP_NEXT = 3
@@ -57,6 +60,9 @@ class _Run:
     index: int = 0
     cur: dict | None = None
     attempts: dict[str, int] = field(default_factory=dict)
+    actions: dict[str, Action] = field(default_factory=dict)  # the snapshot's allow-list
+    declared: dict[str, list] = field(default_factory=dict)  # tag name -> its declared values
+    project_dir: str = ""
     window: str = "before"  # before | recording | after
     t_end: float | None = None
     stop_at: float | None = None
@@ -82,6 +88,8 @@ class RunEngine:
         clock: Callable[[], float] = time.time,
         ticker: bool = True,
         tick_s: float = 0.1,
+        lane=None,
+        env: dict | None = None,
     ):
         self.recorder = recorder
         self.hub = hub
@@ -95,6 +103,8 @@ class RunEngine:
         self._events: deque[tuple] = deque()
         self._bind: tuple[RunRef | None, tuple, tuple] = (None, (), ())
         self._device = ""
+        self.lane = lane  # the action lane; without one a check or action step cannot run
+        self.env = dict(os.environ if env is None else env)  # read once: the values secrets are taken from
         self._stop = Event()
         self._thread: Thread | None = None
 
@@ -164,19 +174,22 @@ class RunEngine:
             timeline = project.timelines.get(timeline_id)
             if timeline is None:
                 raise RunError(f"This project has no timeline called {timeline_id!r}", 404)
-            if any(isinstance(step, Check | ActionStep) for step in timeline.steps):
-                raise RunError(_LATER)
             ref = self.recorder.start(req, timeline_id)
             # What the run really holds is its own snapshot, not what the folder says a moment later.
             try:
                 snap = self.store.read(ref)["project_snapshot"]
                 timeline = Timeline.model_validate(snap["timelines"][timeline_id])
                 expects = (snap["manifest"].get("firmware") or {}).get("expects") or ""
+                actions = {
+                    key: Action.model_validate(item) for key, item in snap["manifest"].get("actions", {}).items()
+                }
+                declared = {key: item.get("values") for key, item in snap["manifest"].get("tags", {}).items()}
             except Exception:  # noqa: BLE001 - whatever went wrong, the armed recorder must not be left running
                 with suppress(Exception):
                     self.recorder.stop()
                 raise RunError("Could not read the run that was just started. Try again.") from None
             run = _Run(ref, timeline_id, timeline, expects, [])
+            run.actions, run.declared, run.project_dir = actions, declared, str(snap.get("path") or "")
             run.steps = [self._instance(step, 1, "pending") for step in timeline.steps]
             run.attempts = {step.id: 1 for step in timeline.steps}
             self._run = run
@@ -297,6 +310,7 @@ class RunEngine:
         return float(seconds) if isinstance(seconds, int | float) and seconds else None
 
     def _end(self, run: _Run, kind: str, *, reason: str | None = None, interrupt: bool = False) -> None:
+        self._stop_actions(run)
         run.phase = "ended"
         run.cur = None
         run.ended = {"kind": kind, **({"reason": reason} if reason else {})}
@@ -322,7 +336,9 @@ class RunEngine:
                 raise RunError(_NO_STEP, stale=True)
             inst = run.cur
             step = run.step(inst["step_id"])
-            self._device = str(body.get("device") or "")[:40] if verb == "input" else ""
+            self._device = str(body.get("device") or "")[:40] if verb in ("input", "override") else ""
+            if verb in ("skip", "redo") and (inst.get("action") or {}).get("status") == "running":
+                raise RunError("Stop the action first, then you can skip or redo this step")
             try:
                 if verb == "skip":
                     self._close(run, inst, "skipped")
@@ -330,7 +346,7 @@ class RunEngine:
                 elif verb == "redo":
                     self._redo(run, step, inst)
                 elif REGISTRY[step.block].command(self, step, inst, verb, body):
-                    self._close(run, inst, "done")
+                    self._close(run, inst, inst.pop("close_as", "done"))
                     self._advance(run)
             except StepError as error:
                 raise RunError(str(error), error.status, error.fields) from None
@@ -341,7 +357,8 @@ class RunEngine:
         t_to = self._t(run)
         if inst["t_start"] is not None and t_to is not None and t_to > inst["t_start"]:
             run.superseded.append({"attempt_uid": inst["uid"], "t_from": inst["t_start"], "t_to": t_to})
-        self._close(run, inst, "overridden")
+        # A failed or timed-out attempt stays what it was; any other attempt is marked redone.
+        self._close(run, inst, inst["status"] if inst["status"] in ("failed", "timeout") else "overridden")
         attempt = run.attempts[step.id] + 1
         run.attempts[step.id] = attempt
         fresh = self._instance(step, attempt, "pending")
@@ -420,6 +437,158 @@ class RunEngine:
             if self.store.path(ref, "iq.u8").stat().st_size:
                 self.analysis.request(ref)
 
+    # -- actions and checks --
+
+    def _stop_actions(self, run: _Run) -> None:
+        """The run is over: a command still running for it is killed, and its record says so."""
+        running = [item for item in run.steps if (item.get("action") or {}).get("status") == "running"]
+        if not running:
+            return
+        if self.lane is not None:
+            self.lane.cancel("aborted")
+        for inst in running:
+            inst["action"].update(status="aborted", ended=self.now(), message="The run ended")
+            inst["action"].pop("stopping", None)
+
+    def device(self) -> str:
+        return self._device
+
+    def prepare_action(self, step, inst: dict) -> None:
+        """Work out what the step will run, so the card shows it before it does. Sets `inst["action"]`."""
+        run = self._run
+        action = run.actions.get(step.action)
+        rec: dict = {
+            "id": step.action,
+            "kind": step.block,
+            "status": "waiting",
+            "confirm": getattr(step, "confirm", None),
+        }
+        inst["action"] = rec
+        if action is None:
+            return self._cannot(run, inst, f"This project has no action called {step.action!r}")
+        ctx = ResolveContext(
+            run_dir=run.ref.dir,
+            run_id=run.ref.id,
+            project_dir=Path(run.project_dir),
+            step=step.id,
+            firmware=run.firmware,
+            tags=run.tags.current,
+            declared=run.declared,
+            env=self.env,
+        )
+        try:
+            resolved = resolve(action, ctx)
+        except TemplateError as error:
+            return self._cannot(run, inst, str(error))
+        rec.update(
+            argv=resolved.argv,
+            parts=[[[text, lit] for text, lit in item] for item in resolved.parts],
+            cwd=str(resolved.cwd),
+            env=[{"name": name, "set": name not in resolved.missing_env} for name in resolved.env_names],
+            timeout_s=default_timeout(action),
+            started=None,
+            ended=None,
+            exit=None,
+            log=None,
+            firmware=any("{firmware}" in item for item in action.argv),
+            track_s=self._last_duration(run, step.id),
+        )
+        if resolved.missing_env:
+            rec.update(status="blocked", message=f"needs {', '.join(resolved.missing_env)} in the server's environment")
+
+    def _cannot(self, run: _Run, inst: dict, message: str) -> None:
+        inst["action"].update(status="error", message=message)
+        self._close(run, inst, "failed", reason=message)
+
+    def _last_duration(self, run: _Run, step_id: str) -> float | None:
+        """How long this step ran the last time this timeline did it (the action clock's scale), if it ever did."""
+        with suppress(Exception):
+            for record in self.store.list(run.ref.project)[:20]:
+                if record.get("id") == run.ref.id or (record.get("timeline") or {}).get("id") != run.timeline_id:
+                    continue
+                for inst in reversed(record.get("steps") or []):
+                    rec = inst.get("action") or {}
+                    if inst.get("step_id") == step_id and rec.get("status") == "ok":
+                        started, ended = rec.get("started"), rec.get("ended")
+                        if isinstance(started, int | float) and isinstance(ended, int | float) and ended > started:
+                            return round(ended - started, 1)
+        return None
+
+    def run_action(self, step, inst: dict) -> None:
+        """Start the prepared command. Raises `StepError` when it cannot be started now."""
+        run = self._run
+        rec = inst["action"]
+        if rec["status"] != "waiting":
+            raise StepError("This step is not waiting to start")
+        if self.lane is None:
+            raise StepError("Commands cannot run here")
+        names = [item["name"] for item in rec["env"]]
+        ref, uid = run.ref, inst["uid"]
+        job = Job(
+            uid=uid,
+            run=f"{ref.project}/{ref.id}",
+            argv=list(rec["argv"]),
+            cwd=Path(rec["cwd"]),
+            env=child_env(names, self.env),
+            secrets=secrets_of(names, self.env),
+            timeout_s=rec["timeout_s"],
+            log=self.store.path(ref, f"actions/{uid}.log"),
+            on_exit=lambda outcome: self._events.append(("action", ref, uid, outcome)),
+        )
+        try:
+            self.lane.start(job)
+        except LaneBusy as error:
+            raise StepError(str(error)) from None
+        rec.update(status="running", started=self.now(), log=f"actions/{uid}.log", message=None)
+
+    def start_when_ready(self, step, inst: dict) -> None:
+        """A step that needs no confirmation starts at once; if the lane is busy it waits for a press of Go."""
+        if inst["action"]["status"] != "waiting" or getattr(step, "confirm", None):
+            return
+        try:
+            self.run_action(step, inst)
+        except StepError as error:
+            inst["action"]["message"] = str(error)
+
+    def stop_action(self, inst: dict) -> None:
+        rec = inst.get("action") or {}
+        if rec.get("status") != "running":
+            raise StepError("Nothing is running for this step")
+        if self.lane is not None:
+            self.lane.cancel("stopped")
+        rec["stopping"] = True
+
+    def record_override(self, inst: dict) -> None:
+        inst["override"] = {"at": _iso(self.now()), "device": self._device}
+        inst["close_as"] = "overridden"
+
+    def _action_exited(self, run: _Run, uid: str, outcome) -> None:
+        inst = next((item for item in run.steps if item["uid"] == uid), None)
+        rec = (inst or {}).get("action")
+        if rec is None or rec.get("status") != "running":
+            return
+        rec.pop("stopping", None)
+        rec.update(ended=outcome.ended, exit=outcome.exit, status=outcome.status)
+        if run.cur is not inst:
+            self._save(run)
+            return
+        if outcome.status == "ok":
+            self._close(run, inst, "done")
+            self._advance(run)
+        else:
+            code = outcome.exit
+            reason = {
+                "timeout": f"Timed out after {rec['timeout_s']:g} s",
+                "stopped": "stopped by you",
+                "error": outcome.error or "The command could not start",
+            }.get(
+                outcome.status,
+                f"Ended by signal {-code}" if isinstance(code, int) and code < 0 else f"Exited with code {code}",
+            )
+            rec["message"] = reason
+            self._close(run, inst, "timeout" if outcome.status == "timeout" else "failed", reason=reason)
+        self._settle(run)
+
     # -- what handlers ask for (the `Context`) --
 
     def apply_tags(self, tags: dict, uid: str) -> None:
@@ -490,7 +659,9 @@ class RunEngine:
             run = self._run
             if run is None or run.phase == "ended" or event[1] != run.ref:
                 continue
-            if event[0] == "mark":
+            if event[0] == "action":
+                self._action_exited(run, event[2], event[3])
+            elif event[0] == "mark":
                 _, _, mark, tags = event
                 run.tags.apply(tags, mark["t"], self.now(), f"marker:{mark['key']}")
                 self._publish_bind(run)
@@ -612,6 +783,25 @@ class RunEngine:
             "recording": {"window_state": run.window, "stop_at": run.stop_at},
             "now": self.now(),  # the server's wall clock, so a browser can count timers against it
         }
+
+    def output(self, uid: str) -> dict:
+        """The last lines a step's command printed: from the lane while it has them, else from the run's log file."""
+        with self._lock:
+            run = self._run
+            inst = next((item for item in run.steps if item["uid"] == uid), None) if run is not None else None
+            rec = (inst or {}).get("action") or {}
+            if not rec.get("log"):
+                raise RunError("That step has no output", 404)
+            ref, status, code = run.ref, rec["status"], rec.get("exit")
+        found = self.lane.tail(uid) if self.lane is not None else None
+        if found is not None:
+            return {"lines": found["lines"], "from_line": found["from_line"], "exit": found["exit"], "status": status}
+        try:
+            lines = self.store.path(ref, rec["log"]).read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            lines = []
+        keep = lines[-200:]
+        return {"lines": keep, "from_line": len(lines) - len(keep), "exit": code, "status": status}
 
     def view(self) -> dict | None:
         with self._lock:

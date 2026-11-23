@@ -435,18 +435,6 @@ def test_input_field_types_and_required_are_checked(tmp_path):
     assert engine.view()["ended"] == {"kind": "completed"}
 
 
-def test_a_timeline_with_checks_or_actions_is_refused_at_start(tmp_path):
-    manifest = {
-        "actions": {"probe": {"kind": "check", "argv": ["/bin/true"]}},
-    }
-    steps = [prompt("a"), {"id": "c", "block": "check", "text": "Check", "action": "probe"}]
-    engine, recorder, *_ = make_engine(tmp_path, steps, manifest=manifest)
-    with pytest.raises(RunError) as later:
-        engine.start(None, "t")
-    assert str(later.value) == "This timeline uses checks or actions, which arrive in a later version"
-    assert recorder.ref is None  # nothing was started, so no run folder
-
-
 def test_placeholders_are_filled_for_display_only():
     values = {"radio": "A", "run_id": "r1", "firmware": "9.9"}
     assert fill("{radio} on {firmware} ({run_id}) {nope} {{x}}", values) == "A on 9.9 (r1) {nope} {x}"

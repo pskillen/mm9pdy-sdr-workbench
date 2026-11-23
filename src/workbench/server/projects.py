@@ -213,8 +213,6 @@ class ProjectManager:
                     "id": key,
                     "name": timeline.name,
                     "steps": len(timeline.steps),
-                    # Checks and actions arrive with a later version, so such a timeline cannot start yet.
-                    "runnable": not any(step.block in ("check", "action") for step in timeline.steps),
                 }
                 for key, timeline in project.timelines.items()
             ],

@@ -202,20 +202,6 @@ def test_a_busy_dongle_fails_the_start_and_leaves_no_run_folder(rig, tmp_path, m
     assert rig.get("/api/runs/current/steps").json() == {"run": None, "steps": []}
 
 
-def test_a_timeline_with_checks_is_refused_with_the_message(tmp_path):
-    folder = tmp_path / "rig"
-    manifest = {"actions": {"probe": {"kind": "check", "argv": ["/bin/true"]}}}
-    make_project(
-        folder, [prompt("a"), {"id": "c", "block": "check", "text": "C", "action": "probe"}], manifest=manifest
-    )
-    with make_client(tmp_path / "data", projects=[folder]) as client:
-        authorize(client)
-        client.post("/api/projects/current", json={"id": "rig"})
-        response = client.post("/api/runs", json={"timeline": "t"})
-        assert response.status_code == 409
-        assert response.json()["error"] == "This timeline uses checks or actions, which arrive in a later version"
-
-
 def test_a_free_run_is_unchanged_and_has_no_steps(client):
     authorize(client)
     ref = client.post("/api/runs", json={"label": "free"}).json()

@@ -24,5 +24,9 @@
       "why": "Under 10 Hz RMS in 300 Hz to 3 kHz is a dead carrier (fail); under 20 Hz is a quiet voice (warn)"
     }
   ],
-  "timelines": {"demo": "timelines/demo.json"}
+  "timelines": {"demo": "timelines/demo.json", "demo-actions": "timelines/demo-actions.json"},
+  "actions": {
+    "bench-ready": {"kind": "check", "argv": ["python3", "{project_dir}/files/ok.py", "{radio}"], "timeout_s": 10},
+    "fake-send": {"kind": "action", "argv": ["python3", "{project_dir}/files/fake_send.py", "--overs", "3"], "timeout_s": 60}
+  }
 }

@@ -16,7 +16,9 @@ from workbench import version
 from workbench.config import Config
 from workbench.run.engine import RunEngine
 from workbench.secret import TokenSource
+from workbench.server.action_lane import ActionLane
 from workbench.server.analysis_lane import AnalysisLane
+from workbench.server.jobs import JobsState, LaneHub
 from workbench.server.projects import ProjectManager
 from workbench.server.recording import RecordingController
 from workbench.server.ws import Hub
@@ -32,9 +34,17 @@ class Workbench:
         self.hub = Hub(self.tokens, version.describe(), demo=demo)
         self.projects = ProjectManager(cfg, self.hub, demo=demo)
         self.recording = RecordingController(cfg, self.hub, demo=demo, demo_iq=demo_iq, projects=self.projects)
-        self.analysis = AnalysisLane(self.recording.store, self.hub, plugin_memory_bytes=cfg.plugin_memory_bytes)
+        self.jobs = JobsState(self.hub)
+        self.analysis = AnalysisLane(
+            self.recording.store, LaneHub(self.hub, self.jobs), plugin_memory_bytes=cfg.plugin_memory_bytes
+        )
         self.recording.on_stopped = self.analysis.request
-        self.engine = RunEngine(self.recording, self.hub, self.recording.store, self.analysis)
+        # What an action may be given by name (a secret is an environment variable name): read once, here.
+        self.env_snapshot = dict(os.environ)
+        self.actions = ActionLane(self.hub, self.jobs)
+        self.engine = RunEngine(
+            self.recording, self.hub, self.recording.store, self.analysis, lane=self.actions, env=self.env_snapshot
+        )
         self.recording.on_ended = self.engine.recording_ended
         self.recording.on_mark = self.engine.mark_added
         self.recording.keyup_context = self.engine.keyup_context
