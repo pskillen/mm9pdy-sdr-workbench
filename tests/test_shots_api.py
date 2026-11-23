@@ -120,7 +120,20 @@ def test_the_screens_part_has_the_documented_shape_and_no_image_bytes(rig):
     part = rig.parts["screens"]
     assert part["uid"] == UID and part["run"].count("/") == 1
     field = part["fields"]["log"]
-    assert set(field) == {"screen", "rev", "shots", "rows", "gaps", "reading", "text", "plain", "plain_rev", "reader"}
+    assert set(field) == {
+        "screen",
+        "rev",
+        "shots",
+        "rows",
+        "gaps",
+        "reading",
+        "text",
+        "plain",
+        "plain_rev",
+        "dropped",
+        "unnumbered",
+        "reader",
+    }
     assert (
         set(field["screen"]) == {"ref", "size", "ignore", "regions", "rows"} and field["screen"]["ref"] == "d890-list@1"
     )
@@ -156,6 +169,54 @@ def test_the_part_is_there_and_empty_when_the_step_starts_and_gone_on_other_step
     rig.client.post("/api/runs/current/steps/copy-log%231/input", json={"values": {"log": "1 x"}})
     assert rig.parts["screens"] is None
     assert rig.client.app.state.wb.engine.view()["current"]["screens"] is False
+
+
+def test_a_chunked_body_under_the_cap_is_accepted(rig):
+    def stream():
+        yield JPEG[:20]
+        yield JPEG[20:]
+
+    answer = rig.client.post(
+        f"/api/runs/current/steps/{quote(UID, safe='')}/shots",
+        params={**QUERY, "client_id": "client-chunk-ok"},
+        content=stream(),
+        headers={"Content-Type": "image/jpeg"},
+    )
+    assert answer.status_code == 200, answer.text
+    assert (rig.run_dir() / "inputs" / UID / "log" / "s01.jpg").read_bytes() == JPEG
+
+
+def test_a_chunked_body_over_the_cap_is_refused_and_leaves_no_part_file(rig):
+    chunk = b"x" * (256 * 1024)
+
+    def stream():
+        sent = 0
+        while sent <= MAX_BYTES:
+            yield chunk
+            sent += len(chunk)
+
+    answer = rig.client.post(
+        f"/api/runs/current/steps/{quote(UID, safe='')}/shots",
+        params={**QUERY, "client_id": "client-chunk-big"},
+        content=stream(),
+        headers={"Content-Type": "image/jpeg"},
+    )
+    assert answer.status_code == 413
+    assert answer.json() == {"error": "That photo is too big (over 8 MB)"}
+    folder = rig.run_dir() / "inputs" / UID / "log"
+    assert [item.name for item in folder.glob(".upload-*.part")] == []
+
+
+def test_a_content_length_that_lies_low_is_refused_by_the_byte_count(rig):
+    over = b"\xff\xd8" + b"0" * (MAX_BYTES - 3) + b"\xff\xd9"
+    answer = rig.client.post(
+        f"/api/runs/current/steps/{quote(UID, safe='')}/shots",
+        params={**QUERY, "client_id": "client-lie-len"},
+        content=over,
+        headers={"Content-Type": "image/jpeg", "Content-Length": "64"},
+    )
+    assert answer.status_code == 413
+    assert not (rig.run_dir() / "inputs" / UID / "log" / "s01.jpg").exists()
 
 
 def test_a_photo_that_is_too_big_is_refused_with_plain_words(rig):
@@ -248,6 +309,26 @@ def test_the_route_is_not_taken_by_the_step_verb_route(rig):
     )  # the shots route's own check
 
 
+def test_a_photo_for_a_step_that_has_not_started_is_refused_without_keeping_it(tmp_path):
+    folder = tmp_path / "rig"
+    make_project(folder, STEPS)
+    with make_client(tmp_path / "data", projects=[folder], screen_reader={"engine": "off"}) as client:
+        authorize(client)
+        assert client.post("/api/projects/current", json={"id": "rig"}).status_code == 200
+        assert client.post("/api/runs", json={"timeline": "t"}).status_code == 200
+        answer = client.post(
+            f"/api/runs/current/steps/{quote(UID, safe='')}/shots",
+            params={**QUERY, "client_id": "client-early"},
+            content=JPEG,
+            headers={"Content-Type": "image/jpeg", "Origin": "http://127.0.0.1:49152"},
+        )
+        assert answer.status_code == 409
+        assert answer.json() == {"error": "This step has not started yet.", "stale": True}
+        run_dir = client.app.state.wb.recording.current_ref().dir
+        shot_folder = run_dir / "inputs" / UID / "log"
+        assert not shot_folder.exists() or list(shot_folder.rglob("*.jpg")) == []
+
+
 def test_a_photo_for_a_step_that_has_finished_is_kept_as_an_orphan(rig):
     assert (
         rig.client.post("/api/runs/current/steps/copy-log%231/input", json={"values": {"log": "1 typed"}}).status_code
@@ -291,6 +372,39 @@ def test_clear_needs_the_newest_revision_and_removes_every_file(rig):
     folder = rig.run_dir() / "inputs" / UID / "log"
     assert rig.client.post(rig.url("/clear"), params={"field": "log"}, json={"rev": rev}).status_code == 200
     assert list(folder.glob("*.jpg")) == [] and rig.screens()["shots"] == []
+
+
+def test_dropping_a_row_removes_it_and_drop_false_brings_it_back(rig):
+    rig.shot()
+    engine = rig.client.app.state.wb.engine
+    engine._run.drafts[(UID, "log")].mark("s01", "reading")
+    engine.shot_read(
+        engine._run.ref,
+        UID,
+        "log",
+        "s01",
+        type(
+            "R",
+            (),
+            {
+                "rows": [
+                    type("Row", (), {"badge": 1, "text": "a", "doubt": (), "cut": False})(),
+                    type("Row", (), {"badge": 2, "text": "b", "doubt": (), "cut": False})(),
+                ],
+                "reader": "fake",
+            },
+        )(),
+        None,
+    )
+    rev = rig.screens()["rows"][1]["rev"]
+    drop = rig.client.patch(rig.url("/rows"), params={"field": "log"}, json={"badge": 2, "drop": True, "rev": rev})
+    assert drop.status_code == 200
+    field = drop.json()
+    assert field["dropped"] == [2] and [row["badge"] for row in field["rows"]] == [1]
+    assert field["text"] == "1 a"
+    back = rig.client.patch(rig.url("/rows"), params={"field": "log"}, json={"badge": 2, "drop": False, "rev": 1})
+    assert back.status_code == 200
+    assert back.json()["dropped"] == [] and [row["badge"] for row in back.json()["rows"]] == [1, 2]
 
 
 def test_a_row_edit_with_a_stale_revision_answers_with_the_current_row(rig):

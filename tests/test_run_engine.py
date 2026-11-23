@@ -662,7 +662,20 @@ def test_the_screens_part_is_null_except_on_a_step_with_a_screen_log(tmp_path):
     press(engine)
     part = hub.parts["screens"]
     assert set(part) == {"run", "uid", "fields"} and part["uid"] == "log#1"
-    keys = {"screen", "rev", "shots", "rows", "gaps", "reading", "text", "plain", "plain_rev", "reader"}
+    keys = {
+        "screen",
+        "rev",
+        "shots",
+        "rows",
+        "gaps",
+        "reading",
+        "text",
+        "plain",
+        "plain_rev",
+        "dropped",
+        "unnumbered",
+        "reader",
+    }
     assert set(part["fields"]["rows"]) == keys
     assert engine.view()["current"]["screens"] is True
     assert part["fields"]["rows"]["reader"]["engine"] == "off"

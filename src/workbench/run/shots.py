@@ -15,11 +15,23 @@ from pathlib import Path
 from urllib.parse import quote
 
 from workbench.reader import ShotImage
-from workbench.run.screens import READING, Draft, DraftError, Shot, merge
+from workbench.run.screens import READING, Draft, DraftError, Shot, has_badges, merge
 from workbench.store.paths import PathError
 
 MAX_RUN_SHOTS = 400
 _FINISHED = "This step is finished. The photo was kept in the run folder."
+_NOT_STARTED = "This step has not started yet."
+
+
+def _unnumbered(draft: Draft, preset) -> list[dict]:
+    if not has_badges(preset):
+        return []
+    found = []
+    for shot in draft.shots:
+        for row in shot.rows:
+            if type(row.get("badge")) is not int:
+                found.append({"text": row["text"], "shot": shot.id})
+    return found
 
 
 def screen_fields(step) -> list:
@@ -146,6 +158,8 @@ class ShotsMixin:
             "text": text,
             "plain": draft.plain,
             "plain_rev": draft.plain_rev,
+            "dropped": sorted(badge for badge, item in draft.edits.items() if item.get("dropped")),
+            "unnumbered": _unnumbered(draft, preset),
             "reader": {
                 "engine": reader.name,
                 "label": reader.label,
@@ -191,7 +205,11 @@ class ShotsMixin:
             run = self._run
             self.shot_target(uid, field)
             folder = self._folder(run, uid, field)
+            inst = next((item for item in run.steps if item["uid"] == uid), None)
             if not (run.phase == "running" and run.cur is not None and run.cur["uid"] == uid):
+                if inst is not None and inst.get("status") == "pending":
+                    temp.unlink(missing_ok=True)
+                    raise self._error(_NOT_STARTED, stale=True)
                 self._keep_orphan(run, uid, field, temp, meta, folder)
             draft = run.drafts.get((uid, field))
             if draft is None or draft.state != "open":
@@ -304,6 +322,8 @@ class ShotsMixin:
                     if not isinstance(body["plain"], str):
                         raise DraftError("Send the text as a string", 400)
                     draft.set_plain(body["plain"], rev)
+                elif "drop" in body:
+                    draft.set_row_drop(body.get("badge"), bool(body["drop"]), rev, run.presets[draft.screen])
                 else:
                     if not isinstance(body.get("text"), str):
                         raise DraftError("Send the row's text", 400)
@@ -358,7 +378,8 @@ class ShotsMixin:
         with self._lock:
             run = self._run
             draft = run.drafts.get((uid, field)) if run is not None and run.ref == ref else None
-            if draft is None or draft.shot(shot_id) is None:
+            shot = draft.shot(shot_id) if draft is not None else None
+            if draft is None or shot is None or shot.state != READING:
                 return
             if reading is not None:
                 rows = [
