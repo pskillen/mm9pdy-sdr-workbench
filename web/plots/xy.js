@@ -37,7 +37,8 @@ function plain(value, digits = 0) {
 // `xTicks`, `yTicks` (values; default: nice or log ticks); `xFormat`, `yFormat` (value to text); `xLabel`,
 // `yLabel` (axis captions with units); `refLines` `[{axis: "x" | "y", value, dashed = true}]`; `dimWhere(i)` marks
 // points to draw faintly (a line segment is faint when either end is); `unreliable` greys the plot out and
-// hatches it (the curve is not a measurement); `label` is the aria text.
+// hatches it (the curve is not a measurement); `label` is the aria text; `font` the label size in px (default 10:
+// the margins grow with it, so a larger redraw of the same plot keeps its labels readable).
 export function drawXY(canvas, series, options = {}) {
   const { kind = "line", logX = false, refLines = [], dimWhere = null, label = "" } = options;
   if (label) canvas.setAttribute("aria-label", label);
@@ -54,21 +55,23 @@ export function drawXY(canvas, series, options = {}) {
   const yTicks = options.yTicks ?? niceTicks(yMin, yMax, 4);
   const xFormat = options.xFormat ?? ((v) => plain(v, 0));
   const yFormat = options.yFormat ?? ((v) => plain(v, 0));
+  const scale = (options.font ?? 10) / 10;
+  const pad = { left: PAD.left * scale, right: PAD.right, top: PAD.top, bottom: PAD.bottom * scale };
 
   return mountCanvas(canvas, (ctx, width, height, style) => {
     const ink = token(style, "--ink");
     const muted = token(style, "--muted");
     const line = token(style, "--line");
     const accent = token(style, "--accent");
-    const left = PAD.left;
-    const top = PAD.top;
-    const w = width - PAD.left - PAD.right;
-    const h = height - PAD.top - PAD.bottom;
+    const left = pad.left;
+    const top = pad.top;
+    const w = width - pad.left - pad.right;
+    const h = height - pad.top - pad.bottom;
     if (w < 10 || h < 10) return;
     const fx = logX ? (x) => (Math.log(x) - Math.log(xMin)) / (Math.log(xMax) - Math.log(xMin)) : (x) => (x - xMin) / (xMax - xMin);
     const px = (x) => left + fx(x) * w;
     const py = (y) => top + (1 - (y - yMin) / (yMax - yMin)) * h;
-    ctx.font = `10px ${token(style, "--mono") || "monospace"}`;
+    ctx.font = `${options.font ?? 10}px ${token(style, "--mono") || "monospace"}`;
 
     ctx.lineWidth = 1;
     ctx.fillStyle = muted;
@@ -103,11 +106,11 @@ export function drawXY(canvas, series, options = {}) {
     ctx.strokeRect(left + 0.5, top + 0.5, w, h);
     if (options.xLabel) {
       ctx.textAlign = "center";
-      ctx.fillText(options.xLabel, left + w / 2, top + h + 17);
+      ctx.fillText(options.xLabel, left + w / 2, top + h + 17 * scale);
     }
     if (options.yLabel) {
       ctx.save();
-      ctx.translate(8, top + h / 2);
+      ctx.translate(8 * scale, top + h / 2);
       ctx.rotate(-Math.PI / 2);
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
