@@ -85,12 +85,12 @@ def test_card_values_plots_images_table_and_notes(browser, tmp_path):
             expect(demo.locator(".acard-verdict")).to_have_attribute(
                 "title", "gain falls 14 dB by 3 kHz; at most 10 dB wanted"
             )
-            # Click an image to enlarge it, again to shrink it.
+            # Click an image to open it in the figure modal; Esc closes it.
             image = demo.locator(".acard-image").first
             image.locator("button").click()
-            expect(image).to_have_class("acard-image is-large")
-            image.locator("button").click()
-            expect(image).to_have_class("acard-image")
+            expect(page.get_by_role("dialog")).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(page.get_by_role("dialog")).to_have_count(0)
             # A built-in is one line, with its values on demand.
             levels = card(page, "levels")
             expect(levels.locator(".acard-values")).to_have_count(0)

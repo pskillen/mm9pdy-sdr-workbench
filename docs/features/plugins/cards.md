@@ -13,8 +13,9 @@ reads no live signal, and a new revision elsewhere never changes it until **Show
 - **Plots:** each series with an `x` list (an x-y series) is a small plot with axis labels and units. A series with
   `t0` and `dt` that the analyser does not name in `LANES` is drawn the same way against seconds. A `density` entry
   is drawn like an eye (the eye palette, row 0 at `y0`), with plain numeric axis labels in your own units.
-- **Images** the analyser wrote, inline with their captions. Click one to enlarge it, again to shrink it. Images are
-  only ever an `<img>`, never inlined, so an SVG cannot run anything.
+- **Images** the analyser wrote, inline with their captions. Click one to open it larger (see
+  [Opening a figure larger](#opening-a-figure-larger)). Images are only ever an `<img>`, never inlined, so an SVG
+  cannot run anything.
 - A **table**, its **notes** (the note `inferred` becomes the *inferred* badge) and, if the analyser has lanes, a line
   saying which series are drawn there.
 
@@ -24,6 +25,34 @@ one to see its values. Their numbers are already in the tiles and the lanes. `fs
 the project's own analysers, alphabetically.
 
 Capture-scope analysers (one result for the whole run) show on a **Run** card above the key-up list.
+
+## Opening a figure larger
+
+Every static figure on a card (each plot, each density, each picture, and the Eye card's three eyes, symbol histogram
+and H(f)) opens in a modal that fills most of the window. Click it, or Tab to its enlarge icon (shown on hover and focus,
+always on a touch screen) and press Enter. The modal's title is the figure's name; under it are the analyser and the
+key-up number.
+
+- A **plot is redrawn** at the modal's size by the same draw function the card used, with a larger label font and
+  the device pixel ratio, not a scaled bitmap; it redraws when the window resizes.
+- A **picture** is the same `<img>` source at its natural size, scaled down to fit and never up-scaled beyond 2x, with
+  an **Open original** link to the same checked address.
+- **Left** and **Right** (or the on-screen arrows) step through that card's figures in page order; **Esc**, **Close** or
+  a click outside closes the modal and puts focus back on the figure that opened it. On a phone the modal is full
+  screen and **Close** sits at the bottom, under the thumb.
+- **Zoom inside the modal.** On a phone, pinch zooms about your fingers and one finger drags the figure; the page
+  behind never zooms or scrolls. Double-tap goes between fit and 2.5x at the tap, and a small **Reset** appears while
+  zoomed. On a desktop, Ctrl or trackpad-pinch wheel zooms (a plain wheel does not), a drag pans, and a double-click
+  toggles. Panning stops at the figure's edges, a drag never steps to the next figure (use the arrows), and stepping
+  to another figure starts at fit. A plot is redrawn at the zoomed size when the gesture ends (up to 4096 device
+  pixels a side), so its lines and labels stay sharp; a picture is scaled by the browser up to twice its own size.
+  Held upright on a phone, a plot takes the screen's height rather than a landscape shape.
+- The modal keeps what it was opened with. A new analysis arriving, or a card re-drawn from a newer revision, changes
+  nothing inside it. While it is open the Bench keys (Enter, S, R), Space for the audio and the list arrows do nothing
+  to the page behind.
+
+The Inspector's lanes, the Live FFT and waterfall, the Compare lanes, the overview strip and the pairing QR code
+are interactive or live, so they do not open this way.
 
 ## Lanes
 
@@ -62,6 +91,7 @@ the test ran.
 | Path | What |
 | --- | --- |
 | `web/views/analyser-card.js` | The card (and `rerunAnalyser`) |
+| `web/views/figure-modal.js` | The figure modal: `enlargeable(spec)`, `EnlargeButton`, `FigureModal` (one `<dialog>` in the shell), `ZoomView` (one zoomable figure) and `openFigureImage` (a picture from any address, no card) |
 | `web/views/run-cards.js` | The Run card for capture-scope analysers |
 | `web/views/inspector.js` | The cards under the lanes, the plug-in lanes |
 | `web/plots/xy.js`, `web/plots/density.js` | The plots the card reuses |

@@ -38,7 +38,9 @@ function kilo(hz) {
 
 // `levels`: the view's four fitted levels (Hz); `nominal`: `[outer, inner]` (Hz) or null; `label`: the aria text.
 // `plain`: an analyser's own density in whatever units it chose: no symbol-instant line, no Hz scaling, numbers as given.
-export function drawDensity(canvas, density, { levels = [], nominal = null, label = "", plain = false } = {}) {
+export function drawDensity(canvas, density, { levels = [], nominal = null, label = "", plain = false, font = 10 } = {}) {
+  const scale = font / 10;
+  const pad = { left: PAD.left * scale, right: PAD.right, top: PAD.top, bottom: PAD.bottom * scale };
   if (label) canvas.setAttribute("aria-label", label);
   const { x0, dx, y0, dy, counts } = density;
   const rows = counts.length;
@@ -65,10 +67,10 @@ export function drawDensity(canvas, density, { levels = [], nominal = null, labe
   return mountCanvas(canvas, (ctx, width, height, style) => {
     ctx.fillStyle = token(style, "--wf-floor");
     ctx.fillRect(0, 0, width, height);
-    const left = PAD.left;
-    const top = PAD.top;
-    const w = width - PAD.left - PAD.right;
-    const h = height - PAD.top - PAD.bottom;
+    const left = pad.left;
+    const top = pad.top;
+    const w = width - pad.left - pad.right;
+    const h = height - pad.top - pad.bottom;
     if (w < 10 || h < 10 || !rows) return;
     const px = (x) => left + ((x - x0) / (x1 - x0)) * w;
     const py = (y) => top + (1 - (y - y0) / (yTop - y0)) * h;
@@ -76,7 +78,7 @@ export function drawDensity(canvas, density, { levels = [], nominal = null, labe
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(bitmap(style), left, top, w, h);
 
-    ctx.font = `10px ${token(style, "--mono") || "monospace"}`;
+    ctx.font = `${font}px ${token(style, "--mono") || "monospace"}`;
     ctx.fillStyle = INK;
     ctx.strokeStyle = INK;
     ctx.lineWidth = 1;

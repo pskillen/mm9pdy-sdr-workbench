@@ -1268,6 +1268,73 @@ RESULTS_SCENES = {
     "superseded": superseded_scene,
 }  # a seeded Bench 2 run opened from the Runs view, under the UV-5R project
 
+
+def figure_modal_scene(page: Page, server: DemoServer) -> None:
+    """The take-3 eye card with its H(f) figure open in the figure modal, drawn at the modal's size."""
+    open_eye_keyup(page, server, 0, canvases=5 if page.viewport_size["width"] > 700 else 3)
+    page.get_by_role("button", name="Enlarge H(f), the FM path").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("heading", name="H(f), the FM path")).to_be_visible()
+    page.wait_for_function(
+        """() => {
+          const c = document.querySelector("dialog[open] canvas");
+          if (!c || c.width < 4) return false;
+          const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+          return d.some((v, i) => i % 4 === 3 && v > 0);
+        }"""
+    )
+    page.wait_for_timeout(300)
+
+
+def figure_modal_zoom_scene(page: Page, server: DemoServer) -> None:
+    """The take-3 H(f) open in the figure modal and zoomed in: a two-finger pinch on the phone, a double-click on a
+    desktop (the same double-tap gesture). The Reset control shows, and the plot is redrawn at the zoomed size."""
+    figure_modal_scene(page, server)
+    box = page.locator(".figure-stage").bounding_box()
+    centre = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    if page.viewport_size["width"] <= 700:
+        cdp = page.context.new_cdp_session(page)
+
+        def touch(kind, points):
+            cdp.send(
+                "Input.dispatchTouchEvent",
+                {"type": kind, "touchPoints": [{"x": x, "y": y, "id": i} for i, (x, y) in enumerate(points)]},
+            )
+
+        touch("touchStart", [(centre[0] - 40, centre[1]), (centre[0] + 40, centre[1])])
+        for step in range(1, 9):
+            gap = 40 + 80 * step / 8
+            touch("touchMove", [(centre[0] - gap, centre[1]), (centre[0] + gap, centre[1])])
+        touch("touchEnd", [])
+        # Drag the top-left corner into view: the axis labels, drawn again at the zoomed size.
+        start = (centre[0] - 100, centre[1] - 100)
+        touch("touchStart", [start])
+        for step in range(1, 9):
+            touch("touchMove", [(start[0] + 600 * step / 8, start[1] + 900 * step / 8)])
+        touch("touchEnd", [])
+    else:
+        page.mouse.dblclick(*centre)
+        page.mouse.move(*centre)
+        page.mouse.down()
+        page.mouse.move(centre[0] + 900, centre[1] + 600, steps=8)
+        page.mouse.up()
+    expect(page.get_by_role("button", name="Reset")).to_be_visible()
+    page.wait_for_timeout(500)
+
+
+def figure_modal_picture_scene(page: Page, server: DemoServer) -> None:
+    """The cards project's picture open in the figure modal, with its original beside it."""
+    cards_scene(page, server)
+    demo = page.locator('.inspector [data-analyser="card_demo"]')
+    demo.locator(".acard-image button").first.click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("link", name="Open original")).to_be_visible()
+    page.wait_for_function(
+        "() => { const i = document.querySelector('dialog[open] img'); return i && i.complete && i.naturalWidth > 0; }"
+    )
+    page.wait_for_timeout(300)
+
+
 SCENES = {
     "shell": idle,
     "idle": idle,
@@ -1293,6 +1360,7 @@ PROJECT_SCENES = {
     "project-refresh": project_refresh_scene,
     "project-mismatch": project_mismatch_scene,
     "cards": cards_scene,
+    "figure-modal-picture": figure_modal_picture_scene,
     "card-error": card_error_scene,
     "card-stale": card_stale_scene,
     "run-rail-groups": run_rail_groups_scene,
@@ -1302,6 +1370,8 @@ EYE_SCENES = {
     "eye-preamble": eye_preamble_scene,
     "eye-real": eye_real_scene,
     "eye-closed": eye_closed_scene,
+    "figure-modal": figure_modal_scene,
+    "figure-modal-zoom": figure_modal_zoom_scene,
 }  # each on its own capture: the synthetic take-3, or the real M17 ECHO burst
 VERDICT_SCENES = {
     "verdicts": verdicts_scene,
@@ -1349,7 +1419,12 @@ def _scene_projects(scene: str, scratch: Path) -> tuple[Path, ...]:
         manifest["workbench"] = ">=9,<10"
         (folder / "project.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         return (folder,)
-    if scene in ("cards", "card-error", "card-stale"):  # the UV-5R project plus card_demo (and lab_check, which fails)
+    if scene in (
+        "cards",
+        "card-error",
+        "card-stale",
+        "figure-modal-picture",
+    ):  # the UV-5R project plus card_demo (and lab_check, which fails)
         folder = scratch / "uv5r-mini-messaging"
         shutil.copytree(_EXAMPLE_PROJECTS[0], folder, ignore=shutil.ignore_patterns("__pycache__"))
         names = ["card_demo"]

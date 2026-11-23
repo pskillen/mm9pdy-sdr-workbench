@@ -1,7 +1,7 @@
 import htm from "htm";
 import { h } from "preact";
-import { useState } from "preact/hooks";
 import { fileUrl } from "../results-cache.js";
+import { enlargeable } from "./figure-modal.js";
 import { VerdictChip } from "./verdicts.js";
 
 const html = htm.bind(h);
@@ -48,20 +48,18 @@ function size(bytes) {
   return bytes < 1048576 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1048576).toFixed(1)} MB`;
 }
 
-// Pictures (PNG, SVG) inline as images that cannot run anything, click to enlarge; any other file as a download link.
+// Pictures (PNG, SVG) inline as images that cannot run anything, click to open them larger; any other file as a download link.
 // Every address goes through the server, which only serves what this revision named and keeps it inside the run.
 export function ActionFiles({ files, run, rev }) {
-  const [large, setLarge] = useState(null);
   if (!files || files.length === 0) return null;
   const pictures = files.filter((file) => file.kind === "image");
   const others = files.filter((file) => file.kind !== "image");
   return html`<div class="acard-files" aria-label="Files written by the tool">
     ${pictures.length > 0 && html`<div class="acard-images">${pictures.map((file) => {
-      const open = large === file.path;
       const name = file.path.split("/").at(-1);
-      return html`<figure key=${file.path} class=${"acard-image" + (open ? " is-large" : "")}>
-        <button type="button" class="acard-zoom" aria-expanded=${open} aria-label=${`${open ? "Shrink" : "Enlarge"} ${file.path}`}
-          onClick=${() => setLarge(open ? null : file.path)}><img src=${fileUrl(run, rev, file.path)} alt=${file.path} loading="lazy" /></button>
+      const url = fileUrl(run, rev, file.path);
+      return html`<figure key=${file.path} class="acard-image enlargeable" ...${enlargeable({ title: name, kind: "image", src: url, alt: file.path })}>
+        <button type="button" class="acard-zoom" aria-label=${`Enlarge ${file.path}`}><img src=${url} alt=${file.path} loading="lazy" /></button>
         <figcaption>${name}</figcaption>
       </figure>`;
     })}</div>`}

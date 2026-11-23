@@ -49,6 +49,10 @@ when the revision is made, and the files route answers 410 for a file changed si
 older revision never shows a newer file as its own. The workbench's own file names are listed in `external.RESERVED`; keep
 that list in step with the run folder's layout.
 
+A picture a result names opens larger on a click, in the same figure modal as an analyser card's (see
+[opening a figure larger](../plugins/cards.md#opening-a-figure-larger)); the modal's **Open original** link goes to the
+same checked files route.
+
 ## Known gaps
 
 - The files a result names are not copied into the revision: after a Redo rewrites one, the older revision says it

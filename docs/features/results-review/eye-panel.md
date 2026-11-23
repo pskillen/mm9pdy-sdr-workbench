@@ -87,6 +87,11 @@ Otherwise (a voice or 2-FSK project) there is no `skipped` field and nothing is 
 Each canvas is sized in device pixels, redrawn when it is resized or the colour scheme flips, and has an `aria-label`
 that states its content ("Matched eye, RRC alpha 0.5: open 0.98, levels ±2402 and ±803 Hz").
 
+Click an eye, the symbol histogram or H(f) (or its enlarge icon) to open it in the figure modal: the same draw function
+runs again on a canvas that fills the window, with a larger label font, and **Left** and **Right** step through the
+card's five figures. The modal is bound to the revision the card showed. See
+[opening a figure larger](../plugins/cards.md#opening-a-figure-larger).
+
 ## In the results list and Compare
 
 - The list's **Eye** column (desktop) reads "±2402 / ±803 · 0.98" (matched outer, inner, opening; "· closed eye,
