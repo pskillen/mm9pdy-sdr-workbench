@@ -107,7 +107,8 @@ export function EyePanel({ result, run, rev, onRerun }) {
     return () => mounts.forEach((mount) => mount.destroy());
   }, [result]);
   // The props that make a figure open larger, and the enlarge icon inside it.
-  const enlarge = (name, title, ratio) => draws[name] && enlargeable({ title, kind: "canvas", ratio, draw: draws[name] });
+  const enlarge = (name, title, ratio, tall = false) => draws[name] ? enlargeable({ title, kind: "canvas", ratio, tall, draw: draws[name] }) : {};
+  const button = (name, title) => draws[name] && html`<${EnlargeButton} title=${title} />`;
 
   const card = (extra, children) => html`<${AnalyserCard} result=${result} builtin className="eye-panel" label="Eye diagram" run=${run} rev=${rev} onRerun=${onRerun} extra=${extra}>${children}<//>`;
   if (!usable) {
@@ -140,10 +141,10 @@ export function EyePanel({ result, run, rev, onRerun }) {
           class=${view === name ? "is-on" : ""} onClick=${() => setView(name)}>${short}</button>`)}
       </div>
       <div class="eye-views">
-        ${VIEWS.map(({ name, title }) => html`<figure key=${name} class=${"eye-view enlargeable" + (name === MATCHED ? " is-matched" : "")} data-view=${name} data-active=${view === name} ...${enlarge(name, title, 8 / 7)}>
+        ${VIEWS.map(({ name, title }) => html`<figure key=${name} class=${"eye-view" + (draws[name] ? " enlargeable" : "") + (name === MATCHED ? " is-matched" : "")} data-view=${name} data-active=${view === name} ...${enlarge(name, title, 8 / 7)}>
           <figcaption class="eye-title">${title}</figcaption>
           <canvas ref=${bind(name)} role="img"></canvas>
-          <${EnlargeButton} title=${title} />
+          ${button(name, title)}
           <figcaption class="eye-caption">${eyeCaption(result, name)}</figcaption>
         </figure>`)}
       </div>`}
@@ -160,8 +161,8 @@ export function EyePanel({ result, run, rev, onRerun }) {
     ${rawWider && html`<p class="eye-help">${RAW_WIDER}</p>`}
     <p class="eye-carrier">${carrierText(v)}</p>
     ${(hasHistogram || hasResponse) && html`<div class="eye-plots">
-      ${hasHistogram && html`<figure class="eye-plot enlargeable" ...${enlarge("histogram", "Symbol histogram (matched)", 4 / 3)}><figcaption class="eye-title">Symbol histogram (matched)</figcaption><canvas ref=${bind("histogram")} role="img"></canvas><${EnlargeButton} title="Symbol histogram (matched)" />${preamble && html`<figcaption class="eye-caption">Bars depend on the sampling phase; read the figures above.</figcaption>`}</figure>`}
-      ${hasResponse && html`<figure class="eye-plot enlargeable" ...${enlarge("response", "H(f), the FM path" + (closed ? " · not a measurement" : ""), 4 / 3)}><figcaption class="eye-title">H(f), the FM path${closed ? " · not a measurement" : ""}</figcaption><canvas ref=${bind("response")} role="img"></canvas><${EnlargeButton} title="H(f), the FM path" /></figure>`}
+      ${hasHistogram && html`<figure class=${"eye-plot" + (draws.histogram ? " enlargeable" : "")} ...${enlarge("histogram", "Symbol histogram (matched)", 4 / 3, true)}><figcaption class="eye-title">Symbol histogram (matched)</figcaption><canvas ref=${bind("histogram")} role="img"></canvas>${button("histogram", "Symbol histogram (matched)")}${preamble && html`<figcaption class="eye-caption">Bars depend on the sampling phase; read the figures above.</figcaption>`}</figure>`}
+      ${hasResponse && html`<figure class=${"eye-plot" + (draws.response ? " enlargeable" : "")} ...${enlarge("response", "H(f), the FM path" + (closed ? " · not a measurement" : ""), 4 / 3, true)}><figcaption class="eye-title">H(f), the FM path${closed ? " · not a measurement" : ""}</figcaption><canvas ref=${bind("response")} role="img"></canvas>${button("response", "H(f), the FM path")}</figure>`}
     </div>`}
     ${hasResponse && html`<p class="eye-response">${responseText(v)}</p>`}
     ${hasResponse && caveat(result) && html`<p class="eye-help">${caveat(result)}</p>`}

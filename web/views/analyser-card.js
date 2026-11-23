@@ -97,7 +97,7 @@ function XYPlot({ series }) {
     return () => mount.destroy();
   }, [series]);
   if (!data) return null;
-  return html`<figure class="acard-plot enlargeable" data-series=${series.name} ...${enlargeable({ title: series.name, kind: "canvas", ratio: 16 / 9, draw })}>
+  return html`<figure class="acard-plot enlargeable" data-series=${series.name} ...${enlargeable({ title: series.name, kind: "canvas", ratio: 16 / 9, tall: true, draw })}>
     <figcaption class="eye-title">${series.name}</figcaption>
     <canvas ref=${canvas} role="img"></canvas>
     <${EnlargeButton} title=${series.name} />

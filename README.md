@@ -71,7 +71,7 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   format, read from the code of this build and filterable. See [catalog](docs/features/catalog/README.md).
 - Click any plot or picture on an analyser, Eye or action card to open it larger in a modal: plots are redrawn at that
   size, pictures show at their own size with an **Open original** link, and the arrow keys step through the card's
-  figures.
+  figures. On a phone, pinch and drag zoom and pan inside the modal.
 - Compare two key-ups, from any runs, side by side on the same time, dB and deviation scales, with a **B - A**
   column for the numbers; zooming one side moves the other, and the address reopens the comparison.
 - Replace the bench sheet: a project's `results_table` groups the run's key-ups by tags (radio, rate, length, ...) into

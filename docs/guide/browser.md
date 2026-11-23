@@ -102,7 +102,8 @@ frame was found.
 Click any plot or picture on a card (the Eye card's eyes, histogram and H(f) included) to open it larger in a window
 that fills most of the screen: plots are redrawn at the bigger size, pictures keep their own pixels with an **Open
 original** link. **Left** and **Right** step through that card's figures, **Esc** (or **Close**) goes back to where
-you were. The lanes themselves do not open this way; zoom them instead.
+you were. On a phone, pinch to zoom in the window and drag to pan (the page behind does not move); double-tap toggles
+between fit and a closer look, and **Reset** returns. A plot is redrawn sharp at the zoomed size. The lanes themselves do not open this way; zoom them instead.
 
 The inspector stays as it is when a newer revision arrives: you get the **Results updated** toast, and a clip
 that is playing keeps playing. **Show** swaps to the new revision and keeps the same transmission open.

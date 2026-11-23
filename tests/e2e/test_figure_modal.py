@@ -173,3 +173,185 @@ def test_a_results_action_picture_opens_in_the_modal(browser):
             expect(modal(page)).to_have_count(0)
         finally:
             page.close()
+
+
+def test_space_does_not_play_the_inspector_audio_while_a_figure_is_open(browser, tmp_path):
+    with start_server(projects=_scene_projects("cards", tmp_path)) as server:
+        page = browser.new_page(viewport=DESKTOP)
+        try:
+            open_shell(page, server)
+            cards_scene(page, server)
+            page.evaluate(
+                "window.__plays = 0; for (const a of document.querySelectorAll('.inspector audio')) a.addEventListener('play', () => window.__plays++)"
+            )
+            page.locator('.inspector [data-analyser="card_demo"] .acard-plot canvas').first.click()
+            expect(modal(page)).to_be_visible()
+            page.evaluate("document.activeElement && document.activeElement.blur()")
+            page.keyboard.press("Space")
+            page.wait_for_timeout(400)
+            assert page.evaluate("window.__plays") == 0
+            page.keyboard.press("Escape")
+            expect(modal(page)).to_have_count(0)
+            page.evaluate("document.activeElement && document.activeElement.blur()")
+            page.keyboard.press("Space")  # with the modal closed the same key plays the clip
+            page.wait_for_function("() => window.__plays > 0")
+        finally:
+            page.close()
+
+
+# --- pinch, pan, double-tap and Reset inside the modal (a phone) -------------------------------------------------
+
+
+def _touch(cdp, kind, points):
+    cdp.send(
+        "Input.dispatchTouchEvent",
+        {"type": kind, "touchPoints": [{"x": x, "y": y, "id": i} for i, (x, y) in enumerate(points)]},
+    )
+
+
+def _pinch(cdp, centre, start, end, steps=8):
+    (cx, cy) = centre
+    _touch(cdp, "touchStart", [(cx - start, cy), (cx + start, cy)])
+    for i in range(1, steps + 1):
+        gap = start + (end - start) * i / steps
+        _touch(cdp, "touchMove", [(cx - gap, cy), (cx + gap, cy)])
+    _touch(cdp, "touchEnd", [])
+
+
+def _drag(cdp, a, b, steps=8):
+    _touch(cdp, "touchStart", [a])
+    for i in range(1, steps + 1):
+        _touch(cdp, "touchMove", [(a[0] + (b[0] - a[0]) * i / steps, a[1] + (b[1] - a[1]) * i / steps)])
+    _touch(cdp, "touchEnd", [])
+
+
+def _tap(cdp, point):
+    _touch(cdp, "touchStart", [point])
+    _touch(cdp, "touchEnd", [])
+
+
+def _rects(page):
+    return page.evaluate(
+        """() => {
+          const s = document.querySelector('.figure-stage').getBoundingClientRect();
+          const c = document.querySelector('.figure-stage canvas, .figure-stage img').getBoundingClientRect();
+          return {sl: s.left, sr: s.right, st: s.top, sb: s.bottom, cl: c.left, cr: c.right, ct: c.top, cb: c.bottom, w: c.width,
+                  scale: window.visualViewport.scale, back: document.querySelector('.figure-stage canvas')?.width ?? 0};
+        }"""
+    )
+
+
+def test_pinch_pan_double_tap_and_reset_stay_inside_the_modal_on_a_phone(browser, tmp_path):
+    with start_server(projects=_scene_projects("cards", tmp_path)) as server:
+        page = browser.new_page(viewport=PHONE, is_mobile=True, has_touch=True)
+        try:
+            errors = watch_errors(page)
+            open_shell(page, server)
+            cards_scene(page, server)
+            plot = page.locator('.inspector [data-analyser="card_demo"] .acard-plot[data-series="response"]')
+            plot.get_by_role("button", name="Enlarge response").click()
+            expect(modal(page)).to_be_visible()
+            page.wait_for_function(DRAWN_JS)
+            # Held upright, the plot uses the height: taller than wide, not a landscape band.
+            fit = _rects(page)
+            assert fit["cb"] - fit["ct"] > fit["w"], fit
+            assert (fit["sb"] - fit["st"]) - (fit["cb"] - fit["ct"]) < 8, fit
+            assert page.locator(".figure-reset").count() == 0
+            cdp = page.context.new_cdp_session(page)
+            centre = ((fit["sl"] + fit["sr"]) / 2, (fit["st"] + fit["sb"]) / 2)
+            _pinch(cdp, centre, 40, 110)
+            expect(page.get_by_role("button", name="Reset")).to_be_visible()
+            zoomed = _rects(page)
+            assert zoomed["w"] > fit["w"] * 2, (fit, zoomed)
+            assert zoomed["scale"] == 1, "the page itself zoomed"
+            # The plot was redrawn at the zoomed size: its backing store grew.
+            page.wait_for_function(
+                "(back) => document.querySelector('.figure-stage canvas').width > back * 1.5", arg=fit["back"]
+            )
+            # Panning far one way stops at the plot's edge: the stage stays covered.
+            _drag(cdp, (centre[0] - 100, centre[1]), (centre[0] + 140, centre[1] + 200))
+            _drag(cdp, (centre[0] - 100, centre[1]), (centre[0] + 140, centre[1] + 200))
+            panned = _rects(page)
+            assert panned["cl"] <= panned["sl"] + 1 and panned["cr"] >= panned["sr"] - 1, panned
+            assert panned["ct"] <= panned["st"] + 1 and panned["cb"] >= panned["sb"] - 1, panned
+            assert panned["scale"] == 1
+            # A horizontal drag while zoomed pans; it did not step to the next figure.
+            expect(modal(page).locator(".figure-count")).to_contain_text("1 of")
+            # Double-tap goes back to fit, again goes in to 2.5x at the tap.
+            _tap(cdp, centre)
+            _tap(cdp, centre)
+            page.wait_for_function("() => !document.querySelector('.figure-reset')")
+            assert abs(_rects(page)["w"] - fit["w"]) < 2
+            _tap(cdp, centre)
+            _tap(cdp, centre)
+            expect(page.get_by_role("button", name="Reset")).to_be_visible()
+            assert abs(_rects(page)["w"] / fit["w"] - 2.5) < 0.15
+            page.get_by_role("button", name="Reset").click()
+            expect(page.get_by_role("button", name="Reset")).to_have_count(0)
+            assert abs(_rects(page)["w"] - fit["w"]) < 2
+            # Stepping to another figure starts at fit again.
+            _pinch(cdp, centre, 40, 100)
+            expect(page.get_by_role("button", name="Reset")).to_be_visible()
+            page.get_by_role("button", name="Next figure").click()
+            expect(page.get_by_role("button", name="Reset")).to_have_count(0)
+            assert not errors
+        finally:
+            page.close()
+
+
+def _big_png(width=3000, height=2000):
+    import struct
+    import zlib
+
+    row = b"\x00" + bytes((x * 255 // width) % 256 for x in range(width) for _ in range(3))
+    raw = row * height
+
+    def chunk(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(raw, 1))
+        + chunk(b"IEND", b"")
+    )
+
+
+def test_a_picture_from_anywhere_zooms_to_twice_its_size_and_only_ctrl_wheel_zooms_on_a_desktop(browser):
+    with start_server() as server:
+        page = browser.new_page(viewport=DESKTOP)
+        try:
+            page.route("**/big-picture.png", lambda route: route.fulfill(body=_big_png(), content_type="image/png"))
+            open_shell(page, server)
+            page.evaluate(
+                """async () => {
+                  const { openFigureImage } = await import("/static/views/figure-modal.js");
+                  openFigureImage({ src: "/big-picture.png", title: "A big picture", subtitle: "from elsewhere" });
+                }"""
+            )
+            expect(modal(page).get_by_role("heading", name="A big picture")).to_be_visible()
+            page.wait_for_function("() => document.querySelector('.figure-stage img').complete")
+            fit = _rects(page)
+            page.mouse.move(720, 450)
+            page.mouse.wheel(0, -400)  # a plain wheel never zooms
+            page.wait_for_timeout(300)
+            assert abs(_rects(page)["w"] - fit["w"]) < 1
+            page.keyboard.down("Control")
+            page.mouse.wheel(0, -2000)
+            page.keyboard.up("Control")
+            page.wait_for_function("() => document.querySelector('.figure-reset')")
+            zoomed = _rects(page)
+            # At most twice the picture's own size: 6000 px wide.
+            assert fit["w"] < zoomed["w"] <= 6010, (fit, zoomed)
+            assert zoomed["cl"] <= zoomed["sl"] + 1 and zoomed["cr"] >= zoomed["sr"] - 1
+            page.mouse.move(720, 450)
+            page.mouse.down()
+            page.mouse.move(2000, 450, steps=6)  # a drag far past the edge stays clamped
+            page.mouse.up()
+            panned = _rects(page)
+            assert panned["cl"] <= panned["sl"] + 1 and panned["cr"] >= panned["sr"] - 1
+            page.get_by_role("button", name="Reset").click()
+            assert abs(_rects(page)["w"] - fit["w"]) < 1
+        finally:
+            page.close()

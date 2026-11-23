@@ -1215,16 +1215,26 @@ table.grid .num { text-align: right; padding-right: 14px; font-variant-numeric: 
 .figure-dialog h2 { font-size: 17px; overflow-wrap: anywhere; }
 .figure-sub { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
 .figure-x { width: 36px; height: 36px; padding: 0; font-size: 22px; line-height: 1; flex: none; }
-.figure-stage { flex: 1; min-height: 0; display: grid; place-items: center; container-type: size; }
+.figure-stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; container-type: size; overflow: hidden; touch-action: none; }
+.figure-stage.is-zoomed { cursor: grab; }
+.figure-stage.is-zoomed:active { cursor: grabbing; }
+.figure-canvas, .figure-image { flex: none; user-select: none; -webkit-user-select: none; transform-origin: 50% 50%; }
+/* The canvas is sized by its layout (times --zoom once a gesture ends and the plot is redrawn at that size); the
+   transform only carries it during a gesture. */
 .figure-canvas {
-  display: block; width: min(100cqw, calc(100cqh * var(--ratio))); aspect-ratio: var(--ratio); border-radius: 4px;
-  background: var(--panel-alt);
+  display: block; width: calc(min(100cqw, calc(100cqh * var(--ratio))) * var(--zoom, 1)); aspect-ratio: var(--ratio);
+  border-radius: 4px; background: var(--panel-alt);
 }
 .figure-image {
   display: block; background: #fff; border-radius: 4px; object-fit: contain; max-width: 100cqw; max-height: 100cqh;
   width: min(100cqw, calc(100cqh * var(--nw, 1) / var(--nh, 1)), calc(var(--nw, 0) * 2px));
   height: auto;
 }
+.figure-reset {
+  position: absolute; right: 8px; bottom: 8px; min-height: 36px; padding: 4px 12px; border: 1px solid var(--line);
+  border-radius: 6px; background: var(--panel); color: var(--ink); font-size: 13px; cursor: pointer;
+}
+.figure-dialog, .figure-box { touch-action: none; } /* a pinch in the modal never zooms the page behind it */
 .figure-foot { display: flex; align-items: center; justify-content: center; gap: 10px; }
 .figure-count { min-width: 5.5em; text-align: center; color: var(--muted); font-size: 12.5px; }
 .figure-step { min-width: 44px; min-height: 36px; }
@@ -1235,6 +1245,12 @@ table.grid .num { text-align: right; padding-right: 14px; font-variant-numeric: 
   .figure-x { display: none; }
   .figure-box { padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
   .figure-foot { flex-wrap: wrap; }
+  /* Held upright, a plot takes the height rather than a landscape shape. */
+  @media (orientation: portrait) {
+    .figure-canvas.is-tall {
+      width: calc(100cqw * var(--zoom, 1)); height: calc(min(100cqh, 100cqw / 0.5) * var(--zoom, 1)); aspect-ratio: auto;
+    }
+  }
   .figure-step, .figure-done { min-height: 48px; min-width: 56px; }
   .figure-done { flex: 1; margin-left: 0; }
 }

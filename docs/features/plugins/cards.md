@@ -40,6 +40,13 @@ key-up number.
 - **Left** and **Right** (or the on-screen arrows) step through that card's figures in page order; **Esc**, **Close** or
   a click outside closes the modal and puts focus back on the figure that opened it. On a phone the modal is full
   screen and **Close** sits at the bottom, under the thumb.
+- **Zoom inside the modal.** On a phone, pinch zooms about your fingers and one finger drags the figure; the page
+  behind never zooms or scrolls. Double-tap goes between fit and 2.5x at the tap, and a small **Reset** appears while
+  zoomed. On a desktop, Ctrl or trackpad-pinch wheel zooms (a plain wheel does not), a drag pans, and a double-click
+  toggles. Panning stops at the figure's edges, a drag never steps to the next figure (use the arrows), and stepping
+  to another figure starts at fit. A plot is redrawn at the zoomed size when the gesture ends (up to 4096 device
+  pixels a side), so its lines and labels stay sharp; a picture is scaled by the browser up to twice its own size.
+  Held upright on a phone, a plot takes the screen's height rather than a landscape shape.
 - The modal keeps what it was opened with. A new analysis arriving, or a card re-drawn from a newer revision, changes
   nothing inside it. While it is open the Bench keys (Enter, S, R), Space for the audio and the list arrows do nothing
   to the page behind.
@@ -84,7 +91,7 @@ the test ran.
 | Path | What |
 | --- | --- |
 | `web/views/analyser-card.js` | The card (and `rerunAnalyser`) |
-| `web/views/figure-modal.js` | The figure modal: `enlargeable(spec)`, `EnlargeButton` and `FigureModal` (one `<dialog>` in the shell) |
+| `web/views/figure-modal.js` | The figure modal: `enlargeable(spec)`, `EnlargeButton`, `FigureModal` (one `<dialog>` in the shell), `ZoomView` (one zoomable figure) and `openFigureImage` (a picture from any address, no card) |
 | `web/views/run-cards.js` | The Run card for capture-scope analysers |
 | `web/views/inspector.js` | The cards under the lanes, the plug-in lanes |
 | `web/plots/xy.js`, `web/plots/density.js` | The plots the card reuses |
