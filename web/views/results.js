@@ -80,14 +80,17 @@ export function ReviewPanels({ wanted, phone, idle }) {
   // whose key-ups carry no tags, so those keep the plain list.
   const [tableState, setTableState] = useState(null);
   useEffect(() => {
-    setTableState(null);
-    if (!summary) return undefined;
+    if (!summary) {
+      setTableState(null);
+      return undefined;
+    }
     let live = true;
     const key = `${wanted.run}/${summary.rev}`;
     loadTable(wanted.run, summary.rev).then((table) => live && setTableState({ key, table }), () => live && setTableState({ key, table: null }));
     return () => { live = false; };
   }, [summary]);
-  const table = summary && tableState?.key === `${wanted.run}/${summary.rev}` && tableState.table?.group_by?.length ? tableState.table : null;
+  // While a new revision's table loads the run's previous one stays, so Show does not flash the plain list.
+  const table = summary && tableState?.key.startsWith(`${wanted.run}/`) && tableState.table?.group_by?.length ? tableState.table : null;
   // The tab and the chosen table row belong to the run; a new revision keeps them (the row is found again by its tag
   // values) and shows its own counts only after Show.
   const [tab, setTab] = useState({ run: null, id: "tag" });
