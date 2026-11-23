@@ -76,6 +76,19 @@ def test_every_timeline_block_and_action_kind_is_there_with_its_fields(api):
     assert {"argv", "kind"} <= {field["name"] for field in body["actions"]["fields"]}
 
 
+def test_the_screen_presets_section_lists_the_field_types_and_the_built_in_preset(api):
+    body = api.get("/api/catalog").json()
+    assert {"id": "screens", "title": "Screen presets"} in body["sections"]
+    screens = body["screens"]
+    declared = schema.InputField.model_fields["type"].annotation.__args__
+    assert [item["type"] for item in screens["field_types"]] == list(declared)
+    assert all(item["meaning"] for item in screens["field_types"]) and "screen-log" in declared
+    (preset,) = screens["presets"]
+    assert preset["ref"] == "d890-list@1" and preset["rows"] == 4 and preset["max_chars"] == 15
+    assert preset["size"] == [160, 128] and len(preset["row_boxes"]) == 4
+    assert {"label", "size", "regions", "rows"} <= {field["name"] for field in screens["preset_fields"]}
+
+
 def test_the_sdk_names_are_listed_with_signatures_and_summaries(api):
     rows = {row["name"]: row for row in api.get("/api/catalog").json()["sdk"]}
     assert set(rows) == set(sdk.__all__)

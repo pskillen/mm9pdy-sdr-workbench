@@ -1513,6 +1513,7 @@ button kbd { display: inline-grid; place-items: center; min-width: 17px; height:
 .cat-fields caption { text-align: left; color: var(--muted); font-size: 12px; padding: 6px 0 2px; }
 .cat-grammar, .cat-sig { margin: 6px 0; padding: 8px 10px; border-radius: 6px; background: var(--chip); overflow-x: auto; font: 500 12px var(--mono); }
 .cat-sig-inline { font: 500 11.5px var(--mono); }
+.cat-screen { display: block; width: 100%; max-width: 320px; height: auto; margin: 8px 0 2px; color: var(--muted, currentColor); }
 .cat-examples { margin: 6px 0; padding: 0; list-style: none; display: grid; gap: 6px; }
 .cat-sidecar { margin-top: 10px; }
 .cat-sidecar summary { cursor: pointer; color: var(--accent); font-weight: 600; }

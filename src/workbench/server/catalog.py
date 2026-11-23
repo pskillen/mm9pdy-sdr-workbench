@@ -19,7 +19,7 @@ from typing import Annotated, Literal, get_args, get_origin
 
 from pydantic import BaseModel
 
-from workbench import markdown, sdk
+from workbench import markdown, screen_presets, sdk
 from workbench.analysis import builtins, external, tests_eval
 from workbench.project import expr, schema
 
@@ -34,6 +34,7 @@ SECTIONS = (
     ("values", "Values a test can read"),
     ("blocks", "Timeline step blocks"),
     ("actions", "Action kinds"),
+    ("screens", "Screen presets"),
     ("sdk", "SDK helpers"),
     ("results", "Results-file format"),
 )
@@ -131,6 +132,8 @@ def _type(annotation, depth: int = 0) -> str:
         return " | ".join(parts)
     if origin is list:
         return f"list of {_type(args[0], depth)}"
+    if origin is tuple:
+        return "[" + ", ".join(_type(item, depth) for item in args) + "]"
     if origin is dict:
         return f"map of {_type(args[0], depth)} to {_type(args[1], depth)}"
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
@@ -180,6 +183,44 @@ def _actions() -> dict:
         "results_fields": _fields(schema.ActionResults),
         "placeholders": list(schema.PLACEHOLDERS),
     }
+
+
+# -- 5b. Screen presets ----------------------------------------------------------------------------------------------
+
+
+def _screens() -> dict:
+    types_ = get_args(schema.InputField.model_fields["type"].annotation)
+    presets = []
+    for ref, preset in screen_presets.builtin_presets().items():
+        rows = preset.rows
+        presets.append(
+            {
+                "ref": ref,
+                "label": preset.label,
+                "size": preset.size,
+                "rows": rows.count if rows else None,
+                "max_chars": rows.max_chars if rows else None,
+                "hint": preset.hint or "",
+                "ignore": [{"name": item.name, "box": item.box.model_dump()} for item in preset.ignore],
+                "regions": [{"name": item.name, "box": item.box.model_dump()} for item in preset.regions],
+                "row_boxes": _row_boxes(preset),
+            }
+        )
+    return {
+        "field_types": [{"type": name, "meaning": schema.INPUT_FIELD_TYPES.get(name, "")} for name in types_],
+        "preset_fields": _fields(schema.ScreenPreset),
+        "presets": presets,
+        "doc": "docs/reference/screen-presets.md",
+    }
+
+
+def _row_boxes(preset) -> list[list[int]]:
+    """Where each log row sits, for the picture: the first region's width, from `first_y` in steps of `pitch`."""
+    rows = preset.rows
+    if rows is None:
+        return []
+    box = preset.regions[0].box
+    return [[box.x, rows.first_y + index * rows.pitch, box.w, rows.pitch] for index in range(rows.count)]
 
 
 # -- 6. SDK ---------------------------------------------------------------------------------------------------------
@@ -330,6 +371,7 @@ def build() -> dict:
         "values": _values(analysers),
         "blocks": _blocks(),
         "actions": _actions(),
+        "screens": _screens(),
         "sdk": _sdk(),
         "results": _results(),
     }
