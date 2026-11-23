@@ -14,6 +14,7 @@ const DOWNLOADS = [
   ["results.json", "results.json", true],
   ["keyups.csv", "keyups.csv", true],
   ["power_snr.csv", "power_snr.csv", true],
+  ["table.csv", "table.csv", true],
   ["iq.u8", "IQ capture (iq.u8)", false],
   ["run.json", "run.json", false],
 ];

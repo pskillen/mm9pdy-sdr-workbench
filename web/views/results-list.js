@@ -68,6 +68,7 @@ const EXPORTS = [
   ["results.json", "results.json"],
   ["keyups.csv", "keyups.csv"],
   ["power_snr.csv", "power_snr.csv"],
+  ["table.csv", "table.csv"],
   ["iq.u8", "IQ capture (iq.u8)"],
 ];
 
