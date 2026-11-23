@@ -968,6 +968,15 @@ def catalog_filter_scene(page: Page, server: DemoServer) -> None:
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
+def catalog_screens_scene(page: Page, server: DemoServer) -> None:
+    """The Catalog filtered to `d890`: the Screen presets section with the built-in preset and its layout drawing."""
+    open_catalog(page, server)
+    page.get_by_role("searchbox", name="Filter the catalog").fill("d890")
+    expect(page.locator("[data-preset='d890-list@1']")).to_be_visible()
+    expect(page.locator("[data-preset='d890-list@1'] svg.cat-screen")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 # Scene project folders by scene name, filled in by `_scene_projects` (a scene that edits a file reads its folder here).
 _SCENE_FOLDERS: dict[str, Path] = {}
 _PLUGIN_FIXTURES = _ROOT / "tests" / "fixtures" / "plugins"
@@ -1323,6 +1332,7 @@ DEMO_SCENES = {
     "action-card-error": action_card_error_scene,
     "catalog": catalog_scene,
     "catalog-filter": catalog_filter_scene,
+    "catalog-screens": catalog_screens_scene,
 }  # run on the built-in demo source, not the fixture capture
 _FIXTURE_IQ = _ROOT / "tests" / "fixtures" / "iq" / "uv5r-131941.u8"
 _ECHO_IQ = _ROOT / "tests" / "fixtures" / "iq" / "m17-155000.u8"
