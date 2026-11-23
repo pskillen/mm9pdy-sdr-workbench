@@ -432,7 +432,8 @@ class _Checker:
                     self.warn(
                         f"{where}.applies.scope",
                         f"The threshold test {test.id!r} is run-scope, and run-scope threshold tests never vote yet",
-                        'Write it as a Python test with SCOPE = "run", or drop `applies.scope` to judge each key-up',
+                        "It casts no vote until run-scope thresholds land; for a check on run-level values "
+                        '(input.*, a capture analyser\'s values) write a Python test with SCOPE = "run" to get a vote today',
                     )
                 self.expression(f"{where}.pass", test.pass_)
                 if test.warn:

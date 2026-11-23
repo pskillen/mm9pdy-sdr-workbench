@@ -97,6 +97,8 @@ tests again. The run engine asks for one after a typed input once the run has a 
 - Typed input forms (`input.*`) are bound by the run engine; a free run has none, so tests that read them are
   `unrated`.
 - Action `checks` do not vote yet.
-- `applies.scope: "run"` is meaningful for Python tests only. A threshold test with it never votes (a threshold reads one key-up's values, and there is no run-level value context yet), so `validate` and `sdr-workbench validate` warn about each one ("run-scope threshold tests never vote yet") and the project is still valid. Write the check as a Python test with `SCOPE = "run"`, or drop `applies.scope` to judge each key-up. The DM32 example project keeps four of them, so it shows the four warnings.
+- `applies.scope: "run"` is meaningful for Python tests only. A threshold test with it never votes (a threshold reads one key-up's values, and there is no run-level value context yet), so `validate` and `sdr-workbench validate` warn about each one ("run-scope threshold tests never vote yet") and the project is still valid. It casts no vote until run-scope thresholds land (they need run-level values such as run-bound `input.*` and a capture
+analyser's values); for a check on those, write a Python test with `SCOPE = "run"` to get a vote today. Dropping
+`applies.scope` would judge every key-up instead, which is a different test. The DM32 example project keeps four of them, so it shows the four warnings.
 - A key-up's vote links scroll to a card only when that analyser has one on the page (the built-ins and the project's
   own do; `detector` has none).
