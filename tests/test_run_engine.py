@@ -673,6 +673,7 @@ def test_the_screens_part_is_null_except_on_a_step_with_a_screen_log(tmp_path):
         "plain",
         "plain_rev",
         "dropped",
+        "dropped_rows",
         "unnumbered",
         "reader",
     }
