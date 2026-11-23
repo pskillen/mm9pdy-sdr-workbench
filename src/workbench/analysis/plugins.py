@@ -724,6 +724,7 @@ def run_selftest(
     name: str,
     *,
     settings: dict | None = None,
+    builtin_options: dict | None = None,
     timeout_s: float = SELFTEST_TIMEOUT_S,
     limits: Limits | None = None,
 ) -> dict:
@@ -751,7 +752,14 @@ def run_selftest(
     references = {ref: str(resolve_reference(project_dir, relative)) for ref, relative in block.references.items()}
     with tempfile.TemporaryDirectory(prefix="workbench-selftest-") as scratch:
         env = _scrubbed_env(Path(scratch))
-        env["WORKBENCH_SELFTEST"] = json.dumps({"project_dir": str(project_dir), "references": references})
+        env["WORKBENCH_SELFTEST"] = json.dumps(
+            {
+                "project_dir": str(project_dir),
+                "references": references,
+                "options": block.options,
+                "builtin_options": builtin_options or {},
+            }
+        )
         out = Path(scratch) / "output.txt"
         with out.open("wb") as handle:
             process = subprocess.Popen(

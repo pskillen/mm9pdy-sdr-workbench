@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import warnings
 from fractions import Fraction
 from pathlib import Path
 
@@ -255,19 +256,25 @@ def m17_lab_capture(
     return _fm_iq(f, np.repeat(on8, up), rf_hz, snr_db, np.random.default_rng(seed), fs)
 
 
-SELFTEST_ENV = "WORKBENCH_SELFTEST"  # JSON `{"project_dir": ..., "references": {name: path}}`, set by `selftest`
+# JSON `{"project_dir", "references": {name: path}, "options": {...}, "builtin_options": {name: {...}}}`, set by
+# `sdr-workbench selftest` from the project's own `analysers` settings.
+SELFTEST_ENV = "WORKBENCH_SELFTEST"
 BUILTINS = ("levels", "spectra", "audio", "fsk2", "fsk4")
 
 
-def _selftest_context() -> tuple[Path | None, dict[str, Path]]:
-    """The project folder and the analyser's checked references that `sdr-workbench selftest` hands its test process,
-    so `ctx.reference(name)` works in a self-test exactly as it does in a run. Empty outside `selftest`."""
+def _selftest_context() -> dict:
+    """What `sdr-workbench selftest` hands its test process from the project: the folder, the analyser's checked
+    references and options, and the built-ins' options, so a self-test sees what a run would. Empty outside it."""
     try:
         given = json.loads(os.environ.get(SELFTEST_ENV) or "{}")
-        project = Path(given["project_dir"]) if given.get("project_dir") else None
-        return project, {str(name): Path(path) for name, path in (given.get("references") or {}).items()}
+        return {
+            "project_dir": Path(given["project_dir"]) if given.get("project_dir") else None,
+            "references": {str(name): Path(path) for name, path in (given.get("references") or {}).items()},
+            "options": dict(given.get("options") or {}),
+            "builtin_options": {str(k): dict(v) for k, v in (given.get("builtin_options") or {}).items()},
+        }
     except (ValueError, TypeError, AttributeError):
-        return None, {}
+        return {"project_dir": None, "references": {}, "options": {}, "builtin_options": {}}
 
 
 def make_keyup(
@@ -279,7 +286,7 @@ def make_keyup(
     needs: tuple[str, ...] = ("iq", "audio"),
     options: dict | None = None,
     references: dict[str, str | Path] | None = None,
-    builtins: tuple[str, ...] = ("levels", "fsk2"),
+    builtins: tuple[str, ...] | str = ("levels", "fsk2"),
     builtin_options: dict[str, dict] | None = None,
     profile: str = "bk4819-2fsk@1",
     threshold_db: float = 10.0,
@@ -294,12 +301,16 @@ def make_keyup(
     `builtins` names the built-in analysers whose values fill `keyup.values`, each as `keyup.values["<name>"]` the way
     a run has it: any of "levels", "spectra", "audio", "fsk2" and "fsk4" (default `("levels", "fsk2")`). An analyser
     that reads `keyup.values["fsk4"]` passes `builtins=("levels", "fsk4")`. A built-in that gives no result for the
-    key-up (the fsk4 gate turned it away) is left out, as in a run. `builtin_options` gives one built-in its options,
+    key-up (the fsk4 gate turned it away, or it raised) is left out, as in a run. The list is the full set that runs,
+    not an addition to the default; `builtins="all"` runs every one. `builtin_options` gives a built-in its options,
     for example `{"fsk4": {"protocol": "m17"}}`.
 
-    `references` is `{name: path}`, what `ctx.reference(name)` returns. Inside `sdr-workbench selftest` it defaults to
-    the analyser's `references` from project.json (and `ctx.project_dir` is the project folder), so a test calls
-    `ctx.reference("table")` without knowing the folder layout. Pass `references` to override.
+    Inside `sdr-workbench selftest` the test sees what a run of the project would: `ctx.project_dir` is the project
+    folder, `ctx.options` is the analyser's `options` and `ctx.references` its checked `references`, and the built-ins
+    get their `analysers.<name>.options` (`fsk4` `protocol`, `levels` `silent_rms_hz`), so a test calls
+    `ctx.reference("table")` without knowing the folder layout. What you pass wins: `options` replaces the project's
+    options, `builtin_options` replaces a built-in's options one built-in at a time, and `references` is merged over
+    the project's (a name you give replaces that name).
 
     Raises ValueError when there is no such key-up, a built-in is unknown, or a reference is not a file. The temporary
     capture file lives as long as the key-up."""
@@ -312,12 +323,17 @@ def make_keyup(
     from workbench.sdk import harness
     from workbench.sdk.types import AUDIO_RATE, Context
 
+    if builtins == "all":
+        builtins = BUILTINS
     unknown = [name for name in builtins if name not in BUILTINS]
     if unknown:
         raise ValueError(f"unknown built-in analyser {unknown[0]!r}; the choices are {', '.join(BUILTINS)}")
-    project_dir, given = _selftest_context()
-    if references is not None:
-        given = {name: Path(path) for name, path in references.items()}
+    project = _selftest_context()
+    project_dir = project["project_dir"]
+    given = {**project["references"], **{name: Path(path) for name, path in (references or {}).items()}}
+    if options is None:
+        options = project["options"]
+    extra = {**project["builtin_options"], **(builtin_options or {})}
     for name, path in given.items():
         if not path.is_file():
             raise ValueError(f"reference {name!r}: {path} is not a file")
@@ -328,22 +344,25 @@ def make_keyup(
     if not 1 <= n <= len(det.keyups):
         raise ValueError(f"the synthetic capture holds {len(det.keyups)} key-up(s), not {n}")
     found = det.keyups[n - 1]
-    extra = builtin_options or {}
     loaded = None
     values: dict = {}
     for name in builtins:
-        if name == "levels":
-            result = levels.run(det, found, path, **extra.get("levels", {}))
-        else:
-            loaded = loaded or keyup_audio.load(det, found, path)
-            if name == "spectra":
-                result = spectra.run(loaded)
-            elif name == "audio":
-                result = audio.run(found.n, loaded, Path(folder.name) / "clips")
-            elif name == "fsk2":
-                result = fsk2.run(loaded, [resolve_profile(profile)], **extra.get("fsk2", {}))
+        try:
+            if name == "levels":
+                result = levels.run(det, found, path, **extra.get("levels", {}))
             else:
-                result = fsk4.run(loaded, near_gap=found.near_gap, **extra.get("fsk4", {}))
+                loaded = loaded or keyup_audio.load(det, found, path)
+                if name == "spectra":
+                    result = spectra.run(loaded)
+                elif name == "audio":
+                    result = audio.run(found.n, loaded, Path(folder.name) / "clips")
+                elif name == "fsk2":
+                    result = fsk2.run(loaded, [resolve_profile(profile)], **extra.get("fsk2", {}))
+                else:
+                    result = fsk4.run(loaded, near_gap=found.near_gap, **extra.get("fsk4", {}))
+        except Exception as error:  # noqa: BLE001 - as in a run, a built-in that raises gives no values
+            warnings.warn(f"built-in {name} failed on this key-up: {type(error).__name__}: {error}", stacklevel=2)
+            continue
         if not isinstance(result, fsk4.Skipped):
             values[name] = result["values"]
     record = {

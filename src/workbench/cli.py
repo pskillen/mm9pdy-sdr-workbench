@@ -137,6 +137,18 @@ def _analyser_settings(project, name: str) -> dict:
     return found.model_dump() if found is not None else {}
 
 
+def _builtin_options(project) -> dict:
+    """The options a run passes the built-ins that take any: `fsk4` `protocol` and `levels` `silent_rms_hz`."""
+    wanted = {"fsk4": ("protocol",), "levels": ("silent_rms_hz",)}
+    found: dict = {}
+    for name, keys in wanted.items():
+        settings = project.manifest.analysers.get(name)
+        given = {key: settings.options[key] for key in keys if settings and key in settings.options}
+        if given:
+            found[name] = given
+    return found
+
+
 def _selftest(args: argparse.Namespace, cfg: Config) -> int:
     """Run every custom analyser's self-test on synthetic IQ (no dongle, no run) and record the result."""
     folder = _project_folder(args.project, cfg)
@@ -146,7 +158,11 @@ def _selftest(args: argparse.Namespace, cfg: Config) -> int:
     limits = plugins.Limits(memory_bytes=cfg.plugin_memory_bytes)
     results = {
         item.name: plugins.run_selftest(
-            folder, item.name, settings=_analyser_settings(project, item.name), limits=limits
+            folder,
+            item.name,
+            settings=_analyser_settings(project, item.name),
+            builtin_options=_builtin_options(project),
+            limits=limits,
         )
         for item in project.analysers
     }

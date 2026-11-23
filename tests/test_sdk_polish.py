@@ -1,5 +1,7 @@
 """The SDK's self-test helpers: `make_keyup` with built-ins and references, and the project's references in a self-test."""
 
+import json
+
 import pytest
 from fsk4_helpers import lab_capture
 from project_helpers import UV5R, copy_project, edit_manifest
@@ -95,6 +97,63 @@ def test_the_guides_fsk4_example_call_reads_an_open_eye():
     iq = synthetic.fsk4_burst(0.5, 0.3, snr_db=35)
     keyup, _ = synthetic.make_keyup(iq, builtins=("levels", "fsk4"), builtin_options={"fsk4": {"protocol": "m17"}})
     assert keyup.values["fsk4"]["eye_open"] > 0.5
+
+
+PARITY = """import unittest
+
+from workbench.sdk import synthetic
+
+TONE = dict(seconds_on=1.0, pad=0.4, offset_hz=0.0, deviation_hz=2400.0, tone_hz=2400.0, amp=40, sigma=1.0, seed=2)
+
+
+class T(unittest.TestCase):
+    def test_options_and_builtin_options_come_from_the_project(self):
+        keyup, ctx = synthetic.make_keyup(synthetic.tone_burst(**TONE), builtins=("fsk4",))
+        self.assertEqual(ctx.options, {"answer": 42})
+        self.assertEqual(keyup.values["fsk4"]["protocol"], "m17")  # a preamble has a protocol only when told
+
+    def test_what_the_test_passes_wins(self):
+        keyup, ctx = synthetic.make_keyup(
+            synthetic.tone_burst(**TONE), builtins=("fsk4",), options={"x": 1}, builtin_options={"fsk4": {"protocol": "auto"}}
+        )
+        self.assertEqual(ctx.options, {"x": 1})
+        self.assertIsNone(keyup.values["fsk4"].get("protocol"))
+"""
+
+
+def test_a_selftest_sees_the_projects_options_and_builtin_options(tmp_path, capsys):
+    folder = _project_with_reference(tmp_path)
+
+    def change(manifest):
+        manifest["analysers"]["fsk_frame_timing"]["options"] = {"answer": 42}
+        manifest["analysers"]["fsk4"] = {"options": {"protocol": "m17"}}
+
+    edit_manifest(folder, change)
+    write_test(folder, "fsk_frame_timing", PARITY)
+    assert run(tmp_path, "selftest", str(folder)) == 0, capsys.readouterr().out
+
+
+def test_builtins_all_runs_every_builtin_and_references_merge_over_the_projects(tmp_path, monkeypatch):
+    kept = tmp_path / "kept.txt"
+    kept.write_text("k", encoding="utf-8")
+    new = tmp_path / "new.txt"
+    new.write_text("n", encoding="utf-8")
+    monkeypatch.setenv("WORKBENCH_SELFTEST", json.dumps({"references": {"kept": str(kept), "both": str(kept)}}))
+    keyup, ctx = synthetic.make_keyup(lab_capture("ideal"), builtins="all", references={"both": new})
+    assert sorted(keyup.values) == ["audio", "fsk2", "fsk4", "levels", "spectra"]
+    assert ctx.references == {"kept": kept, "both": new}
+
+
+def test_a_builtin_that_raises_gives_no_values_and_a_warning(monkeypatch):
+    from workbench.analysis.builtins import fsk2
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(fsk2, "run", boom)
+    with pytest.warns(UserWarning, match="built-in fsk2 failed"):
+        keyup, _ = synthetic.make_keyup(synthetic.tone_burst(0.5, 0.3, 0.0, 300.0, 1000.0))
+    assert sorted(keyup.values) == ["levels"]
 
 
 def test_a_selftest_with_a_reference_that_is_not_there_fails_with_the_reason(tmp_path, capsys):
