@@ -1184,11 +1184,60 @@ table.grid .num { text-align: right; padding-right: 14px; font-variant-numeric: 
 .acard-plot canvas { display: block; width: 100%; aspect-ratio: 16 / 9; }
 .acard-density canvas { aspect-ratio: 8 / 7; background: var(--wf-floor); }
 .acard-images { display: flex; flex-wrap: wrap; gap: 8px; }
-.acard-image { margin: 0; max-width: 220px; font-size: 11.5px; color: var(--muted); }
-.acard-image.is-large { max-width: 100%; flex: 1 1 100%; }
+.acard-image { position: relative; margin: 0; max-width: 220px; font-size: 11.5px; color: var(--muted); }
 .acard-zoom { display: block; width: 100%; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: zoom-in; overflow: hidden; }
-.acard-image.is-large .acard-zoom { cursor: zoom-out; }
 .acard-zoom img { display: block; width: 100%; height: auto; }
+
+/* A static figure opens larger in the figure modal: the cursor says so, and a small icon shows on hover and focus
+   (always on a touch screen, where there is no hover). */
+.enlargeable { position: relative; cursor: zoom-in; }
+.enlargeable .enlarge {
+  position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); cursor: zoom-in; opacity: 0;
+}
+.enlargeable:hover .enlarge, .enlargeable:focus-within .enlarge, .enlargeable .enlarge:focus-visible { opacity: 1; }
+.acard-zoom { position: relative; }
+.acard-zoom::after {
+  content: "\2922"; position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 24px; height: 24px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); font-size: 15px; opacity: 0;
+}
+.enlargeable:hover .acard-zoom::after, .acard-zoom:focus-visible::after { opacity: 1; }
+@media (hover: none) { .acard-zoom::after { opacity: 0.85; } }
+@media (hover: none) { .enlargeable .enlarge { opacity: 0.85; width: 32px; height: 32px; } }
+
+.figure-dialog {
+  width: min(96vw, 1500px); height: min(94vh, 1000px); max-width: none; max-height: none; padding: 0; overflow: hidden;
+}
+.figure-dialog[open] { display: flex; }
+.figure-box { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; padding: 12px 16px; gap: 8px; }
+.figure-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.figure-names { min-width: 0; }
+.figure-dialog h2 { font-size: 17px; overflow-wrap: anywhere; }
+.figure-sub { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
+.figure-x { width: 36px; height: 36px; padding: 0; font-size: 22px; line-height: 1; flex: none; }
+.figure-stage { flex: 1; min-height: 0; display: grid; place-items: center; container-type: size; }
+.figure-canvas {
+  display: block; width: min(100cqw, calc(100cqh * var(--ratio))); aspect-ratio: var(--ratio); border-radius: 4px;
+  background: var(--panel-alt);
+}
+.figure-image {
+  display: block; background: #fff; border-radius: 4px; object-fit: contain; max-width: 100cqw; max-height: 100cqh;
+  width: min(100cqw, calc(100cqh * var(--nw, 1) / var(--nh, 1)), calc(var(--nw, 0) * 2px));
+  height: auto;
+}
+.figure-foot { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.figure-count { min-width: 5.5em; text-align: center; color: var(--muted); font-size: 12.5px; }
+.figure-step { min-width: 44px; min-height: 36px; }
+.figure-original { margin-left: 6px; }
+.figure-done { margin-left: 12px; }
+@media (max-width: 700px) {
+  .figure-dialog { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
+  .figure-x { display: none; }
+  .figure-box { padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
+  .figure-foot { flex-wrap: wrap; }
+  .figure-step, .figure-done { min-height: 48px; min-width: 56px; }
+  .figure-done { flex: 1; margin-left: 0; }
+}
 .acard-table { overflow-x: auto; }
 .acard-notes { display: grid; gap: 4px; justify-items: start; }
 .acard-lanes { font-size: 12px; }

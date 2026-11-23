@@ -8,6 +8,7 @@ import {
 import { drawDensity } from "../plots/density.js";
 import { drawXY } from "../plots/xy.js";
 import { AnalyserCard } from "./analyser-card.js";
+import { EnlargeButton, enlargeable } from "./figure-modal.js";
 
 const html = htm.bind(h);
 const MATCHED = "rrc0.5";
@@ -40,6 +41,41 @@ export function EyeSkipped({ reason }) {
   return html`<p class="eye-skipped" role="status" data-analyser="fsk4"><strong>Eye:</strong> none. ${skipText(reason)}.</p>`;
 }
 
+// The eye card's canvas figures as `{name: draw(canvas, extra) -> mount}`: the three eyes, the symbol histogram and
+// H(f), each only where the result holds its data.
+function figureDraws(result, closed, preamble) {
+  const v = result.values ?? {};
+  const nominal = nominalLevels(v);
+  const draws = {};
+  for (const { name } of VIEWS) {
+    const density = named(result.density, name);
+    if (density) {
+      draws[name] = (canvas, extra = {}) => drawDensity(canvas, density, { levels: closed ? [] : fittedLevels(result, name), nominal, label: eyeLabel(result, name), ...extra });
+    }
+  }
+  const histogram = named(result.series, "histogram");
+  if (histogram) {
+    const refLines = nominal ? [nominal[0], nominal[1], -nominal[1], -nominal[0]].map((value) => ({ axis: "x", value })) : [];
+    draws.histogram = (canvas, extra = {}) => drawXY(canvas, histogram, {
+      kind: "bars", refLines, xFormat: (x) => kilo(x), xTicks: [-3000, -2000, -1000, 0, 1000, 2000, 3000].filter((t) => t >= histogram.x[0] && t <= histogram.x.at(-1)),
+      xLabel: "symbol level, kHz", yLabel: "symbols", label: `Symbol histogram, matched view, ${preamble ? "two clusters" : "four clusters"}`, ...extra,
+    });
+  }
+  const response = named(result.series, "response");
+  const coherence = named(result.series, "coherence");
+  if (response) {
+    draws.response = (canvas, extra = {}) => drawXY(canvas, response, {
+      kind: "line", logX: true, xMin: 10, xMax: 3600, yMin: -20, yMax: 6, yTicks: [-20, -15, -10, -5, 0, 5],
+      refLines: [{ axis: "y", value: 0 }], dimWhere: coherence ? (i) => coherence.y[i] < 0.5 : null,
+      xFormat: (x) => (x >= 1000 ? `${x / 1000}k` : String(x)), xLabel: "Hz", yLabel: "dB re 1 kHz",
+      unreliable: closed || response.unreliable === true,
+      label: closed ? "H of f, the FM path's response: not a measurement, the eye is too closed" : `H of f, the FM path's response: ${fixed(v.h_db_300hz, 1)} dB at 300 Hz, ${fixed(v.h_db_3000hz, 1)} dB at 3 kHz`,
+      ...extra,
+    });
+  }
+  return draws;
+}
+
 // The fsk4 analyser's result for one key-up (`{values, table, series, density, notes}`) as props. Reads no live
 // signal. 4FSK mode draws the three eyes, the figures, the symbol histogram and H(f); preamble mode the three
 // level figures and the reading rule. Both end with the M17 decode.
@@ -63,38 +99,15 @@ export function EyePanel({ result, run, rev, onRerun }) {
   };
   const bind = (name) => (element) => { canvases.current[name] = element; };
 
+  // One draw function per figure: the card's canvas and the enlarged modal both call it (`extra` adds a larger font).
+  const draws = usable ? figureDraws(result, closed, preamble) : {};
   useEffect(() => {
     if (!usable) return undefined;
-    const nominal = nominalLevels(v);
-    const mounts = [];
-    const eyes = canvases.current;
-    for (const { name } of VIEWS) {
-      const density = named(result.density, name);
-      if (eyes[name] && density) {
-        mounts.push(drawDensity(eyes[name], density, { levels: closed ? [] : fittedLevels(result, name), nominal, label: eyeLabel(result, name) }));
-      }
-    }
-    const histogram = named(result.series, "histogram");
-    if (eyes.histogram && histogram) {
-      const refLines = nominal ? [nominal[0], nominal[1], -nominal[1], -nominal[0]].map((value) => ({ axis: "x", value })) : [];
-      mounts.push(drawXY(eyes.histogram, histogram, {
-        kind: "bars", refLines, xFormat: (x) => kilo(x), xTicks: [-3000, -2000, -1000, 0, 1000, 2000, 3000].filter((t) => t >= histogram.x[0] && t <= histogram.x.at(-1)),
-        xLabel: "symbol level, kHz", yLabel: "symbols", label: `Symbol histogram, matched view, ${preamble ? "two clusters" : "four clusters"}`,
-      }));
-    }
-    const response = named(result.series, "response");
-    const coherence = named(result.series, "coherence");
-    if (eyes.response && response) {
-      mounts.push(drawXY(eyes.response, response, {
-        kind: "line", logX: true, xMin: 10, xMax: 3600, yMin: -20, yMax: 6, yTicks: [-20, -15, -10, -5, 0, 5],
-        refLines: [{ axis: "y", value: 0 }], dimWhere: coherence ? (i) => coherence.y[i] < 0.5 : null,
-        xFormat: (x) => (x >= 1000 ? `${x / 1000}k` : String(x)), xLabel: "Hz", yLabel: "dB re 1 kHz",
-        unreliable: closed || response.unreliable === true,
-        label: closed ? "H of f, the FM path's response: not a measurement, the eye is too closed" : `H of f, the FM path's response: ${fixed(v.h_db_300hz, 1)} dB at 300 Hz, ${fixed(v.h_db_3000hz, 1)} dB at 3 kHz`,
-      }));
-    }
+    const mounts = Object.entries(draws).filter(([name]) => canvases.current[name]).map(([name, draw]) => draw(canvases.current[name]));
     return () => mounts.forEach((mount) => mount.destroy());
   }, [result]);
+  // The props that make a figure open larger, and the enlarge icon inside it.
+  const enlarge = (name, title, ratio) => draws[name] && enlargeable({ title, kind: "canvas", ratio, draw: draws[name] });
 
   const card = (extra, children) => html`<${AnalyserCard} result=${result} builtin className="eye-panel" label="Eye diagram" run=${run} rev=${rev} onRerun=${onRerun} extra=${extra}>${children}<//>`;
   if (!usable) {
@@ -127,9 +140,10 @@ export function EyePanel({ result, run, rev, onRerun }) {
           class=${view === name ? "is-on" : ""} onClick=${() => setView(name)}>${short}</button>`)}
       </div>
       <div class="eye-views">
-        ${VIEWS.map(({ name, title }) => html`<figure key=${name} class=${"eye-view" + (name === MATCHED ? " is-matched" : "")} data-view=${name} data-active=${view === name}>
+        ${VIEWS.map(({ name, title }) => html`<figure key=${name} class=${"eye-view enlargeable" + (name === MATCHED ? " is-matched" : "")} data-view=${name} data-active=${view === name} ...${enlarge(name, title, 8 / 7)}>
           <figcaption class="eye-title">${title}</figcaption>
           <canvas ref=${bind(name)} role="img"></canvas>
+          <${EnlargeButton} title=${title} />
           <figcaption class="eye-caption">${eyeCaption(result, name)}</figcaption>
         </figure>`)}
       </div>`}
@@ -146,8 +160,8 @@ export function EyePanel({ result, run, rev, onRerun }) {
     ${rawWider && html`<p class="eye-help">${RAW_WIDER}</p>`}
     <p class="eye-carrier">${carrierText(v)}</p>
     ${(hasHistogram || hasResponse) && html`<div class="eye-plots">
-      ${hasHistogram && html`<figure class="eye-plot"><figcaption class="eye-title">Symbol histogram (matched)</figcaption><canvas ref=${bind("histogram")} role="img"></canvas>${preamble && html`<figcaption class="eye-caption">Bars depend on the sampling phase; read the figures above.</figcaption>`}</figure>`}
-      ${hasResponse && html`<figure class="eye-plot"><figcaption class="eye-title">H(f), the FM path${closed ? " · not a measurement" : ""}</figcaption><canvas ref=${bind("response")} role="img"></canvas></figure>`}
+      ${hasHistogram && html`<figure class="eye-plot enlargeable" ...${enlarge("histogram", "Symbol histogram (matched)", 4 / 3)}><figcaption class="eye-title">Symbol histogram (matched)</figcaption><canvas ref=${bind("histogram")} role="img"></canvas><${EnlargeButton} title="Symbol histogram (matched)" />${preamble && html`<figcaption class="eye-caption">Bars depend on the sampling phase; read the figures above.</figcaption>`}</figure>`}
+      ${hasResponse && html`<figure class="eye-plot enlargeable" ...${enlarge("response", "H(f), the FM path" + (closed ? " · not a measurement" : ""), 4 / 3)}><figcaption class="eye-title">H(f), the FM path${closed ? " · not a measurement" : ""}</figcaption><canvas ref=${bind("response")} role="img"></canvas><${EnlargeButton} title="H(f), the FM path" /></figure>`}
     </div>`}
     ${hasResponse && html`<p class="eye-response">${responseText(v)}</p>`}
     ${hasResponse && caveat(result) && html`<p class="eye-help">${caveat(result)}</p>`}

@@ -3,6 +3,7 @@ import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { browserId, conn, presence, serverState, shownResults } from "../state.js";
 import { Band, DonglePanel } from "./band.js";
+import { FigureModal } from "./figure-modal.js";
 import { CaptureControls, FreeRun, useCapture } from "./freerun.js";
 import { Live } from "./live.js";
 import { Pins } from "./pins.js";
@@ -203,5 +204,6 @@ export function Shell({ tabs, active, phone, children }) {
       <//>
     </main>
     ${phone && navigation}
+    <${FigureModal} />
   `;
 }

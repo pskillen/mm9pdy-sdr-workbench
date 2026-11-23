@@ -172,6 +172,7 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect }) {
     const onKey = (event) => {
       if (event.code !== "Space" || event.ctrlKey || event.metaKey || event.altKey) return;
       if (SKIPS_INPUT.has(event.target?.tagName) || event.target?.isContentEditable) return;
+      if (document.querySelector("dialog[open]")) return; // an open modal keeps its keys
       event.preventDefault();
       toggleRef.current?.();
     };

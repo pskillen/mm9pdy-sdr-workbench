@@ -6,6 +6,7 @@ import { drawXY } from "../plots/xy.js";
 import { revisionPath } from "../results-cache.js";
 import { analysisJob } from "../state.js";
 import { ActionFiles, Checks, Provenance } from "./action-result.js";
+import { EnlargeButton, enlargeable } from "./figure-modal.js";
 
 const html = htm.bind(h);
 const TAIL_LINES = 40;
@@ -74,51 +75,57 @@ function plotted(series) {
 function XYPlot({ series }) {
   const canvas = useRef(null);
   const data = plotted(series);
-  useEffect(() => {
-    if (!canvas.current || !data) return undefined;
+  // The one draw function: the card's canvas and the enlarged modal both call it (the modal adds a larger `font`).
+  const draw = (target, extra = {}) => {
     const finite = data.y.filter((v) => typeof v === "number" && Number.isFinite(v));
     const lo = finite.length ? Math.min(...finite) : 0;
     const hi = finite.length ? Math.max(...finite) : 1;
     const pad = (hi - lo) * 0.05 || Math.abs(hi) * 0.05 || 1;
-    const mount = drawXY(canvas.current, { x: data.x, y: data.y }, {
+    return drawXY(target, { x: data.x, y: data.y }, {
       kind: "line",
       yMin: lo - pad,
       yMax: hi + pad,
       xLabel: data.xUnit ?? "",
       yLabel: series.unit ?? "",
       label: `${series.name}: ${series.unit || "value"} against ${data.xUnit || "x"}`,
+      ...extra,
     });
+  };
+  useEffect(() => {
+    if (!canvas.current || !data) return undefined;
+    const mount = draw(canvas.current);
     return () => mount.destroy();
   }, [series]);
   if (!data) return null;
-  return html`<figure class="acard-plot" data-series=${series.name}>
+  return html`<figure class="acard-plot enlargeable" data-series=${series.name} ...${enlargeable({ title: series.name, kind: "canvas", ratio: 16 / 9, draw })}>
     <figcaption class="eye-title">${series.name}</figcaption>
     <canvas ref=${canvas} role="img"></canvas>
+    <${EnlargeButton} title=${series.name} />
   </figure>`;
 }
 
 function DensityPlot({ entry }) {
   const canvas = useRef(null);
+  const draw = (target, extra = {}) => drawDensity(target, entry, { label: `${entry.name} density plot`, plain: true, ...extra });
   useEffect(() => {
     if (!canvas.current) return undefined;
-    const mount = drawDensity(canvas.current, entry, { label: `${entry.name} density plot`, plain: true });
+    const mount = draw(canvas.current);
     return () => mount.destroy();
   }, [entry]);
-  return html`<figure class="acard-plot acard-density" data-density=${entry.name}>
+  return html`<figure class="acard-plot acard-density enlargeable" data-density=${entry.name} ...${enlargeable({ title: entry.name, kind: "canvas", ratio: 8 / 7, draw })}>
     <figcaption class="eye-title">${entry.name}</figcaption>
     <canvas ref=${canvas} role="img"></canvas>
+    <${EnlargeButton} title=${entry.name} />
   </figure>`;
 }
 
-// An image is only ever an <img> source (never inlined), so an SVG cannot run anything. Click to enlarge.
+// An image is only ever an <img> source (never inlined), so an SVG cannot run anything. Click to open it larger.
 function Images({ images, run, rev }) {
-  const [large, setLarge] = useState(null);
   return html`<div class="acard-images">${images.map((image) => {
     const url = `${revisionPath(run, rev)}/${image.path.split("/").map(encodeURIComponent).join("/")}`;
-    const open = large === image.file;
-    return html`<figure key=${image.file} class=${"acard-image" + (open ? " is-large" : "")}>
-      <button type="button" class="acard-zoom" aria-expanded=${open} aria-label=${`${open ? "Shrink" : "Enlarge"} ${image.caption || image.file}`}
-        onClick=${() => setLarge(open ? null : image.file)}><img src=${url} alt=${image.caption || image.file} loading="lazy" /></button>
+    const title = image.caption || image.file;
+    return html`<figure key=${image.file} class="acard-image enlargeable" ...${enlargeable({ title, kind: "image", src: url, alt: title })}>
+      <button type="button" class="acard-zoom" aria-label=${`Enlarge ${title}`}><img src=${url} alt=${title} loading="lazy" /></button>
       ${image.caption && html`<figcaption>${image.caption}</figcaption>`}
     </figure>`;
   })}</div>`;
