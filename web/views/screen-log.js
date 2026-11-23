@@ -411,7 +411,11 @@ function Aligner({ image, preset, clientId, onUpload, onClose }) {
 
   function onPointerDown(event) {
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    event.currentTarget.setPointerCapture(event.pointerId);
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // a pointer the browser no longer has: the gesture still works from the move events
+    }
     rebase();
   }
 

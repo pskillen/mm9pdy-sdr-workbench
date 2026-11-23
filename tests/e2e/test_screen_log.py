@@ -227,6 +227,45 @@ def test_the_box_sent_is_the_outline_and_follows_the_zoom_buttons(browser, serve
         page.close()
 
 
+def pointer(page, kind, pointer_id, x, y):
+    page.evaluate(
+        """([kind, id, x, y]) => document.querySelector('.scr-aligner').dispatchEvent(new PointerEvent(kind,
+          {pointerId: id, clientX: x, clientY: y, bubbles: true, pointerType: 'touch', isPrimary: id === 1}))""",
+        [kind, pointer_id, x, y],
+    )
+
+
+def test_two_fingers_zoom_the_photo_and_one_finger_moves_it(browser, server):
+    page = browser.new_page(viewport=PHONE, is_mobile=True, has_touch=True)
+    try:
+        errors = watch(page)
+        open_shell(page, server)
+        start_demo_screens(page, server)
+        pick_photo(page)
+        box = page.locator(".scr-aligner").bounding_box()
+        cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        start = page.locator(".scr-aligner-photo").bounding_box()
+        pointer(page, "pointerdown", 1, cx - 50, cy)
+        pointer(page, "pointerdown", 2, cx + 50, cy)
+        pointer(page, "pointermove", 1, cx - 75, cy)  # the fingers spread from 100 to 150 apart, then to 200
+        pointer(page, "pointermove", 2, cx + 75, cy)
+        pointer(page, "pointermove", 1, cx - 100, cy)
+        pointer(page, "pointermove", 2, cx + 100, cy)
+        pointer(page, "pointerup", 1, cx - 100, cy)
+        pointer(page, "pointerup", 2, cx + 100, cy)
+        zoomed = page.locator(".scr-aligner-photo").bounding_box()
+        assert zoomed["width"] / start["width"] == pytest.approx(2.0, rel=0.05)
+        pointer(page, "pointerdown", 3, cx, cy)
+        pointer(page, "pointermove", 3, cx + 30, cy + 12)
+        pointer(page, "pointerup", 3, cx + 30, cy + 12)
+        moved = page.locator(".scr-aligner-photo").bounding_box()
+        assert moved["x"] - zoomed["x"] == pytest.approx(30, abs=1)
+        assert moved["y"] - zoomed["y"] == pytest.approx(12, abs=1)
+        assert not errors, errors
+    finally:
+        page.close()
+
+
 def test_a_double_tap_on_add_uploads_the_photo_once(browser, server):
     page = browser.new_page(viewport=DESKTOP)
     try:
