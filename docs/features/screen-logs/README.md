@@ -19,6 +19,9 @@ to ignore (title bar, soft keys), where the log rows are, how far apart they are
   with a drawing of each layout.
 - On the Bench, a `screen-log` field shows the **screen-log panel** in place of a text box (below). Its rows and
   marks are in [reviewing a screen log](review.md).
+- On a phone the step's main button is **Open camera**: the live **capture sheet** (zoom, tap to focus, one big
+  Capture button) and a phone **Review** with **Submit log** take the place of the panel. See
+  [the phone capture sheet](capture.md).
 - The Demo project's timeline "Demo: copy a radio's log from its screen" (`demo-screens`) is a prompt and one such
   step, to try the panel with the demo reader.
 
@@ -29,8 +32,8 @@ to ignore (title bar, soft keys), where the log rows are, how far apart they are
 
 ## The panel on the Bench
 
-The same panel runs on the desktop and on a phone (on a phone the thumbnails are 84 × 64, rows, buttons and targets
-are 44 px, and nothing scrolls sideways). Top to bottom:
+The panel runs on the desktop, and on a phone behind the camera and review sheets below (on a phone the thumbnails
+are 84 × 64, rows, buttons and targets are 44 px, and nothing scrolls sideways). Top to bottom:
 
 - **Who line.** "📱 Phone is capturing · 3 screens · screen 3 reading…", from the newest photo's device and how
   many photos are being read; "No screens yet" before the first.
@@ -62,6 +65,15 @@ are 44 px, and nothing scrolls sideways). Top to bottom:
   first waits for any edit still being saved, so pressing it straight after typing in a row sends the edit.
   **Skip** and **Redo** on a step with photos ask "This step has 3 screens. Skip anyway? The photos stay in the run
   folder." (**Skip anyway** / **Keep it**).
+
+## On a phone
+
+On a phone the step card's main button is **Open camera** while the draft has no text and **Review** once it has;
+Submit is in Review, not on the card. **Open camera** opens the [capture sheet](capture.md) (the camera starts only from
+that tap), **Review ▸** the phone's rows editor with **Submit log**, and **‹ Step** closes either, keeping the draft.
+With no live camera (a page that is not secure, no camera API) Capture becomes **Take a photo**: the phone's camera
+app, then the same aligner as **Add photo…**. The sheets and the panel edit the same draft, so a desktop browser sees
+every shot as it arrives.
 
 ## Shots, the draft and the reader
 
@@ -117,11 +129,14 @@ The files are described in the [run folder](../../reference/run-folder.md).
 
 ## Known gaps
 
-- The live camera on the phone (capture sheet, zoom, Open camera) is not built yet; **Add photo…** is the way to add a
-  JPEG or PNG from disk. A photo from disk is recorded with zoom `1.0`, because the upload's `zoom` field does not
-  accept a "photo" value yet.
-- The aligner's pinch is covered by synthetic pointer events in the tests; it has not been tried on a real touch
-  screen.
+- A photo from disk, or from **Take a photo**, is recorded with zoom `1.0`, because the upload's `zoom` field does not
+  accept a "photo" value.
+- The aligner's pinch and the capture sheet's pinch and tap-to-focus are covered by synthetic pointer events and a fake
+  camera in the tests; they have not been tried on a real phone's touch screen and camera yet. A shot lost to a
+  closed tab while it waited to send is not recovered: the queue is in memory only.
+- A digitally zoomed shot is cropped on the phone, so its photo is smaller than the camera's frame; the record says
+  zoom `2.0`, not that the zoom was digital.
+- There is no auto-capture, screen detection or perspective correction, and no torch button.
 - The only readers are `off` and the demo reader; nothing reads a real photo yet, and a preset is not yet used to cut
   a photo into rows. `GET /api/runs/current/steps` does not list `screen_drafts` or `screen_orphans`.
 - Only `d890-list@1` ships. Its numbers were measured on the emulator (stock V1.05), not from a photo of the real

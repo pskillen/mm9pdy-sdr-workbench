@@ -110,8 +110,12 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   until the radio's LCD sits in the screen outline, and the photo joins a strip of thumbnails. The demo reader turns
   each photo into numbered rows you correct one by one (or drop and restore), a row read two ways has to be picked
   before **Submit**, and a computer with no reader set up lets you type the log as plain text. Edits from two
-  browsers merge per row, and **Skip** or **Redo** on a step with photos asks first. Try it with the Demo project's
-  "copy a radio's log from its screen" timeline. See [screen logs](docs/features/screen-logs/README.md).
+  browsers merge per row, and **Skip** or **Redo** on a step with photos asks first. On a phone the step's button is
+  **Open camera**: a full-height capture sheet shows the live rear camera with the screen's outline drawn over it
+  (zoom 2× to start, tap to focus), one big **Capture screen** button uploads each shot at once, and **Review** edits
+  the rows screen by screen and **Submit log**. A phone with no live camera takes a photo with its camera app
+  instead. Try it with the Demo project's "copy a radio's log from its screen" timeline. See
+  [screen logs](docs/features/screen-logs/README.md) and [the phone capture sheet](docs/features/screen-logs/capture.md).
 - Run a project's own commands from a timeline: a **check** (exit 0 is OK, otherwise red with its output and an
   **Override** that records who let it pass) or an **action** (an optional Go, the exact argv shown first, output
   streamed live, a clock with a tick for "press OK about 5 s in", the exit code, Stop). Commands come only from
