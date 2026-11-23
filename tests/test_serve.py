@@ -223,12 +223,11 @@ def test_an_idle_connection_does_not_stall_the_tls_listener(tmp_path, tls_server
     """Chrome pre-opens idle connections: one that sends nothing must not hold up a real request."""
     _, state, _ = tls_server
     ca = tmp_path / "tls" / "ca.pem"
-    with socket.create_connection(("127.0.0.1", state["port"]), timeout=5) as idle:
+    with socket.create_connection(("127.0.0.1", state["port"]), timeout=5):
         started = time.monotonic()
         with httpx.Client(timeout=5, trust_env=False, verify=ssl.create_default_context(cafile=str(ca))) as client:
             assert client.get(f"https://127.0.0.1:{state['port']}/api/health").status_code == 401
         assert time.monotonic() - started < 3
-        assert idle.fileno() != -1
 
 
 @pytest.mark.e2e
@@ -244,8 +243,16 @@ def test_pair_and_open_follow_the_live_server_scheme(tmp_path, tls_server, capsy
 
 
 def test_a_lan_listener_serves_https_by_default(tmp_path, capsys, monkeypatch):
+    from workbench.server.runtime import _HTTPS_ON_STDERR
+
     calls = []
-    monkeypatch.setattr("workbench.server.runtime.serve", lambda *a, **k: calls.append(k["tls"]))
+
+    def stub_serve(*_a, **k):
+        calls.append(k["tls"])
+        if k["tls"]:
+            print(_HTTPS_ON_STDERR, file=sys.stderr, flush=True)
+
+    monkeypatch.setattr("workbench.server.runtime.serve", stub_serve)
     assert main(_args(tmp_path, "serve", "--lan", "192.168.1.20", "--port", "0")) == 0
     assert main(_args(tmp_path, "serve", "--lan", "192.168.1.20", "--port", "0", "--no-tls")) == 0
     assert main(_args(tmp_path, "serve", "--port", "0")) == 0

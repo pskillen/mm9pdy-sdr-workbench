@@ -2,6 +2,7 @@ import fcntl
 import json
 import os
 import socket
+import sys
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -25,6 +26,8 @@ from workbench.server.projects import ProjectManager
 from workbench.server.reader_lane import ReaderLane
 from workbench.server.recording import RecordingController
 from workbench.server.ws import Hub
+
+_HTTPS_ON_STDERR = "HTTPS on: install the workbench CA on the phone once, see `sdr-workbench tls ca`"
 
 
 class Workbench:
@@ -188,6 +191,8 @@ def serve(
         cfg = replace(cfg, bind=host, port=listener.getsockname()[1])
         # One listener, TLS only: a plain-HTTP request to the port fails and is never redirected.
         files = tls_files.ensure(cfg.data_dir, host) if tls else None
+        if tls:
+            print(_HTTPS_ON_STDERR, file=sys.stderr, flush=True)
         app = create_app(cfg, demo=demo, demo_iq=demo_iq)
         wb = app.state.wb
         wb.tls = tls

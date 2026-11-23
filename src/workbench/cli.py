@@ -87,12 +87,6 @@ def _serve(args: argparse.Namespace, cfg: Config) -> int:
     if not 0 <= port <= 65535:
         raise ServerError("--port must be an integer from 0 to 65535")
     secure = args.tls if args.tls is not None else resolve_tls(cfg.tls, str(address))
-    if secure:
-        print(
-            "HTTPS on: install the workbench CA on the phone once, see `sdr-workbench tls ca`",
-            file=sys.stderr,
-            flush=True,
-        )
     serve(cfg, address, port, demo=args.demo, demo_iq=args.demo_iq, tls=secure)
     return 0
 
@@ -132,7 +126,7 @@ def _open(args: argparse.Namespace, cfg: Config) -> int:
     bind = _bind_address(host)
     if not bind.is_loopback:
         raise ServerError("The workbench is configured for a LAN address. Use the link from sdr-workbench pair.")
-    url = pairing_url(str(bind), port, TokenSource(cfg.data_dir).current(), tls=bool(live_tls(cfg.data_dir)))
+    url = pairing_url(str(bind), port, TokenSource(cfg.data_dir).current(), tls=_paired_tls(cfg, str(bind)))
     if not webbrowser.open(url):
         raise ServerError("Could not open a browser. Use the link from sdr-workbench pair.")
     return 0
