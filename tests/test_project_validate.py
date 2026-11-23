@@ -52,7 +52,7 @@ def test_gain_zero_reads_as_auto_and_warns(tmp_path):
     edit_manifest(folder, lambda m: m["dongle"].update(gain_db=0))
     report = validate_project(folder)
     assert report.ok
-    assert [item.message for item in report.warnings][0] == GAIN_ZERO
+    assert next(item.message for item in report.warnings) == GAIN_ZERO
 
 
 # Every kind of problem the broken example holds: (where, a piece of the message).
