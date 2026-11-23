@@ -16,7 +16,7 @@ my-bench/
   "schema": 1,
   "id": "my-bench",
   "name": "My bench",
-  "workbench": ">=0.1,<0.2",
+  "workbench": ">=1.0,<2",
   "frequencies": [{"id": "main", "label": "Main channel", "hz": 433400000, "bandwidth_hz": 12500}]
 }
 ```

@@ -29,7 +29,7 @@ takes `VERSION` from the source with `ast` and nothing else.
 | `schema` | `1` | Anything else is an error. |
 | `id` | slug `^[a-z0-9][a-z0-9-]{0,63}$` | The runs folder name; unique among registered projects. `default` is the built-in project. |
 | `name`, `description?` | text | |
-| `workbench` | version range, e.g. `">=0.1,<0.2"` | Tested against the release part of the running version (`0.1.0.dev0` counts as `0.1.0`). Outside the range the project loads **read-only**. |
+| `workbench` | version range, e.g. `">=1.0,<2"` | Tested against the release part of the running version (`0.1.0.dev0` counts as `0.1.0`). Outside the range the project loads **read-only**. |
 | `firmware?` | `{name, expects, commit?, note?}` | Shown on the page, copied into every `run.json`; `{firmware}` in a template is `expects`. Recorded, never checked by the workbench. |
 | `frequencies[]` | `{id, label, hz, bandwidth_hz}` | At least one; ids unique; 24 MHz to 1.7 GHz. The first is the one runs start on. |
 | `dongle?` | `{gain_db, digital_agc?, ppm?, sample_rate?, offset_hz?}` | Overrides the config's dongle defaults for runs under this project. See below. |

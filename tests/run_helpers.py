@@ -12,7 +12,7 @@ MANIFEST = {
     "schema": 1,
     "id": "rig",
     "name": "Rig",
-    "workbench": ">=0.1,<0.2",
+    "workbench": ">=1.0,<2",
     "firmware": {"name": "fw", "expects": "9.9"},
     "frequencies": [{"id": "main", "label": "Main", "hz": 433400000, "bandwidth_hz": 12500}],
     "tags": {
