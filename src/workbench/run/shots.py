@@ -159,6 +159,11 @@ class ShotsMixin:
             "plain": draft.plain,
             "plain_rev": draft.plain_rev,
             "dropped": sorted(badge for badge, item in draft.edits.items() if item.get("dropped")),
+            "dropped_rows": [
+                {"badge": badge, "rev": item["rev"]}
+                for badge, item in sorted(draft.edits.items())
+                if item.get("dropped")
+            ],
             "unnumbered": _unnumbered(draft, preset),
             "reader": {
                 "engine": reader.name,

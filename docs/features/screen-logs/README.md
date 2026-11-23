@@ -17,13 +17,51 @@ to ignore (title bar, soft keys), where the log rows are, how far apart they are
   `screen-log` field names a preset that exists, with a fix for each problem.
 - The [Catalog](../catalog/README.md)'s **Screen presets** section lists the field types and the built-in presets,
   with a drawing of each layout.
-- A `screen-log` field is answered by typing, in the step card's larger text box (6 rows), up to 8000 characters (a
-  D890 dPMR log is about 830). Trailing spaces are trimmed per line and lines are kept.
+- On the Bench, a `screen-log` field shows the **screen-log panel** in place of a text box (below). Its rows and
+  marks are in [reviewing a screen log](review.md).
+- The Demo project's timeline "Demo: copy a radio's log from its screen" (`demo-screens`) is a prompt and one such
+  step, to try the panel with the demo reader.
 
 ```json
 {"id": "log", "block": "input", "bind": "run", "text": "Type the log from the radio's screen",
  "fields": [{"name": "dpmr_log", "type": "screen-log", "screen": "d890-list@1"}]}
 ```
+
+## The panel on the Bench
+
+The same panel runs on the desktop and on a phone (on a phone the thumbnails are 84 × 64, rows, buttons and targets
+are 44 px, and nothing scrolls sideways). Top to bottom:
+
+- **Who line.** "📱 Phone is capturing · 3 screens · screen 3 reading…", from the newest photo's device and how
+  many photos are being read; "No screens yet" before the first.
+- **Strip.** One thumbnail per photo, newest on the right, with its row range (`1–4`) and a mark: ✓ read, … reading,
+  ✎ read with a row of it edited, ! not read. A click opens the photo large in the figure pop-up (pinch and drag on a
+  phone).
+- **Add photo…** takes a JPEG or PNG from disk, such as the phone's own camera photo or a screenshot; anything else is
+  refused with "Use a JPEG or PNG photo". The photo opens in the **aligner**, a dialog with the preset's screen
+  outline (ignored bands hatched, the rows region outlined, rows ruled at their pitch) drawn over it. The photo opens
+  filling the outline; drag it, scroll the wheel, pinch with two fingers, press **−** and **+** or use the arrow keys
+  (Shift for bigger steps) and **+** / **-** until the radio's LCD sits in the box, then **Add**. Escape or
+  **Cancel** closes it. The page re-encodes the photo to at most 1920 px on its long edge as a JPEG (quality 0.85)
+  and uploads it with the outline's rectangle in that picture (`sx sy sw sh fw fh`). A box that hangs over the
+  photo's edge is not sent: the dialog says "The screen's outline does not fit in the photo". A second tap on Add does
+  nothing.
+- **Undo last** and **Clear…**. Clear asks "Clear 3 screens?" and says "Their photos are deleted."; Undo and Clear
+  delete the photo files.
+- **Rows.** One editable line per merged row, saved when you leave it or press Enter. Edits from two devices merge per
+  row: if another device changed the same row first, yours is not applied, the row shows the other text and says
+  "Changed on another device". **Drop** removes a misread row; it stays in the list as "Dropped" with **Restore**.
+  **Edit as plain text** swaps the rows for one box holding the whole log; it keeps every keystroke, saves after a
+  pause and when you leave it, and **Back to rows** returns to the rows (asking "Discard typed text?" first if the
+  box holds something the rows do not).
+- **Reader line.** "Read by Demo reader". With no reader set up it reads "No reader is set up: type the rows" and the
+  text box opens by itself. A photo the reader could not read, or that took longer than 30 s, shows "Not read" with
+  **Read again** (not offered when no reader is set up).
+- **Submit** (Enter) sends the log once there is text. A row read two ways (`choices`) blocks it with "Row 2 was read
+  two ways: pick one before you submit" until you tap a reading, edit the row or type the log as plain text. Submit
+  first waits for any edit still being saved, so pressing it straight after typing in a row sends the edit.
+  **Skip** and **Redo** on a step with photos ask "This step has 3 screens. Skip anyway? The photos stay in the run
+  folder." (**Skip anyway** / **Keep it**).
 
 ## Shots, the draft and the reader
 
@@ -39,8 +77,9 @@ shows them.
 - **Merging.** A row number read twice with the same text is one row; read two ways, it shows the first reading and
   offers both as `choices`. An owner's edit of a row wins over any reading, and so does a whole text typed as plain
   text. Drop a misread row with `{"badge", "drop": true, "rev"}`; it leaves the merged `rows` and `text` until
-  `{"drop": false, "rev"}` brings it back (a blank text edit still only undoes your wording). Rows the reader could not
-  number appear in `unnumbered` on the field view. Rows cut at the preset's `max_chars` are flagged, nothing more. The
+  `{"drop": false, "rev"}` brings it back (a blank text edit still only undoes your wording). The field view lists
+  them in `dropped` (badges) and `dropped_rows` (`{badge, rev}`, the `rev` the restore must send). Rows the reader
+  could not number appear in `unnumbered` on the field view. Rows cut at the preset's `max_chars` are flagged, nothing more. The
   logged text keeps each row's number at the start of its line (`3 > 20 30`).
 - **Revisions.** Every change to a draft, a finished read included, raises its `rev`. Submit or Clear that saw an older
   draft `rev` is refused with "A new screen arrived; check it first". A row edit is checked against that row's own
@@ -78,12 +117,13 @@ The files are described in the [run folder](../../reference/run-folder.md).
 
 ## Known gaps
 
-- The page has no screens yet: nothing in the browser takes or shows a photo, so a `screen-log` field is still
-  typed there. The routes above are what the page will use. `GET /api/runs/current/steps` does not list
-  `screen_drafts` or `screen_orphans`.
+- The live camera on the phone (capture sheet, zoom, Open camera) is not built yet; **Add photo…** is the way to add a
+  JPEG or PNG from disk. A photo from disk is recorded with zoom `1.0`, because the upload's `zoom` field does not
+  accept a "photo" value yet.
+- The aligner's pinch is covered by synthetic pointer events in the tests; it has not been tried on a real touch
+  screen.
 - The only readers are `off` and the demo reader; nothing reads a real photo yet, and a preset is not yet used to cut
-  a photo into rows.
-- Nothing yet checks the textarea above the fold on the Bench at 1440 x 900 beyond the browser test that it renders and submits.
+  a photo into rows. `GET /api/runs/current/steps` does not list `screen_drafts` or `screen_orphans`.
 - Only `d890-list@1` ships. Its numbers were measured on the emulator (stock V1.05), not from a photo of the real
   screen. The M17 Log screen's badges are inferred from the firmware code, not measured.
 - The Catalog's drawing is a diagram of the preset's boxes, not a photo.

@@ -69,6 +69,9 @@ what to do under it, and everything you press is on screen without scrolling.
 2. A **timer** has **Start**, a countdown and a bar. **Next** stays grey until it reaches zero.
 3. An **input** asks what you saw: tap the answer (or its letter), fill the rest and **Submit**. The line "For
    key-up #38" says which key-up the answer belongs to; **Change key-up…** picks another.
+   If the answer is a radio's log read off its screen, the input is a **screen-log panel**: **Add photo…**, move and
+   zoom the photo until the radio's LCD sits in the box, **Add**, then correct the rows it reads and **Submit**. See
+   [screen logs](../features/screen-logs/README.md).
 4. **Skip** (**S**) leaves a step out; **Redo** (**R**) does it again and the first attempt's key-ups are set aside.
    **Abort…** stops the run and asks why.
 5. Under the step, **Up next** shows the next three steps and **All steps** the whole script, with groups folded.

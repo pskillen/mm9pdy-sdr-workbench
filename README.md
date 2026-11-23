@@ -105,6 +105,13 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   double-advancing. The Bench becomes a run column: the tags in force, the current step large with its
   buttons (and a countdown for a timer), up next and a step rail with groups, with Enter, S and R as keys, and on a phone
   a dock with Stop and Next above the tab bar. The built-in Demo project has a short timeline to try. See [timelines](docs/features/timelines/README.md).
+- Copy a radio's log from its own screen: a timeline `input` step with a `screen-log` field shows a panel instead of a
+  text box. **Add photo…** takes a JPEG or PNG from disk (a phone's camera app, a screenshot); you drag and zoom it
+  until the radio's LCD sits in the screen outline, and the photo joins a strip of thumbnails. The demo reader turns
+  each photo into numbered rows you correct one by one (or drop and restore), a row read two ways has to be picked
+  before **Submit**, and a computer with no reader set up lets you type the log as plain text. Edits from two
+  browsers merge per row, and **Skip** or **Redo** on a step with photos asks first. Try it with the Demo project's
+  "copy a radio's log from its screen" timeline. See [screen logs](docs/features/screen-logs/README.md).
 - Run a project's own commands from a timeline: a **check** (exit 0 is OK, otherwise red with its output and an
   **Override** that records who let it pass) or an **action** (an optional Go, the exact argv shown first, output
   streamed live, a clock with a tick for "press OK about 5 s in", the exit code, Stop). Commands come only from

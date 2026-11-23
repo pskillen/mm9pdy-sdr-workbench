@@ -131,6 +131,7 @@ def test_the_screens_part_has_the_documented_shape_and_no_image_bytes(rig):
         "plain",
         "plain_rev",
         "dropped",
+        "dropped_rows",
         "unnumbered",
         "reader",
     }
@@ -401,10 +402,13 @@ def test_dropping_a_row_removes_it_and_drop_false_brings_it_back(rig):
     assert drop.status_code == 200
     field = drop.json()
     assert field["dropped"] == [2] and [row["badge"] for row in field["rows"]] == [1]
+    assert field["dropped_rows"] == [{"badge": 2, "rev": 1}]
+    assert rig.screens()["dropped_rows"] == [{"badge": 2, "rev": 1}]
     assert field["text"] == "1 a"
     back = rig.client.patch(rig.url("/rows"), params={"field": "log"}, json={"badge": 2, "drop": False, "rev": 1})
     assert back.status_code == 200
     assert back.json()["dropped"] == [] and [row["badge"] for row in back.json()["rows"]] == [1, 2]
+    assert back.json()["dropped_rows"] == []
 
 
 def test_a_row_edit_with_a_stale_revision_answers_with_the_current_row(rig):

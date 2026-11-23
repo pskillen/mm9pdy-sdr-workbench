@@ -1,0 +1,14 @@
+{
+  "name": "Demo: copy a radio's log from its screen",
+  "frequency": "main",
+  "steps": [
+    {"id": "prompt", "block": "prompt", "text": "A screen log step is next: photograph the radio's LCD or add a photo from disk."},
+    {
+      "id": "copy-log",
+      "block": "input",
+      "bind": "run",
+      "text": "Copy the dPMR log from the radio's screen",
+      "fields": [{"name": "log", "type": "screen-log", "screen": "d890-list@1"}]
+    }
+  ]
+}

@@ -36,6 +36,7 @@ export const selectedKeyup = signal(null);
 export const runSteps = signal({ run: null, steps: [], inputs: [] });
 // The live key-up the open input step is bound to (`live_id`), so the key-up list can mark it "typing now".
 export const typingKeyup = signal(null);
+export const screenDraft = computed(() => serverState.value.screens?.value ?? null);
 // The server's wall clock minus this browser's, in ms, learned from the `now` in each run state message. Timers
 // count against the server's `timer_end`, so a phone with a skewed clock still agrees with the server.
 export let clockOffset = 0;

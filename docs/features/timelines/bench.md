@@ -32,6 +32,18 @@ The card's body by block:
   picker of this run's live key-ups and the chosen key-up is the one the answer binds to (for `bind: latest-keyup`
   and `bind: pick`). `bind: run` says "This answer is for the whole run". While the form is open the bound row in the
   live key-up list says "typing now"; afterwards its **Typed** column shows the answer.
+- **input** with a `screen-log` field: the field is the **screen-log panel** in place of a box. From top to bottom:
+  a who line ("📱 Phone is capturing · 3 screens · screen 3 reading…", or "No screens yet"); a strip of thumbnails,
+  newest on the right, each with its row range and a mark (read, reading, edited, not read); **Add photo…**, **Undo
+  last** and **Clear…** (which asks "Clear 3 screens?" and says the photos are deleted); the rows, one editable line
+  each with its number, **Drop** and its marks, in a box of fixed height that scrolls; **Edit as plain text**; and the
+  reader line ("Read by Demo reader", or "No reader is set up: type the rows", in which case the text box is open
+  from the start). A thumbnail opens the photo large in the figure pop-up. **Submit** stays grey until there is text
+  and while a row is read two ways. **Skip** and **Redo** on a step that has photos open a small dialog: "This step
+  has 3 screens. Skip anyway? The photos stay in the run folder." On a phone the panel stacks in the same order with
+  84 × 64 thumbnails and 44 px rows, buttons and targets, and the dock stays above the tab bar. Every part is
+  described in [screen logs](../screen-logs/README.md) and [reviewing a screen log](../screen-logs/review.md); the
+  rows box is the one thing allowed to sit partly below the fold, because it scrolls.
 - **set-tags** with `choose`: one large button per value. Without `choose`: the tags it sets, and **Next**.
 - **analyse**: the step finishes at once; the card then says the recording is finishing and shows the analysis
   progress.

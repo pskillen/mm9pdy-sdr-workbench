@@ -188,9 +188,14 @@ class Draft:
             current = next((row for row in merge(self, preset)[0] if row["badge"] == badge), None)
             raise DraftError("Changed on another device", row=current or {"badge": badge, "text": "", "rev": rev})
         if dropped:
-            self.edits[badge] = {"text": "", "dropped": True, "rev": rev + 1}
+            kept = self.edits.get(badge, {}).get("text") or None
+            self.edits[badge] = {"text": "", "dropped": True, "kept": kept, "rev": rev + 1}
         elif badge in self.edits and self.edits[badge].get("dropped"):
-            del self.edits[badge]
+            kept = self.edits[badge].get("kept")
+            if kept:
+                self.edits[badge] = {"text": kept, "rev": rev + 1}
+            else:
+                del self.edits[badge]
         else:
             raise DraftError("That row is not dropped", 400)
         self._changed()

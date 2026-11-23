@@ -121,8 +121,9 @@ The table lists each block's **extra** fields. Every block, `analyse` included, 
 
 A `text` field takes up to 500 characters. A `screen-log` field holds a radio's log screens and names a
 [screen preset](screen-presets.md) in `screen`: a built-in such as `d890-list@1`, or an id under `screens` in
-`project.json`. Until photo capture ships it is answered by typing in a larger box, up to 8000 characters (a D890 dPMR
-log is about 830); trailing spaces are trimmed from each line and line endings become `\n`. A test reads it as
+`project.json`. The owner answers it in the screen-log panel on the Bench, from photos of the radio's screen or by
+typing (see [screen logs](../features/screen-logs/README.md)). The answer is up to 8000 characters (a D890 dPMR log
+is about 830); trailing spaces are trimmed from each line and line endings become `\n`. A test reads it as
 `input.<name>` like any typed field.
 
 ```json

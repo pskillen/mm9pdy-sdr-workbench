@@ -27,7 +27,8 @@
   "timelines": {
     "demo": "timelines/demo.json",
     "demo-actions": "timelines/demo-actions.json",
-    "demo-results": "timelines/demo-results.json"
+    "demo-results": "timelines/demo-results.json",
+    "demo-screens": "timelines/demo-screens.json"
   },
   "actions": {
     "fake-results": {
