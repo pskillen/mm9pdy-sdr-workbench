@@ -21,7 +21,8 @@ A thumbnail's own mark says how its photo was read: ✓ read, … reading, ✎ r
 ## Drop and Restore
 
 **Drop** takes a misread row out of the log. The row stays in the list as "Dropped" with a **Restore** button, so a
-mis-tap costs nothing. A dropped row is not reported as "missing".
+mis-tap costs nothing. A dropped row is not reported as "missing". **Restore** brings the row back with your edit if
+you had changed it before dropping, otherwise with the reader's text.
 
 ## Not read
 

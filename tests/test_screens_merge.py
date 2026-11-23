@@ -62,6 +62,17 @@ def test_gaps_between_row_numbers_are_ranges():
     assert gaps == [[3, 4], [6, 6], [8, 20]]
 
 
+def test_edit_drop_restore_keeps_the_edit():
+    draft = draft_with([row(1, "P2 SO done")])
+    draft.edit_row(1, "P2 S0 done", 0, BADGED)
+    draft.set_row_drop(1, True, 1, BADGED)
+    assert merge(draft, BADGED)[0] == []
+    draft.set_row_drop(1, False, 2, BADGED)
+    rows, _, text = merge(draft, BADGED)
+    assert rows[0]["text"] == "P2 S0 done" and rows[0]["edited"]
+    assert text == "1 P2 S0 done"
+
+
 def test_dropping_a_row_removes_it_from_rows_and_text_and_drop_false_restores_it():
     draft = draft_with([row(1, "a"), row(2, "b")])
     draft.set_row_drop(2, True, 0, BADGED)
