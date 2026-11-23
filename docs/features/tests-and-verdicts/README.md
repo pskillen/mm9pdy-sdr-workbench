@@ -46,8 +46,9 @@ that needs them is `unrated` ("needs input.rx; nothing was typed for it") and on
   own analyser that returns a `verdict` votes too, with the analyser as the source.
 - **Run (computed):** the worst key-up verdict, or a run-level vote (a run-scope test's, or a results action's own
   checks), by the same order, with its source and the key-up it came from. A run whose key-ups are pass and unrated is
-  `unrated`. A key-up that no test applied to has no say, so a project whose tests are all run-scope judges the run from
-  those votes alone. A key-up a redo set aside (superseded) casts no vote and is invisible to the run helpers. If the run was aborted
+  `unrated`. When the run has votes of its own (a run-scope test's, a tool's checks), a key-up that no test applied to has no
+  say, so a project whose tests are all run-scope judges the run from those votes alone; without run-level votes a
+  pass key-up and a key-up nothing applied to still give `unrated`. A key-up a redo set aside (superseded) casts no vote and is invisible to the run helpers. If the run was aborted
   (`run.json` `verdict.aborted`) the computed verdict reads `aborted: <reason>`.
 - **Run (override):** `POST /api/runs/{project}/{id}/verdict {status, note}` (the note is required) records your own verdict with the time and
   the device label. It is shown as "set by you" beside the computed one, which is never changed, and it survives every

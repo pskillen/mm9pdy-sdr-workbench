@@ -469,8 +469,8 @@ def _run_verdict(keyups: dict, run_votes: list[Vote]) -> dict:
     best: dict | None = None
     for key, entry in keyups.items():
         found = entry.get("verdict")
-        if not entry.get("votes"):
-            continue  # nothing applied to this key-up: it has no say (a project whose tests are run-scope votes only there)
+        if not entry.get("votes") and run_votes:
+            continue  # nothing applied to this key-up, and the run has votes of its own (run-scope tests, a tool's checks)
         if isinstance(found, dict) and (best is None or worse(found["verdict"], best["status"])):
             best = {**found, "status": found["verdict"], "keyup": int(key)}
     for found in (roll_up(run_votes),) if run_votes else ():
