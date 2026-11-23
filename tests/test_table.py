@@ -207,6 +207,21 @@ def test_a_keyup_without_a_group_by_tag_goes_in_a_dash_row():
     assert found["rows"][-1]["key"] == {"radio": "B", "kind": "—", "rate": "—", "length": "—", "irq": "—"}
 
 
+def test_table_csv_with_no_group_by_has_only_a_labelled_totals_row():
+    found = table.build_table({}, {"rev": 1, "keyups": [_keyup(1, 1.0, {}), _keyup(2, 2.0, {})]}, {"keyups": {}})
+    rows = list(csv.reader(io.StringIO(table_csv(found))))
+    assert rows == [["row", "sent", "on_air", "decoded", "verdict"], ["total", "0", "2", "2", "unrated"]]
+    empty = table_csv({"group_by": [], "columns": [{"id": "sent"}], "rows": [], "totals": {"cells": {"sent": 0}}})
+    assert empty == "row,sent\ntotal,0\n"
+
+
+def test_table_csv_quotes_tag_values_a_spreadsheet_would_run_as_a_formula():
+    record, summary, tests = scene()
+    summary["keyups"].append(_keyup(9, 60.0, {"radio": "=HYPERLINK(1)", "kind": "@x", "rate": -5}))
+    text = table_csv(table.build_table(record, summary, tests))
+    assert "'=HYPERLINK(1),'@x,-5," in text  # a number stays numeric: -5 is not quoted
+
+
 def test_table_csv_has_the_tags_the_columns_and_a_totals_row():
     record, summary, tests = scene()
     rows = list(csv.reader(io.StringIO(table_csv(table.build_table(record, summary, tests)))))
@@ -283,3 +298,57 @@ def test_a_revision_without_a_table_has_no_table_csv(run):
 
     write_export(run, 1)
     assert not (run / "export" / "table.csv").exists()
+
+
+def test_a_timeline_walked_through_the_run_engine_gives_the_table_counts(tmp_path):
+    """The run engine writes the tags, steps, inputs and the redo into run.json; the worker's table reads them back."""
+    from run_helpers import make_engine, prompt
+
+    from workbench.profiles import resolve_profile
+
+    manifest = {
+        "results_table": {
+            "group_by": ["radio", "kind"],
+            "columns": ["sent", "on_air", "decoded", {"id": "good", "label": "Good", "count": 'input.rx == "Good"'}],
+        }
+    }
+    fields = [{"name": "rx", "type": "choice", "options": ["Good", "Bad"]}]
+    steps = [
+        {"id": "ra", "block": "set-tags", "text": "A data", "tags": {"radio": "A", "kind": "data"}},
+        prompt("s1", expect={"keyups": 1}),
+        {"id": "i1", "block": "input", "text": "Q", "bind": "latest-keyup", "fields": fields},
+        prompt("s2", expect={"keyups": 1}),
+        prompt("s3", expect={"keyups": 1}),
+    ]
+    engine, recorder, _, _, store = make_engine(tmp_path, steps, manifest=manifest)
+    profile = resolve_profile("bk4819-2fsk@1", None, None)
+    frames = [synthetic.fsk_frame(profile, 16, seq, 1200, pad=0.5, seed=seq) for seq in (1, 2, 3)]
+    spans, clock = [], 0.0
+    for frame in frames:
+        spans.append((clock, clock + len(frame) / 2 / 240_000))
+        clock = spans[-1][1]
+
+    def press(verb="next", body=None):
+        engine.command(engine.view()["current"]["uid"], verb, body)
+
+    ref = engine.start(None, "t")
+    recorder.t = spans[0][0]
+    press()  # the set-tags step
+    recorder.keyups = [{"t0": spans[0][0] + 0.5, "t1": spans[0][1] - 0.5}]
+    press()  # s1 heard
+    recorder.t = spans[1][0]  # submitting the answer activates s2
+    press("input", {"values": {"rx": "Good"}})  # answers the key-up of frame 1
+    recorder.t = spans[2][0]
+    press("redo")  # s2 attempt 1 is set aside: frame 2 belongs to it
+    press()  # s2#2
+    press()  # s3
+    np.concatenate(frames).astype(np.uint8).tofile(ref.dir / "iq.u8")
+    store.update(ref, dongle={"sample_rate": 240_000, "offset_hz": 50_000})
+    record = json.loads((ref.dir / "run.json").read_text(encoding="utf-8"))
+    assert ("s2#1", "overridden") in [(s["uid"], s["status"]) for s in record["steps"]] and record["superseded"]
+    worker.analyse_run(ref.dir, 1)
+    found = json.loads((ref.dir / "analysis" / "rev-1" / "table.json").read_text(encoding="utf-8"))
+    [row] = found["rows"]
+    assert row["key"] == {"radio": "A", "kind": "data"}
+    assert row["cells"]["good"] == 1 and found["timeline"] is True
+    assert (row["cells"]["sent"], row["cells"]["on_air"], row["cells"]["decoded"]) == (3, 2, 2)  # frame 2 set aside
