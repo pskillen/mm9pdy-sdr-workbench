@@ -85,9 +85,8 @@ async def upload(
     engine = wb.engine
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "image/jpeg":
         return _error("Send the photo as image/jpeg", 415)
-    if (request.headers.get("content-length") or "0").isdecimal() and int(
-        request.headers["content-length"]
-    ) > MAX_BYTES:
+    length = request.headers.get("content-length")
+    if length is not None and length.isdecimal() and int(length) > MAX_BYTES:
         return _error(f"That photo is too big (over {MAX_BYTES // 2**20} MB)", 413)
     if sw <= 0 or sh <= 0 or sx + sw > fw + 1 or sy + sh > fh + 1:
         return _error("The screen's outline does not fit in the photo", 400)
@@ -143,7 +142,7 @@ def clear(request: Request, uid: Uid, field: Field, body: dict | None = None):
 
 @router.patch("/api/runs/current/steps/{uid}/shots/rows")
 def edit_rows(request: Request, uid: Uid, field: Field, body: dict | None = None):
-    """One row edit `{badge, text, rev}`, or the whole text as plain text `{plain, rev}`."""
+    """One row edit `{badge, text, rev}`, drop `{badge, drop, rev}`, or the whole text `{plain, rev}`."""
     try:
         return _engine(request).edit_rows(uid, field, body)
     except RunError as error:
