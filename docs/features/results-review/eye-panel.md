@@ -76,9 +76,11 @@ If the `fsk4` result is an error or a timeout the card shows only its heading, a
 ## A key-up with no eye
 
 A key-up the analyser turned away (too short, no 4800 Bd clock, a weak clock line, or a two-level signal) has no
-`fsk4` result. `GET .../keyups/{n}` then adds `"skipped": {"fsk4": "<reason>"}` from the revision's `fsk4.json`, and the
-inspector shows a short card with a `skipped` badge, a heading ("Too short for an eye" or "Not 4800 Bd 4FSK, so no eye")
-and "The analyser said: <reason>". No canvases. A key-up with a result has no `skipped` field.
+`fsk4` result. Where 4FSK is in play (the project sets up `analysers.fsk4`, or another key-up of the revision got an
+eye) `GET .../keyups/{n}` adds `"skipped": {"fsk4": "<reason>"}` from the revision's `fsk4.json`, and the inspector shows
+one muted line in place of the card: "Eye: none. Too short (0.12 s)." or "Eye: none. No 4800 Bd symbol clock (strongest line 1200 Hz)." (the reason, capitalised)
+Otherwise (a voice or 2-FSK project) there is no `skipped` field and nothing is shown. A key-up with a result has no
+`skipped` field.
 
 ## Canvases
 

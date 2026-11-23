@@ -105,7 +105,7 @@ def test_the_preamble_alone_reads_in_preamble_mode_with_the_t5_rule(browser, tak
         page.close()
 
 
-def test_a_voice_key_up_has_a_short_eye_card_saying_why_it_has_no_eye(browser, voice_server):
+def test_a_voice_key_up_of_a_voice_project_shows_nothing_about_an_eye(browser, voice_server):
     page = browser.new_page(viewport=DESKTOP)
     try:
         errors = watch_errors(page)
@@ -115,10 +115,31 @@ def test_a_voice_key_up_has_a_short_eye_card_saying_why_it_has_no_eye(browser, v
         expect(rows).to_have_count(2)
         inspect_keyup(page, results, rows.nth(0))
         expect(page.get_by_role("region", name="Decode")).to_be_visible()
-        expect(card(page)).to_have_count(1)
-        expect(card(page).locator(".eye-skipped")).to_contain_text("Not 4800 Bd 4FSK, so no eye")
-        expect(card(page).locator(".eye-skipped")).to_contain_text("The analyser said: no 4800 Bd symbol clock")
-        assert page.locator(".inspector .eye-panel canvas").count() == 0
+        expect(card(page)).to_have_count(0)
+        expect(page.locator(".inspector .eye-skipped")).to_have_count(0)
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_a_skipped_key_up_gets_one_line_saying_why_where_4fsk_is_in_play(browser, take3_server):
+    page = browser.new_page(viewport=DESKTOP)
+
+    def patch(route):
+        body = route.fetch().json()
+        body["results"].pop("fsk4")
+        body["skipped"] = {"fsk4": "too short (0.12 s)"}
+        route.fulfill(json=body)
+
+    try:
+        errors = watch_errors(page)
+        page.route(re.compile(r"/keyups/1$"), patch)
+        open_shell(page, take3_server)
+        open_row(page, take3_server, 0)
+        line = page.locator(".inspector .eye-skipped")
+        expect(line).to_have_text("Eye: none. Too short (0.12 s).")
+        assert line.bounding_box()["height"] < 24  # one line
+        expect(card(page)).to_have_count(0)
         assert not errors, errors
     finally:
         page.close()

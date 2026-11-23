@@ -80,23 +80,47 @@ def test_the_keyup_route_returns_the_whole_fsk4_result(tmp_path):
         assert "skipped" not in client.get(f"{base}/keyups/1").json()
 
 
-def test_the_keyup_route_says_why_a_keyup_has_no_fsk4_result(tmp_path):
+def _keyup_bodies(tmp_path, samples, n=(1,), project=None, projects=()):
+    """Record `samples` through the demo source, analyse, and return `{n: GET .../keyups/n body}`."""
     from tests.test_results_api import _poll
     from tests.test_runs_api import authorize, make_client, wait_for_run
 
     iq = tmp_path / "scene.u8"
-    iq.write_bytes(_scene().tobytes())
-    with make_client(tmp_path / "data", demo_iq=iq) as client:
+    iq.write_bytes(np.asarray(samples, np.uint8).tobytes())
+    with make_client(tmp_path / "data", demo_iq=iq, projects=list(projects)) as client:
         authorize(client)
+        if project:
+            client.post("/api/projects/current", json={"id": project})
         ref = client.post("/api/runs", json={}).json()
-        wait_for_run(client, lambda run: run["rec"] and run["rec"]["samples"] >= int(len(iq.read_bytes()) / 2))
+        wait_for_run(client, lambda run: run["rec"] and run["rec"]["samples"] >= len(samples) // 2)
         client.post("/api/runs/current/stop")
         _poll(client, lambda run: run.get("analysis", {}).get("current_rev") == 1)
         base = f"/api/runs/{ref['project']}/{ref['id']}/revs/1"
-        voice = client.get(f"{base}/keyups/1").json()
-        assert "fsk4" not in voice["results"]
-        assert voice["skipped"]["fsk4"].startswith("no 4800 Bd symbol clock")
-        assert "skipped" not in client.get(f"{base}/keyups/2").json()
+        return {k: client.get(f"{base}/keyups/{k}").json() for k in n}
+
+
+def test_the_keyup_route_says_why_a_keyup_has_no_fsk4_result_when_4fsk_is_in_play(tmp_path):
+    """Another key-up of the revision got an eye, so the voice key-up's reason is worth showing."""
+    bodies = _keyup_bodies(tmp_path, _scene(), n=(1, 2))
+    assert "fsk4" not in bodies[1]["results"]
+    assert bodies[1]["skipped"]["fsk4"].startswith("no 4800 Bd symbol clock")
+    assert "skipped" not in bodies[2]
+
+
+def test_a_run_with_no_4fsk_anywhere_and_no_fsk4_setup_says_nothing_about_an_eye(tmp_path):
+    voice = synthetic.tone_burst(1.0, 0.5, 300.0, 2000.0, 1000.0, amp=45, seed=3)
+    [body] = _keyup_bodies(tmp_path, voice).values()
+    assert "fsk4" not in body["results"] and "skipped" not in body
+
+
+def test_a_project_that_sets_up_fsk4_hears_why_even_when_no_key_up_has_an_eye(tmp_path):
+    from tests.project_helpers import UV5R
+
+    folder = copy_project(UV5R, tmp_path / "project")
+    edit_manifest(folder, lambda m: m["analysers"].update(fsk4={"options": {"protocol": "m17"}}))
+    voice = synthetic.tone_burst(1.0, 0.5, 300.0, 2000.0, 1000.0, amp=45, seed=3)
+    [body] = _keyup_bodies(tmp_path, voice, project="uv5r-mini-messaging", projects=[folder]).values()
+    assert body["skipped"]["fsk4"].startswith("no 4800 Bd symbol clock")
 
 
 def test_only_fsk4_rewrites_fsk4_and_carries_the_others_over(tmp_path):

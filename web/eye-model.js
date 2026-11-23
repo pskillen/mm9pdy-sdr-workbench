@@ -223,9 +223,8 @@ export function eyeMetrics(eyeA, eyeB) {
   });
 }
 
-// Why the fsk4 gate turned a key-up away (its `skipped` reason), as `{title, detail}` in plain words.
+// Why the fsk4 gate turned a key-up away: its `skipped` reason, capitalised, for the one line under the lanes.
 export function skipText(reason) {
-  const detail = String(reason ?? "").trim();
-  const title = /^too short/i.test(detail) ? "Too short for an eye" : "Not 4800 Bd 4FSK, so no eye";
-  return { title, detail };
+  const text = String(reason ?? "").trim();
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }

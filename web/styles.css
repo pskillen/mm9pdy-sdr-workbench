@@ -827,7 +827,7 @@ dialog form { margin: 0; }
 .eye-vs { font: 12px var(--mono); }
 /* A closed eye: the fitted levels, the ratio and H(f) are decision-directed and not measurements. Grey, struck figures and a plain reason. */
 .eye-unreliable { padding: 7px 9px; border-left: 3px solid var(--danger); background: var(--panel); font-size: 12.5px; }
-.eye-skipped { margin: 0; padding: 7px 9px; border-left: 3px solid var(--muted); background: var(--panel); font-size: 12.5px; }
+.eye-skipped { margin: 0; color: var(--muted); font-size: 12.5px; }
 .eye-headline.is-unreliable { color: var(--muted); font-weight: 500; }
 .eye-figures tr.is-unreliable td { color: var(--muted); font-weight: 500; text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
 .eye-figures tr.is-unreliable .is-matched { background: none; }

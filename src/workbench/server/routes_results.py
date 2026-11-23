@@ -154,14 +154,28 @@ def keyup(
     if not results:
         return _error("That revision is not available", 404)
     body: dict = {"n": n, "results": results}
-    # A key-up the fsk4 gate turned away has no fsk4 result: say why, so the page can show it on the eye card.
+    # A key-up the fsk4 gate turned away has no fsk4 result: say why, so the page can show a line about it. Only
+    # when 4FSK is in play (the project sets up `fsk4`, or another key-up of the revision got an eye): a 2-FSK or
+    # voice project is not told about an eye it never wanted.
     if "fsk4" not in results:
         gate = _read(ref, rev, "fsk4.json")
         why = (gate.get("skipped") or {}).get(str(n)) if isinstance(gate, dict) else None
-        if isinstance(why, str):
+        if isinstance(why, str) and (gate.get("keyups") or _project_sets_up_fsk4(ref)):
             body["skipped"] = {"fsk4": why}
     # A project's own analysers can go stale after the revision was made, so what they say is never cached.
     return JSONResponse(body, headers=_NO_STORE if own else _headers(project))
+
+
+def _project_sets_up_fsk4(ref: RunRef) -> bool:
+    """Whether the run's project snapshot has an enabled `analysers.fsk4` entry (options such as `protocol`)."""
+    try:
+        record = json.loads((ref.dir / "run.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    snap = record.get("project_snapshot")
+    manifest = snap.get("manifest") if isinstance(snap, dict) else None
+    entry = ((manifest or {}).get("analysers") or {}).get("fsk4")
+    return isinstance(entry, dict) and entry.get("enabled", True) is not False
 
 
 def _fingerprints(ref: RunRef) -> dict | None:
