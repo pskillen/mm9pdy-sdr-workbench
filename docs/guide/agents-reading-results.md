@@ -11,6 +11,7 @@ the run stops, and after each re-analysis, the workbench rewrites `export/` insi
 <run>/export/results.json    everything: run settings, each key-up's measurements and decode
 <run>/export/keyups.csv      one row per key-up, for a spreadsheet or a quick look
 <run>/export/power_snr.csv   the SNR timeline, 20 ms steps
+<run>/export/table.csv       the results table grouped by tags (sent, on air, decoded, typed counts, verdict)
 ```
 
 Start with `keyups.csv` for an overview and `results.json` for detail. The files always describe the newest

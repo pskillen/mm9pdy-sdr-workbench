@@ -46,6 +46,7 @@ pointed at. Revisions are immutable.
 | File in `rev-N/` | Content |
 | --- | --- |
 | `summary.json` | `{rev, provisional, upto_bytes, keyups: [{n, t0, t1, length_s, after_gap, near_gap, values, decode, eye, tags, step, marker, superseded, input}], errors}` for lists; the last five are bound from the run's timeline keys (see [timelines](../timelines/README.md): tags in force when the key-up started, the active step uid, the nearest marker, whether a redo set it aside, the typed input that covers its time); `decode` is a short `fsk2` summary or null, `eye` a short `fsk4` summary (mode, outer and inner deviation, ratio, eye opening and SNR, protocol, M17 source, destination and CRC, BER estimate, preamble levels) or null |
+| `tests.json`, `table.json` | The votes and the computed run verdict; the [results table](../timelines/results-table.md) grouped by the project's tags. Both are rewritten by a tests-only pass |
 | `detector.json` | One [analyser result](../../reference/analyser-result.md): floor, threshold, key-up table, `power`, `snr`, `channel_power` and `clip_frac` series |
 | `levels.json`, `spectra.json`, `audio.json`, `fsk2.json` | `{keyups: {"1": result, ...}}`, one analyser result per key-up number. In `spectra.json` each result has `series: []` and a `series_file` |
 | `fsk4.json` | `{keyups: {"2": light result, ...}, skipped: {"1": "no 4800 Bd symbol clock (strongest line 5295 Hz)", ...}}`. Only key-ups that pass the gate appear under `keyups`; the others are under `skipped` with the reason. Each light result keeps its `values`, `units` and `notes`, and has `series: []`, a `series_file` and no `density` or `table` (under 2 KB) |
@@ -97,10 +98,11 @@ shows its current revision on load.
 | --- | --- |
 | `POST /api/runs/{project}/{id}/analyse` | 202; body `{now?, threshold_db?, only?}`. `now` is for a run still recording; `only` (an analyser name) re-runs just that one and carries the others over |
 | `GET /api/runs/{project}/{id}/revs/{rev}/summary` | `summary.json` |
+| `GET /api/runs/{project}/{id}/revs/{rev}/table` | `table.json`, the results table (404 for a revision made before tables) |
 | `GET .../revs/{rev}/keyups/{n}` | `{n, results: {levels: result, spectra: result, audio: result, fsk2: result, fsk4: result}}`; `fsk4` is present only for a key-up that passed its gate |
 | `GET .../revs/{rev}/capture` | the detector's result and series |
 | `GET .../revs/{rev}/clips/{n}.wav` | the key-up's WAV clip (`audio/wav`) |
-| `GET /api/runs/{project}/{id}/export/{name}` | a download (`Content-Disposition: attachment`): `results.json`, `keyups.csv`, `power_snr.csv`, `iq.u8` or `run.json`; any other name is 404 |
+| `GET /api/runs/{project}/{id}/export/{name}` | a download (`Content-Disposition: attachment`): `results.json`, `keyups.csv`, `power_snr.csv`, `table.csv`, `iq.u8` or `run.json`; any other name is 404 |
 
 The runs library (`GET /api/runs`, rename, delete, clear, `GET /api/disk`) is in
 [results review](../results-review/library.md). `current` replaces `{project}/{id}` for the active or latest run. Revision responses are immutable

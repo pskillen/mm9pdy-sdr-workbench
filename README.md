@@ -68,8 +68,11 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   figures. See [checking a 4FSK or M17 transmitter](docs/guide/m17-eye.md).
 - Compare two key-ups, from any runs, side by side on the same time, dB and deviation scales, with a **B - A**
   column for the numbers; zooming one side moves the other, and the address reopens the comparison.
-- Export a run: after each analysis the run's `export/` folder holds `results.json`, `keyups.csv` and
-  `power_snr.csv`, so an agent can read results without a browser. See
+- Replace the bench sheet: a project's `results_table` groups the run's key-ups by tags (radio, rate, length, ...) into
+  a table of sent, on air, decoded, what you typed and the worst verdict. Click a row to see its key-ups; a key-up a
+  Redo set aside shows greyed with one-click Restore. See [results table](docs/features/timelines/results-table.md).
+- Export a run: after each analysis the run's `export/` folder holds `results.json`, `keyups.csv`,
+  `power_snr.csv` and `table.csv`, so an agent can read results without a browser. See
   [reading results without a browser](docs/guide/agents-reading-results.md).
 - Work in projects: a folder with a versioned `project.json` (frequencies, dongle settings, tags, markers, decode
   profiles, and timelines, tests and actions that are stored and checked; timelines run and its own analysers do too).

@@ -10,6 +10,7 @@ written, including a provisional one made during a recording.
 | `results.json` | Everything below in one object |
 | `keyups.csv` | One row per key-up |
 | `power_snr.csv` | The SNR timeline, one row per 20 ms |
+| `table.csv` | The results table grouped by tags, one row per table row and a totals row (see below) |
 
 The same names (and `iq.u8`, the capture, and `run.json`) are served as downloads by
 `GET /api/runs/{project}/{id}/export/{name}` with a token. Any other name is a 404.
@@ -97,3 +98,12 @@ Header `t_s,power_db,snr_db,transmission`. One row per 20 ms step of the detecto
 such as a recorder gap, are left out). `power_db` is the in-channel power the SNR is computed from (the detector's
 `channel_power` series, the prototype's `power_db`); `snr_db` is the SNR described in [levels](../features/analysis/levels.md);
 `transmission` is `1` inside a key-up and `0` outside.
+
+## table.csv
+
+The [results table](../features/timelines/results-table.md) of the revision. Header: a `tag_<name>` column for each of the
+project's `group_by` tags, then one column per table column by its `id` (`sent,on_air,decoded`, any `{id, label, count}`
+columns such as `rx_good,rx_bad,rx_drop`, `verdict`). One row per table row, in the order each combination first
+appeared, then a last row whose first tag cell is `total`. A tag a key-up lacked reads `—`. Counts are numbers and `verdict` is
+`pass`, `unrated`, `warn` or `fail`. Superseded key-ups are in no count. The file is absent for a revision made before
+tables existed and for none else; a run whose key-ups carry no tags has only the totals row.

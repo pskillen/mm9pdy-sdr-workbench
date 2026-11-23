@@ -126,6 +126,28 @@ and waits for the owner: nothing moves on by itself, so write each step as one t
 
 The built-in **Demo project** is a small working example.
 
+## The results table
+
+A `results_table` in `project.json` makes the bench sheet: one row per combination of the tags you group by, with how
+many sends there were, how many were heard and decoded, what the owner typed, and the worst verdict.
+
+```json
+"results_table": {
+  "group_by": ["radio", "kind", "rate", "length", "irq"],
+  "columns": ["sent", "on_air", "decoded",
+              {"id": "rx_good", "label": "Good", "count": "input.rx == \"Good\""},
+              {"id": "rx_bad",  "label": "Bad",  "count": "input.rx == \"Bad\""},
+              {"id": "rx_drop", "label": "Drop", "count": "input.rx == \"Drop\""},
+              "verdict"]
+}
+```
+
+`sent` comes from the `expect` of your `prompt` steps, so give each send step `"expect": {"keyups": 1}`; a count
+column counts the key-ups of the row for which its expression holds, over `tags`, `input` (what an `input` step
+typed) and analyser values. Set the row's tags in a `set-tags` step before its sends, and answer each send with an
+`input` step bound to `latest-keyup`. The Results region then opens on a **By tag** table, and **table.csv** in the
+run's `export/` holds the same rows. Details: [results table](../features/timelines/results-table.md).
+
 ## Tests
 
 A project's `tests` say what a good key-up looks like. Every key-up gets a verdict (`pass`, `warn`, `fail`, or

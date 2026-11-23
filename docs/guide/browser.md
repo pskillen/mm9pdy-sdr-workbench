@@ -98,14 +98,14 @@ See [results review](../features/results-review/README.md) for the details.
 The **Decode** column reads a data burst: "FSK 1200 · CRC ok · seq 3" when a frame decoded, "no sync" when
 no frame was found (voice always reads "no sync"). The **inferred** badge means the frame format has not been
 confirmed against a real capture yet, so treat a decode as a strong hint. The **Export** menu downloads
-`results.json`, `keyups.csv`, `power_snr.csv` or the IQ capture; the same results are written to the run's `export/`
+`results.json`, `keyups.csv`, `power_snr.csv`, `table.csv` or the IQ capture; the same results are written to the run's `export/`
 folder for scripts and agents to read (see [reading results without a browser](agents-reading-results.md)).
 
 ## Find a past run
 
 **Runs** lists every run, newest first, with a gauge of the disk used against the cap. Type in the search box to
 match a label, notes, run ID or frequency. Click a label to rename it. **Notes and files** opens the notes and the
-downloads (`results.json`, `keyups.csv`, `power_snr.csv`, the IQ capture and `run.json`). **Open** shows the run
+downloads (`results.json`, `keyups.csv`, `power_snr.csv`, `table.csv`, the IQ capture and `run.json`). **Open** shows the run
 in Results and the Inspector under a bar that says "Viewing run ..., not live"; **All runs** goes back.
 **Re-analyse** repeats the analysis and shows its progress in the row. **Delete** asks first, and **Clear all...**
 asks you to type `delete all`. A run that is recording, or being analysed, cannot be deleted.

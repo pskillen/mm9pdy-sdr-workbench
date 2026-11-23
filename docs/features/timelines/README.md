@@ -12,6 +12,7 @@ timeline of the current project to start a **timeline run** instead. Its frequen
 `frequency`, its length ceiling from `recording.max_s`; the dongle settings in the form still apply.
 
 - [Project format](../../reference/project-format.md#timeline-files) defines a timeline file and its blocks.
+- [Results table](results-table.md): the bench sheet as a table grouped by tags, with superseded key-ups and `table.csv`.
 - [Run folder](../../reference/run-folder.md#timeline-keys-in-runjson) lists the `run.json` keys a timeline run adds.
 - [Writing a project](../../guide/writing-a-project.md#writing-a-timeline) shows how to write one.
 
@@ -48,7 +49,7 @@ Every step also has **Skip**, **Redo** and **Abort**. `text` and `hint` have the
 - **Redo** ends the current attempt (`overridden`) and starts attempt n+1 of the same step. Key-ups that started during
   the old attempt are kept but marked **superseded**: `run.json` `superseded` holds the span, and the final key-up
   gets `superseded: true`. `POST /api/runs/{project}/{id}/keyups/restore {t0}` puts one back (`restored`); results are
-  immutable per revision, so a restore queues a new analysis and shows from that revision.
+  immutable per revision, so a restore queues a tests-only pass (a new revision) and shows from that revision. The page greys superseded key-ups and offers **Restore**: see [results table](results-table.md).
 - **Abort** (`POST /api/runs/current/abort {reason}`) needs a reason, sets `verdict.aborted`, stops recording and
   leaves Analyse available. **Stop** in the state band on a timeline run is an abort with the reason "Stopped by the
   owner". A recorder that ends on its own (dongle failure, the length ceiling) aborts the run with its message.
@@ -112,5 +113,5 @@ keyboard and the above-the-fold rule are in [bench.md](bench.md).
 - Checks and actions (`check`, `action`) arrive with a later version; `analyse` ignores its `analysers` and `tests`.
 - The page has no countdown to the recording window.
 - The state band reads **STARTING** while an armed recorder waits for its window to open.
-- Superseded key-ups are not greyed out in the page, and there is no Restore button yet; the endpoint exists.- `bandwidth` reaches plug-in analysers as the run's first tagged key-up's value; each key-up's own tags are exact.
+- `bandwidth` reaches plug-in analysers as the run's first tagged key-up's value; each key-up's own tags are exact.
 - Repeat and loops, parameter tables and dry-run come after the first release: unroll a loop and use `group`.

@@ -39,7 +39,7 @@ takes `VERSION` from the source with `ast` and nothing else.
 | `decode_profiles?` | `["name@version"]` | Default `["bk4819-2fsk@1"]`. Resolved project, then shared, then built in. |
 | `analysers?` | `{name: {enabled?, options?, timeout_s?, references?}}` | `name` is a built-in (`detector`, `levels`, `spectra`, `audio`, `fsk2`, `fsk4`) or a file in `analysers/`. Built-ins always run; `enabled: false` is a warning there. `timeout_s` 1 to 600. |
 | `tests?` | list | `{id, kind: "threshold", applies?, pass, warn?, why?}` or `{id, kind: "python", file, applies?}`. Expressions are parsed and evaluated: see [expressions](expressions.md) and [python tests](python-tests.md). |
-| `results_table?` | `{group_by: [tag...], columns: [...]}` | Columns: `sent`, `on_air`, `decoded`, `verdict`, or `{id, label, count}` where `count` is an expression counting matching key-ups. |
+| `results_table?` | `{group_by: [tag...], columns: [...]}` | One table row per combination of the `group_by` tags. Columns: `sent`, `on_air`, `decoded`, `verdict`, or `{id, label, count}` where `count` is an [expression](expressions.md) counting the row's key-ups it holds for (`input.rx == "Good"`; a missing value does not count). Without it the table groups by every tag a key-up carries. See [results table](../features/timelines/results-table.md). |
 | `timelines?` | `{id: "timelines/x.json"}` | Paths stay inside the project folder. |
 | `actions?` | `{id: {kind, argv, cwd?, env?, timeout_s?, results?}}` | The allow-list; see below. |
 

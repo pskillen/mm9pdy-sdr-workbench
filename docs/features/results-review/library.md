@@ -34,7 +34,7 @@ one colour per project, and how much room the disk itself has left.
   the phase and percentage from the analysis `job` messages. It is disabled while the run records or an analysis of
   it is waiting.
 - **Notes and files** opens a row under the run with the notes (4000 characters, saved with **Save notes**) and the
-  downloads: `results.json`, `keyups.csv`, `power_snr.csv`, the IQ capture and `run.json`. The three export files
+  downloads: `results.json`, `keyups.csv`, `power_snr.csv`, `table.csv`, the IQ capture and `run.json`. The export files
   appear once the run has been analysed, and the IQ capture is hidden while the run records.
 - **Delete** asks first, naming the run and its size. **Clear all...** asks you to type `delete all` and always
   clears every run in the scope (the project switch), never only those a search shows; its dialog says how many.
