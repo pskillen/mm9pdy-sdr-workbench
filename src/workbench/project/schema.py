@@ -208,19 +208,34 @@ class NamedBox(Model):
 
 
 class ScreenBadge(Model):
-    """The numbered badge at the left of each row: it is `box_w` pixels wide."""
+    """The numbered badge at the left of each row: `box_w` pixels of badge column, and/or the badge's own `box`."""
 
-    box_w: Annotated[int, Field(ge=1)]
+    box_w: Annotated[int, Field(ge=1)] | None = None
+    box: ScreenBox | None = None  # [x, y, w, h] inside one row, y counted from the row's top
+
+    @model_validator(mode="after")
+    def needs_a_size(self):
+        if self.box_w is None and self.box is None:
+            raise ValueError("a badge needs 'box_w' (the column width) or 'box' ([x, y, w, h] inside a row)")
+        return self
 
 
 class ScreenRows(Model):
-    """How the log rows are laid out: `count` rows, `pitch` pixels apart, the first at `first_y`, up to `max_chars` each."""
+    """How the log rows are laid out: `count` rows, `pitch` pixels apart from `first_y`, about `max_chars` characters each."""
 
     count: Annotated[int, Field(ge=1, le=20)]
     pitch: Annotated[int, Field(ge=1)]
     first_y: Annotated[int, Field(ge=0)]
+    height: Annotated[int, Field(ge=1)] | None = None  # a row's own height, at most `pitch`
     badge: ScreenBadge | None = None
-    max_chars: Annotated[int, Field(ge=1)]
+    text_x: Annotated[int, Field(ge=0)] | None = None  # where a row's text starts
+    max_chars: Annotated[int, Field(ge=1)]  # advisory: the font is proportional
+
+    @model_validator(mode="after")
+    def height_fits_pitch(self):
+        if self.height is not None and self.height > self.pitch:
+            raise ValueError("a row's 'height' cannot be more than its 'pitch'")
+        return self
 
 
 class ScreenPreset(Model):

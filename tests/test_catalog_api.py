@@ -84,8 +84,11 @@ def test_the_screen_presets_section_lists_the_field_types_and_the_built_in_prese
     assert [item["type"] for item in screens["field_types"]] == list(declared)
     assert all(item["meaning"] for item in screens["field_types"]) and "screen-log" in declared
     (preset,) = screens["presets"]
-    assert preset["ref"] == "d890-list@1" and preset["rows"] == 4 and preset["max_chars"] == 15
+    assert (
+        preset["ref"] == "d890-list@1" and preset["rows"] == 4 and preset["max_chars"] == 16 and preset["text_x"] == 23
+    )
     assert preset["size"] == [160, 128] and len(preset["row_boxes"]) == 4
+    assert preset["badge_boxes"][1] == [5, 44, 15, 13]  # row 2 starts at y 40 (18 + 22); the badge is 4 below it
     assert {"label", "size", "regions", "rows"} <= {field["name"] for field in screens["preset_fields"]}
 
 

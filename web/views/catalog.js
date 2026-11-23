@@ -183,7 +183,7 @@ function Actions({ data }) {
 
 // -- 5b. Screen presets ---------------------------------------------------------------------------------------------
 
-// The layout drawn from the preset's own boxes, in screen pixels: ignored areas shaded, rows outlined.
+// The layout drawn from the preset's own boxes, in screen pixels: ignored areas shaded, rows outlined, badges filled, the text start dashed.
 function ScreenPicture({ preset }) {
   const [w, h] = preset.size;
   return html`<svg class="cat-screen" viewBox=${`0 0 ${w} ${h}`} role="img" aria-label=${`Layout of ${preset.label}`}>
@@ -192,6 +192,10 @@ function ScreenPicture({ preset }) {
       height=${item.box[3]} fill="currentColor" opacity="0.15"><title>${item.name} (ignored)</title></rect>`)}
     ${preset.row_boxes.map((box, index) => html`<rect key=${"r" + index} x=${box[0] + 0.5} y=${box[1] + 0.5} width=${box[2] - 1}
       height=${box[3] - 1} fill="none" stroke="var(--accent, currentColor)" />`)}
+    ${preset.badge_boxes.map((box, index) => html`<rect key=${"b" + index} x=${box[0]} y=${box[1]} width=${box[2]}
+      height=${box[3]} fill="var(--accent, currentColor)" opacity="0.45"><title>badge</title></rect>`)}
+    ${preset.text_x != null && preset.row_boxes.map((box, index) => html`<line key=${"t" + index} x1=${preset.text_x} x2=${preset.text_x}
+      y1=${box[1] + 3} y2=${box[1] + box[3] - 3} stroke="currentColor" opacity="0.6" stroke-dasharray="2 2" />`)}
   </svg>`;
 }
 
@@ -205,7 +209,7 @@ function Screens({ data }) {
       <div class="card-head"><b><code>${preset.ref}</code></b> <span class="badge">${preset.size[0]} × ${preset.size[1]} px</span>
         <${Copy} text=${preset.ref} label="Copy preset name" /></div>
       <p>${preset.label}. ${preset.hint}</p>
-      ${preset.rows != null && html`<p class="muted small">${preset.rows} rows, up to ${preset.max_chars} characters each.
+      ${preset.rows != null && html`<p class="muted small">${preset.rows} rows, about ${preset.max_chars} characters each (advisory).
         Ignored: ${preset.ignore.map((item) => item.name).join(", ") || "nothing"}.</p>`}
       <${ScreenPicture} preset=${preset} />
     </li>`)}</ul>`}

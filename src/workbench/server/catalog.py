@@ -204,6 +204,8 @@ def _screens() -> dict:
                 "ignore": [{"name": item.name, "box": item.box.model_dump()} for item in preset.ignore],
                 "regions": [{"name": item.name, "box": item.box.model_dump()} for item in preset.regions],
                 "row_boxes": _row_boxes(preset),
+                "badge_boxes": _badge_boxes(preset),
+                "text_x": rows.text_x if rows else None,
             }
         )
     return {
@@ -221,7 +223,20 @@ def _row_boxes(preset) -> list[list[int]]:
     if rows is None:
         return []
     box = (screen_presets.rows_region(preset) or preset.regions[0]).box
-    return [[box.x, rows.first_y + index * rows.pitch, box.w, rows.pitch] for index in range(rows.count)]
+    height = rows.height or rows.pitch
+    return [[box.x, rows.first_y + index * rows.pitch, box.w, height] for index in range(rows.count)]
+
+
+def _badge_boxes(preset) -> list[list[int]]:
+    """The badge's box in each row, in screen pixels (its own box counted from the row's top-left), for the picture."""
+    rows = preset.rows
+    if rows is None or rows.badge is None:
+        return []
+    region = (screen_presets.rows_region(preset) or preset.regions[0]).box
+    box = rows.badge.box.model_dump() if rows.badge.box else [0, 0, rows.badge.box_w, rows.height or rows.pitch]
+    return [
+        [region.x + box[0], rows.first_y + index * rows.pitch + box[1], box[2], box[3]] for index in range(rows.count)
+    ]
 
 
 # -- 6. SDK ---------------------------------------------------------------------------------------------------------

@@ -90,12 +90,41 @@ def preset_problems(preset: ScreenPreset) -> list[str]:
                 f"the {rows.count} rows (from y={top} to y={bottom}) do not fit inside one region; "
                 "lower the row count or pitch, or enlarge the region"
             )
-        elif rows.badge is not None and rows.badge.box_w >= region.box.w:
-            problems.append(
-                f"the badge column ({rows.badge.box_w} px) is as wide as the region {region.name!r} "
-                f"({region.box.w} px) the rows sit in, leaving no room for text"
-            )
-        for number, text in preset.sample or []:
-            if len(text) > rows.max_chars:
-                problems.append(f"the sample row {text!r} has {len(text)} characters; a row holds {rows.max_chars}")
+        else:
+            problems.extend(_row_detail_problems(rows, region))
     return problems
+
+
+def _row_detail_problems(rows, region) -> list[str]:
+    """The badge, text start and row height against the region the rows sit in."""
+    problems = []
+    width, row_height = region.box.w, rows.height or rows.pitch
+    badge = rows.badge
+    if badge is not None and badge.box_w is not None and badge.box_w >= width:
+        problems.append(
+            f"the badge column ({badge.box_w} px) is as wide as the region {region.name!r} "
+            f"({width} px) the rows sit in, leaving no room for text"
+        )
+    if badge is not None and badge.box is not None:
+        box = badge.box
+        if box.x + box.w > width or box.y + box.h > row_height:
+            problems.append(
+                f"the badge box ({box.x}, {box.y}, {box.w}x{box.h}) reaches outside a row "
+                f"({width} px wide, {row_height} px high)"
+            )
+    if rows.text_x is not None and rows.text_x >= width:
+        problems.append(f"the text starts at x={rows.text_x}, outside the region {region.name!r} ({width} px wide)")
+    return problems
+
+
+def preset_warnings(preset: ScreenPreset) -> list[str]:
+    """Things that are probably not meant but do not stop a preset working: `max_chars` is only advisory, because the
+    radio's font is proportional, so a sample row over it is a warning."""
+    rows = preset.rows
+    if rows is None:
+        return []
+    return [
+        f"the sample row {text!r} has {len(text)} characters; the preset says about {rows.max_chars} fit"
+        for _, text in preset.sample or []
+        if len(text) > rows.max_chars
+    ]

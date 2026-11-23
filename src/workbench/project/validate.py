@@ -36,7 +36,7 @@ from workbench.project.schema import (
     TagDef,
     Timeline,
 )
-from workbench.screen_presets import PresetError, preset_problems, resolve_preset
+from workbench.screen_presets import PresetError, preset_problems, preset_warnings, resolve_preset
 from workbench.store.paths import PathError, inside
 
 RATE_RANGES = ((225_001, 300_000), (900_001, 3_200_000))
@@ -281,6 +281,12 @@ class _Checker:
             for problem in preset_problems(preset):
                 self.error(
                     f"{MANIFEST}: screens.{name}", problem, "Fix the numbers (see docs/reference/screen-presets.md)"
+                )
+            for problem in preset_warnings(preset):
+                self.warn(
+                    f"{MANIFEST}: screens.{name}.sample",
+                    problem,
+                    "Shorten the sample row, or raise max_chars if the radio really fits more",
                 )
 
     def analyser_code(self, relative: str) -> None:

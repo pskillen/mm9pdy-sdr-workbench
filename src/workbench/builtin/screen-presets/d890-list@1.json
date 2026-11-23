@@ -3,11 +3,14 @@
   "size": [160, 128],
   "ignore": [
     {"name": "title", "box": [0, 0, 160, 18]},
-    {"name": "soft keys", "box": [0, 114, 160, 14]}
+    {"name": "soft keys", "box": [0, 106, 160, 22]}
   ],
-  "regions": [{"name": "rows", "box": [0, 18, 150, 96]}],
-  "rows": {"count": 4, "pitch": 22, "first_y": 18, "badge": {"box_w": 20}, "max_chars": 15},
-  "hint": "AnyTone D890 menu list: four rows, each starting with a numbered badge, then up to 15 characters.",
+  "regions": [{"name": "rows", "box": [0, 18, 151, 88]}],
+  "rows": {
+    "count": 4, "pitch": 22, "first_y": 18, "height": 22,
+    "badge": {"box": [5, 4, 15, 13], "box_w": 21}, "text_x": 23, "max_chars": 16
+  },
+  "hint": "AnyTone D890 menu list: up to four rows, each starting with a small numbered badge, then text that may be cut off at the right edge of the screen.",
   "sample": [
     [1, "P2 S0 done 15/"], [2, "rx 15 ref 8 ok"], [3, "> 20 30"], [4, "< 20 30 n=0C"],
     [5, "0A SCT3288G"], [6, "> 23 30"], [7, "< 23 30 n=0C"], [8, "0A SCT3288G"],

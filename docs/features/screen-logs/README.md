@@ -10,10 +10,10 @@ to ignore (title bar, soft keys), where the log rows are, how far apart they are
 ## Today
 
 - The `screen-log` field type in an `input` step, with `screen` naming a preset.
-- Screen presets: the built-in `d890-list@1` (the AnyTone D890's menu-list log screens, four numbered rows of up to
-  15 characters), and a project's own under `screens` in `project.json`. The format is in
+- Screen presets: the built-in `d890-list@1` (the AnyTone D890's menu-list log screens, up to four numbered rows,
+  about 16 characters visible each), and a project's own under `screens` in `project.json`. The format is in
   [screen presets](../../reference/screen-presets.md).
-- `sdr-workbench validate` checks every preset (boxes inside the screen, rows inside their region) and that each
+- `sdr-workbench validate` checks every preset (boxes inside the screen, rows inside their region, the badge and text start inside a row) and that each
   `screen-log` field names a preset that exists, with a fix for each problem.
 - The [Catalog](../catalog/README.md)'s **Screen presets** section lists the field types and the built-in presets,
   with a drawing of each layout.
@@ -31,5 +31,6 @@ to ignore (title bar, soft keys), where the log rows are, how far apart they are
   typed, not photographed.
 - Nothing yet checks the textarea above the fold on the Bench at 1440 x 900 beyond the browser test that it renders and submits.
 - A preset describes a layout; nothing yet uses it to cut a photo into rows.
-- Only `d890-list@1` ships; its numbers come from the screen's design, not yet from measuring a real photo.
+- Only `d890-list@1` ships. Its numbers were measured on the emulator (stock V1.05), not from a photo of the real
+  screen. The M17 Log screen's badges are inferred from the firmware code, not measured.
 - The Catalog's drawing is a diagram of the preset's boxes, not a photo.

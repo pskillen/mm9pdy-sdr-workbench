@@ -409,3 +409,18 @@ def test_a_project_preset_with_a_box_outside_its_size_is_an_error(tmp_path):
     report = validate_project(folder)
     assert [e.where for e in report.errors] == ["project.json: screens.mine"]
     assert "outside the 10x10 screen" in report.errors[0].message and report.errors[0].fix
+
+
+def test_a_sample_row_longer_than_max_chars_is_a_warning_not_an_error(tmp_path):
+    folder = copy_project(UV5R, tmp_path / "p")
+    long = {
+        "label": "P",
+        "size": [100, 80],
+        "regions": [{"name": "rows", "box": [0, 10, 100, 60]}],
+        "rows": {"count": 3, "pitch": 20, "first_y": 10, "max_chars": 5},
+        "sample": [[1, "much too long"]],
+    }
+    _with_screen_log(folder, "mine", {"mine": long})
+    report = validate_project(folder)
+    assert report.ok
+    assert [w.where for w in report.warnings if "screens" in w.where] == ["project.json: screens.mine.sample"]

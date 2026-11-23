@@ -35,7 +35,7 @@ project that names `d890-list@1` keeps meaning the same thing.
 | `size` | `[width, height]` | The screen in pixels, each 1 to 2048. |
 | `ignore?` | `[{name, box}]` | Parts of the screen to leave out: a title bar, soft keys. |
 | `regions` | `[{name, box}]` | At least one. The areas that hold the log rows. |
-| `rows?` | `{count, pitch, first_y, badge?, max_chars}` | `count` 1 to 20 rows, `pitch` pixels from one row to the next, the first row starts at `first_y`, up to `max_chars` characters each. `badge` is `{box_w}`, the width of the numbered badge column at the left of each row. |
+| `rows?` | `{count, pitch, first_y, height?, badge?, text_x?, max_chars}` | `count` 1 to 20 rows, `pitch` pixels from one row to the next, the first row starts at `first_y`. `height?` is a row's own height (at most `pitch`; default `pitch`). `badge?` is `{box_w?, box?}`: `box_w` is the width of the badge column, `box` is `[x, y, w, h]` of the badge inside a row, `y` counted from the row's top; give at least one. `text_x?` is where a row's text starts. `max_chars` is **advisory**: the radio's font is proportional, so about that many characters are visible. |
 | `hint?` | text | One sentence describing the screen, for the reader of the photo. |
 | `sample?` | `[[badge number or null, text], ...]` | What a demo or test reader returns for this screen: about a dozen rows. |
 
@@ -46,23 +46,29 @@ A `box` is `[x, y, w, h]` (four whole numbers; `x` and `y` at least 0, `w` and `
 
 - the shape above (a wrong box, `count` over 20, a missing `regions`);
 - every `ignore` and `regions` box lies inside `size`;
-- the rows (`first_y` to `first_y + count * pitch`) lie inside one region, and the badge is narrower than that region;
+- the rows (`first_y` to `first_y + count * pitch`) lie inside one region; in that region, the badge column is narrower than the region, the badge `box` lies inside a row, and `text_x` is inside the region's width;
+- `height` is not more than `pitch`;
 - every `screen-log` field names a preset that resolves: a built-in reference or an id under `screens`.
 
-Each problem names where it is and how to fix it.
+Each problem names where it is and how to fix it. A `sample` row longer than `max_chars` is a **warning**, not an error,
+because `max_chars` is only advisory.
 
 ## Built in: `d890-list@1`
 
-The AnyTone D890's menu-list log screens: a 160 by 128 pixel display.
+The AnyTone D890's menu-list log screens: a 160 by 128 pixel display. The numbers were **measured on the
+emulator, stock V1.05**.
 
 | Part | Box (`x, y, w, h`) |
 | --- | --- |
 | Ignore: title bar | `0, 0, 160, 18` |
-| Ignore: soft keys | `0, 114, 160, 14` |
-| Region: rows | `0, 18, 150, 96` |
+| Ignore: soft keys | `0, 106, 160, 22` |
+| Region: rows | `0, 18, 151, 88` |
 
-Four rows, 22 pixels apart, the first at `y = 18`; each starts with a numbered badge 20 pixels wide, then up to 15
-characters. The preset also carries a 12-row `sample` of a typical log.
+Up to four rows, 22 pixels apart and 22 high, the first at `y = 18` (four rows end at `y = 105`). Each row starts with
+a small numbered badge: its box is `5, 4, 15, 13` inside the row (the same for one or two digits; the badge column is 21
+pixels wide). The text starts at `x = 23` and is clipped by pixels near `x = 150`; the font is proportional, so
+`max_chars` (16) is advisory and 14 to 16 characters are visible. A scrollbar sits at `x = 152` to `156`, outside the
+region, and the soft keys at `y = 109` to `125`. The preset also carries a 12-row `sample` of a typical log.
 
 The Catalog's **Screen presets** section lists the field types and every built-in preset, with a drawing of the
 layout made from these boxes.

@@ -3,7 +3,14 @@
 import pytest
 
 from workbench.project.schema import Manifest, ScreenPreset
-from workbench.screen_presets import PresetError, builtin_presets, preset_problems, resolve_preset, rows_region
+from workbench.screen_presets import (
+    PresetError,
+    builtin_presets,
+    preset_problems,
+    preset_warnings,
+    resolve_preset,
+    rows_region,
+)
 
 MINIMAL = {
     "schema": 1,
@@ -28,8 +35,10 @@ def test_the_built_in_d890_preset_loads_and_has_no_problems():
     found = builtin_presets()
     assert list(found) == ["d890-list@1"]
     d890 = found["d890-list@1"]
-    assert d890.size == [160, 128] and d890.rows.count == 4 and d890.rows.max_chars == 15
+    assert d890.size == [160, 128] and d890.rows.count == 4 and d890.rows.max_chars == 16
+    assert d890.rows.height == 22 and d890.rows.text_x == 23 and d890.rows.badge.box.model_dump() == [5, 4, 15, 13]
     assert [item.name for item in d890.ignore] == ["title", "soft keys"]
+    assert preset_warnings(d890) == []
     assert len(d890.sample) == 12
     assert preset_problems(d890) == []
 
@@ -62,10 +71,26 @@ def test_the_badge_is_checked_against_the_region_the_rows_sit_in():
     assert len(problems) == 1 and "'rows'" in problems[0] and "badge" in problems[0]
 
 
-def test_a_sample_row_longer_than_a_row_is_reported():
-    problems = preset_problems(preset(sample=[[1, "x" * 13]]))
-    assert len(problems) == 1 and "13 characters" in problems[0]
-    assert preset_problems(preset(sample=[[1, "x" * 12], [None, "short"]])) == []
+def test_a_sample_row_longer_than_max_chars_is_only_a_warning():
+    long = preset(sample=[[1, "x" * 13]])
+    assert preset_problems(long) == []
+    warnings = preset_warnings(long)
+    assert len(warnings) == 1 and "13 characters" in warnings[0]
+    assert preset_warnings(preset(sample=[[1, "x" * 12], [None, "short"]])) == []
+
+
+def test_the_new_row_fields_are_checked():
+    rows = {"count": 3, "pitch": 20, "first_y": 10, "max_chars": 12}
+    ok = preset(rows={**rows, "height": 18, "text_x": 22, "badge": {"box": [4, 3, 14, 12]}})
+    assert preset_problems(ok) == []
+    assert any("badge box" in p for p in preset_problems(preset(rows={**rows, "badge": {"box": [90, 3, 14, 12]}})))
+    assert any("badge box" in p for p in preset_problems(preset(rows={**rows, "badge": {"box": [4, 15, 14, 12]}})))
+    assert any("text starts" in p for p in preset_problems(preset(rows={**rows, "text_x": 100})))
+    with pytest.raises(ValueError, match="cannot be more than its 'pitch'"):
+        preset(rows={**rows, "height": 21})
+    with pytest.raises(ValueError, match="needs 'box_w' .* or 'box'"):
+        preset(rows={**rows, "badge": {}})
+    assert preset_problems(preset(rows={**rows, "badge": {"box_w": 20}})) == []  # box_w alone still works
 
 
 def test_a_built_in_name_without_its_version_says_which_version_to_use():
@@ -84,7 +109,7 @@ def test_every_field_type_has_a_meaning_with_the_limits_from_the_schema():
 
 # The shipped built-ins, pinned. Nothing stores a preset yet, so `@1` may be edited in place (update the hash here
 # on purpose) until the PR that stores photographed shots ships; after that a changed built-in must be a new `@N`.
-PINNED = {"d890-list@1": "9af8420f8cc20cd5"}
+PINNED = {"d890-list@1": "cd9fccd973458f77"}
 
 
 def test_the_shipped_built_in_presets_are_pinned():
