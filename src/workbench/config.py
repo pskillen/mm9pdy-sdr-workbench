@@ -1,6 +1,7 @@
 import ipaddress
 import json
 import math
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -35,7 +36,7 @@ class Config:
     plugin_memory_bytes: int = 2 * 2**30  # address-space limit of each project analyser's process
     screen_reader: dict = field(
         default_factory=dict
-    )  # {"engine": "off" | "fake", "delay_s"?}; empty: off, fake in --demo
+    )  # {"engine": "off" | "fake" | "anthropic", "delay_s"?}; empty: off, fake in --demo
     config_path: Path | None = None  # where this was read from (not a config key); a running server re-reads it
 
 
@@ -81,14 +82,51 @@ def load_config(path: Path | None = None, *, data: Path | None = None) -> Config
 
     if not isinstance(cfg.screen_reader, dict):
         raise ConfigError("screen_reader must be a JSON object")
-    _object(cfg.screen_reader, "screen_reader", {"engine": None, "delay_s": None})
-    if cfg.screen_reader and cfg.screen_reader.get("engine") not in ("off", "fake"):
-        raise ConfigError("screen_reader.engine must be off or fake")
+    _object(
+        cfg.screen_reader,
+        "screen_reader",
+        {"engine": None, "delay_s": None, "anthropic": None, "sends_photos": None, "label": None},
+    )
+    engine = cfg.screen_reader.get("engine")
+    if cfg.screen_reader and engine not in (None, "off", "fake", "anthropic"):
+        raise ConfigError("screen_reader.engine must be off, fake or anthropic")
     delay = cfg.screen_reader.get("delay_s", 0)
-    if "delay_s" in cfg.screen_reader and (
-        cfg.screen_reader["engine"] != "fake" or type(delay) not in (int, float) or not 0 <= delay <= 30
-    ):
+    if "delay_s" in cfg.screen_reader and engine is None:
+        raise ConfigError("screen_reader.engine must be off, fake or anthropic")
+    if "delay_s" in cfg.screen_reader and (engine != "fake" or type(delay) not in (int, float) or not 0 <= delay <= 30):
         raise ConfigError("screen_reader.delay_s is a number from 0 to 30, for the fake engine only")
+    if "sends_photos" in cfg.screen_reader and (
+        engine != "fake" or type(cfg.screen_reader["sends_photos"]) is not bool
+    ):
+        raise ConfigError("screen_reader.sends_photos is for the fake engine only (true or false)")
+    if "label" in cfg.screen_reader and (engine != "fake" or not isinstance(cfg.screen_reader["label"], str)):
+        raise ConfigError("screen_reader.label is a string for the fake engine only")
+    if engine == "anthropic":
+        anthropic = cfg.screen_reader.get("anthropic")
+        if anthropic is None:
+            anthropic = {}
+        if not isinstance(anthropic, dict):
+            raise ConfigError("screen_reader.anthropic must be a JSON object")
+        _object(anthropic, "screen_reader.anthropic", {"model": None, "key_env": None, "send_photos": None})
+        model = anthropic.get("model", "claude-sonnet-5-5")
+        if not isinstance(model, str) or not re.fullmatch(r"claude-[a-z0-9-]+$", model):
+            raise ConfigError("screen_reader.anthropic.model must look like claude-sonnet-5-5")
+        key_env = anthropic.get("key_env", "ANTHROPIC_API_KEY")
+        if not isinstance(key_env, str) or not key_env.isidentifier():
+            raise ConfigError("screen_reader.anthropic.key_env must be an environment variable name")
+        send_photos = anthropic.get("send_photos")
+        if send_photos is None:
+            send_photos = False
+        if type(send_photos) is not bool:
+            raise ConfigError("screen_reader.anthropic.send_photos must be true or false")
+        if not send_photos:
+            raise ConfigError(
+                "The Claude reader sends photos to the Claude API: set screen_reader.anthropic.send_photos to true to allow it"
+            )
+        anthropic.setdefault("model", model)
+        anthropic.setdefault("key_env", key_env)
+        anthropic["send_photos"] = send_photos
+        cfg.screen_reader["anthropic"] = anthropic
 
     dongle = DongleDefaults(**_object(values.get("dongle", {}), "dongle", DongleDefaults.__dataclass_fields__))
     if dongle.gain_db != "auto" and (type(dongle.gain_db) not in (int, float) or not math.isfinite(dongle.gain_db)):

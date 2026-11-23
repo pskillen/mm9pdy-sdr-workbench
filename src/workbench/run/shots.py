@@ -23,6 +23,12 @@ _FINISHED = "This step is finished. The photo was kept in the run folder."
 _NOT_STARTED = "This step has not started yet."
 
 
+def _crop_available() -> bool:
+    from workbench.reader.crop import pillow_available
+
+    return pillow_available()
+
+
 def _unnumbered(draft: Draft, preset) -> list[dict]:
     if not has_badges(preset):
         return []
@@ -171,6 +177,7 @@ class ShotsMixin:
                 "problem": reader.problem(),
                 "sends_photos": reader.sends_photos,
             },
+            "crop": _crop_available(),
         }
 
     @staticmethod
@@ -246,9 +253,13 @@ class ShotsMixin:
             except OSError:
                 draft.drop_last()
                 raise self._error("Could not save the photo in the run folder", 500) from None
-            if self.reader.problem() is None:
+            problem = self.reader.problem()
+            if problem is None:
                 shot.state = READING
                 job = (run.ref, uid, field, shot.id)
+            elif self.reader.name != "off":
+                shot.state = "failed"
+                shot.error = problem if problem.startswith("Not read") else f"Not read: {problem}"
             self._save_draft(run, draft)
             self._publish_screens(run)
             found = {"shot": self._shot_view(draft, shot), "rev": draft.rev, "repeat": False}
@@ -377,6 +388,21 @@ class ShotsMixin:
             if draft is None or draft.shot(shot_id) is None:
                 return None
             return self._folder(run, uid, field) / f"{shot_id}.jpg"
+
+    def shot_frame(self, ref, uid: str, field: str, shot_id: str) -> tuple[Path, ShotImage] | None:
+        """The photo path and a `ShotImage` for serving (full frame or a server crop)."""
+        with self._lock:
+            run = self._run
+            draft = run.drafts.get((uid, field)) if run is not None and run.ref == ref else None
+            shot = draft.shot(shot_id) if draft is not None else None
+            if draft is None or shot is None:
+                return None
+            folder = self._folder(run, uid, field)
+            path = folder / f"{shot_id}.jpg"
+            if not path.is_file():
+                return None
+            image = ShotImage(b"", shot.frame, shot.screen_box, run.presets[draft.screen], shot.n)
+            return path, image
 
     def shot_read(self, ref, uid: str, field: str, shot_id: str, reading, error: str | None) -> None:
         """A reader's answer. Dropped when the run, the step or the shot has gone meanwhile."""

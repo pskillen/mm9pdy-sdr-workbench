@@ -72,10 +72,43 @@ def test_screen_reader_defaults_to_empty_and_accepts_off_and_fake(tmp_path):
         assert load_config(path).screen_reader == setting
 
 
+def test_anthropic_defaults_and_refusals(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps(
+            {
+                "screen_reader": {
+                    "engine": "anthropic",
+                    "anthropic": {"send_photos": True},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    loaded = load_config(path).screen_reader
+    assert loaded["anthropic"]["model"] == "claude-sonnet-5-5"
+    assert loaded["anthropic"]["key_env"] == "ANTHROPIC_API_KEY"
+
+    path.write_text(
+        json.dumps({"screen_reader": {"engine": "anthropic", "anthropic": {"model": "claude-sonnet-5-5"}}}),
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError, match="send_photos"):
+        load_config(path)
+
+    path.write_text(
+        json.dumps(
+            {"screen_reader": {"engine": "anthropic", "anthropic": {"send_photos": True, "model": "bad model"}}}
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError, match="model"):
+        load_config(path)
+
+
 @pytest.mark.parametrize(
     ("setting", "message"),
     [
-        ({"engine": "anthropic"}, "screen_reader.engine must be off or fake"),
         ({"engine": 3}, "screen_reader.engine"),
         ({"delay_s": 1}, "screen_reader.engine"),
         ({"engine": "fake", "key": "x"}, "Unknown screen_reader key: key"),

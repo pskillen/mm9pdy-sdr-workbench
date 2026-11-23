@@ -14,8 +14,9 @@ from typing import TYPE_CHECKING, Protocol
 if TYPE_CHECKING:
     from workbench.project.schema import ScreenPreset
 
-ENGINES = ("off", "fake")
+ENGINES = ("off", "fake", "anthropic")
 DEMO_DELAY_S = 0.8  # long enough that "reading..." shows in the demo
+_HEX_LETTERS = set("0123456789ABCDEFabcdefOIilBS")
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,22 @@ class Reader(Protocol):
     def read(self, shot: ShotImage, timeout_s: float) -> Reading: ...
 
 
+def _hex_or_digit_row(text: str) -> bool:
+    letters = [char for char in text if char.isalnum()]
+    return bool(letters) and all(char in _HEX_LETTERS for char in letters)
+
+
+def mark_confusions(row: Row) -> Row:
+    """Mark 0/O, 1/l/I, 5/S and 8/B in a row that is otherwise hex or digits."""
+    if not _hex_or_digit_row(row.text or ""):
+        return row
+    doubt = set(row.doubt)
+    for index, char in enumerate(row.text):
+        if char in "0O1lI5S8B":
+            doubt.add(index)
+    return Row(row.badge, row.text, tuple(sorted(doubt)), row.cut)
+
+
 class OffReader:
     name = "off"
     label = "No reader"
@@ -79,8 +96,12 @@ class FakeReader:
     label = "Demo reader"
     sends_photos = False
 
-    def __init__(self, delay_s: float = 0.0):
+    def __init__(self, delay_s: float = 0.0, *, sends_photos: bool = False, label: str | None = None):
         self.delay_s = delay_s
+        if sends_photos:
+            self.sends_photos = True
+        if label is not None:
+            self.label = label
 
     def problem(self) -> str | None:
         return None
@@ -116,5 +137,18 @@ def build_reader(cfg_screen_reader: dict | None, env: dict, *, demo: bool) -> Re
     if engine is None:
         engine = "fake" if demo else "off"
     if engine == "fake":
-        return FakeReader(float(setting.get("delay_s", DEMO_DELAY_S if demo and not setting else 0.0)))
+        return FakeReader(
+            float(setting.get("delay_s", DEMO_DELAY_S if demo and not setting else 0.0)),
+            sends_photos=bool(setting.get("sends_photos")),
+            label=setting.get("label"),
+        )
+    if engine == "anthropic":
+        from workbench.reader.anthropic import AnthropicReader
+
+        anthropic_cfg = setting.get("anthropic") if isinstance(setting.get("anthropic"), dict) else {}
+        model = anthropic_cfg.get("model", "claude-sonnet-5-5")
+        key_env = anthropic_cfg.get("key_env", "ANTHROPIC_API_KEY")
+        key = env.get(key_env) if isinstance(env.get(key_env), str) else ""
+        send_photos = bool(anthropic_cfg.get("send_photos"))
+        return AnthropicReader(model, key, send_photos, key_env=key_env)
     return OffReader()

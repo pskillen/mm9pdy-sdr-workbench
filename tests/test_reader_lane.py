@@ -6,7 +6,7 @@ import time
 import pytest
 from run_helpers import make_engine, prompt
 
-from workbench.reader import FakeReader, OffReader, ReadError, ShotImage, build_reader
+from workbench.reader import FakeReader, OffReader, ReadError, Row, ShotImage, build_reader, mark_confusions
 from workbench.run.engine import RunError
 from workbench.screen_presets import resolve_preset
 from workbench.server.reader_lane import ReaderLane
@@ -233,6 +233,28 @@ def test_with_the_off_reader_shots_are_marked_none_and_nothing_is_queued(tmp_pat
             engine.read_again(UID, "rows", "s01")
         assert str(refused.value) == "No reader is set up: type the rows"
         assert lane._thread is None  # the worker never started
+    finally:
+        lane.shutdown()
+
+
+def test_mark_confusions_flags_hex_digit_traps():
+    row = mark_confusions(Row(1, "0C S0", ()))
+    assert row.doubt == (0, 3, 4)
+    plain = mark_confusions(Row(None, "hello", ()))
+    assert plain.doubt == ()
+
+
+def test_a_reader_with_a_problem_marks_the_shot_failed(tmp_path):
+    class Blocked(FakeReader):
+        def problem(self):
+            return "Need a key first"
+
+    engine, lane, hub, ref = rig(tmp_path, Blocked())
+    try:
+        upload(engine, ref, "client-0001")
+        shot = field(hub)["shots"][0]
+        assert shot["state"] == "failed" and shot["error"] == "Not read: Need a key first"
+        assert lane._thread is None
     finally:
         lane.shutdown()
 
