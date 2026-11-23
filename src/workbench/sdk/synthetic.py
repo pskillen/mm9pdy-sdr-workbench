@@ -232,8 +232,13 @@ def m17_lab_capture(
 ) -> np.ndarray:
     """A bench "take 3" from a lab burst table: 0.5 s noise, the burst, 0.5 s noise, the preamble alone, 0.5 s noise.
 
-    `burst` and `preamble` are 8 kHz tables as floats (1.0 is an outer symbol at the matched filter). `path="lossy"`
-    runs the 8 kHz PCM through a 3 kHz low-pass and a 30 Hz high-pass first, like a radio's audio path."""
+    `burst` and `preamble` are 8 kHz tables as floats: 1.0 is the outer deviation, so an outer symbol (+-3) is +-1.0
+    and an inner one (+-1) about +-1/3, as read through the matched filter. An int16 lab table is therefore divided
+    by its outer level first (`table / 16384` for a table whose outer symbols peak at 16384). Each sample is scaled by
+    `outer_hz` (default 2400 Hz, M17's outer deviation at the matched filter), so a 1.0 reads 2400 Hz; pass another
+    `outer_hz` for a radio that deviates less or more. `snr_db` is the carrier over the noise (default 30 dB).
+    `path="lossy"` runs the 8 kHz PCM through a 3 kHz low-pass and a 30 Hz high-pass first, like a radio's audio
+    path."""
     gap = np.zeros(4000)  # 0.5 s at 8 kHz
     burst, preamble = np.asarray(burst, float), np.asarray(preamble, float)
     pcm8 = np.r_[gap, burst, gap, preamble, gap]
