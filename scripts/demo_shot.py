@@ -549,8 +549,11 @@ def action_running_scene(page: Page, server: DemoServer) -> None:
     card.get_by_role("button", name="Go", exact=True).click()
     expect(card.get_by_role("log", name="Command output")).to_contain_text("over 1/3", timeout=10_000)
     page.wait_for_timeout(5500)  # past the cue at 5 s
-    expect(card.get_by_role("button", name="Skip", exact=True)).to_be_disabled()
-    expect(card.get_by_role("button", name="Redo", exact=True)).to_be_disabled()
+    if page.viewport_size["width"] > 700:  # a phone drops Skip and Redo while the command runs
+        expect(card.get_by_role("button", name="Skip", exact=True)).to_be_disabled()
+        expect(card.get_by_role("button", name="Redo", exact=True)).to_be_disabled()
+    else:
+        expect(card.get_by_role("button", name="Skip", exact=True)).to_have_count(0)
     expect(card.get_by_role("button", name="Stop action…")).to_be_enabled()
     dismiss_toast(page)
     show_card(page, card.get_by_role("button", name="Stop action…"))
