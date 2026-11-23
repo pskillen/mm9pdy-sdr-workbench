@@ -3,11 +3,13 @@ import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useKeys } from "../keyboard.js";
 import { blockIcon } from "../project-model.js";
-import { analysisJob, clockOffset, liveKeyups, typingKeyup } from "../state.js";
+import { analysisJob, clockOffset, liveKeyups, screenDraft, typingKeyup } from "../state.js";
+import { deviceLabel } from "../ws.js";
 import { CommandBlock, OverrideDialog, StopDialog, stepPath } from "./action-card.js";
 import { Clock, useNow } from "./clock.js";
 import { useCapture } from "./freerun.js";
 import { captureTime } from "./keyup-strip.js";
+import { hasScreenText, ScreenLogField } from "./screen-log.js";
 
 const html = htm.bind(h);
 const FORM = "rstep-input";
@@ -58,7 +60,7 @@ function Segments({ label, options, value, onChange, keys, disabled }) {
   </div>`;
 }
 
-function Field({ field, value, error, onChange, keys, disabled }) {
+function Field({ field, value, error, onChange, keys, disabled, uid, phone, onScreenBusy }) {
   const label = field.name.replace(/_/g, " ");
   const required = field.required !== false;
   const number = field.type === "int" || field.type === "number";
@@ -72,17 +74,16 @@ function Field({ field, value, error, onChange, keys, disabled }) {
       ${field.options.map((option) => html`<option key=${option} value=${option}>${option}</option>`)}
     </select>`;
   } else if (field.type === "screen-log") {
-    // 8000 mirrors SCREEN_LOG_LIMIT in project/schema.py (the next PR replaces this box and sends the limit)
-    control = html`<textarea rows="6" aria-label=${label} value=${value ?? ""} maxLength="8000"
-      onInput=${(event) => onChange(event.currentTarget.value)} />`;
+    const draft = screenDraft.value?.uid === uid ? screenDraft.value.fields?.[field.name] : null;
+    control = html`<${ScreenLogField} uid=${uid} field=${field} draft=${draft} phone=${phone} onBusy=${onScreenBusy} />`;
   } else {
     control = html`<input type=${number ? "number" : "text"} step=${field.type === "int" ? "1" : number ? "any" : undefined}
       inputmode=${field.type === "int" ? "numeric" : number ? "decimal" : undefined} aria-label=${label}
       value=${value ?? ""} maxLength=${number ? undefined : 500} onInput=${(event) => onChange(event.currentTarget.value)} />`;
   }
-  return html`<div class="rstep-field">
-    <span class="rstep-label">${label}${required ? html`<b class="rstep-required" aria-hidden="true"> *</b>` : html` <span class="rstep-optional">(optional)</span>`}
-      <small>${field.type}</small></span>
+  return html`<div class=${"rstep-field" + (field.type === "screen-log" ? " rstep-field-screen-log" : "")}>
+    ${field.type !== "screen-log" && html`<span class="rstep-label">${label}${required ? html`<b class="rstep-required" aria-hidden="true"> *</b>` : html` <span class="rstep-optional">(optional)</span>`}
+      <small>${field.type}</small></span>`}
     ${control}
     ${error && html`<span class="rstep-error" role="alert">${error}</span>`}
   </div>`;
@@ -104,10 +105,11 @@ function BoundKeyup({ rows, picked, setPicked, whole }) {
   </div>`;
 }
 
-function InputForm({ step, uid, busy, run }) {
+function InputForm({ step, uid, busy, run, phone, onReady }) {
   const [values, setValues] = useState({});
   const [picked, setPicked] = useState(null);
   const [problem, setProblem] = useState(null);
+  const [screenBusy, setScreenBusy] = useState(false);
   const rows = liveKeyups.value;
   const whole = step.bind === "run";
   const bound = whole ? null : rows.find((row) => row.live_id === picked) ?? rows.at(-1);
@@ -119,10 +121,42 @@ function InputForm({ step, uid, busy, run }) {
   }, [bound?.live_id]);
   useEffect(() => () => { typingKeyup.value = null; }, []);
 
+  const screenFields = step.fields.filter((item) => item.type === "screen-log");
+  const draftPart = screenDraft.value?.uid === uid ? screenDraft.value.fields : null;
+  useEffect(() => {
+    if (!onReady) return;
+    const others = step.fields.filter((item) => item.type !== "screen-log");
+    const valuesOk = others.every((item) => {
+      const v = values[item.name];
+      return item.required === false || (v !== "" && v !== undefined);
+    });
+    if (!screenFields.length) {
+      onReady(valuesOk);
+      return;
+    }
+    onReady(valuesOk && screenFields.every((item) => hasScreenText(draftPart?.[item.name])));
+  }, [draftPart, values, screenFields, onReady, step.fields]);
+
   async function submit(event) {
     event?.preventDefault();
-    const given = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== "" && value !== undefined));
-    const body = { values: given };
+    const live = screenDraft.value?.uid === uid ? screenDraft.value.fields : null;
+    const given = { ...values };
+    for (const item of screenFields) {
+      const draft = live?.[item.name];
+      if (draft?.text) given[item.name] = draft.text;
+    }
+    const body = {
+      values: Object.fromEntries(Object.entries(given).filter(([, value]) => value !== "" && value !== undefined)),
+    };
+    const shots = {};
+    for (const item of screenFields) {
+      const draft = live?.[item.name];
+      if (draft) shots[item.name] = { rev: draft.rev };
+    }
+    if (Object.keys(shots).length) {
+      body.shots = shots;
+      body.device = deviceLabel();
+    }
     // "pick" always names its key-up; "latest-keyup" does only when the owner chose another one.
     if (bound && (step.bind === "pick" || picked !== null)) body.keyup_t = middle(bound);
     setProblem(null);
@@ -138,7 +172,8 @@ function InputForm({ step, uid, busy, run }) {
   return html`<form id=${FORM} class="rstep-form" onSubmit=${submit}>
     <${BoundKeyup} rows=${rows} picked=${picked} setPicked=${setPicked} whole=${whole} />
     ${step.fields.map((field) => html`<${Field} key=${field.name} field=${field} value=${values[field.name]}
-      error=${problem?.fields?.[field.name]} disabled=${busy} keys=${field === choices[0] ? keys : null}
+      error=${problem?.fields?.[field.name]} disabled=${busy || screenBusy} keys=${field === choices[0] ? keys : null}
+      uid=${uid} phone=${phone} onScreenBusy=${setScreenBusy}
       onChange=${(value) => setValues((old) => ({ ...old, [field.name]: value }))} />`)}
     ${problem && !Object.keys(problem.fields ?? {}).length && html`<p class="rstep-error" role="alert">${problem.error}</p>`}
   </form>`;
@@ -250,10 +285,30 @@ function primaryFor(current, left) {
   return null;
 }
 
+function DiscardDialog({ message, verb, busy, onKeep, onConfirm }) {
+  const dialog = useRef(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  const label = verb === "redo" ? "Redo anyway" : "Skip anyway";
+  return html`<dialog ref=${dialog} class="abort-dialog" onClose=${onKeep}>
+    <div class="rstep-abort">
+      <p role="alert">${message}</p>
+      <div class="rstep-actions">
+        <button type="button" class="primary" disabled=${busy} onClick=${onConfirm}>${label}</button>
+        <button type="button" onClick=${onKeep}>Keep it</button>
+      </div>
+    </div>
+  </dialog>`;
+}
+
 function Active({ run: state, current, phone, groupPos }) {
   const { connected } = useCapture();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  const screenStep = current.fields?.some((field) => field.type === "screen-log");
+  const [submitReady, setSubmitReady] = useState(!screenStep);
+  const [discard, setDiscard] = useState(null);
   const [aborting, setAborting] = useState(false);
   const [overriding, setOverriding] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -271,6 +326,13 @@ function Active({ run: state, current, phone, groupPos }) {
     setProblem("");
     try {
       const result = await send(path, body);
+      if (!result.ok && result.fields?.discard === "confirm") {
+        setDiscard({
+          verb: path.endsWith("/skip") ? "skip" : "redo",
+          error: result.error || "This step has screens. Continue anyway? The photos stay in the run folder.",
+        });
+        return result;
+      }
       if (!result.ok && result.error && !Object.keys(result.fields ?? {}).length) setProblem(result.error);
       return result;
     } catch {
@@ -292,13 +354,13 @@ function Active({ run: state, current, phone, groupPos }) {
 
   useKeys({
     Enter: () => (!primary || primary.off || off || aborting || overriding || stopping ? false : press()),
-    s: () => (off || aborting || overriding || stopping || frozen ? false : run(stepPath(uid, "skip"))),
-    r: () => (off || aborting || overriding || stopping || frozen || act?.status === "blocked" ? false
+    s: () => (off || aborting || overriding || stopping || frozen || discard ? false : run(stepPath(uid, "skip"))),
+    r: () => (off || aborting || overriding || stopping || frozen || act?.status === "blocked" || discard ? false
       : run(stepPath(uid, "redo"))),
   });
 
   const primaryButton = primary && html`<button type=${primary.form ? "submit" : "button"} form=${primary.form ? FORM : undefined}
-    class="primary" aria-keyshortcuts="Enter" disabled=${off || primary.off}
+    class="primary" aria-keyshortcuts="Enter" disabled=${off || primary.off || (primary.form && screenStep && !submitReady)}
     onClick=${primary.form ? undefined : press}>${primary.label}${!phone && html` <${Kbd}>↵<//>`}</button>`;
   const primaryNote = primary?.note && !phone && html`<span class="act-when">${primary.note}</span>`;
 
@@ -316,7 +378,8 @@ function Active({ run: state, current, phone, groupPos }) {
     ${timer && html`<${TimerClock} current=${current} />`}
     ${current.block === "set-tags" && current.tags && html`<p class="rstep-hint">Sets ${Object.entries(current.tags)
       .map(([name, value]) => `${name} = ${value}`).join(", ")}.</p>`}
-    ${current.block === "input" && html`<${InputForm} key=${uid} step=${current} uid=${uid} busy=${off} run=${run} />`}
+    ${current.block === "input" && html`<${InputForm} key=${uid} step=${current} uid=${uid} busy=${off} run=${run} phone=${phone}
+      onReady=${screenStep ? setSubmitReady : null} />`}
     ${current.block === "set-tags" && current.choose && html`<${Choose} key=${uid} step=${current} uid=${uid} busy=${off} run=${run} />`}
     ${problem && html`<p class="rstep-error" role="alert">${problem}</p>`}
     <div class="rstep-actions">
@@ -338,6 +401,13 @@ function Active({ run: state, current, phone, groupPos }) {
     ${aborting && html`<${Abort} busy=${off} run=${run} cancel=${() => setAborting(false)} />`}
     ${stopping && html`<${StopDialog} uid=${uid} busy=${off} run=${run} cancel=${() => setStopping(false)} />`}
     ${overriding && html`<${OverrideDialog} uid=${uid} busy=${off} run=${run} cancel=${() => setOverriding(false)} />`}
+    ${discard && html`<${DiscardDialog} message=${discard.error} verb=${discard.verb} busy=${off}
+      onKeep=${() => setDiscard(null)}
+      onConfirm=${() => {
+        const verb = discard.verb;
+        setDiscard(null);
+        run(stepPath(uid, verb), { discard: true });
+      }} />`}
   </div>`;
 }
 
