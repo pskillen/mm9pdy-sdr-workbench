@@ -99,6 +99,11 @@ start of the key-up and a playhead moves across every lane; click or tap a lane 
 panel under the lanes lists tones, bit rate, CRC, the decoded fields, the payload and the text, or why no
 frame was found.
 
+Click any plot or picture on a card (the Eye card's eyes, histogram and H(f) included) to open it larger in a window
+that fills most of the screen: plots are redrawn at the bigger size, pictures keep their own pixels with an **Open
+original** link. **Left** and **Right** step through that card's figures, **Esc** (or **Close**) goes back to where
+you were. The lanes themselves do not open this way; zoom them instead.
+
 The inspector stays as it is when a newer revision arrives: you get the **Results updated** toast, and a clip
 that is playing keeps playing. **Show** swaps to the new revision and keeps the same transmission open.
 See [results review](../features/results-review/README.md) for the details.

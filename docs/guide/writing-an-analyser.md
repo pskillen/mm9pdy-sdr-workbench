@@ -159,7 +159,7 @@ is on it:
   ```
 
 - `images`: each `{file, caption}` (a PNG or SVG you wrote to `ctx.out_dir`) is shown inline with its caption; click
-  to enlarge. An SVG is shown as a picture only, so it may not hold script.
+  to open it larger. An SVG is shown as a picture only, so it may not hold script.
 - `table`, `notes` and `density` (a 2-D histogram, drawn like an eye) appear on the card too.
 
 If your analyser raises, its card turns red in place with the last 40 lines of its log and a **Re-run** button; the

@@ -111,7 +111,7 @@ shows nothing about it.
 
 An analyser-style card with an **action** badge: the tool's name and version, its verdict, the command that ran (one
 chip per argument) with its exit code, the step and when it finished, the `checks` as rows with verdict chips, the
-values, the series as plots, the pictures inline (click to enlarge) and the other files as downloads. It has no Re-run:
+values, the series as plots, the pictures inline (click to open one larger) and the other files as downloads. It has no Re-run:
 Redo the step during the run. Files are served by `GET /api/runs/{project}/{run}/files?path=&rev=`, which serves only a
 path the revision's results named, only from inside the run's folder, pictures as images that can run nothing and
 everything else as a download.
