@@ -1386,7 +1386,7 @@ button kbd { display: inline-grid; place-items: center; min-width: 17px; height:
 .results-tabs button { min-height: 36px; padding: 6px 14px; }
 .tab-count { color: var(--muted); font: 600 12px var(--mono); }
 .results-grouped { margin: 0 0 4px; color: var(--muted); font-size: 12px; }
-.table-scroll { max-height: min(46vh, 460px); overflow: auto; }
+.results-grid-scroll { max-height: min(46vh, 460px); overflow: auto; }
 .results-table table, .steps-table table { width: 100%; border-spacing: 0; color: var(--ink); font: 12px var(--mono); }
 .results-table th, .results-table td, .steps-table th, .steps-table td { padding: 5px 8px; text-align: left; white-space: nowrap; border-top: 1px solid var(--line); }
 .results-table thead th, .steps-table thead th { position: sticky; top: 0; z-index: 2; background: var(--panel); color: var(--muted); border-top: 0; }
@@ -1421,7 +1421,7 @@ button kbd { display: inline-grid; place-items: center; min-width: 17px; height:
 @media (max-width: 700px) {
   .results-tabs { display: flex; width: 100%; }
   .results-tabs button { flex: 1; min-height: 44px; padding: 6px 4px; }
-  .table-scroll { max-height: none; }
+  .results-grid-scroll { max-height: none; }
   .row-tile, .restore-button { min-height: 44px; }
 }
 .superseded-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }

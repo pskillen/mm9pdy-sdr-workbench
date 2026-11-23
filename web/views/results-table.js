@@ -27,7 +27,7 @@ export function TagTable({ table, selected, onRow }) {
   const { totals } = table;
   return html`<div class="results-table">
     <p class="results-grouped">Grouped by ${table.group_by.join(" · ")}</p>
-    <div class="results-scroll table-scroll">
+    <div class="results-scroll results-grid-scroll">
       <table aria-label="Results by tag">
         <thead><tr>
           <th scope="col" class="row-head" title=${table.group_by.join(" · ")}>Row</th>
@@ -86,7 +86,7 @@ export function StepsTable({ loadSteps, rev }) {
   if (!state) return html`<p class="live-muted">Loading the steps…</p>`;
   if (state.error) return html`<p class="live-muted" role="alert">Could not load the steps of this run.</p>`;
   if (!state.steps.length) return html`<p class="live-muted">This run has no steps: it was a free recording.</p>`;
-  return html`<div class="results-scroll table-scroll steps-table">
+  return html`<div class="results-scroll results-grid-scroll steps-table">
     <table aria-label="Steps">
       <thead><tr><th scope="col" class="row-head">Step</th><th scope="col">Block</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Status</th></tr></thead>
       <tbody>${state.steps.map((step) => html`<tr key=${step.uid} data-step=${step.uid} class=${`step-${step.status}`}>

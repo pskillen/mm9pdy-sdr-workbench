@@ -97,7 +97,7 @@ def test_the_phone_scrolls_the_table_sideways_and_keeps_the_row_visible(browser,
         errors = watch_errors(page)
         results = open_bench_run(page, server)
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
-        scroller = results.locator(".table-scroll").first
+        scroller = results.locator(".results-grid-scroll").first
         assert scroller.evaluate("node => node.scrollWidth > node.clientWidth")
         scroller.evaluate("node => { node.scrollLeft = node.scrollWidth; }")
         head = results.locator("tbody .row-head").first
