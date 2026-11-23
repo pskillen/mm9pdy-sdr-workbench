@@ -109,7 +109,13 @@ def _validate_results(args: argparse.Namespace) -> int:
     from workbench.analysis import external
 
     try:
-        raw = args.results.read_bytes()[: external.FILE_BYTES + 1]
+        raw, _ = external._read(args.results)  # at most the cap plus one byte, and only from a plain file
+    except external.NotPlain:
+        print(
+            f"{args.results}: not a plain file (a results file is a regular file, not a pipe or device)",
+            file=sys.stderr,
+        )
+        return 2
     except OSError as error:
         print(f"{args.results}: cannot read the file: {error.strerror or error}", file=sys.stderr)
         return 2

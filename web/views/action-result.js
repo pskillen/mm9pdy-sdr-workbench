@@ -37,7 +37,7 @@ export function Provenance({ result }) {
 // The tool's own checks: one row each with a verdict chip, the check's id and the reason it gave.
 export function Checks({ checks }) {
   if (!checks || checks.length === 0) return null;
-  return html`<ul class="votes acard-checks" aria-label="Checks made by the tool">${checks.map((check) => html`<li key=${check.id} class=${`vote vote-${check.status}`} data-check=${check.id}>
+  return html`<ul class="votes acard-checks" aria-label="Checks made by the tool">${checks.map((check, at) => html`<li key=${at} class=${`vote vote-${check.status}`} data-check=${check.id}>
     <${VerdictChip} status=${check.status} />
     <span class="vote-line"><b class="vote-source">${check.id}</b>${check.reason ? html`: ${check.reason}` : ""}</span>
   </li>`)}</ul>`;

@@ -111,7 +111,8 @@ def test_a_good_file_becomes_a_card_in_the_next_revision(dm32):
     assert record["series"][0]["name"] == "H(f)" and record["series"][0]["x_unit"] == "Hz"
     assert record["action"]["step"] == "rxchain" and record["action"]["exit"] == 0
     assert record["action"]["argv"][0] == sys.executable
-    assert record["files"] == [{"path": "rx_chain/A1-80/hf.png", "kind": "image", "size": record["files"][0]["size"]}]
+    assert [(f["path"], f["kind"]) for f in record["files"]] == [("rx_chain/A1-80/hf.png", "image")]
+    assert record["files"][0]["size"] > 0 and record["files"][0]["mtime_ns"] > 0
     assert len(record["sha256"]) == 64
     assert summary["external"]["rx_chain"] == {
         "status": "ok",
@@ -253,7 +254,10 @@ def test_a_missing_oversize_or_bad_file_gives_an_error_card_with_the_reason_and_
     assert record["tail"] == ["fake rx_chain: reading the pull", "boom happened"]
     assert summary["external"]["rx_chain"]["status"] == "error"
     errored = [v for v in tests["run"]["votes"] if v["source"] == SOURCE]
-    assert [v["status"] for v in errored] == ["error"] and reason in errored[0]["reason"]
+    errored = [
+        v for v in errored if v["status"] == "error"
+    ]  # the other vote is the unrated one (no verdict from the tool)
+    assert len(errored) == 1 and reason in errored[0]["reason"]
     assert vote(tests, "no-misses")["verdict"] == "unrated"
     assert vote(tests, "no-misses")["reason"].endswith("rx_chain errored")
     assert tests["run"]["errors"]["analysers"] >= 1
@@ -554,3 +558,139 @@ def test_a_results_file_cannot_name_the_workbenchs_own_files(tmp_path):
     )
     found = external.load_results_file("r.json", folder)
     assert found["files"] == [] and len(found["notes"]) == 5
+
+
+# -- review fixes ---------------------------------------------------------------------------------------------------
+
+
+def test_a_huge_integer_is_a_plain_error_not_a_crash_wherever_a_number_goes():
+    base = {"schema": "sdr-workbench.results/1", "producer": {"name": "t"}}
+    huge = "9" * 400
+    for label, body in {
+        "values": '{"values": {"a": ' + huge + "}}",
+        "keyup time": '{"keyups": [{"t": ' + huge + ', "values": {}}]}',
+        "series x": '{"series": [{"name": "s", "x": [' + huge + '], "y": [1]}]}',
+        "series dt": '{"series": [{"name": "s", "t0": 0, "dt": ' + huge + ', "y": [1]}]}',
+    }.items():
+        text = json.dumps(base)[:-1] + ", " + body[1:]
+        found, problems = external.check_text(text.encode())
+        assert found is None and "too large a number" in problems[0][1], label
+
+
+def test_one_bad_file_is_one_error_record_and_the_others_are_kept(dm32, monkeypatch):
+    write_results(dm32)
+    with_steps(dm32, step(dm32))
+
+    def boom(path, run_dir):
+        raise OverflowError("int too large to convert to float")
+
+    monkeypatch.setattr(external, "load_results_file", boom)
+    summary, _ = analyse(dm32, 1)
+    record = ext_record(dm32, 1)
+    assert record["status"] == "error" and record["error"] == "The results could not be read: OverflowError"
+    assert summary["external"]["rx_chain"]["status"] == "error"  # not "did not run"
+
+
+def test_validate_results_never_reads_more_than_the_cap_and_refuses_what_is_not_a_plain_file(
+    tmp_path, capsys, monkeypatch
+):
+    big = tmp_path / "big.json"
+    with open(big, "wb") as file:
+        file.truncate(external.FILE_BYTES + 10)  # sparse, just over the cap
+    asked: list[int] = []
+    real = external._read
+
+    def spy(path, limit=external.FILE_BYTES + 1):
+        asked.append(limit)
+        return real(path, limit)
+
+    monkeypatch.setattr(external, "_read", spy)
+    monkeypatch.setattr(Path, "read_bytes", lambda self: (_ for _ in ()).throw(AssertionError("an uncapped read")))
+    assert cli(["validate", "--results", str(big)]) == 1
+    assert "the limit is 2097152" in capsys.readouterr().out
+    assert asked == [external.FILE_BYTES + 1]
+    fifo = tmp_path / "pipe.json"
+    os.mkfifo(fifo)
+    assert cli(["validate", "--results", str(fifo)]) == 2
+    assert "not a plain file" in capsys.readouterr().err
+    assert cli(["validate", "--results", "/dev/zero"]) == 2
+
+
+def test_a_pipe_or_a_hard_link_is_not_read_as_a_results_file(tmp_path):
+    folder = tmp_path / "run"
+    folder.mkdir()
+    os.mkfifo(folder / "pipe.json")
+    assert "not a plain file" in external.load_results_file("pipe.json", folder).reason  # and it does not block
+    outside = tmp_path / "elsewhere.json"
+    outside.write_text(EXAMPLE.read_text(encoding="utf-8"), encoding="utf-8")
+    os.link(outside, folder / "linked.json")
+    assert "not a plain file" in external.load_results_file("linked.json", folder).reason
+
+
+def test_a_results_path_at_the_workbenchs_own_files_is_refused(tmp_path):
+    folder = tmp_path / "run"
+    (folder / "analysis").mkdir(parents=True)
+    (folder / "run.json").write_text("{}", encoding="utf-8")
+    for path in ("run.json", "analysis/x.json", "rtl.log"):
+        assert external.load_results_file(path, folder).reason.startswith("The results path is outside")
+
+
+def test_a_check_id_with_a_trailing_newline_or_a_repeat_is_refused_and_rtl_log_is_reserved():
+    base = {"schema": "sdr-workbench.results/1", "producer": {"name": "t"}}
+    found, problems = external.check_text(json.dumps({**base, "checks": [{"id": "a\n", "status": "pass"}]}).encode())
+    assert found is None and "does not match" in problems[0][1]
+    twice = {**base, "checks": [{"id": "a", "status": "pass"}, {"id": "a", "status": "fail"}]}
+    found, problems = external.check_text(json.dumps(twice).encode())
+    assert found is None and "same id" in problems[0][1]
+    assert "rtl.log" in external.RESERVED
+
+
+def test_a_run_scope_threshold_reading_tags_is_warned_about(tmp_path):
+    from workbench.project import validate_project
+
+    project = copy_project(DM32, tmp_path / "proj")
+    edit_manifest(
+        project,
+        lambda m: m["tests"].append(
+            {"id": "t", "kind": "threshold", "applies": {"scope": "run"}, "pass": 'tags.variant == "A3-RF"'}
+        ),
+    )
+    assert any("tags" in w.message and "run-scope" in w.message for w in validate_project(project).warnings)
+
+
+def test_a_results_path_at_a_workbench_file_is_a_validate_error(tmp_path):
+    from workbench.project import validate_project
+
+    project = copy_project(DM32, tmp_path / "proj")
+    edit_manifest(project, lambda m: m["actions"]["rx-chain"]["results"].update(path="{run_dir}/run.json"))
+    assert any("workbench's own file" in e.message for e in validate_project(project).errors)
+
+
+def test_a_tool_that_errored_leaves_the_run_unrated_not_a_pass(dm32):
+    write_results(dm32, mode="none")
+    with_steps(dm32, step(dm32))
+    _, tests = analyse(dm32, 1)
+    own = [v for v in tests["run"]["votes"] if v["source"] == SOURCE]
+    assert sorted((v["kind"], v["status"], v["verdict"]) for v in own) == [
+        ("analyser", "error", None),
+        ("test", "ok", "unrated"),
+    ]
+    assert (
+        tests["run"]["computed"]["status"] == "unrated"
+        and "wrote no results file" in tests["run"]["computed"]["reason"]
+    )
+    assert tests["run"]["errors"]["analysers"] == 1  # counted once
+
+
+def test_the_run_verdict_keeps_a_no_vote_keyup_unrated_unless_the_run_has_votes_of_its_own():
+    from workbench.analysis.tests_eval import _run_verdict
+
+    passed = {
+        "verdict": {"verdict": "pass", "source": "t", "reason": "ok", "sources": ["t"], "refs": []},
+        "votes": [{}],
+    }
+    silent = {
+        "verdict": {"verdict": "unrated", "source": None, "reason": "no tests apply", "sources": [], "refs": []},
+        "votes": [],
+    }
+    assert _run_verdict({"1": passed, "2": silent}, [])["computed"]["status"] == "unrated"  # the old rule, unchanged

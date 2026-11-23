@@ -1,6 +1,7 @@
 """The routes behind an action's results card: the revision's `external` records and the files they name."""
 
 import json
+import os
 
 import pytest
 from fake_png import PNG
@@ -26,6 +27,9 @@ def served(tmp_path):
         outside = tmp_path / "outside.txt"
         outside.write_text(SECRET, encoding="utf-8")
         (ref.dir / "rx_chain" / "link.txt").symlink_to(outside)
+        os.link(outside, ref.dir / "rx_chain" / "hard.txt")  # a second name for a file outside the run
+        os.mkfifo(ref.dir / "rx_chain" / "pipe.txt")
+        (ref.dir / "rx_chain" / "stale.txt").write_text("hello\n", encoding="utf-8")
         folder = ref.dir / "analysis" / "rev-1" / "external"
         folder.mkdir(parents=True)
         record = {
@@ -35,8 +39,11 @@ def served(tmp_path):
             "files": [
                 {"path": "rx_chain/A1-80/hf.png", "kind": "image", "size": len(PNG)},
                 {"path": "rx_chain/notes.txt", "kind": "file", "size": 6},
-                {"path": "rx_chain/plot.svg", "kind": "image", "size": 10},
+                {"path": "rx_chain/plot.svg", "kind": "image", "size": 46},
                 {"path": "rx_chain/link.txt", "kind": "file", "size": 1},
+                {"path": "rx_chain/hard.txt", "kind": "file", "size": 1},
+                {"path": "rx_chain/pipe.txt", "kind": "file", "size": 0},
+                {"path": "rx_chain/stale.txt", "kind": "file", "size": 6, "mtime_ns": 1},
                 {"path": "run.json", "kind": "file", "size": 1},  # a record that was tampered with
                 {"path": "../outside.txt", "kind": "file", "size": 1},
             ],
@@ -92,6 +99,8 @@ def test_another_file_is_a_download(served):
         "rx_chain/../unlisted.txt",
         "/etc/hostname",
         "rx_chain/link.txt",  # a symbolic link out of the run
+        "rx_chain/hard.txt",  # a hard link to a file outside it
+        "rx_chain/pipe.txt",  # a pipe: opening it must not block
         "rx_chain/missing.png",
         "rx_chain",
         "",
@@ -107,3 +116,9 @@ def test_a_file_the_revision_did_not_name_or_that_leaves_the_run_is_refused(serv
 def test_a_revision_that_is_not_there_has_no_files(served):
     client, base = served
     assert client.get(f"{base}/files", params={"path": "rx_chain/notes.txt", "rev": 9}).status_code == 404
+
+
+def test_a_file_rewritten_after_the_revision_was_made_is_not_shown_as_its_own(served):
+    client, base = served
+    got = client.get(f"{base}/files", params={"path": "rx_chain/stale.txt"})
+    assert got.status_code == 410 and "changed after this revision" in got.json()["error"]

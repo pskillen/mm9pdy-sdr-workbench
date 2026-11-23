@@ -471,7 +471,7 @@ class _Checker:
             except expr.ExprError:
                 continue  # reported by `expression`
             reads += [ref.split(".")[0] for ref in expr.refs(tree)]
-        stuck = sorted({name for name in reads if name not in ("tags", "input") and name not in results})
+        stuck = sorted({name for name in reads if name != "input" and name not in results})
         if stuck:
             self.warn(
                 f"{where}.applies.scope",
@@ -611,6 +611,15 @@ class _Checker:
                         f"{path!r} is not under {{run_dir}}",
                         "Write the path as {run_dir}/something so results land in the run's own folder",
                     )
+                else:
+                    from workbench.analysis.external import RESERVED
+
+                    if path[len("{run_dir}/") :].split("/")[0] in RESERVED:
+                        self.error(
+                            f"{where}.results.path",
+                            f"{path!r} is one of the workbench's own file or folder names in the run",
+                            "Write the results somewhere else under {run_dir}, such as {run_dir}/results/name.json",
+                        )
             self.executable(where, action)
 
     def executable(self, where: str, action) -> None:

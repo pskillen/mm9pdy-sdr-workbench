@@ -43,7 +43,16 @@ limits (short strings, scalar values, 20,000 points a series, 20 series). `files
 not be the workbench's own files, and the files route serves only a path the revision named. Nothing here runs a
 command: the only command is the action itself, which obeys every rule in [the action rules](README.md#the-rules).
 
+Files are opened without following a link, checked on the open descriptor (a plain file with no other hard link; a pipe
+never blocks the analysis) and served from that descriptor. Each named file's size and modification time are recorded
+when the revision is made, and the files route answers 410 for a file changed since (a Redo that rewrote a picture), so an
+older revision never shows a newer file as its own. The workbench's own file names are listed in `external.RESERVED`; keep
+that list in step with the run folder's layout.
+
 ## Known gaps
+
+- The files a result names are not copied into the revision: after a Redo rewrites one, the older revision says it
+  changed instead of showing the old picture.
 
 - A results action cannot be re-run from its card; Redo the step during the run.
 - There is no background action: a results action blocks the timeline until it exits, like any action.

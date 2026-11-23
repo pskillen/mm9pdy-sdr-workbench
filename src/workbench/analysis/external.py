@@ -15,9 +15,11 @@ no NaN, and every value, series and name is held to the analyser limits (`plugin
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import math
+import os
 import re
 import stat
 from dataclasses import dataclass, field
@@ -37,7 +39,10 @@ NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 FINISHED = ("ok", "failed", "timeout", "stopped", "error")
 IMAGE_SUFFIXES = (".png", ".svg")
 # The workbench's own files in a run folder: a results file may name any other file of the run, never these.
-RESERVED = ("run.json", "iq.u8", "rec.json", "analysis", "actions", "export")
+# Keep this in step with the run folder's layout (docs/reference/run-folder.md): a new file the workbench writes there
+# belongs in this list. `rtl.log` is the recorder's own stderr.
+RESERVED = ("run.json", "iq.u8", "rec.json", "rtl.log", "analysis", "actions", "export")
+MAX_NUMBER = 1e308
 
 
 @dataclass(frozen=True)
@@ -84,10 +89,14 @@ def _walk(rule: dict, value, where: str, problems: list[tuple[str, str]]) -> Non
             problems.append((where, "must not be empty"))
         if len(value) > rule.get("maxLength", len(value)):
             problems.append((where, f"is {len(value)} characters; the limit is {rule['maxLength']}"))
-        if "pattern" in rule and not re.search(rule["pattern"], value):
+        if "pattern" in rule and not re.fullmatch(rule["pattern"], value):
             problems.append((where, f"does not match {rule['pattern']}"))
     elif isinstance(value, int | float) and not isinstance(value, bool):
-        if not math.isfinite(value):
+        if isinstance(value, int):
+            if abs(value) > MAX_NUMBER:  # also keeps a huge integer away from float maths (OverflowError)
+                problems.append((where, "is too large a number (the limit is about 1e308)"))
+                return
+        elif not math.isfinite(value):
             problems.append((where, "must be a finite number"))
         if "minimum" in rule and value < rule["minimum"]:
             problems.append((where, f"must be at least {rule['minimum']}"))
@@ -166,6 +175,9 @@ def clean(document: dict) -> dict:
         {"id": item["id"], "status": item["status"], "reason": item.get("reason", "")}
         for item in document.get("checks") or []
     ]
+    ids = [item["id"] for item in checks]
+    if len(set(ids)) != len(ids):
+        raise ValueError(f"two checks have the same id ({next(i for i in ids if ids.count(i) > 1)!r})")
     verdict = document.get("verdict")
     verdict = {"status": verdict["status"], "reason": verdict.get("reason", "")} if isinstance(verdict, dict) else None
     keyups = [
@@ -195,20 +207,46 @@ def check_text(raw: bytes) -> tuple[dict | None, list[tuple[str, str]]]:
         document = parse(raw)
     except ValueError as error:
         return None, [("$", str(error))]
-    problems = check_schema(document)
-    if problems:
-        return None, problems
     try:
+        problems = check_schema(document)
+        if problems:
+            return None, problems
         found = clean(document)
-    except ValueError as error:
-        return None, [("$", str(error))]
+    except (ValueError, OverflowError, RecursionError) as error:
+        return None, [("$", str(error) or "The file could not be checked")]
     return {**found, "files": list(document.get("files") or [])}, []
 
 
-def _read(path: Path) -> bytes:
-    """The bytes of a regular file of at most `FILE_BYTES` (one more byte is read, so a bigger one is noticed)."""
-    with open(path, "rb") as file:
-        return file.read(FILE_BYTES + 1)
+class NotPlain(OSError):
+    """The path is not a plain file (a link, a pipe, a device, a folder, or a file with other names)."""
+
+
+def open_regular(path: Path) -> tuple[int, os.stat_result]:
+    """A descriptor for a plain file and its `fstat`. The open does not follow a link at the last step and never blocks
+    on a pipe, and what is checked is the descriptor itself, so nothing can be swapped in between the check and the
+    read. A file with other hard links is refused: it may be a file outside the run. The caller closes the descriptor."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError as error:
+        if error.errno == errno.ELOOP:
+            raise NotPlain(error.errno, "a symbolic link") from None
+        raise
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
+            raise NotPlain(errno.EINVAL, "not a plain file")
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd, info
+
+
+def _read(path: Path, limit: int = FILE_BYTES + 1) -> tuple[bytes, os.stat_result]:
+    """Up to `limit` bytes of a plain file, with its stat (one more byte than the cap is read, so a bigger file is
+    noticed without reading all of it)."""
+    fd, info = open_regular(path)
+    with os.fdopen(fd, "rb") as file:
+        return file.read(limit), info
 
 
 def _inside_run(run_dir: Path, text: str) -> tuple[Path, Path]:
@@ -233,11 +271,10 @@ def _shown(run_dir: Path, text: str) -> str:
 
 def _image_ok(path: Path) -> bool:
     try:
-        info = path.lstat()
-        if not stat.S_ISREG(info.st_mode) or info.st_size > limits.IMAGE_BYTES:
-            return False
-        head = _read(path)
+        head, info = _read(path, limits.IMAGE_BYTES + 1)
     except OSError:
+        return False
+    if info.st_size > limits.IMAGE_BYTES or len(head) > limits.IMAGE_BYTES:
         return False
     if path.suffix.lower() == ".png":
         return head.startswith(limits._PNG)
@@ -252,12 +289,17 @@ def _files(names: list[str], run_dir: Path) -> tuple[list[dict], list[str]]:
     for text in names[:FILES_MAX]:
         try:
             path, base = _inside_run(run_dir, text)
-            info = path.lstat()
-        except (PathError, OSError):
+        except PathError:
             notes.append(f"The file {text!r} is not inside the run's folder, so it is not shown")
             continue
-        if not stat.S_ISREG(info.st_mode):
+        try:
+            fd, info = open_regular(path)
+            os.close(fd)
+        except NotPlain:
             notes.append(f"The file {text!r} is not a plain file, so it is not shown")
+            continue
+        except OSError:
+            notes.append(f"The file {text!r} cannot be read, so it is not shown")
             continue
         relative = path.relative_to(base.resolve()).as_posix()
         if relative.split("/")[0] in RESERVED:
@@ -267,9 +309,9 @@ def _files(names: list[str], run_dir: Path) -> tuple[list[dict], list[str]]:
             if not _image_ok(path):
                 notes.append(f"The picture {text!r} is not a valid PNG or SVG of at most 2 MB, so it is not shown")
                 continue
-            kept.append({"path": relative, "kind": "image", "size": info.st_size})
+            kept.append({"path": relative, "kind": "image", "size": info.st_size, "mtime_ns": info.st_mtime_ns})
         else:
-            kept.append({"path": relative, "kind": "file", "size": info.st_size})
+            kept.append({"path": relative, "kind": "file", "size": info.st_size, "mtime_ns": info.st_mtime_ns})
     return kept, notes
 
 
@@ -279,24 +321,23 @@ def load_results_file(path: str, run_dir: Path) -> dict | Error:
     The result is analyser-shaped: `producer, scope, values, units, series, checks, verdict, keyups, notes, files`,
     plus `sha256` of the file."""
     shown = _shown(run_dir, path) if isinstance(path, str) else "the results file"
+    outside = Error("The results path is outside the run's folder: a results file must be written inside it")
     try:
-        found, _ = _inside_run(run_dir, path)
+        found, base = _inside_run(run_dir, path)
     except PathError:
-        return Error("The results path is outside the run's folder: a results file must be written inside it")
+        return outside
+    if found.relative_to(base.resolve()).parts[0] in RESERVED:
+        return outside  # the workbench's own files are never a tool's results
     try:
-        info = found.lstat()
+        raw, info = _read(found)
     except FileNotFoundError:
         return Error(f"The command ran but wrote no results file at {shown}")
-    except OSError as error:
-        return Error(f"The results file {shown} cannot be read: {error.strerror or error}")
-    if not stat.S_ISREG(info.st_mode):
+    except NotPlain:
         return Error(f"{shown} is not a plain file")
-    if info.st_size > FILE_BYTES:
-        return Error(f"The results file {shown} is {info.st_size} bytes; the limit is {FILE_BYTES} (2 MB)")
-    try:
-        raw = _read(found)
     except OSError as error:
         return Error(f"The results file {shown} cannot be read: {error.strerror or error}")
+    if info.st_size > FILE_BYTES or len(raw) > FILE_BYTES:
+        return Error(f"The results file {shown} is {info.st_size} bytes; the limit is {FILE_BYTES} (2 MB)")
     document, problems = check_text(raw)
     if document is None:
         first = problems[0]
@@ -417,8 +458,20 @@ def _build(name: str, inst: dict, rec: dict, run_dir: Path) -> dict:
                 "status": "ok",
                 **loaded,
             }
+    return _failed(name, inst, rec, run_dir, failure)
+
+
+def _failed(name: str, inst: dict, rec: dict, run_dir: Path, failure: str) -> dict:
+    """The record of a results action that gave nothing usable: the reason and the end of the command's output."""
+    action = _provenance(inst, rec)
+    wanted = rec.get("results") or {}
+    action["results_path"] = _shown(run_dir, wanted["path"]) if isinstance(wanted.get("path"), str) else None
     return {
-        **base,
+        "name": name,
+        "source": "action",
+        "action": action,
+        "producer": None,
+        "files": [],
         "version": None,
         "sha256": None,
         "scope": "run",
@@ -465,7 +518,10 @@ def collect(record: dict, run_dir: Path, carried: Path | None) -> dict[str, dict
         ):
             made[name] = before
         else:
-            made[name] = _build(name, inst, rec, run_dir)
+            try:
+                made[name] = _build(name, inst, rec, run_dir)
+            except Exception as error:  # noqa: BLE001 - one tool's bad file must not lose the others' results
+                made[name] = _failed(name, inst, rec, run_dir, f"The results could not be read: {type(error).__name__}")
     return made
 
 
@@ -576,9 +632,11 @@ class ExternalSet:
         for name, body in self.records.items():
             source = source_label(name, str((body.get("action") or {}).get("step")))
             if body.get("status") != "ok":
-                out.append(
-                    Vote(source, "analyser", status="error", reason=str(body.get("error") or "It failed")[-600:])
-                )
+                reason = str(body.get("error") or "It failed")[-600:]
+                out.append(Vote(source, "analyser", status="error", reason=reason))
+                # The tool gave no verdict, so nothing judged what it was there to judge: a test that could not
+                # rate, which a pass never outranks (decision 83), so the run does not read as a pass.
+                out.append(Vote(source, "test", verdict="unrated", reason=reason, reads=[name]))
                 continue
             for check in body.get("checks") or []:
                 reason = f"{check['id']}: {check['reason']}" if check.get("reason") else str(check["id"])

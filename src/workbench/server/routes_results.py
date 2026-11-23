@@ -1,13 +1,15 @@
 import json
+import os
 import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request
 from fastapi import Path as PathParam
 from pydantic import BaseModel, Field, ValidationError
-from starlette.responses import FileResponse, JSONResponse
+from starlette.responses import FileResponse, JSONResponse, StreamingResponse
 
 from workbench.analysis import external, plugins, revs
 from workbench.analysis.verdicts import run_verdict_view
@@ -300,14 +302,40 @@ def run_file(
         return _error("That file is not available", 404)
     try:
         found = inside(ref.dir, Path(path))
-    except PathError:
+        fd, info = external.open_regular(found)  # no link followed, no pipe, and the check is on the descriptor
+    except (PathError, OSError):
         return _error("That file is not available", 404)
-    if found.is_symlink() or not found.is_file():
-        return _error("That file is not available", 404)
+    named_size, named_time = named[path].get("size"), named[path].get("mtime_ns")
+    if (named_size is not None and info.st_size != named_size) or (
+        named_time is not None and info.st_mtime_ns != named_time
+    ):
+        os.close(fd)  # a later run of the action rewrote it: this revision no longer has what it showed
+        return _error("That file was changed after this revision was made, so it is not shown", 410)
     suffix = found.suffix.lower()
-    if suffix in _IMAGE_TYPES and named[path].get("kind") == "image":
-        return FileResponse(found, media_type=_IMAGE_TYPES[suffix], headers={**_NO_STORE, **_IMAGE_POLICY})
-    return FileResponse(found, media_type="application/octet-stream", filename=found.name, headers=_NO_STORE)
+    image = suffix in _IMAGE_TYPES and named[path].get("kind") == "image"
+    headers = {**_NO_STORE, "Content-Length": str(info.st_size)}
+    if image:
+        headers.update(_IMAGE_POLICY)
+    else:
+        name = found.name
+        plain = re.fullmatch(r"[A-Za-z0-9._ -]+", name) is not None
+        headers["Content-Disposition"] = (
+            f'attachment; filename="{name}"' if plain else f"attachment; filename*=utf-8''{quote(name)}"
+        )
+
+    def chunks():
+        with os.fdopen(fd, "rb") as file:
+            left = info.st_size
+            while left > 0:
+                data = file.read(min(65536, left))
+                if not data:
+                    break
+                left -= len(data)
+                yield data
+
+    return StreamingResponse(
+        chunks(), media_type=_IMAGE_TYPES[suffix] if image else "application/octet-stream", headers=headers
+    )
 
 
 @router.get("/api/runs/current/revs/{rev}/clips/{n}.wav")
