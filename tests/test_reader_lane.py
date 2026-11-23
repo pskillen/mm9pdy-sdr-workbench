@@ -128,6 +128,27 @@ def test_a_slow_read_does_not_hold_up_a_step_command(tmp_path):
         lane.shutdown()
 
 
+def test_a_read_that_exceeds_the_timeout_fails_and_the_lane_carries_on(tmp_path):
+    class Hang(FakeReader):
+        calls = 0
+
+        def read(self, shot, timeout_s):
+            Hang.calls += 1
+            if Hang.calls == 1:
+                time.sleep(timeout_s * 10)
+            return super().read(shot, timeout_s)
+
+    engine, lane, hub, ref = rig(tmp_path, Hang(), timeout_s=0.25)
+    try:
+        upload(engine, ref, "client-0001")
+        upload(engine, ref, "client-0002")
+        wait_for(lambda: field(hub)["shots"][0]["state"] == "failed", "the timeout", seconds=3)
+        assert field(hub)["shots"][0]["error"] == "Not read: it took too long"
+        wait_for(lambda: field(hub)["shots"][1]["state"] == "read", "the second read", seconds=3)
+    finally:
+        lane.shutdown()
+
+
 def test_the_lane_reads_one_photo_at_a_time_in_order(tmp_path):
     seen, gate = [], threading.Event()
 

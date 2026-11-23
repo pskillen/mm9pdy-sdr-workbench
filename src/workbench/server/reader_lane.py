@@ -10,11 +10,12 @@ from __future__ import annotations
 import queue
 from contextlib import suppress
 from dataclasses import replace
-from threading import Lock, Thread
+from threading import Event, Lock, Thread
 
 from workbench.reader import Reader, ReadError
 
 READ_TIMEOUT_S = 30.0
+_SHUTDOWN_JOIN_S = 1.0
 
 
 class ReaderLane:
@@ -45,7 +46,7 @@ class ReaderLane:
             thread = self._thread
         self._queue.put(None)
         if thread is not None:
-            thread.join(timeout=self.timeout_s + 2)
+            thread.join(timeout=_SHUTDOWN_JOIN_S)
 
     def _work(self) -> None:
         while True:
@@ -60,14 +61,24 @@ class ReaderLane:
         if found is None:
             return  # the shot was undone, cleared or left behind while it waited
         image, path = found
-        reading, error = None, None
-        try:
-            image = replace(image, jpeg=path.read_bytes())
-            reading = self.reader.read(image, self.timeout_s)
-        except ReadError as problem:
-            error = f"Not read: {problem}" if not str(problem).startswith("Not read") else str(problem)
-        except OSError:
-            error = "Not read: the photo could not be opened"
-        except Exception:  # noqa: BLE001 - whatever a reader does wrong, the shot says so in plain words
-            error = "Not read: the reader failed"
-        self.engine.shot_read(ref, uid, field, shot_id, reading, error)
+        finished = Event()
+        outcome: dict = {"reading": None, "error": None}
+
+        def run_read() -> None:
+            try:
+                outcome["reading"] = self.reader.read(replace(image, jpeg=path.read_bytes()), self.timeout_s)
+            except ReadError as problem:
+                text = str(problem)
+                outcome["error"] = f"Not read: {problem}" if not text.startswith("Not read") else text
+            except OSError:
+                outcome["error"] = "Not read: the photo could not be opened"
+            except Exception:  # noqa: BLE001 - whatever a reader does wrong, the shot says so in plain words
+                outcome["error"] = "Not read: the reader failed"
+            finally:
+                finished.set()
+
+        Thread(target=run_read, name="screen-reader-job", daemon=True).start()
+        if not finished.wait(self.timeout_s):
+            self.engine.shot_read(ref, uid, field, shot_id, None, "Not read: it took too long")
+            return
+        self.engine.shot_read(ref, uid, field, shot_id, outcome["reading"], outcome["error"])
