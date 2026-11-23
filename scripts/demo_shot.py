@@ -1063,8 +1063,10 @@ def screen_log_desktop_scene(page: Page, server: DemoServer) -> None:
     third.evaluate("(node) => node.blur()")
     expect(card.locator('[data-badge="3"]')).to_contain_text("edited")
     assert_above_fold(page)
-    if page.viewport_size["width"] <= 700:  # the card scrolls on a phone: show the strip and the first rows
-        page.evaluate("document.querySelector('.scr-strip').scrollIntoView()")
+    if (
+        page.viewport_size["width"] <= 700
+    ):  # the card scrolls on a phone: show the strip, the buttons and the first rows
+        page.evaluate("document.querySelector('.scr-toolbar').scrollIntoView({ block: 'center' })")
     dismiss_toast(page)
 
 
@@ -1083,6 +1085,7 @@ def screen_log_confirm_scene(page: Page, server: DemoServer) -> None:
     card = start_demo_screens(page, server)
     add_synthetic_screen_photo(page, card)
     expect(card.locator(".scr-shot")).to_have_count(1, timeout=15_000)
+    expect(card.locator(".scr-row-input")).to_have_count(4, timeout=20_000)  # read, so the card shows what is at stake
     card.get_by_role("button", name="Skip", exact=True).click()
     dialog = page.get_by_role("dialog")
     expect(dialog.get_by_role("button", name="Skip anyway", exact=True)).to_be_visible()
