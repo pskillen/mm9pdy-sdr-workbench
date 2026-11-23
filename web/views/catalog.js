@@ -247,7 +247,7 @@ export function CatalogView({ phone, query }) {
     <section class="panel catalog-head" aria-label="Filter the catalog">
       <h2>Catalog</h2>
       <div class="catalog-filter">
-        <input type="search" class="runs-search" placeholder="Filter by name or description: rms_dev, key-up, crc"
+        <input type="search" class="runs-search" placeholder="Filter: rms_dev, key-up, crc"
           aria-label="Filter the catalog" value=${filter} onInput=${(event) => setFilter(event.target.value)} />
         <span class="muted small" role="status">${q ? `${total} match${total === 1 ? "" : "es"}` : "Read from the code of this build, so it cannot be out of date."}</span>
       </div>
