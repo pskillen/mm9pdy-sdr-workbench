@@ -142,7 +142,10 @@ through from set-up to export.
 
 ## Pair a phone
 
-1. Start the workbench with `sdr-workbench serve --lan <address>`, using the computer's private LAN address.
+1. Start the workbench with `sdr-workbench serve --lan <address>`, using the computer's private LAN address. The
+   pairing link is `https://`: the workbench serves HTTPS on the LAN with its own certificate. The first time, the
+   browser warns about it; choose Advanced, then Proceed, and see the [phone camera guide](phone-camera.md) to
+   install the certificate once.
 2. Open the printed link on the computer and choose **Pair phone**.
 3. On the same Wi-Fi, scan the QR code or open the displayed link on the phone. The desktop header shows the
    phone once it connects.
