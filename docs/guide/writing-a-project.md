@@ -187,8 +187,34 @@ and waits for the owner: nothing moves on by itself, so write each step as one t
   `input` collects typed values; `analyse` analyses what has been captured so far. `check` and `action` are not run
   yet, and a timeline that uses them will not start.
 - **Ask for a radio's log with `screen-log`.** An `input` field of type `screen-log` with `"screen": "d890-list@1"`
-  names the layout of the radio's log screen (a built-in preset, or one under `screens`). For now the owner types the
-  log into a larger box; photos come later. Tests read it as `input.<name>`.
+  names the layout of the radio's log screen (a built-in preset, or one under `screens`). On the Bench the owner gets
+  a panel: **Add photo…** (a JPEG or PNG), an aligner to put the radio's LCD in the preset's outline, the rows the
+  reader found to correct, and **Submit**. With no reader set up the owner types the log as plain text. The answer is
+  one string, a line per row with its number first (`3 > 20 30`), and a Python test reads it as
+  `run.input["log"]` (for a `bind: run` step) or `keyup.input["log"]` (for a step bound to a key-up), in a
+  [Python test](../reference/python-tests.md):
+
+  ```json
+  {"id": "copy-log", "block": "input", "bind": "run", "text": "Copy the dPMR log from the radio's screen",
+   "fields": [{"name": "log", "type": "screen-log", "screen": "d890-list@1"}]}
+  ```
+
+  ```python
+  from workbench.sdk import verdict
+
+  VERSION = "1.0.0"
+  SCOPE = "run"
+
+
+  def check(keyup, run):
+      rows = dict(line.split(" ", 1) for line in run.input["log"].splitlines())
+      if rows.get("2", "").startswith("rx"):
+          return verdict("pass", "the radio logged the receive")
+      return verdict("fail", "row 2 of the radio's log is not a receive")
+  ```
+
+  The built-in Demo project's "copy a radio's log from its screen" timeline is a working example. See
+  [screen logs](../features/screen-logs/README.md).
 - **Tags describe the key-ups that follow.** A key-up carries the tags in force when it started, so put the
   `set-tags` step before the step that makes the transmission. Markers with `tags` set tags too, from the moment
   they are pressed. Declare every value under `tags` in `project.json`. The `bandwidth` tag changes the channel
