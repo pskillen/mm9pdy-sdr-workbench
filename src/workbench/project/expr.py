@@ -52,6 +52,18 @@ LITERALS = (
     ("text", 'In double quotes, such as "Good". \\" and \\\\ are the only escapes. At most 200 characters.'),
     ("flag", "true or false."),
 )
+RULES = (
+    "and binds tighter than or; there is no arithmetic and no not (write x > 1 or x < -1).",
+    "A comparison is true, false or missing; a missing value makes the test unrated, never a fail.",
+    f"At most {MAX_CHARS} characters, nested {MAX_DEPTH} levels, names of {MAX_REF_PARTS} parts.",
+)
+# Every example is parsed by tests/test_expr.py, and its analyser names are checked against the declarations.
+EXAMPLES = (
+    "levels.rms_dev_audio_hz >= 20 and levels.peak_dev_hz >= 100",
+    "abs(levels.offset_hz) < 500",
+    "fsk2.crc_ok == true and (tags.rate == 1200 or tags.rate == 700)",
+    'input.rx == "Good"',
+)
 GRAMMAR = (
     ("expr", 'and_expr ("or" and_expr)*'),
     ("and_expr", 'atom ("and" atom)*'),

@@ -7,7 +7,7 @@ import { conn } from "../state.js";
 const html = htm.bind(h);
 
 const SECTION_NOTES = {
-  analysers: "Analysers that ship with the workbench and run on every capture. A project can add its own.",
+  analysers: "Analysers that ship with the workbench. Each runs when its scope applies (fsk4 only reports on 4FSK key-ups). A project can add its own.",
   tests: "How a project judges a key-up: a one-line threshold, or a Python test.",
   values: "Every name a threshold expression can read. Analyser values are the lists above, read from the same declarations.",
   blocks: "The steps a timeline file can hold, with the fields each takes.",
@@ -249,7 +249,7 @@ export function CatalogView({ phone, query }) {
       <div class="catalog-filter">
         <input type="search" class="runs-search" placeholder="Filter: rms_dev, key-up, crc"
           aria-label="Filter the catalog" value=${filter} onInput=${(event) => setFilter(event.target.value)} />
-        <span class="muted small" role="status">${q ? `${total} match${total === 1 ? "" : "es"}` : "Read from the code of this build, so it cannot be out of date."}</span>
+        <span class="muted small" role="status">${q ? `${total} match${total === 1 ? "" : "es"}` : "Names, options and versions are read from the code of this build."}</span>
       </div>
     </section>
     ${!data && html`<p class="muted" role="status">${failed ? "Could not load the catalog. Reload the page to try again." : "Loading the catalog…"}</p>`}

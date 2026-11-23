@@ -67,9 +67,9 @@ VALUES = {
     "decisions_reason": value(None, "The plain reason the decisions are not trusted, or null.", _FSK),
     "m17_sync_found": value(None, "True when the M17 decoder found a sync word."),
     "m17_frames": value("frames", "M17 frames decoded."),
-    "m17_lsf_frames": value("frames", "Link setup frames among them."),
-    "m17_stream_frames": value("frames", "Stream frames among them."),
-    "m17_packet_frames": value("frames", "Packet frames among them."),
+    "m17_lsf_frames": value(None, "Link setup frames among them."),
+    "m17_stream_frames": value(None, "Stream frames among them."),
+    "m17_packet_frames": value(None, "Packet frames among them."),
     "m17_eot": value(None, "True when an end-of-transmission frame was seen."),
     "m17_frames_expected": value("frames", "Frames a 40 ms frame cadence would give over the analysed time."),
     "m17_src": value(None, "Source callsign from the link setup frame, or null."),
@@ -87,7 +87,9 @@ VALUES = {
     "nominal_outer_hz": value("Hz", "That protocol's nominal outer deviation.", "a protocol is set or found"),
     "nominal_inner_hz": value("Hz", "That protocol's nominal inner deviation.", "a protocol is set or found"),
     "outer_vs_nominal_pct": value(
-        "%", "Outer deviation against the nominal, in percent.", _TRUSTED + ", a protocol is set or found"
+        "%",
+        "Outer deviation against the nominal, in percent.",
+        "a protocol is set or found, and in 4fsk mode the eye is open enough to trust the decisions",
     ),
     "inner_vs_nominal_pct": value(
         "%", "Inner deviation against the nominal, in percent.", _TRUSTED + ", a protocol is set or found"

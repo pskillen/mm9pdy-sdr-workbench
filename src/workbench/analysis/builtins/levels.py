@@ -61,11 +61,15 @@ OPTIONS = (
 VALUES = {
     "level_db": value("dB", "Mean power over the key-up against the capture's noise floor."),
     "snr_db": value("dB", "Median SNR over the key-up: in-channel power against the 15-25 kHz side bins."),
-    "offset_hz": value("Hz", "Carrier offset from the channel centre: the power centroid of the key-up's spectrum."),
+    "offset_hz": value(
+        "Hz",
+        "Carrier offset from the channel centre: the power centroid of the key-up's spectrum (the plain offset when too short for one).",
+    ),
     "offset_demod_hz": value("Hz", "Median of the demodulated frequency over the key-up (the plain offset)."),
     "peak_dev_hz": value("Hz", "Peak deviation: 99th percentile of the demodulated frequency about the median offset."),
     "rms_dev_audio_hz": value(
-        "Hz", "RMS deviation of the audio, band-passed 300 Hz to 3 kHz, with the first and last 200 ms trimmed."
+        "Hz",
+        "RMS deviation of the audio, band-passed 300 Hz to 3 kHz, trimmed at each end by 200 ms or 20 % of the key-up, whichever is less.",
     ),
     "silent": value(None, "True when the RMS deviation is under silent_rms_hz: a carrier with no audio."),
     "clip_frac": value("fraction", "Share of raw samples at full scale during the key-up (over 0.01 raises a note)."),

@@ -19,7 +19,10 @@ VALUES = {
     "clip": value(None, "File name of the key-up's WAV clip inside the revision's clips folder, such as k01.wav."),
     "duration_s": value("s", "Length of the clip, context included."),
     "rate": value("Hz", "Sample rate of the clip (48000)."),
-    "start_s": value("s", "Capture time of the clip's first sample; the key-up itself starts 0.2 s later."),
+    "start_s": value(
+        "s",
+        "Capture time of the clip's first sample; the key-up starts 0.2 s later when that much capture precedes it.",
+    ),
 }
 
 

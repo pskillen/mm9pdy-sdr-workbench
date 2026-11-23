@@ -3,7 +3,8 @@
 **Status:** Done
 
 The **Catalog** tab lists everything a project author can use, in one page, read out of the code of the running
-build, so it cannot say something the workbench does not do. Open it from the tab bar (desktop and phone) or at
+build: the names, options, versions, units and shapes cannot drift from the code, though the prose meanings are
+written by hand beside it. Open it from the tab bar (desktop and phone) or at
 `#/catalog`; `#/catalog?section=values` opens at a section.
 
 | Section | Lists | Read from |

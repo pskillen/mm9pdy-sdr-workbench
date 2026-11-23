@@ -39,24 +39,9 @@ VALUES = {
     "fields": value(None, "The profile's fields read from the frame, by name; test them as fsk2.fields.<name>."),
 }
 UNITS = units(VALUES)
-VALUE_KEYS = (
-    "looks_like_fsk",
-    "sync_found",
-    "crc_ok",
-    "crc",
-    "bit_rate",
-    "tone_low_hz",
-    "tone_high_hz",
-    "tone_separation_hz",
-    "occupancy",
-    "bit_order",
-    "polarity",
-    "length",
-    "payload_hex",
-    "text",
-    "text_stripped",
-    "reason",
-)
+# Read straight from the decoder's result; the rest of VALUES is set in `run` from the profile.
+_SET_IN_RUN = ("bit_rate_nominal", "profile", "profile_status", "fields")
+VALUE_KEYS = tuple(key for key in VALUES if key not in _SET_IN_RUN)
 
 
 def _score(info: dict) -> tuple[int, int, int]:

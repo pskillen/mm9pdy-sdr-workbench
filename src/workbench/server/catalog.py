@@ -85,17 +85,8 @@ def _tests() -> dict:
         "operators": list(expr.OPS),
         "literals": [{"kind": kind, "text": text} for kind, text in expr.LITERALS],
         "functions": [{"name": name, "text": text} for name, text in expr.FUNCTIONS.items()],
-        "rules": [
-            "and binds tighter than or; there is no arithmetic and no not (write x > 1 or x < -1).",
-            "A comparison is true, false or missing; a missing value makes the test unrated, never a fail.",
-            f"At most {expr.MAX_CHARS} characters, nested {expr.MAX_DEPTH} levels, names of {expr.MAX_REF_PARTS} parts.",
-        ],
-        "examples": [
-            "levels.rms_dev_audio_hz >= 20 and levels.peak_dev_hz >= 100",
-            "abs(levels.offset_hz) < 500",
-            "fsk2.crc_ok == true and (tags.rate == 1200 or tags.rate == 700)",
-            'input.rx == "Good"',
-        ],
+        "rules": list(expr.RULES),
+        "examples": list(expr.EXAMPLES),
         "python_contract": {
             "text": first_sentence(sdk.run.__doc__, 600),
             "signature": "check(keyup, run)",
