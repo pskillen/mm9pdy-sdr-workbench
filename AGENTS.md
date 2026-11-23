@@ -16,7 +16,7 @@ It runs on the owner's computer and serves a desktop browser or a phone on the l
 ## Setup and checks
 
 ```bash
-uv venv --python 3.14 .venv && uv pip install --python .venv/bin/python -e '.[dev]'
+uv venv --python 3.14 .venv && uv pip install --python .venv/bin/python -e '.[dev,reader]'
 scripts/check.sh
 scripts/check.sh --e2e
 ```

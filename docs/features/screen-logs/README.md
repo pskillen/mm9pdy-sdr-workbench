@@ -57,9 +57,10 @@ are 84 × 64, rows, buttons and targets are 44 px, and nothing scrolls sideways)
   **Edit as plain text** swaps the rows for one box holding the whole log; it keeps every keystroke, saves after a
   pause and when you leave it, and **Back to rows** returns to the rows (asking "Discard typed text?" first if the
   box holds something the rows do not).
-- **Reader line.** "Read by Demo reader". With no reader set up it reads "No reader is set up: type the rows" and the
-  text box opens by itself. A photo the reader could not read, or that took longer than 30 s, shows "Not read" with
-  **Read again** (not offered when no reader is set up).
+- **Reader line.** With no reader it reads "No reader is set up: type the rows" and the text box opens by itself.
+  `--demo` uses the demo reader; set your own in `config.json`. When the Claude API reader is on, the line is
+  **"Read by the Claude API: photos leave this computer"**. See [readers](readers.md). A photo the reader could not
+  read, or that took longer than 30 s, shows "Not read" with **Read again** (not offered when no reader is set up).
 - **Submit** (Enter) sends the log once there is text. A row read two ways (`choices`) blocks it with "Row 2 was read
   two ways: pick one before you submit" until you tap a reading, edit the row or type the log as plain text. Submit
   first waits for any edit still being saved, so pressing it straight after typing in a row sends the edit.
@@ -106,11 +107,8 @@ shows them.
 - **Limits.** At most 40 shots per field per attempt, 400 per run, 8 MB per photo, 8000 characters of merged text at
   Submit (not while drafting). Photos are stored in the run folder, so they count against the disk cap.
 - **Readers.** A reader turns one shot into rows, in the background: a step never waits for it. The lane gives up after
-  30 s; the shot then says `Not read: it took too long`. Today there are two.
-  `off` (the default) reads nothing, so shots are kept and the rows are typed. `fake`, which `--demo` uses when
-  `screen_reader` is not set, answers with the preset's sample rows, four to a shot (0.8 s in the demo), with one
-  doubtful character and the `cut` mark so a page can show both. Set it in `config.json`:
-  `"screen_reader": {"engine": "fake", "delay_s": 0}` (engines `off` and `fake`; `delay_s` for `fake` only).
+  30 s; the shot then says `Not read: it took too long`. Engines: `off` (default), `fake` (demo), and `anthropic`
+  (Claude API, opt-in). Details and setup: [readers](readers.md).
 
 All routes need the token (and a matching Origin for a browser's POST, PATCH and DELETE). `{uid}` is a step uid such as
 `copy-log#1`, sent URL-encoded; `field` names a `screen-log` field of that step.
@@ -122,7 +120,7 @@ All routes need the token (and a matching Origin for a browser's POST, PATCH and
 | `POST /api/runs/current/steps/{uid}/shots/clear?field=` | Clear every shot and file; body `{"rev": n}`. |
 | `PATCH /api/runs/current/steps/{uid}/shots/rows?field=` | One row `{"badge", "text", "rev"}`, drop `{"badge", "drop", "rev"}`, or the whole text `{"plain", "rev"}`. |
 | `POST /api/runs/current/steps/{uid}/shots/{id}/read?field=` | Read a shot again. |
-| `GET /api/runs/current/inputs/{uid}/{field}/{id}.jpg` | The frame (also under `/api/runs/{project}/{run}/inputs/...`); `no-store`. |
+| `GET /api/runs/current/inputs/{uid}/{field}/{id}.jpg` | The frame (also under `/api/runs/{project}/{run}/inputs/...`); `no-store`. `?part=rows` returns a server crop of the rows band when the reader extra is installed. |
 | `POST /api/runs/current/steps/{uid}/input` | Submit, with `"shots": {"<field>": {"rev": n}}` beside `values`. |
 
 The files are described in the [run folder](../../reference/run-folder.md).
@@ -138,8 +136,9 @@ The files are described in the [run folder](../../reference/run-folder.md).
 - A digitally zoomed shot is cropped on the phone, so its photo is smaller than the camera's frame; the record says
   zoom `2.0`, not that the zoom was digital.
 - There is no auto-capture, screen detection or perspective correction, and no torch button.
-- The only readers are `off` and the demo reader; nothing reads a real photo yet, and a preset is not yet used to cut
-  a photo into rows. `GET /api/runs/current/steps` does not list `screen_drafts` or `screen_orphans`.
+- The optional **Claude API reader** needs the `[reader]` extra, a config switch and your API key in the server's
+  environment; you turn it on yourself on the real bench. A **local reader** on the machine is not built yet.
+  `GET /api/runs/current/steps` does not list `screen_drafts` or `screen_orphans`.
 - Only `d890-list@1` ships. Its numbers were measured on the emulator (stock V1.05), not from a photo of the real
   screen. The M17 Log screen's badges are inferred from the firmware code, not measured.
 - The Catalog's drawing is a diagram of the preset's boxes, not a photo.
