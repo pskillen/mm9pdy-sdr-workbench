@@ -1782,6 +1782,8 @@ dialog.cap-sheet[open] { display: flex; flex-direction: column; }
 .cap-sheet button.rev-pill { min-height: 44px; }
 .rev-scroll { display: grid; flex: 1 1 auto; align-content: start; gap: 10px; min-height: 0; margin: 0 -12px; padding: 0 12px; overflow-y: auto; overscroll-behavior: contain; }
 .rev-step { margin: 0; color: var(--muted); font-size: 13px; }
+.rev-unsent, .rev-submit-error { margin: 0; font-size: 13px; text-align: center; }
+.rev-unsent { color: var(--warn); font-weight: 650; }
 .rev-group { display: grid; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .rev-group-head { display: flex; justify-content: space-between; gap: 8px; margin: 0; color: var(--muted); font: 600 12px var(--mono); }
 .rev-checks { color: var(--warn); white-space: nowrap; }

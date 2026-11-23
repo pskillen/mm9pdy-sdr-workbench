@@ -457,7 +457,7 @@ export function ScreenLogField({ uid, field, draft, phone, sheet, onSheet, sheet
     return sheet === "review"
       ? html`<${ReviewSheet} draft=${draft} uid=${uid} name=${name} run=${sheetCtx.run} title=${sheetCtx.title} onSheet=${onSheet}
           onStop=${sheetCtx.onStop} bound=${sheetCtx.bound} onSubmit=${sheetCtx.onSubmit} submitReady=${sheetCtx.submitReady}
-          busy=${sheetCtx.busy} plain=${plain} plainToggle=${plainToggle} renderRows=${renderRows} problem=${problem} />`
+          busy=${sheetCtx.busy} submitError=${sheetCtx.problem} plain=${plain} plainToggle=${plainToggle} renderRows=${renderRows} problem=${problem} />`
       : html`<${CaptureSheet} draft=${draft} uid=${uid} name=${name} run=${sheetCtx.run} title=${sheetCtx.title} onSheet=${onSheet}
           onStop=${sheetCtx.onStop} onProblem=${onProblem} />`;
   }

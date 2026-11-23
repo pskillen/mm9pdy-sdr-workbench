@@ -16,7 +16,7 @@ import {
   shotRowRange,
   unresolvedChoices,
 } from "../screen-model.js";
-import { conn } from "../state.js";
+import { conn, screenDraft } from "../state.js";
 import { mmss } from "./clock.js";
 import { openFigureImage } from "./figure-modal.js";
 import { useCapture } from "./freerun.js";
@@ -39,6 +39,7 @@ export const sendQueue = signal([]); // {clientId, uid, name, blob, box, zoom, u
 export const captureNotice = signal(""); // a line the run column shows after the sheet closed on its own
 let pumping = false;
 let retryTimer = 0;
+const landed = new Set(); // client ids the server answered ok to: Submit waits until the draft shows them
 
 const patchItem = (clientId, change) => {
   sendQueue.value = sendQueue.peek().map((item) => (item.clientId === clientId ? { ...item, ...change } : item));
@@ -79,13 +80,16 @@ async function pump() {
         zoom: next.zoom,
       });
       if (answer.ok) {
+        landed.add(next.clientId);
         dropItems((item) => item.clientId !== next.clientId);
       } else if (answer.network || answer.status >= 500) {
         patchItem(next.clientId, { state: "queued" });
         scheduleRetry();
         break;
       } else if (answer.kept) {
-        dropItems((item) => item.uid !== next.uid);
+        // The step is finished: this screen is kept in the run folder. The step's other waiting screens go the same
+        // way, one by one, so none is lost without the server having it.
+        dropItems((item) => item.clientId !== next.clientId);
         captureNotice.value = KEPT;
       } else {
         dropItems((item) => item.clientId !== next.clientId);
@@ -95,6 +99,34 @@ async function pump() {
   } finally {
     pumping = false;
   }
+}
+
+/**
+ * Before Submit log: send what still waits for this step and wait until the draft shows it. Answers "" when nothing is
+ * left, or the words for the owner when a screen could not be sent (the log is then not submitted).
+ */
+export async function flushShots(uid) {
+  const mine = () => sendQueue.peek().filter((item) => item.uid === uid);
+  const ids = mine().map((item) => item.clientId);
+  if (!ids.length) return "";
+  captureNotice.value = "";
+  void pump();
+  while (mine().length) {
+    if (!pumping) {
+      const left = mine().length; // nothing is sending and some wait: the connection is down
+      return `${left} ${left === 1 ? "screen has" : "screens have"} not been sent yet. Check the connection, then press Submit log again.`;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  const lost = ids.filter((id) => !landed.has(id));
+  if (lost.length) return captureNotice.peek() || "A screen could not be added, so the log was not submitted.";
+  const shown = (id) =>
+    screenDraft.peek()?.uid === uid &&
+    Object.values(screenDraft.peek().fields ?? {}).some((field) => field.shots?.some((shot) => shot.client_id === id));
+  const deadline = performance.now() + 3000;
+  while (!ids.every(shown) && performance.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 25));
+  for (const id of ids) landed.delete(id);
+  return "";
 }
 
 export function enqueueShot(item) {
@@ -517,7 +549,8 @@ export function CaptureSheet({ uid, name, draft, run, title, onSheet, onStop, on
   }
 
   async function undoLast() {
-    const waiting = sendQueue.peek().filter((item) => item.uid === uid);
+    const have = new Set((screenDraft.peek()?.fields?.[name]?.shots ?? []).map((shot) => shot.client_id));
+    const waiting = sendQueue.peek().filter((item) => item.uid === uid && !have.has(item.clientId));
     if (waiting.length) {
       const last = waiting.at(-1);
       if (last.state === "queued") dropItems((item) => item.clientId !== last.clientId);
@@ -525,8 +558,11 @@ export function CaptureSheet({ uid, name, draft, run, title, onSheet, onStop, on
     }
     setBusy(true);
     try {
+      const newest = (screenDraft.peek()?.fields?.[name]?.shots ?? []).at(-1);
       const answer = await shotsJson(stepShotPath(uid, `/last?field=${enc(name)}`), { method: "DELETE" });
       if (!answer.ok && answer.error) say(answer.error);
+      // A shot the server had stored but whose answer was lost is still queued: sending it again would add it back.
+      if (answer.ok && newest) dropItems((item) => item.clientId !== newest.client_id);
     } finally {
       setBusy(false);
     }
@@ -539,13 +575,24 @@ export function CaptureSheet({ uid, name, draft, run, title, onSheet, onStop, on
     }
     setBusy(true);
     try {
-      const answer = await shotsJson(stepShotPath(uid, `/clear?field=${enc(name)}`), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rev: draft.rev }),
-      });
+      // The waiting screens go first, then the one on its way is waited for: it would land after the Clear.
+      dropItems((item) => item.uid !== uid || item.state === "sending");
+      while (sendQueue.peek().some((item) => item.uid === uid && item.state === "sending")) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      dropItems((item) => item.uid !== uid);
+      const clear = () =>
+        shotsJson(stepShotPath(uid, `/clear?field=${enc(name)}`), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ rev: screenDraft.peek()?.fields?.[name]?.rev ?? draft.rev }),
+        });
+      let answer = await clear();
+      for (let again = 0; answer.status === 409 && again < 3; again += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 300)); // the draft is catching up with the shot just stored
+        answer = await clear();
+      }
       if (answer.ok) {
-        dropItems((item) => item.uid !== uid || item.state === "sending");
         setClearing(false);
       } else {
         say(answer.error || "Could not clear the screens");
@@ -665,7 +712,7 @@ function ShotGroup({ draft, shot, index, count, preset, renderRows }) {
 }
 
 export function ReviewSheet({ draft, uid, name, run, title, onSheet, onStop, bound, onSubmit, submitReady, busy, plain, plainToggle,
-  renderRows, problem }) {
+  renderRows, problem, submitError }) {
   const preset = draft.screen;
   const count = preset.rows?.count ?? 4;
   const rows = draft.rows ?? [];
@@ -673,6 +720,8 @@ export function ReviewSheet({ draft, uid, name, run, title, onSheet, onStop, bou
   const extras = rowsView({ ...draft, rows: [] }).filter((item) => item.kind !== "row");
   const known = new Set((draft.shots ?? []).map((shot) => shot.id));
   const strays = rows.filter((row) => !(row.seen ?? []).some((id) => known.has(id)));
+  const have = new Set((draft.shots ?? []).map((shot) => shot.client_id));
+  const unsent = sendQueue.value.filter((item) => item.uid === uid && !have.has(item.clientId)).length;
   return html`<${SheetDialog} label="Review sheet" className="rev-sheet" onEscape=${() => onSheet("camera")}>
     <${Header} back="Camera" onBack=${() => onSheet("camera")} kicker=${`Review · ${rows.length} ${rows.length === 1 ? "row" : "rows"}`}
       title=${"Review the log"} onStop=${onStop} />
@@ -693,6 +742,8 @@ export function ReviewSheet({ draft, uid, name, run, title, onSheet, onStop, bou
       ${plainToggle}
       ${problem && html`<p class="rstep-error" role="alert">${problem}</p>`}
     </div>
+    ${unsent > 0 && html`<p class="rev-unsent" role="status">${unsent} ${unsent === 1 ? "screen is" : "screens are"} waiting to send. Submit log sends ${unsent === 1 ? "it" : "them"} first.</p>`}
+    ${submitError && html`<p class="rstep-error rev-submit-error" role="alert">${submitError}</p>`}
     <div class="cap-dock rev-dock">
       <button type="button" onClick=${() => onSheet("camera")}><span aria-hidden="true">‹</span> Camera</button>
       <button type="button" class="primary" disabled=${busy || !submitReady} onClick=${onSubmit}>Submit log <span aria-hidden="true">↵</span></button>

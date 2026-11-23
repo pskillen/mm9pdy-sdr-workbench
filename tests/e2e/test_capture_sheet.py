@@ -802,3 +802,205 @@ def test_tapping_the_frame_focuses_there_and_goes_back_to_continuous(browser, se
         assert not errors, errors
     finally:
         page.close()
+
+
+# -- Submit log and the shots still waiting to send --
+
+
+def test_a_failed_submit_log_says_why_on_the_review_sheet(browser, server):
+    page = phone_page(browser)
+    try:
+        errors = watch(page, quiet=(lambda error: error.startswith("HTTP 422 ") and "/input" in error,))
+        _, sheet = open_sheet(page, server)
+        wait_ready(page)
+        capture(page)
+        expect(sheet.locator(".cap-log-head")).to_contain_text("4 rows", timeout=20_000)
+        sheet.get_by_role("button", name="Review").click()
+        review = page.get_by_role("dialog", name="Review sheet")
+        expect(review).to_be_visible()
+        words = "A new screen arrived; check it, then submit"
+        page.route(
+            "**/input",
+            lambda route: route.fulfill(status=422, content_type="application/json", body=json.dumps({"error": words})),
+        )
+        review.get_by_role("button", name="Submit log").click()
+        # The message is on the sheet the owner is looking at, not behind it.
+        alert = review.get_by_role("alert").filter(has_text=words)
+        expect(alert).to_be_visible(timeout=10_000)
+        assert page.evaluate(
+            "(node) => { const r = node.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + 4, r.y + r.height / 2);"
+            " return Boolean(hit && node.contains(hit)); }",
+            alert.element_handle(),
+        )
+        expect(review.get_by_role("button", name="Submit log")).to_be_enabled()
+        # Pressing again clears the line first; the server then answers properly and the step finishes.
+        page.unroute("**/input")
+        review.get_by_role("button", name="Submit log").click()
+        expect(review).to_have_count(0, timeout=15_000)
+        expect(page.get_by_role("region", name="Run steps")).to_contain_text("Run complete", timeout=15_000)
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_submit_log_sends_the_shots_still_waiting_first(browser, server):
+    page = phone_page(browser)
+    try:
+        errors = watch(page, quiet=(lambda error: "net::ERR_FAILED" in error,))
+        _, sheet = open_sheet(page, server)
+        wait_ready(page)
+        capture(page)
+        expect(sheet.locator(".cap-log-head")).to_contain_text("4 rows", timeout=20_000)
+        page.route("**/shots?*", lambda route: route.abort())
+        capture(page)
+        expect(sheet.locator(".cap-shot-sending")).to_have_count(1, timeout=10_000)
+        sheet.get_by_role("button", name="Review").click()
+        review = page.get_by_role("dialog", name="Review sheet")
+        expect(review.locator(".rev-unsent")).to_contain_text("1 screen is waiting to send")
+        # The connection is still down: Submit log says so and does not send the log.
+        review.get_by_role("button", name="Submit log").click()
+        expect(review.get_by_role("alert").filter(has_text="1 screen has not been sent yet")).to_be_visible(
+            timeout=10_000
+        )
+        expect(review).to_be_visible()
+        assert not [item for item in server.api("GET", "/api/runs/current/steps")["inputs"] if item.get("values")]
+        # The connection is back: the same press sends the screen first, then the log, and nothing is refused.
+        page.unroute("**/shots?*")
+        review.get_by_role("button", name="Submit log").click()
+        expect(review).to_have_count(0, timeout=20_000)
+        expect(page.get_by_role("region", name="Run steps")).to_contain_text("Run complete", timeout=15_000)
+        log = run_log(server)
+        saved = next(item for item in server.api("GET", "/api/runs/current/steps")["inputs"] if item.get("values"))
+        assert saved["screens"]["log"]["shots"] == ["s01", "s02"], (
+            saved
+        )  # the late screen is in the log it was sent with
+        assert len([line for line in log.splitlines() if line.strip()]) == 4, (
+            log
+        )  # both screens show the same four rows
+        assert page.locator(".cap-notice").count() == 0
+        assert not [error for error in errors if "409" in error], errors
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+# -- the upload queue: the edges --
+
+
+def test_a_stalled_upload_is_given_up_so_the_next_shot_is_not_stuck_behind_it(browser, server):
+    page = phone_page(browser)
+    try:
+        errors = watch(page, quiet=(lambda error: "net::ERR_FAILED" in error,))
+        _, sheet = open_sheet(page, server)
+        wait_ready(page)
+        page.evaluate("import('/static/views/screen-shared.js').then((module) => { module.limits.uploadMs = 600; })")
+        held = []
+
+        def stall_first(route):
+            if not held:
+                held.append(route)  # the Wi-Fi is up but nothing comes back: never answered
+            else:
+                route.continue_()
+
+        page.route("**/shots?*", stall_first)
+        capture(page)
+        capture(page)
+        expect(sheet.locator(".cap-shot-sending")).to_have_count(2, timeout=10_000)
+        # Without a limit the first request would hold the queue for as long as the browser waits.
+        expect(sheet.locator(".cap-shot-range")).to_have_count(2, timeout=15_000)
+        expect(sheet.locator(".cap-shot-sending")).to_have_count(0)
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_a_kept_answer_still_sends_the_other_waiting_shots_of_the_step(browser, server):
+    page = phone_page(browser)
+    try:
+        errors = watch(
+            page,
+            quiet=(
+                lambda error: "net::ERR_FAILED" in error,
+                lambda error: error.startswith("HTTP 409 ") and "/shots" in error,
+            ),
+        )
+        uploads = record_uploads(page)
+        _, sheet = open_sheet(page, server)
+        wait_ready(page)
+        page.route("**/shots?*", lambda route: route.abort())
+        capture(page)
+        capture(page)
+        expect(sheet.locator(".cap-shot-sending")).to_have_count(2, timeout=10_000)
+        page.unroute("**/shots?*")
+        sent = len(uploads)
+        answered = []
+
+        def kept(route):
+            answered.append(route.request.url)
+            route.fulfill(
+                status=409,
+                content_type="application/json",
+                body=json.dumps({"error": "This step is finished.", "stale": True, "kept": True}),
+            )
+
+        page.route("**/shots?*", kept)
+        expect(sheet).to_have_count(0, timeout=15_000)
+        expect(page.get_by_role("region", name="Run steps").locator(".cap-notice")).to_contain_text(KEPT)
+        for _ in range(60):  # the second screen is sent on, not thrown away unasked
+            if len(answered) >= 2:
+                break
+            page.wait_for_timeout(100)
+        assert len(answered) == 2 and len(uploads) >= sent + 2, (answered, uploads)
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_clear_waits_for_a_shot_on_its_way_so_nothing_is_left_behind(browser, server):
+    page = phone_page(browser)
+    try:
+        errors = watch(page)
+        _, sheet = open_sheet(page, server)
+        wait_ready(page)
+        held = []
+        page.route("**/shots?*", lambda route: held.append(route))  # the upload is on its way and not answered yet
+        capture(page)
+        expect(sheet.locator(".cap-shot-sending")).to_have_count(1, timeout=10_000)
+        sheet.get_by_role("button", name="Clear…").click()
+        sheet.get_by_role("button", name="Clear 1?").click()
+        page.wait_for_timeout(500)
+        assert held, "the upload never left"
+        held[0].continue_()  # the server stores it; the Clear has to come after
+        page.unroute("**/shots?*")
+        page.wait_for_timeout(2500)
+        expect(sheet.locator(".cap-shot-range")).to_have_count(0)
+        expect(sheet.locator(".cap-shot-sending")).to_have_count(0)
+        expect(sheet.locator(".cap-log-head")).to_contain_text("0 rows")
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_undo_does_not_bring_back_a_shot_whose_answer_was_lost(browser, server):
+    page = phone_page(browser)
+    try:
+        errors = watch(page, quiet=(lambda error: "net::ERR_FAILED" in error,))
+        _, sheet = open_sheet(page, server)
+        wait_ready(page)
+
+        def store_then_lose_the_answer(route):
+            route.fetch()  # the server keeps the shot ...
+            route.abort()  # ... and the phone never hears
+
+        page.route("**/shots?*", store_then_lose_the_answer)
+        capture(page)
+        expect(sheet.locator(".cap-shot-range")).to_have_count(1, timeout=20_000)  # the draft shows it all the same
+        sheet.get_by_role("button", name="Undo last").click()
+        expect(sheet.locator(".cap-shot-range")).to_have_count(0, timeout=10_000)
+        page.unroute("**/shots?*")
+        page.wait_for_timeout(4500)  # past the retry
+        expect(sheet.locator(".cap-shot-range")).to_have_count(0)
+        expect(sheet.locator(".cap-shot-sending")).to_have_count(0)
+        assert not errors, errors
+    finally:
+        page.close()

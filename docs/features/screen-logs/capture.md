@@ -83,8 +83,11 @@ dropped, the server restarted) stays queued with a ↑ on its thumbnail and is s
 every few seconds; the server answers a repeated client id with the shot it already kept, so a retry never makes a
 second one. Leaving or reloading the page while shots are unsent asks first. A shot the server refuses for a reason
 that will not change (too large, the disk cap) is dropped with the server's message; a refusal because the step has
-finished keeps the photo in the run folder, closes the sheet and says so. The queue lives in memory only: closing the
-tab with shots unsent loses them.
+finished keeps the photo in the run folder, closes the sheet and says so, and the step's other waiting shots are sent
+on and kept the same way. A request that gets no answer for 30 seconds is given up and sent again later, so one stalled
+upload does not hold the others. **Undo last** on a shot the server stored but whose answer was lost also removes it
+from the queue, and **Clear** waits for a shot on its way, so neither brings a photo back. The queue lives in memory
+only: closing the tab with shots unsent loses them.
 
 ## Take a photo
 
@@ -105,7 +108,11 @@ phone's camera app (a hidden `<input type="file" accept="image/*" capture="envir
   first; gaps ("missing rows 6–7"), dropped rows and rows the reader could not number follow in a last block.
 - **Edit as plain text** (and **Back to rows**) as on the desktop.
 - A dock of **‹ Camera** and **Submit log** (52 px). Submit log does what Submit does on the desktop: it waits for an
-  edit still being saved, refuses a row read two ways, and sends the log with the draft's revision.
+  edit still being saved, refuses a row read two ways, and sends the log with the draft's revision. Screens still
+  waiting to send go first: Review says "1 screen is waiting to send", and Submit log sends them and waits until the
+  draft shows them. If one cannot be sent (the connection is down), the sheet says so above the dock and the log is not
+  submitted; press Submit log again when the connection is back. A refusal from the server ("A new screen arrived;
+  check it, then submit") is shown on the sheet in the same place.
 
 The capture and review sheets are modal dialogs: nothing behind them can be reached by touch or the keyboard, and the
 Stop and aligner dialogs open over them.

@@ -11,6 +11,7 @@ import { Clock, useNow } from "./clock.js";
 import { useCapture } from "./freerun.js";
 import { captureTime } from "./keyup-strip.js";
 import { captureNotice } from "./capture-sheet.js";
+import { flushShots } from "./capture-sheet.js";
 import { hasScreenText, ScreenLogField, settleScreenSaves } from "./screen-log.js";
 
 const html = htm.bind(h);
@@ -114,6 +115,7 @@ function InputForm({ step, uid, busy, run, phone, onReady, sheet }) {
   const [problem, setProblem] = useState(null);
   const [screenBusy, setScreenBusy] = useState(false);
   const [plainUnsent, setPlainUnsent] = useState(false);
+  const [flushing, setFlushing] = useState(false);
   const rows = liveKeyups.value;
   const whole = step.bind === "run";
   const bound = whole ? null : rows.find((row) => row.live_id === picked) ?? rows.at(-1);
@@ -152,6 +154,19 @@ function InputForm({ step, uid, busy, run, phone, onReady, sheet }) {
     event?.preventDefault();
     setProblem(null);
     if (screenFields.length) {
+      // Screens still waiting to send go first: a log submitted without them would finish the step and keep them out.
+      setFlushing(true);
+      let unsent = "";
+      try {
+        unsent = await flushShots(uid);
+      } finally {
+        setFlushing(false);
+      }
+      if (unsent) {
+        sheet?.submitFailed?.();
+        setProblem({ error: unsent, fields: {} });
+        return;
+      }
       // An edit still on its way (a row saved on blur, typed text not yet sent) goes first: the revision and the text
       // sent below are the ones after it.
       await settleScreenSaves(uid, screenFields.map((item) => item.name));
@@ -159,6 +174,7 @@ function InputForm({ step, uid, busy, run, phone, onReady, sheet }) {
     const live = screenDraft.value?.uid === uid ? screenDraft.value.fields : null;
     const waiting = screenFields.map((item) => unresolvedChoices(live?.[item.name])[0]).find(Boolean);
     if (waiting) {
+      sheet?.submitFailed?.();
       setProblem({ error: `Row ${waiting.badge} was read two ways: pick one before you submit`, fields: {} });
       return;
     }
@@ -200,7 +216,8 @@ function InputForm({ step, uid, busy, run, phone, onReady, sheet }) {
       onStop: sheet.onStop,
       onSubmit: sheet.onSubmit,
       submitReady: sheet.submitReady,
-      busy,
+      busy: busy || flushing,
+      problem: problem && (problem.error || Object.values(problem.fields ?? {}).join(" ")) || sheet.problem,
       bound: html`<${BoundKeyup} rows=${rows} picked=${picked} setPicked=${setPicked} whole=${whole} />`,
     },
   };
@@ -471,6 +488,8 @@ function Active({ run: state, current, phone, groupPos }) {
           document.getElementById(FORM)?.requestSubmit();
         },
         submitReady,
+        submitFailed: () => { submittingFromSheet.current = false; },
+        problem,
       } : null} />`}
     ${current.block === "set-tags" && current.choose && html`<${Choose} key=${uid} step=${current} uid=${uid} busy=${off} run=${run} />`}
     ${problem && html`<p class="rstep-error" role="alert">${problem}</p>`}

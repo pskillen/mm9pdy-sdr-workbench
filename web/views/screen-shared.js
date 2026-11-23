@@ -20,6 +20,8 @@ export function stepShotPath(uid, tail) {
  * {ok} or {ok: false, error, kept?, network?}: `kept` means the step is finished and the server kept the photo as an
  * orphan, `network` that the request never got an answer (worth sending again: the server dedupes by `clientId`).
  */
+export const limits = { uploadMs: 30000 }; // a request with no answer by then is given up and sent again later
+
 export async function uploadShot({ uid, name, blob, box, clientId, zoom = 1 }) {
   const params = new URLSearchParams({
     field: name,
@@ -34,14 +36,19 @@ export async function uploadShot({ uid, name, blob, box, clientId, zoom = 1 }) {
     device: deviceLabel(),
   });
   let response;
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), limits.uploadMs);
   try {
     response = await fetch(stepShotPath(uid, `?${params}`), {
       method: "POST",
       headers: { "Content-Type": "image/jpeg" },
       body: blob,
+      signal: stop.signal,
     });
   } catch {
     return { ok: false, network: true, error: "Could not reach the workbench. Try again." };
+  } finally {
+    clearTimeout(timer);
   }
   let data = {};
   try {
