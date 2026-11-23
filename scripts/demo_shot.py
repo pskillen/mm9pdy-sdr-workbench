@@ -827,7 +827,10 @@ def frame_row(results):
 
 
 def cards_drawn(page: Page) -> None:
-    """Wait for the cards' x-y plots to hold marks and their images to have loaded."""
+    """Wait for the cards' x-y plots to hold marks and their images to have loaded. The images load lazily, so each is
+    scrolled into view first (the eye card above the analysers, even a short one, can push them off the first screen)."""
+    for image in page.locator(".inspector .acard-image img").all():
+        image.scroll_into_view_if_needed()
     page.wait_for_function(
         """() => {
           const plots = [...document.querySelectorAll(".inspector .acard-plot canvas")];
