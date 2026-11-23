@@ -1124,6 +1124,7 @@ def screen_capture_phone_scene(page: Page, server: DemoServer) -> None:
         if count < 3:
             expect(sheet.locator(".cap-log-head")).not_to_contain_text("reading", timeout=20_000)
     expect(sheet.locator(".cap-log-head")).to_contain_text("1 reading")
+    page.wait_for_timeout(400)  # the white flash of the third Capture (120 ms) has to be gone before the picture
     dismiss_toast(page)
 
 
