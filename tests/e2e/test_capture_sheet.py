@@ -51,7 +51,7 @@ def open_sheet(page, server):
     open_shell(page, server)
     card = start_demo_screens(page, server)
     card.get_by_role("button", name="Open camera", exact=True).click()
-    sheet = page.get_by_role("region", name="Capture sheet")
+    sheet = page.get_by_role("dialog", name="Capture sheet")
     expect(sheet).to_be_visible()
     return card, sheet
 
@@ -107,7 +107,7 @@ def test_open_camera_fills_the_screen_and_every_part_can_be_reached(browser, ser
         assert page.evaluate("window.__fakeCam.starts") == 0
         expect(card.get_by_role("button", name="Open camera", exact=True)).to_be_visible()
         card.get_by_role("button", name="Open camera", exact=True).click()
-        sheet = page.get_by_role("region", name="Capture sheet")
+        sheet = page.get_by_role("dialog", name="Capture sheet")
         expect(sheet).to_be_visible()
         wait_ready(page)
         page.wait_for_timeout(300)
@@ -154,6 +154,39 @@ def test_open_camera_fills_the_screen_and_every_part_can_be_reached(browser, ser
         assert {"zoom": 2} in applied(page)
         expect(sheet.get_by_role("button", name="2×")).to_have_attribute("aria-pressed", "true")
         expect(sheet.locator(".cap-readout")).to_have_text("2.0×")
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_the_sheet_is_modal_so_nothing_behind_it_can_be_reached(browser, server):
+    page = phone_page(browser)
+    try:
+        errors = watch(page)
+        _, sheet = open_sheet(page, server)
+        wait_ready(page)
+        assert page.evaluate("document.querySelector('dialog.cap-sheet').matches(':modal')")
+        # Tab goes round inside the sheet: never to the page's own dock or tab bar behind it.
+        outside = []
+        for _ in range(40):
+            page.keyboard.press("Tab")
+            # Focus is in the sheet, or has left the page for the browser's own controls (the body): never behind it.
+            if not page.evaluate(
+                "document.activeElement === document.body || Boolean(document.activeElement.closest('dialog.cap-sheet'))"
+            ):
+                outside.append(page.evaluate("document.activeElement.outerHTML.slice(0, 80)"))
+        assert not outside, outside
+        # Escape goes back a step; so does Escape on Review, to the camera.
+        sheet.get_by_role("button", name="Capture screen").click()
+        expect(sheet.locator(".cap-shot-range")).to_have_count(1, timeout=20_000)
+        sheet.get_by_role("button", name="Review").click()
+        review = page.get_by_role("dialog", name="Review sheet")
+        expect(review).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(page.get_by_role("dialog", name="Capture sheet")).to_be_visible()
+        expect(review).to_have_count(0)
+        page.keyboard.press("Escape")
+        expect(page.locator("dialog.cap-sheet")).to_have_count(0)
         assert not errors, errors
     finally:
         page.close()
@@ -229,7 +262,7 @@ def test_three_captures_make_three_shots_and_review_submits_an_edited_log(browse
         assert page.locator(".cap-log-body").evaluate("(n) => n.scrollTop + n.clientHeight >= n.scrollHeight - 2")
         # Review: groups by screen, with the band of the photo, then the rows to edit.
         sheet.get_by_role("button", name="Review").click()
-        review = page.get_by_role("region", name="Review sheet")
+        review = page.get_by_role("dialog", name="Review sheet")
         expect(review).to_be_visible()
         expect(review.locator(".rev-group")).to_have_count(3)
         expect(review.locator(".rev-band")).to_have_count(3)
@@ -243,6 +276,24 @@ def test_three_captures_make_three_shots_and_review_submits_an_edited_log(browse
         third.fill("> 20 31")
         third.evaluate("(node) => node.blur()")
         expect(review.locator('[data-badge="3"]')).to_contain_text("edited", timeout=10_000)
+        # Everything on the review sheet that is in view is a 44 px target a thumb can reach, and nothing sticks out sideways.
+        bad = page.evaluate(
+            """() => [...document.querySelectorAll('dialog.rev-sheet button, dialog.rev-sheet input')]
+              .filter((n) => n.getClientRects().length && !n.classList.contains('sr-only'))
+              .map((n) => {
+                const r = n.getBoundingClientRect();
+                const dockTop = document.querySelector('.cap-dock').getBoundingClientRect().top;
+                const scroll = document.querySelector('.rev-scroll').getBoundingClientRect();
+                const inDock = n.closest('.cap-dock') !== null;
+                const middle = r.y + r.height / 2;
+                const inView = inDock || (middle > scroll.top && middle < dockTop);
+                const hit = document.elementFromPoint(Math.min(innerWidth - 1, r.x + r.width / 2), Math.min(innerHeight - 1, r.y + r.height / 2));
+                return [n.getAttribute('aria-label') || n.textContent.trim() || n.className, Math.round(r.width), Math.round(r.height), inView, Boolean(hit && n.contains(hit)), r.x >= 0 && r.right <= innerWidth + 0.5];
+              })
+              .filter(([, w, h, inView, reachable, inside]) => inView && (w < 44 || h < 44 || !reachable || !inside))"""
+        )
+        assert not bad, bad
+        assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
         # Submit log is the primary, 52 px high, in view and not covered.
         submit = review.get_by_role("button", name="Submit log")
         box = submit.bounding_box()
@@ -301,10 +352,10 @@ def test_clear_asks_first_and_review_goes_back_to_the_camera(browser, server):
         capture(page)
         expect(sheet.locator(".cap-shot-range")).to_have_count(1, timeout=20_000)
         sheet.get_by_role("button", name="Review").click()
-        review = page.get_by_role("region", name="Review sheet")
+        review = page.get_by_role("dialog", name="Review sheet")
         expect(review).to_be_visible()
         review.get_by_role("button", name="Camera").last.click()
-        expect(page.get_by_role("region", name="Capture sheet")).to_be_visible()
+        expect(page.get_by_role("dialog", name="Capture sheet")).to_be_visible()
         assert not errors, errors
     finally:
         page.close()
@@ -321,11 +372,13 @@ def test_enlarging_a_shot_in_review_opens_the_figure_pop_up(browser, server):
         expect(sheet.locator(".cap-row")).to_have_count(4, timeout=20_000)
         sheet.get_by_role("button", name="Review").click()
         page.get_by_role("button", name="Enlarge screen 1").click()
-        dialog = page.get_by_role("dialog")
-        expect(dialog).to_be_visible()
-        assert page.evaluate("document.querySelector('dialog[open]').matches(':modal')")
+        figure = page.locator("dialog.figure-dialog[open]")  # over the review sheet
+        expect(figure.locator("img").first).to_be_visible()
+        assert page.evaluate("[...document.querySelectorAll('dialog[open]')].at(-1).matches(':modal')")
+        assert page.locator("dialog[open]").count() == 2
         page.keyboard.press("Escape")
-        expect(dialog).to_have_count(0)
+        expect(page.locator("dialog[open]")).to_have_count(1)  # back to the sheet, which is still open
+        expect(page.get_by_role("dialog", name="Review sheet")).to_be_visible()
         assert not errors, errors
     finally:
         page.close()
@@ -341,14 +394,15 @@ def test_stop_opens_the_abort_dialog_over_the_sheet(browser, server):
         _, sheet = open_sheet(page, server)
         wait_ready(page)
         sheet.get_by_role("button", name="Stop…").click()
-        dialog = page.get_by_role("dialog")
+        dialog = page.get_by_role("dialog", name="Abort this run")
         expect(dialog.get_by_role("heading", name="Abort this run")).to_be_visible()
-        assert page.evaluate("document.querySelector('dialog[open]').matches(':modal')")
+        assert page.evaluate("[...document.querySelectorAll('dialog[open]')].at(-1).matches(':modal')")
         # Its buttons are what a thumb hits, not the sheet behind.
         for name in ("Keep going",):
             assert page.evaluate(
                 """(name) => {
-                  const b = [...document.querySelectorAll('dialog[open] button')].find((n) => n.textContent.trim() === name);
+                  const b = [...document.querySelectorAll('dialog[open]')].at(-1)
+                    .querySelectorAll('button').values().find((n) => n.textContent.trim() === name);
                   const r = b.getBoundingClientRect();
                   const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
                   return Boolean(hit && b.contains(hit)) && r.height >= 44;
@@ -410,6 +464,22 @@ def test_a_page_that_is_not_secure_offers_take_a_photo_and_the_aligner(browser, 
         finally:
             jpeg.unlink(missing_ok=True)
         assert page.evaluate("document.querySelector('dialog.scr-aligner-dialog').matches(':modal')")
+        # The photo sits in the middle of its box, and the buttons are what a thumb hits (not the sheet behind).
+        box = page.locator(".scr-aligner").bounding_box()
+        photo = page.locator(".scr-aligner-photo").bounding_box()
+        assert abs((photo["x"] + photo["width"] / 2) - (box["x"] + box["width"] / 2)) < 2, (photo, box)
+        assert abs((photo["y"] + photo["height"] / 2) - (box["y"] + box["height"] / 2)) < 2, (photo, box)
+        assert box["x"] >= 0 and box["x"] + box["width"] <= PHONE["width"]
+        for name in ("Add", "Cancel"):
+            assert page.evaluate(
+                """(name) => {
+                  const b = [...document.querySelectorAll('dialog.scr-aligner-dialog button')].find((n) => n.textContent.trim() === name);
+                  const r = b.getBoundingClientRect();
+                  const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                  return Boolean(hit && b.contains(hit)) && r.height >= 44;
+                }""",
+                name,
+            ), name
         page.get_by_role("button", name="Add", exact=True).click()
         expect(page.get_by_role("heading", name="Line up the screen")).to_have_count(0, timeout=10_000)
         expect(sheet.locator(".cap-shot-range")).to_have_count(1, timeout=20_000)

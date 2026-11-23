@@ -114,11 +114,28 @@ window.addEventListener("beforeunload", (event) => {
 
 // -- small pieces --
 
-function useSheetLock() {
+// A sheet is a modal dialog: nothing behind it can be reached or focused, Escape goes back a step, and the stop and
+// aligner dialogs open over it.
+function SheetDialog({ label, onEscape, className = "", children }) {
+  const dialog = useRef(null);
   useLayoutEffect(() => {
+    const node = dialog.current;
     document.documentElement.classList.add("has-sheet");
-    return () => document.documentElement.classList.remove("has-sheet");
+    node.showModal();
+    return () => {
+      document.documentElement.classList.remove("has-sheet");
+      try {
+        node.close();
+      } catch {
+        // already gone
+      }
+    };
   }, []);
+  return html`<dialog ref=${dialog} class=${"cap-sheet " + className} aria-label=${label}
+    onCancel=${(event) => {
+      event.preventDefault();
+      onEscape();
+    }}>${children}</dialog>`;
 }
 
 function Header({ back, onBack, kicker, title, onStop }) {
@@ -195,8 +212,8 @@ function Overlay({ preset, size, outline }) {
 
 // -- what the frame says when there is no picture --
 
-const SECURE_HTTP = "Open the https link from Pair phone on the computer (install the workbench certificate once), or take a photo with the camera app.";
-const SECURE_TLS = "This browser does not trust the workbench certificate yet. Install it from the banner on the Run page, or take a photo with the camera app.";
+const SECURE_HTTP = "Open the https link from Pair phone on the computer (install the workbench certificate once), or use Take a photo below.";
+const SECURE_TLS = "This browser does not trust the workbench certificate yet. Install it from the banner on the Run page, or use Take a photo below.";
 
 function FrameState({ state, onRetry, onPhoto }) {
   if (state.status === "ready" || state.status === "idle") return null;
@@ -256,7 +273,6 @@ function Strip({ draft, pending, count }) {
 // -- the capture sheet --
 
 export function CaptureSheet({ uid, name, draft, run, title, onSheet, onStop, onProblem }) {
-  useSheetLock();
   useEffect(() => {
     captureNotice.value = ""; // a line left from an earlier sheet is old news
   }, []);
@@ -557,14 +573,14 @@ export function CaptureSheet({ uid, name, draft, run, title, onSheet, onStop, on
   const full = waiting.length >= MAX_PENDING;
   const canReview = total > 0 || rows.length > 0 || Boolean(draft.text?.trim());
 
-  return html`<div class="cap-sheet" role="region" aria-label="Capture sheet">
+  return html`<${SheetDialog} label="Capture sheet" onEscape=${() => onSheet(null)}>
     <${Header} back="Step" onBack=${() => onSheet(null)} kicker="Input · screen log" title=${title} onStop=${onStop} />
     <${RunLine} run=${run} />
     <div class="cap-frame" ref=${frameRef} data-camera=${cam.status} data-zoom=${zoom.zoom.toFixed(2)} data-digital=${String(zoom.digital)}
       onPointerDown=${onPointerDown} onPointerMove=${onPointerMove} onPointerUp=${onPointerUp} onPointerCancel=${onPointerUp}>
       <video ref=${videoRef} class="cap-video" playsinline muted autoplay aria-label="Camera"
         style=${zoom.digital && zoom.zoom > 1 ? { transform: `scale(${zoom.zoom})` } : undefined}></video>
-      ${!noCamera && html`<${Overlay} preset=${preset} size=${size} outline=${outline} />`}
+      ${cam.status !== "error" && html`<${Overlay} preset=${preset} size=${size} outline=${outline} />`}
       ${flash && html`<div class="cap-flash"></div>`}
       ${ring && html`<span class="cap-ring" style=${{ left: ring.x + "px", top: ring.y + "px" }}></span>`}
       ${live && html`<div class="cap-zoom" role="group" aria-label="Zoom">
@@ -584,7 +600,10 @@ export function CaptureSheet({ uid, name, draft, run, title, onSheet, onStop, on
         waiting.length ? ` · ${waiting.length} waiting to send` : ""}${checks ? ` · ${checks} to check` : ""}</p>
       <div class="cap-log-body" ref=${logRef} tabIndex="0">
         ${rows.length === 0 && html`<p class="cap-log-empty">${noReader ? "No reader is set up: type the rows in Review"
-          : total ? "Reading…" : "Nothing yet. Line the radio's screen up with the box, then press Capture screen."}</p>`}
+          : waiting.length ? "Waiting to send…"
+          : total ? "Reading…"
+          : cam.status === "error" ? "No picture yet. Take a photo instead, or type the rows in Review."
+          : "Nothing yet. Line the radio's screen up with the box, then press Capture screen."}</p>`}
         ${rows.map((row) => html`<div key=${row.badge ?? row.text} class="cap-row"><span class="cap-badge">${row.badge ?? "?"}</span>
           <span class="cap-text">${row.text}</span></div>`)}
         ${draft.reading > 0 && html`<div class="cap-row cap-row-wait"><span class="cap-badge">…</span><span class="cap-text">reading</span></div>`}
@@ -609,7 +628,7 @@ export function CaptureSheet({ uid, name, draft, run, title, onSheet, onStop, on
     <${Notice} text=${notice && notice !== KEPT ? notice : ""} onClear=${() => (captureNotice.value = "")} />
     ${align && html`<${Aligner} image=${align.image} preset=${align.preset} clientId=${align.clientId} onUpload=${sendPhoto}
       onClose=${closeAligner} />`}
-  </div>`;
+  <//>`;
 }
 
 // -- the review sheet --
@@ -654,7 +673,6 @@ function ShotGroup({ draft, shot, index, count, preset, renderRows }) {
 
 export function ReviewSheet({ draft, uid, name, run, title, onSheet, onStop, bound, onSubmit, submitReady, busy, plain, plainToggle,
   renderRows, problem }) {
-  useSheetLock();
   const preset = draft.screen;
   const count = preset.rows?.count ?? 4;
   const rows = draft.rows ?? [];
@@ -662,7 +680,7 @@ export function ReviewSheet({ draft, uid, name, run, title, onSheet, onStop, bou
   const extras = rowsView({ ...draft, rows: [] }).filter((item) => item.kind !== "row");
   const known = new Set((draft.shots ?? []).map((shot) => shot.id));
   const strays = rows.filter((row) => !(row.seen ?? []).some((id) => known.has(id)));
-  return html`<div class="cap-sheet rev-sheet" role="region" aria-label="Review sheet">
+  return html`<${SheetDialog} label="Review sheet" className="rev-sheet" onEscape=${() => onSheet("camera")}>
     <${Header} back="Camera" onBack=${() => onSheet("camera")} kicker=${`Review · ${rows.length} ${rows.length === 1 ? "row" : "rows"}`}
       title=${"Review the log"} onStop=${onStop} />
     <${RunLine} run=${run} />
@@ -686,5 +704,5 @@ export function ReviewSheet({ draft, uid, name, run, title, onSheet, onStop, bou
       <button type="button" onClick=${() => onSheet("camera")}><span aria-hidden="true">‹</span> Camera</button>
       <button type="button" class="primary" disabled=${busy || !submitReady} onClick=${onSubmit}>Submit log <span aria-hidden="true">↵</span></button>
     </div>
-  </div>`;
+  <//>`;
 }
