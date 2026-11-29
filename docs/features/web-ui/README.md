@@ -44,6 +44,13 @@ server and run `scripts/check.sh --e2e`.
 The server reads the page at app startup and serves scripts and styles with `Cache-Control: no-cache`.
 `WORKBENCH_WEB_DIR` overrides the asset directory. Restart the server after changing the HTML or its import map.
 
+## Copying text
+
+`web/clipboard.js` exports `copyText(text)`, called from a click. On a secure page it uses the Clipboard API; on an
+insecure one (plain HTTP on the LAN) it tries the browser's copy command on a hidden text box; if that is refused it
+opens a **Copy this reference** box with the text selected. The Catalog's Copy buttons and
+[Copy unique reference](../copy-reference/README.md) both use it.
+
 ## WebSocket
 
 The browser opens one socket at `/api/ws` and reconnects with a delay that grows from 250 ms to 8 s. Each client

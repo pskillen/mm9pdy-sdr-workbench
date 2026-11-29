@@ -46,6 +46,12 @@ marked silent. When either side has an eye result (a 4-level FSK key-up) the tab
 (matched), Ratio, Eye opening, Eye SNR and BER est. rows (Preamble RMS and Preamble matched for a preamble key-up); a
 side without the value shows `—`. See [eye-panel.md](eye-panel.md). The table reads the revision summaries, not the lanes.
 
+## Copy unique reference
+
+The page heading has **Copy unique reference**: one key-up block for each chosen side and a `page:` line with the
+Compare address. A reference with four parts (`project/run/revision/key-up`) is the same text Compare writes in its
+address, so a copied one also opens here. See [copy-reference](../copy-reference/README.md).
+
 ## Code
 
 `web/views/compare.js`, `web/compare-model.js` (the address, the numbers, the shared scales: pure, tested under

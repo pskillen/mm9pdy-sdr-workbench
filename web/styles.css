@@ -1809,7 +1809,7 @@ dialog.cap-sheet[open] { display: flex; flex-direction: column; }
 .copy-ref { min-height: 24px; white-space: nowrap; }
 .copy-box { width: min(480px, calc(100% - 24px)); }
 .copy-box p { margin: 8px 0; }
-.copy-box textarea { box-sizing: border-box; width: 100%; font: 12px/1.4 var(--mono); }
+.copy-box textarea { box-sizing: border-box; width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--chip); color: var(--ink); font: 12px/1.4 var(--mono); }
 @media (max-width: 700px) {
   .copy-ref { min-height: 44px; padding-inline: 12px; color: var(--ink); font-size: 13px; }
   .panel-head { padding-block: 4px; }
