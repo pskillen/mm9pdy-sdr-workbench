@@ -3,7 +3,8 @@
 The built-in `fsk4` analyser (key-up scope) measures a transmission that looks like **4-level FSK at 4800 symbols/s**:
 M17, DMR and NXDN96. It reports the carrier offset and symbol clock, three **eyes** (raw discriminator, matched RRC
 alpha 0.5, RRC alpha 0.2) stored as 2-D density data, the outer and inner deviation and their ratio, a symbol
-histogram, eye SNR and opening, an **M17 decode** with the decoder's own bit error estimate, and the
+histogram, eye SNR and opening, an **M17 decode** with the decoder's own bit error estimate, the M17
+**decoded voice** (an 8 kHz WAV and four voice-quality readings) and the
 decision-directed frequency response H(f) of the FM path. The values reach
 `summary.json` (`eye`), `results.json` and `keyups.csv` (see [export](../../reference/export.md)), and
 `GET .../keyups/{n}` returns the whole result. The method and every value are also in the analyser's own sidecar,
@@ -109,7 +110,7 @@ See the sidecar for the list. Summary: always `mode`, `symbol_rate_hz`, `symbol_
 `inner_share`, `symbols`, `analysed_s`, `outer_hz`; in 4fsk mode `inner_hz`, `ratio`, `eye_snr_db`, `eye_open`,
 `eye_open_raw`, `eye_open_rrc02`; in preamble mode `preamble_raw_peak_hz`, `preamble_raw_rms_hz`,
 `preamble_matched_hz`; `protocol` with `nominal_outer_hz`, `nominal_inner_hz` and the signed percentage differences;
-`decisions_reliable` and `decisions_reason` (4fsk mode); `m17_*` for the decode with `ber_est`, `ber_bits` and `ber_frames`; `h_*` for H(f) (left out when the decisions are unreliable). Series: `histogram`, `response`, `coherence`
+`decisions_reliable` and `decisions_reason` (4fsk mode); `m17_*` for the decode with `ber_est`, `ber_bits` and `ber_frames`; `voice_*` and `c2_*` for the decoded voice (see [Decoded voice](#decoded-voice)); `h_*` for H(f) (left out when the decisions are unreliable). Series: `histogram`, `response`, `coherence`
 (x-y). `table`: one row per view. `density`: `raw`, `rrc0.5`, `rrc0.2`. Values are scalars or short strings.
 
 **The protocol** is the project's `analysers.fsk4.options.protocol` (`auto`, `m17`, `dmr`, `nxdn96`; see the
@@ -130,11 +131,74 @@ With nothing removed the same track reads 2401. The channel low-pass (flat to 15
 median in its front end but centres on the mean of its four fitted levels afterwards, so it is not affected. See the
 [analyser contract](../../reference/analyser-contract.md).
 
+## Decoded voice
+
+For a key-up where the M17 decoder found a sync, `fsk4` also decodes the **voice** to audio with the system
+`libcodec2` (loaded through ctypes; nothing else runs) and writes it as an 8 kHz mono WAV, `fsk4/k{nn}-voice.wav`, in
+the revision. `voice_file` names it and `GET /api/runs/.../revs/{rev}/voice/{n}.wav` serves it (`?download=1` saves it
+as `<run id>-k03-voice.wav`; the token is needed as everywhere). A DMR or NXDN key-up, or one with no M17 sync, gets no
+voice values at all.
+
+**What gets decoded.** The first link setup frame whose CRC passes says what the stream is; with none, the first one
+rebuilt from the LICH chunks of the stream frames does. Both TYPE layouts are read (`layout` in the decoded frame):
+the older one the radios send today (a zero top nibble: bit 0 stream, bits 1-2 the data type, bits 3-4 encryption) and
+the 3.0.0-draft one (Payload, Encryption, Signed, Meta, CAN). Voice (3200) is two 20 ms Codec 2 frames per stream
+frame; voice and data (1600) is one 40 ms frame in the first eight bytes. Frames with 1 to 14 corrected bits are used
+as they are. A frame number that is absent between the first and last decoded one is replaced by 40 ms of silence so
+the audio keeps real time, and counted (`voice_frames_missing`); a signed stream's last four frames (the signature)
+are left out and counted (`voice_frames_skipped`). The 10 s cap of the rest of fsk4 applies to the voice too.
+
+**When it is not decoded** `voice_decoded` is false and `voice_reason` says why in one plain line: "Encrypted (AES
+128): the voice cannot be decoded without the key." (or "Scrambled (8-bit)"; any link setup that says encrypted
+stops the audio), "Packet mode: no voice in this transmission.", "Data-only stream: no voice.", "No link setup frame
+was recovered, so the codec is unknown and the voice was not decoded.", "No voice frames were decoded.", or "Codec 2
+is not installed on the workbench computer (libcodec2), so the voice was not decoded." The rest of fsk4 is unchanged
+in every case, and an error in the voice step is caught as "The voice could not be decoded: ...".
+
+**Not silence.** One definition runs through every level value: a 20 ms block of the decoded audio above **-55 dBFS**.
+Codec 2 decodes digital silence at about -72 dBFS and the faulty radio below (the quietest speech) sat near -47, so
+-55 keeps speech and drops silence. The blocks made up for missing frames are never counted. At 3200 one block is one
+Codec 2 frame, so the `c2_*` values use the same frames.
+
+**The four voice-quality values** (decision: they exist because a DM-32UV transmitted speech about 20 dB quiet and
+mostly bass while the eye and BER were perfect and nothing flagged it). They are **warnings for a person or a
+project test to weigh. Nothing in fsk4 gives a verdict on them.**
+
+| Value | Healthy | Warn at | What a bad reading points at |
+| --- | --- | --- | --- |
+| `voice_rms_dbfs` (RMS over the blocks that are not silence) | about -20 | under -30 | low microphone gain, or a limiter held down by a DC offset |
+| `voice_low_share` (energy under 300 Hz, Hann-windowed 20 ms blocks, 1024-point spectra summed) | about 0.15 | over 0.5 | a DC offset, hum or rumble on the microphone signal before the encoder |
+| `c2_energy_median` (Codec 2 energy index 0-31, 1.5625 dB a step, 3200 only) | about 22 | under 14 | the encoder got a quiet signal; under 10 usually low microphone gain |
+| `c2_lsp1_min_share` (share of frames whose first LSP index is 0, i.e. 25 Hz, 3200 only) | near 0 | over 0.8 | a DC offset (or strong sub-50 Hz rumble) on the encoder's input pins it |
+
+The two `c2_*` values are read straight from the bits by the layout in the c2fx project's MIT clean-room spec of the
+3200 frame (energy index at bits 9-13, first LSP delta index at bits 14-18, both Gray coded; bit 0 is the most
+significant bit of byte 0): the spec's worked frame is a unit test. Codec 2's own source was not read. They are
+**null at 1600** (the spec covers 3200 only) and when every block is silence.
+
+**Flags and the hint.** The values set three flags, which the summary row and `keyups.csv` carry: `voice_silent` (under
+5 % of the blocks are not silence: a muted microphone), `voice_quiet` (`voice_rms_dbfs` under -36) and
+`voice_bass_heavy` (`voice_low_share` over 0.7). They are flags, never a verdict. When one is set, or the first LSP is
+pinned (over 0.8), or the energy median is under 10, a result note says what the reading usually points at, for
+example "Quiet and mostly bass, with the first LSP at its minimum in 98 % of frames: the microphone signal likely
+sits on a DC offset or strong rumble before the encoder. Check the mic path's DC blocking and gain."
+
+**A ready-made project test** (warn lines only; it passes a healthy voice, warns on anything else that decoded, and
+never fails) is in [writing a project](../../guide/writing-a-project.md#tests).
+
+**Codec 2 is not deterministic across decodes in one process.** It adds a random phase to unvoiced sound from a
+generator that runs on across decoder instances, so decoding the same frames twice in one process gives different
+unvoiced samples (measured: 20 dB sample-wise SNR against `c2dec`, RMS within 0.1 dB). A revision is reproducible
+(one fresh worker process per analysis, key-ups in order) and the level values do not depend on it; the bit-field
+values are exact. The tests compare bit for bit with `/usr/bin/c2dec` in a fresh process and by 20 ms level in
+process.
+
 ## Storage
 
 `fsk4.json` holds `{keyups: {n: light result}, skipped: {n: reason}}`. The light result keeps `values`, `units` and
-`notes` (under 2 KB) and points at `fsk4/k{nn}.json`, which holds the whole result (about 120 KB: the table, the
-series and the density). `GET .../keyups/{n}` returns the whole result in place of the light one. An exception inside
+`notes` (under 2.5 KB) and points at `fsk4/k{nn}.json`, which holds the whole result (about 120 KB: the table, the
+series and the density). `GET .../keyups/{n}` returns the whole result in place of the light one. The decoded
+voice's WAV sits beside it as `fsk4/k{nn}-voice.wav` (written by the analysis, so a revision never changes). An exception inside
 `fsk4` is an error result for that key-up only.
 
 ## Fixtures and known answers
@@ -152,9 +216,11 @@ a second check). All through the worker's own path.
 | Real `m17-154528` (clipped, overloaded dongle) | matched 2105 / 532 Hz, ratio 0.253, eye open 0.31, SNR 7.2 dB, 77 frames, `ber_est` 0.0041, H(f) -19.3 dB at 3 kHz |
 | Real `m17-155000` (clean, MM9PDY to ECHO) | matched 2065 / 731 Hz, ratio 0.354, raw eye 0.55 wider than matched 0.38, 79 frames, `ber_est` 0 |
 | Generic `fsk4_burst` at `outer_hz` 1944 | matched 1944 / 648 Hz, ratio 0.333 |
+| Voice of `m17-154528` and `m17-155000` (healthy) | 74 frames with 4 missing and 78 with none; RMS -19.2 dBFS, 12 to 14 % under 300 Hz, energy median 23, first LSP pinned in 0 % of frames, no flag |
+| Voice of `dm32-fault-short` (the faulty DM-32UV) | RMS -40.4 dBFS, 96 % under 300 Hz, energy median 2, first LSP pinned in 95 % of frames, `voice_quiet` and `voice_bass_heavy` set; eye and BER perfect |
 
 `m17-154528` is a regression fixture, not a reference radio: about 20 % of the whole capture's samples are clipped. The
-real fixtures are `tests/fixtures/iq/m17-154528.*` and `m17-155000.*`, cut by `make_fixtures.py`, and two gzipped slices of the D890 take-3 run (`d890-take3-t5`, `d890-take3-burst`, together about 0.56 MB), cut by `make_take3_fixtures.py`. Each trim keeps more
+real fixtures are `tests/fixtures/iq/m17-154528.*` and `m17-155000.*`, cut by `make_fixtures.py`, `dm32-fault-short` (0.48 s of noise and the first 1.1 s of the burst of the owner's faulty DM-32UV run, gzipped, 0.28 MB, cut by `make_dm32_fault_fixture.py`), and two gzipped slices of the D890 take-3 run (`d890-take3-t5`, `d890-take3-burst`, together about 0.56 MB), cut by `make_take3_fixtures.py`. Each trim keeps more
 than 20 % quiet windows (the detector's floor is the 20th percentile of window power). The synthetic transmitter
 (`workbench.sdk.synthetic.fsk4_burst` and `m17_lab_capture`) takes a lab burst table as an argument;
 `tests/fixtures/m17/lab-burst.npz` holds the D890 lab tables as a test input only.
@@ -165,9 +231,10 @@ than 20 % quiet windows (the detector's floor is the 20th percentile of window p
 | --- | --- |
 | A skipped key-up (4 s voice) | about 5 ms |
 | An analysed key-up | 0.22 s per second of key-up on the real fixtures (1.18 s for 5.3 s), 0.51 s per second on a 10 s synthetic burst |
+| Decoded voice | about 12 ms per key-up (Codec 2 decode 5 s of audio, bit fields 0.2 ms), about 30 ms at the 10 s cap: under 2 % of the key-up's analysis time |
 | Cap | nothing reads more than 10 s of a key-up (gate, eyes, decode, H(f)); a note says so |
 | Memory (tracemalloc peak) | 166 MB for a 10 s burst at 240 kS/s; 67 MB for a 12 s burst at 1.024 MS/s with the cap at 2 s; 59 MB for 120 key-ups of 0.3 s |
-| Files | light results (no `units`) about 1.5 KB, worst case under 1.85 KB; whole results about 120 KB |
+| Files | light results (no `units`) about 2 KB with a decoded voice (1.5 KB without), worst case under 2.5 KB; whole results about 120 KB |
 | 1.024 MS/s | values run a little low (KeyAudio decimation): lab burst outer 2394 against 2402 Hz, eye open 0.94, preamble matched 2393 against 2412 Hz; tests allow 3 % (0.06 on the opening) |
 | Clock error | an eye stays above 0.9 open over a 10 s burst at +-10 and +40 ppm |
 
@@ -195,5 +262,15 @@ The Inspector draws the eyes, levels, M17 decode and H(f): see [the eye card](..
 - A revision made by fsk4 1.0.0 has no `decisions_reliable`, which means unknown, not reliable. The owner's existing
   analysis revisions still show H(f) unflagged until Re-analyse.
 - No BER against a known transmitted vector (a project analyser, once project analysers run).
+- The decoded voice covers the first 10 s of a key-up. A signed stream's signature frames are left out by the 3.0.0-draft
+  layout, but no signed stream has been captured to try it, and where the older layout's signed bit sits is not
+  confirmed, so an older stream is read as unsigned.
+- Codec 2's random phase is process-wide (see above): unvoiced samples of the same frames differ between decodes in one
+  process.
+- The voice-quality lines (-30 dBFS, 0.5, 14, 0.8) are a starting point from two healthy transmitters and one faulty
+  one. The faulty radio's whole 5.4 s run read -38.9 dBFS, 95 % under 300 Hz, energy median 8 and the first LSP pinned in
+  98 % of frames; its fixture is the first 1.1 s, which reads a little worse (energy median 2).
+- `c2_energy_median` and `c2_lsp1_min_share` are 3200 only (null at 1600); the c2fx spec covers 3200 only.
+- The MP3 and the player in the Inspector come with the next change; until then the WAV is served by the route above.
 - An M17 transmission in clipped, noisy or drifting conditions may decode partly or not at all; `ber_est` then
   under-reads (it is a lower bound, see above).

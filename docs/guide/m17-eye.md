@@ -47,6 +47,16 @@ Tap a row. Under the lanes and the decode panel is the **Eye** card.
 Step through the key-ups with the arrows: the outer level should follow each burst's amplitude while the ratio stays
 near 0.333. **Compare with…** puts two key-ups side by side; the eye rows have a B − A column.
 
+## Is the voice healthy?
+
+The eye and the bit errors say nothing about how the voice sounds: a radio can transmit perfect symbols that carry
+quiet, bass-only speech. For a key-up with an M17 voice the workbench decodes the speech and reads four values
+(loudness, bass share, and two read from the Codec 2 frames), and flags **quiet** (under -36 dBFS), **bass-heavy**
+(over 70 % under 300 Hz) and **silent** speech as warnings. They are in `results.json` and `keyups.csv` (see
+[reading results](agents-reading-results.md#reading-an-m17-key-ups-voice)), the 8 kHz WAV is in the revision's `fsk4/`
+folder, and a project can warn on them ([writing a project](writing-a-project.md#tests)). The Inspector does not show
+them yet. Without the system Codec 2 library the value `voice_reason` says so and the rest of the card is unchanged.
+
 ## The preamble (T5 rule)
 
 A key-up that is only the M17 preamble shows **Preamble** mode: no eyes, three figures and the rule below.
