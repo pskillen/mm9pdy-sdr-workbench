@@ -97,7 +97,7 @@ a tag's column. The renaming depends only on the data, so the same run exports t
 | `fsk4_voice_low_share` | Share of the speech's energy under 300 Hz, about 0.15 on healthy speech; over 0.5 is boomy and over 0.7 usually a DC offset, hum or rumble on the microphone signal before the encoder |
 | `fsk4_c2_energy_median`, `fsk4_c2_lsp1_min_share` | Read from the bits of Codec 2 3200 frames that are not silence: the median energy index (0-31, about 22 healthy; under 10 usually low microphone gain) and the share of frames whose first LSP is at its minimum (near 0 healthy; near 1 a DC offset on the encoder's input). Empty at 1600 |
 | `fsk4_voice_silent`, `fsk4_voice_quiet`, `fsk4_voice_bass_heavy` | Warning flags, never a verdict: active share under 0.05, RMS under -36 dBFS, low share over 0.7 |
-| `fsk4_voice_decoded` (files) | The decoded voice itself is not in `export/`: `results.json` names it (`voice_file`, and `voice_mp3_file` when the LAME library was installed) and it sits in the revision's `fsk4/` folder, served by `GET .../revs/{rev}/voice/{n}.wav` and `.mp3` |
+| The voice files (not a column) | The decoded voice itself is not in `export/`: `results.json` names it (`voice_file`, and `voice_mp3_file` when the LAME library was installed) and it sits in the revision's `fsk4/` folder, served by `GET .../revs/{rev}/voice/{n}.wav` and `.mp3` |
 | `<analyser>_<value>` | A project's own analyser's scalar value for this key-up (see above) |
 
 ## power_snr.csv
