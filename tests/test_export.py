@@ -222,6 +222,25 @@ def test_download_and_clip_routes(tmp_path):
         assert client.get(f"{base}/revs/9/clips/1.wav").status_code == 404
         assert client.get(f"{base}/revs/1/clips/0.wav").status_code == 422
         assert client.get(f"{base}/revs/1/clips/..%2Frun.wav").status_code in (404, 422)
+        # Decoded voice: served from the revision's fsk4 folder, same checks as a clip (this scene has no M17, so the
+        # file is made here).
+        from workbench.store.wav import write_wav
+
+        folder = tmp_path / "runs" / ref["project"] / ref["id"] / "analysis" / "rev-1" / "fsk4"
+        folder.mkdir(parents=True, exist_ok=True)
+        write_wav(folder / "k02-voice.wav", np.zeros(800, "<i2"), 8000)
+        assert client.get(f"{base}/revs/1/voice/1.wav").status_code == 404  # key-up 1 has no voice file
+        voice = client.get(f"{base}/revs/1/voice/2.wav")
+        assert voice.status_code == 200 and voice.headers["content-type"] == "audio/wav"
+        assert voice.content[:4] == b"RIFF" and "content-disposition" not in voice.headers
+        assert voice.headers["cache-control"] == "private, max-age=31536000, immutable"
+        assert client.get("/api/runs/current/revs/1/voice/2.wav").headers["cache-control"] == "no-store"
+        saved = client.get(f"{base}/revs/1/voice/2.wav?download=1")
+        assert saved.headers["content-disposition"] == f'attachment; filename="{ref["id"]}-k02-voice.wav"'
+        assert client.get(f"{base}/revs/9/voice/2.wav").status_code == 404
+        assert client.get(f"{base}/revs/1/voice/0.wav").status_code == 422
+        assert client.get(f"{base}/revs/1/voice/..%2Frun.wav").status_code in (404, 422)
+        assert client.get(f"{base}/revs/1/voice/2.wav", headers={"Authorization": ""}).status_code == 401
         # The decode shows in the summary rows.
         decoded = [k["decode"] for k in summary["keyups"] if k["decode"] and k["decode"]["crc_ok"]]
         assert decoded and decoded[0]["seq"] == 3 and decoded[0]["profile"] == "bk4819-2fsk@1"
