@@ -4,6 +4,7 @@ independent libm17 vectors from the neighbouring firmware project's test suite.
 """
 
 from collections import Counter
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -37,15 +38,54 @@ def callsign(data):
     return s
 
 
+_DATA_TYPES = ["reserved", "data", "voice", "voice/data"]
+_KEY_BITS = {"scrambler": (8, 16, 24), "aes": (128, 192, 256)}
+
+
+def _encryption(kind: str | None, size: int) -> str | None:
+    """A plain name for an encryption field: `kind` is None, "scrambler", "aes" or anything else (unknown); `size`
+    indexes the key length."""
+    if kind is None:
+        return None
+    if kind in _KEY_BITS:
+        bits = _KEY_BITS[kind][size] if size < 3 else "unknown"
+        return f"Scrambled ({bits}-bit)" if kind == "scrambler" else f"Encrypted (AES {bits})"
+    return "Encrypted (unknown method)"
+
+
 def lsf(data):
+    """Read a link setup frame. The TYPE field has two layouts. The older one (spec 2.x, what the radios send) has
+    a zero top nibble: bit 0 stream, bits 1-2 the data type, bits 3-4 encryption, 5-6 its subtype, 7-10 the CAN. The
+    3.0.0-draft layout (Part I, 16 Nov 2025, 3.2-3.4) has Payload (4 bits), Encryption (3), Signed (1), Meta (4)
+    and CAN (4); a zero Payload nibble means the older layout. Where the older layout's signed bit sits is not
+    confirmed, so an older stream is read as unsigned."""
     typ = int.from_bytes(data[12:14], "big")
+    legacy = typ >> 12 == 0
+    if legacy:
+        mode = "stream" if typ & 1 else "packet"
+        data_type = _DATA_TYPES[(typ >> 1) & 3]
+        encryption = _encryption((None, "scrambler", "aes", "?")[(typ >> 3) & 3], (typ >> 5) & 3)
+        signed = False
+        can = (typ >> 7) & 15
+    else:
+        payload = typ >> 12
+        mode = "packet" if payload == 0xF else "stream"
+        data_type = "packet" if payload == 0xF else _DATA_TYPES[payload if payload < 4 else 0]
+        code = (typ >> 9) & 7  # 0 none, 1-3 scrambler 8/16/24-bit, 4-6 AES 128/192/256, 7 reserved
+        kind = None if code == 0 else "scrambler" if code <= 3 else "aes" if code <= 6 else "?"
+        encryption = _encryption(kind, (code - 1) % 3)
+        signed = bool((typ >> 8) & 1)
+        can = typ & 15
     return {
         "destination": callsign(data[:6]),
         "source": callsign(data[6:12]),
-        "mode": "stream" if typ & 1 else "packet",
-        "data_type": ["reserved", "data", "voice", "voice/data"][(typ >> 1) & 3],
-        "can": (typ >> 7) & 15,
+        "mode": mode,
+        "data_type": data_type,
+        "can": can,
         "type_hex": f"{typ:04x}",
+        "layout": "legacy" if legacy else "v3",
+        "encryption": encryption,
+        "signed": signed,
         "meta_hex": data[14:28].hex(),
         "crc_ok": crc(data[:28]) == int.from_bytes(data[28:30], "big"),
     }
@@ -196,42 +236,6 @@ def finish_frames(result):
     return result
 
 
-def voice_pcm(result):
-    import ctypes
-
-    frames = result["frames"]
-    setup = next((f for f in frames if f["kind"] == "LSF" and f.get("crc_ok")), None)
-    if not setup or setup["mode"] != "stream" or setup["data_type"] != "voice" or int(setup["type_hex"], 16) & 0x18:
-        return None
-    if any(int(item["type_hex"], 16) & 0x18 for item in result.get("lich_lsf", [])):
-        return None
-    try:
-        lib = ctypes.CDLL("libcodec2.so.1.2")
-    except OSError:
-        return None
-    lib.codec2_create.argtypes = [ctypes.c_int]
-    lib.codec2_create.restype = ctypes.c_void_p
-    lib.codec2_destroy.argtypes = [ctypes.c_void_p]
-    lib.codec2_decode.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_short), ctypes.POINTER(ctypes.c_ubyte)]
-    state = lib.codec2_create(0)  # CODEC2_MODE_3200
-    if not state:
-        return None
-    output = []
-    try:
-        for f in frames:
-            if f["kind"] != "stream":
-                continue
-            data = bytes.fromhex(f["payload_hex"])
-            for i in (0, 8):
-                samples = (ctypes.c_short * 160)()
-                bits = (ctypes.c_ubyte * 8).from_buffer_copy(data[i : i + 8])
-                lib.codec2_decode(state, samples, bits)
-                output.extend(samples)
-    finally:
-        lib.codec2_destroy(state)
-    return np.asarray(output, dtype="<i2") if output else None
-
-
 def rrc(rate):
     sps = rate / 4800.0
     t = np.arange(-int(5 * sps), int(5 * sps) + 1) / sps
@@ -351,3 +355,75 @@ def inspect(audio, rate):
         result["frames"].sort(key=lambda f: f["time_s"])
     result["sync_found"] = bool(result["frames"])
     return finish_frames(result)
+
+
+SIGNATURE_FRAMES = range(0x7FFC, 0x8000)  # a signed stream's last four frame numbers carry the signature (spec App. I)
+FRAME_WRAP = 0x8000
+MAX_FILL = 300  # a bigger jump in frame numbers is a break in the stream, not loss: no silence is made for it
+NO_SETUP = "No link setup frame was recovered, so the codec is unknown and the voice was not decoded."
+NO_FRAMES = "No voice frames were decoded."
+
+
+@dataclass
+class VoicePlan:
+    """The Codec 2 frames of a key-up's voice, in order, ready to decode. `reason` is None when there is voice to
+    decode, else the plain reason there is none. `slots` holds one entry per Codec 2 frame (two per stream frame at
+    3200, one at 1600); a `None` entry is a stream frame that was not decoded and becomes silence."""
+
+    reason: str | None
+    rate: int | None = None
+    slots: list[bytes | None] = field(default_factory=list)
+    frames: int = 0
+    missing: int = 0
+    skipped: int = 0
+    type_hex: str | None = None
+
+
+def _setup_frames(result) -> list[dict]:
+    """Every link setup the key-up gave: the CRC-good LSF frames first, then those rebuilt from LICH chunks."""
+    direct = [f for f in result["frames"] if f["kind"] == "LSF" and f.get("crc_ok")]
+    return [*direct, *result.get("lich_lsf", [])]
+
+
+def voice_plan(result) -> VoicePlan:
+    """From an `inspect` result, the voice frames to decode, or why there are none. The first CRC-good LSF says what
+    the stream is (the first LICH-rebuilt one if there is none); if any setup says encrypted there is no audio.
+    Stream frames with 1-14 corrected bits are used as they are; frame numbers absent between the first and last
+    decoded one become silence (`missing`); a signed stream's signature frames are left out (`skipped`)."""
+    setups = _setup_frames(result)
+    if not setups:
+        return VoicePlan(NO_SETUP)
+    setup = setups[0]
+    plan = VoicePlan(None, type_hex=setup["type_hex"])
+    secret = next((item["encryption"] for item in setups if item.get("encryption")), None)
+    if secret:
+        plan.reason = f"{secret}: the voice cannot be decoded without the key."
+    elif setup["mode"] == "packet":
+        plan.reason = "Packet mode: no voice in this transmission."
+    elif setup["data_type"] == "data":
+        plan.reason = "Data-only stream: no voice."
+    elif setup["data_type"] == "reserved":
+        plan.reason = "The stream's payload type is reserved: no voice was decoded."
+    if plan.reason:
+        return plan
+    plan.rate = 3200 if setup["data_type"] == "voice" else 1600
+    signed = any(item.get("signed") for item in setups)
+    previous = None
+    for frame in (f for f in result["frames"] if f["kind"] == "stream"):
+        number = frame["number"]
+        if signed and number in SIGNATURE_FRAMES:
+            plan.skipped += 1
+            continue
+        if previous is not None:
+            gap = (number - previous) % FRAME_WRAP - 1
+            if 0 < gap <= MAX_FILL:
+                plan.missing += gap
+                plan.slots.extend([None] * gap * (2 if plan.rate == 3200 else 1))
+        previous = number
+        data = bytes.fromhex(frame["payload_hex"])
+        # 3200: two 20 ms codec frames. 1600: one 40 ms frame, and the other 8 bytes are data (spec Table 2.11).
+        plan.slots.extend([data[:8], data[8:16]] if plan.rate == 3200 else [data[:8]])
+        plan.frames += 1
+    if not plan.frames:
+        plan.reason = NO_FRAMES
+    return plan
