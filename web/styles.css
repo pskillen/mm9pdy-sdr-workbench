@@ -1810,7 +1810,18 @@ dialog.cap-sheet[open] { display: flex; flex-direction: column; }
 .copy-box { width: min(480px, calc(100% - 24px)); }
 .copy-box p { margin: 8px 0; }
 .copy-box textarea { box-sizing: border-box; width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--chip); color: var(--ink); font: 12px/1.4 var(--mono); }
+/* One button per place: in the Inspector header on a desktop, and on a phone in the panel heading, where it does not
+   push the time axis below the pinned player. */
+.copy-in-heading { display: none; }
 @media (max-width: 700px) {
+  .copy-in-header { display: none; }
+  .copy-in-heading { display: inline-flex; align-items: center; }
+  .inspector-panel .panel-head h2 small { display: none; }
   .copy-ref { min-height: 44px; padding-inline: 12px; color: var(--ink); font-size: 13px; }
-  .panel-head { padding-block: 4px; }
+  .panel-head { padding-block: 0; }
+  /* The 44 px button in the Inspector heading costs about 16 px; the lanes give it back so the time axis still sits
+     above the pinned player. */
+  .inspector-panel .lane-rf canvas, .inspector-panel .lane-deviation canvas { height: 72px; }
+  .inspector-panel .lane-af canvas { height: 58px; }
+  .inspector-panel .lane-snr canvas { height: 40px; }
 }

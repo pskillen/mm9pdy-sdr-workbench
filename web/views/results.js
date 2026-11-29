@@ -7,7 +7,7 @@ import { filterText, findRow, rowId } from "../table-model.js";
 import { analysisJob, selectedKeyup, shownResults } from "../state.js";
 import { phoneWidth } from "../ws.js";
 import { useCapture } from "./freerun.js";
-import { runBlock } from "../id-model.js";
+import { keyupBlock, runBlock } from "../id-model.js";
 import { CopyRef, runFields } from "./copy-ref.js";
 import { Inspector } from "./inspector.js";
 import { RunCards } from "./run-cards.js";
@@ -178,7 +178,10 @@ export function ReviewPanels({ wanted, phone, idle }) {
       </div>
     </section>
     ${(!phone || inspecting) && html`<section class="panel inspector-panel" aria-label="Inspector">
-      <h2>Inspector <small>one time axis · dashed = key-up</small></h2>
+      <div class="panel-head">
+        <h2>Inspector <small>one time axis · dashed = key-up</small></h2>
+        <${CopyRef} className="copy-in-heading" disabled=${!selected} make=${(runs) => keyupBlock(runFields(runs, wanted.run, summary.rev, Boolean(summary.provisional)), summary.keyups.find((item) => item.n === selected.n))} />
+      </div>
       <div class="inspector-body">
         ${selected
           ? html`<${Inspector} revision=${summary} run=${wanted.run} n=${selected.n} onBack=${phone ? back : null} onStep=${step} onSelect=${select} />`

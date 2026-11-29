@@ -13,7 +13,7 @@ button reads **Copied** for 1.2 s afterwards. The block never holds the token or
 | Project view | the Overview, beside **Id** | the project |
 | Results panel (Bench and an opened past run) | the panel heading, right | the run and the revision it shows |
 | Runs list | the opened details row, beside Save notes | the run and its current revision, or the run alone when it is not analysed |
-| Inspector | the header, after **Compare with…** | the key-up |
+| Inspector | the header, after **Compare with…**; on a phone the panel heading instead, so the time axis still fits above the player | the key-up |
 | Compare | the page heading | the key-up of each chosen side, then the Compare address |
 
 The Results panel copies the revision it **shows**, which may be older than the newest while a "Newer results" notice
