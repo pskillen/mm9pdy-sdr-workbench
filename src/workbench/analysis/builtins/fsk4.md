@@ -1,4 +1,4 @@
-# fsk4 1.2.0
+# fsk4 1.3.0
 
 Key-up scope. Measures a key-up that looks like **4-level FSK at 4800 symbols/s** (M17, DMR, NXDN96): the eye, the
 four levels, an M17 decode and the FM path's response. It reads the signal and compares nothing with a known

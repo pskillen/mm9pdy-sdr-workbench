@@ -100,3 +100,9 @@ def test_the_hint_is_the_first_rule_that_applies():
     assert _hint(energy=9.0) == "The encoder's energy is low (median 9 of 31): low microphone gain."
     assert _hint(energy=10.0) is None
     assert voice.hint({"c2_energy_median": None, "c2_lsp1_min_share": None}, _flags()) is None
+
+
+def test_a_muted_microphone_has_its_own_hint():
+    values = {"c2_lsp1_min_share": None, "c2_energy_median": None}
+    marks = {"voice_silent": True, "voice_quiet": False, "voice_bass_heavy": False}
+    assert voice.hint(values, marks) == "Nothing but silence was decoded: a muted microphone."

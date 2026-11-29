@@ -15,10 +15,11 @@ from workbench.analysis.result import make_result, source_sha256
 from workbench.dsp import codec2, m17
 from workbench.dsp import fsk4 as dsp
 from workbench.dsp import voice as voice_levels
+from workbench.store import mp3
 from workbench.store.wav import write_wav
 
 NAME = "fsk4"
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 
@@ -137,6 +138,12 @@ VALUES = {
     "voice_bass_heavy": value(None, "True when voice_low_share is over 0.7. A warning, not a verdict.", _VOICE),
     "voice_file": value(
         None, "The decoded voice's WAV (8 kHz mono) in the revision folder, e.g. fsk4/k03-voice.wav.", _VOICE
+    ),
+    "voice_mp3_file": value(
+        None,
+        "The decoded voice's MP3 (mono, 16 kHz, 24 kbit/s) in the revision folder, e.g. fsk4/k03-voice.mp3. Null when "
+        "libmp3lame is not installed or the encoder failed (a note says which); the WAV is always written.",
+        _VOICE,
     ),
     "ber_est": value("fraction", "Lower-bound bit error rate over the decoded frames (null when none)."),
     "ber_bits": value("bits", "Coded bits the BER estimate covers."),
@@ -319,12 +326,21 @@ def _voice(result: dict, n: int | None, voice_dir: Path | None, capped: bool) ->
             **{key: _clean(read[key], digits) for key, digits in rounding.items()},
             **marks,
             "voice_file": None,
+            "voice_mp3_file": None,
         }
+        mp3_ready, mp3_why = mp3.available()
+        mp3_note = None if mp3_ready else mp3_why
         if voice_dir is not None and n:
             voice_dir.mkdir(parents=True, exist_ok=True)
             name = f"k{n:02d}-voice.wav"
             write_wav(voice_dir / name, pcm, voice_levels.RATE)
             values["voice_file"] = f"{voice_dir.name}/{name}"
+            if mp3_ready:
+                try:
+                    (voice_dir / f"k{n:02d}-voice.mp3").write_bytes(mp3.encode(pcm, voice_levels.RATE))
+                    values["voice_mp3_file"] = f"{voice_dir.name}/k{n:02d}-voice.mp3"
+                except Exception as error:  # noqa: BLE001  the WAV is enough: say why there is no MP3
+                    mp3_note = f"MP3 not made: {_one_line(error)}"
     except Exception as error:  # noqa: BLE001
         return {"voice_decoded": False, "voice_reason": f"The voice could not be decoded: {_one_line(error)}"}, []
     notes = []
@@ -340,6 +356,8 @@ def _voice(result: dict, n: int | None, voice_dir: Path | None, capped: bool) ->
     sentence = voice_levels.hint(read, marks)
     if sentence:
         notes.append(sentence)
+    if mp3_note:
+        notes.append(mp3_note)
     return values, notes
 
 
