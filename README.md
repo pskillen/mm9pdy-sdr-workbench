@@ -38,7 +38,8 @@ Open the pairing link printed by the server, or run `sdr-workbench open` from an
 
 Optional: to decode the **voice** of an M17 key-up the workbench uses the system Codec 2 library
 (`apt install libcodec2-1.2`, or your system's package for `libcodec2`). Without it everything else works and
-the key-up says the voice was not decoded.
+the key-up says the voice was not decoded. For an **MP3** of that voice as well as the WAV, install the LAME library
+(`apt install libmp3lame0`); without it the WAV still works and the MP3 button is disabled with that reason.
 
 For phone pairing, start the server with `sdr-workbench serve --lan <address>`, using your computer's LAN IP address.
 A LAN address serves HTTPS with the workbench's own certificate authority; install it on the phone once, as the

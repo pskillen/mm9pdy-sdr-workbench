@@ -72,3 +72,8 @@ export function fileUrl(run, rev, path) {
 export function clipUrl(run, rev, n) {
   return `${revisionPath(run, rev)}/clips/${n}.wav`;
 }
+
+// The decoded M17 voice of key-up `n`: `ext` is "wav" or "mp3"; `download` makes the browser save it.
+export function voiceUrl(run, rev, n, ext = "wav", download = false) {
+  return `${revisionPath(run, rev)}/voice/${n}.${ext}${download ? "?download=1" : ""}`;
+}

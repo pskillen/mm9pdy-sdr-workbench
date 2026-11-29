@@ -76,6 +76,8 @@ def flags(values: dict) -> dict:
 def hint(values: dict, marks: dict) -> str | None:
     """One plain sentence on what the readings usually point at, or None when nothing is out of line. `marks` is the
     output of `flags`. The first rule that applies wins."""
+    if marks["voice_silent"]:
+        return "Nothing but silence was decoded: a muted microphone."
     pinned = values["c2_lsp1_min_share"]
     quiet, bass = marks["voice_quiet"], marks["voice_bass_heavy"]
     if pinned is not None and pinned > LSP1_PINNED:

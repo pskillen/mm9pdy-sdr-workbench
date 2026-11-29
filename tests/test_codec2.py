@@ -152,3 +152,24 @@ def test_finding_the_library_starts_no_external_command(monkeypatch):
     finally:
         monkeypatch.undo()
         codec2.reset()
+
+
+def test_a_library_with_the_wrong_sizes_is_passed_over_for_the_next_candidate(monkeypatch):
+    class Bare:  # loads, but has no codec2_* symbols, so _checked refuses it
+        pass
+
+    present = codec2.available()[0]
+    real = codec2._try
+    seen = []
+
+    def fake(name):
+        seen.append(name)
+        return Bare() if len(seen) == 1 else real(name)
+
+    monkeypatch.setattr(codec2, "_try", fake)
+    codec2.reset()
+    try:
+        assert codec2.available()[0] is present
+    finally:
+        monkeypatch.undo()
+        codec2.reset()

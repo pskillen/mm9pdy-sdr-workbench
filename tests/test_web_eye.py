@@ -296,3 +296,130 @@ def test_a_skipped_keyup_reads_in_plain_words():
 console.log(JSON.stringify([model.skipText("too short (0.12 s)"), model.skipText("no 4800 Bd symbol clock (strongest line 1200 Hz)")]));
 """)
     assert result == ["Too short (0.12 s)", "No 4800 Bd symbol clock (strongest line 1200 Hz)"]
+
+
+VOICE = {
+    "voice_decoded": True,
+    "voice_reason": None,
+    "voice_codec": 3200,
+    "voice_s": 3.12,
+    "voice_frames": 74,
+    "voice_frames_missing": 4,
+    "voice_rms_dbfs": -19.2,
+    "voice_low_share": 0.123,
+    "c2_energy_median": 22.0,
+    "voice_silent": False,
+    "voice_quiet": False,
+    "voice_bass_heavy": False,
+    "voice_file": "fsk4/k01-voice.wav",
+    "voice_mp3_file": "fsk4/k01-voice.mp3",
+}
+
+
+def voice_row(values: dict, notes: list[str] | None = None):
+    return run_module(f"""
+console.log(JSON.stringify(model.voiceRow({json.dumps(values)}, {json.dumps(notes or [])})));
+""")
+
+
+def test_a_decoded_voice_row_reads_the_level_line_and_the_missing_frames():
+    row = voice_row(VOICE, ["4 of 78 voice frames were missing: they are silent in the decoded audio."])
+    assert row["line"] == "Codec 2 3200 · −19.2 dBFS · 12 % under 300 Hz · energy 22"
+    assert row["missing"] == "4 of 78 frames missing: silent in the audio."
+    assert (row["wav"], row["mp3"], row["mp3Why"], row["badges"], row["hint"]) == (True, True, None, [], None)
+    assert row["seconds"] == 3.12
+
+
+def test_the_three_voice_badges_are_warnings_and_the_hint_comes_from_the_notes():
+    flags = {
+        "voice_quiet": True,
+        "voice_bass_heavy": True,
+        "voice_rms_dbfs": -38.9,
+        "voice_low_share": 0.95,
+        "c2_energy_median": 8,
+    }
+    hint = "Quiet and mostly bass, with the first LSP at its minimum in 98 % of frames: the microphone signal likely sits on a DC offset."
+    row = voice_row({**VOICE, **flags, "voice_frames_missing": 0}, [hint])
+    assert [b["text"] for b in row["badges"]] == ["quiet voice", "bass-heavy voice"]
+    assert all("warning, not a verdict" in b["title"] for b in row["badges"])
+    assert row["hint"] == hint and row["missing"] is None
+    mute = {"voice_silent": True, "voice_rms_dbfs": None, "voice_low_share": None, "c2_energy_median": None}
+    silent = voice_row({**VOICE, **mute})
+    assert silent["line"] == "Codec 2 3200 · no speech above −55 dBFS"
+    assert [b["text"] for b in silent["badges"]] == ["silent voice"]
+
+
+def test_a_1600_voice_has_no_energy_and_a_missing_mp3_library_is_said_plainly():
+    values = {**VOICE, "voice_codec": 1600, "c2_energy_median": None, "voice_mp3_file": None, "voice_frames_missing": 0}
+    row = voice_row(values, ["MP3 not made: the LAME library (libmp3lame) is not installed on the workbench computer."])
+    assert row["line"] == "Codec 2 1600 · −19.2 dBFS · 12 % under 300 Hz"
+    assert row["mp3"] is False and row["mp3Shown"] is True
+    assert row["mp3Why"].startswith("MP3 not made: the LAME library (libmp3lame) is not installed")
+
+
+def test_the_states_with_no_audio_say_why_and_an_older_revision_has_no_row():
+    reason = "Encrypted (AES 128): the voice cannot be decoded without the key."
+    assert voice_row({"voice_decoded": False, "voice_reason": reason}) == {"decoded": False, "reason": reason}
+    old = {k: v for k, v in VOICE.items() if not k.startswith(("voice_", "c2_"))}
+    assert voice_row(old) is None
+    no_mp3_key = {k: v for k, v in VOICE.items() if k != "voice_mp3_file"}
+    assert voice_row(no_mp3_key)["mp3Shown"] is False  # an analysis from before MP3 downloads: WAV only
+
+
+def test_voice_notes_leave_the_notes_list_and_the_badges_read_a_summary_row():
+    result = run_module("""
+const notes = ["4 of 78 voice frames were missing: they are silent in the decoded audio.", "Mostly bass, with the first LSP at its minimum in 98 % of frames: x", "MP3 not made: nope", "The decoded voice covers the first 10 s of the key-up."];
+console.log(JSON.stringify({
+  kept: model.otherNotes({ values: { voice_decoded: true }, notes }),
+  old: model.otherNotes({ values: {}, notes: [notes[0]] }),
+  badges: model.voiceBadges({ voice_quiet: true, voice_silent: false }).map((b) => b.key), none: model.voiceBadges(null),
+}));
+""")
+    assert result["kept"] == ["The decoded voice covers the first 10 s of the key-up."]
+    assert result["old"] == ["4 of 78 voice frames were missing: they are silent in the decoded audio."]
+    assert result["badges"] == ["voice_quiet"] and result["none"] == []
+
+
+def test_compare_shows_the_voice_rows_only_when_a_side_has_a_voice():
+    result = run_module("""
+const a = { mode: "4fsk", outer_hz: 2400, voice_rms_dbfs: -19.2, voice_low_share: 0.12, c2_energy_median: 22 };
+const b = { mode: "4fsk", outer_hz: 2400, voice_rms_dbfs: -38.9, voice_low_share: 0.95, c2_energy_median: 8 };
+const keys = (x, y) => model.eyeMetrics(x, y).map((r) => r.key);
+console.log(JSON.stringify({ both: model.eyeMetrics(a, b).filter((r) => r.key.startsWith("voice") || r.key.startsWith("c2")),
+  none: keys({ mode: "4fsk", outer_hz: 1 }, { mode: "4fsk", outer_hz: 2 }) }));
+""")
+    rows = {row["key"]: row for row in result["both"]}
+    assert rows["voice_low_share"]["unit"] == "%" and rows["voice_low_share"]["b"] == pytest.approx(95)
+    assert rows["voice_rms_dbfs"]["delta"] == pytest.approx(-19.7) and rows["c2_energy_median"]["label"] == "C2 energy"
+    assert not [key for key in result["none"] if key.startswith(("voice", "c2"))]
+
+
+def test_every_voice_note_the_python_can_write_is_classified_by_the_web_card():
+    """The card finds the voice notes by their wording (web/eye-model.js voiceNoteKind): feed it every sentence the
+    analyser can produce, so rewording one in Python without the JS fails here."""
+    import itertools
+
+    from workbench.analysis.builtins import fsk4
+    from workbench.dsp import voice
+    from workbench.store import mp3
+
+    expected: dict[str, str | None] = {}
+    for quiet, bass, pinned, energy, silent in itertools.product(
+        (False, True), (False, True), (None, 0.0, 0.9, 1.0), (None, 22.0, 9.0), (False, True)
+    ):
+        marks = {"voice_silent": silent, "voice_quiet": quiet, "voice_bass_heavy": bass}
+        sentence = voice.hint({"c2_lsp1_min_share": pinned, "c2_energy_median": energy}, marks)
+        if sentence:
+            expected[sentence] = "hint"
+    assert len(expected) >= 7  # every rule of the hint, with the three leads of the pinned LSP
+    for note in fsk4.frame_notes(74, 4, 0, False):
+        expected[note] = "missing"
+    for note in fsk4.frame_notes(74, 0, 5, True):
+        expected[note] = None  # the skipped and cap notes stay in the card's notes
+    expected[mp3.MISSING] = "mp3"
+    expected["MP3 not made: libmp3lame returned error -1."] = "mp3"
+    result = run_module(f"""
+const notes = {json.dumps(list(expected))};
+console.log(JSON.stringify(notes.map((note) => model.voiceNoteKind(note))));
+""")
+    assert dict(zip(expected, result, strict=True)) == expected

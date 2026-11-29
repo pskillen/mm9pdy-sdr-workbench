@@ -13,6 +13,7 @@ import pytest
 from tests.fsk4_helpers import analyse_to, load, rev_dir, whole
 from workbench.analysis.worker import analyse_run
 from workbench.dsp import codec2
+from workbench.store import mp3
 
 IQ = Path(__file__).parent / "fixtures" / "iq"
 pytestmark = pytest.mark.skipif(not codec2.available()[0], reason="libcodec2 not installed")
@@ -118,7 +119,7 @@ def test_without_libcodec2_the_eye_is_unchanged_and_the_row_says_why(tmp_path_fa
     v, _ = _values(folder)
     assert v["voice_decoded"] is False and v["voice_reason"] == codec2.MISSING
     assert v["mode"] == "4fsk" and v["m17_frames"] == 29 and v["eye_open"] is not None
-    assert "voice_rms_dbfs" not in v and "voice_file" not in v
+    assert "voice_rms_dbfs" not in v and "voice_file" not in v and "voice_mp3_file" not in v
     assert not (rev_dir(folder) / "fsk4" / "k01-voice.wav").exists()
 
 
@@ -142,3 +143,38 @@ def test_a_key_up_with_no_m17_sync_gets_no_voice_values(tmp_path):
         v = result["values"]
         assert v["m17_sync_found"] is False
         assert not [key for key in v if key.startswith(("voice_", "c2_"))]
+
+
+@pytest.mark.skipif(not mp3.available()[0], reason="libmp3lame not installed")
+def test_the_mp3_sits_beside_the_wav_and_is_named_in_the_values(good):
+    v, _ = _values(good)
+    assert v["voice_mp3_file"] == "fsk4/k01-voice.mp3"
+    data = (rev_dir(good) / v["voice_mp3_file"]).read_bytes()
+    assert int.from_bytes(data[:4], "big") >> 21 == 0x7FF and len(data) > 5000
+
+
+def test_without_libmp3lame_the_wav_is_still_written_and_the_values_say_why(tmp_path_factory, monkeypatch):
+    monkeypatch.setattr(mp3, "_try", lambda name: None)
+    mp3.reset()
+    try:
+        folder = _run(tmp_path_factory, "m17-155000-short")
+    finally:
+        monkeypatch.undo()
+        mp3.reset()
+    v, notes = _values(folder)
+    assert v["voice_decoded"] is True and v["voice_file"] == "fsk4/k01-voice.wav"
+    assert v["voice_mp3_file"] is None and mp3.MISSING in notes
+    assert (rev_dir(folder) / "fsk4" / "k01-voice.wav").is_file()
+    assert not (rev_dir(folder) / "fsk4" / "k01-voice.mp3").exists()
+
+
+def test_a_failing_encoder_costs_only_the_mp3(tmp_path_factory, monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError("deliberate\nfailure")
+
+    monkeypatch.setattr(mp3, "encode", broken)
+    monkeypatch.setattr(mp3, "available", lambda: (True, None))
+    folder = _run(tmp_path_factory, "m17-155000-short")
+    v, notes = _values(folder)
+    assert v["voice_decoded"] is True and v["voice_mp3_file"] is None
+    assert "MP3 not made: deliberate failure" in notes

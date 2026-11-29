@@ -241,6 +241,14 @@ def test_download_and_clip_routes(tmp_path):
         assert client.get(f"{base}/revs/1/voice/0.wav").status_code == 422
         assert client.get(f"{base}/revs/1/voice/..%2Frun.wav").status_code in (404, 422)
         assert client.get(f"{base}/revs/1/voice/2.wav", headers={"Authorization": ""}).status_code == 401
+        # The MP3 goes through the same checks, with its own type and file name.
+        assert client.get(f"{base}/revs/1/voice/2.mp3").status_code == 404  # no MP3 made for it
+        (folder / "k02-voice.mp3").write_bytes(b"\xff\xf3\x38\xc4" + bytes(40))
+        mp3 = client.get(f"{base}/revs/1/voice/2.mp3?download=1")
+        assert mp3.status_code == 200 and mp3.headers["content-type"] == "audio/mpeg"
+        assert mp3.headers["content-disposition"] == f'attachment; filename="{ref["id"]}-k02-voice.mp3"'
+        assert client.get(f"{base}/revs/1/voice/0.mp3").status_code == 422
+        assert client.get(f"{base}/revs/1/voice/2.mp3", headers={"Authorization": ""}).status_code == 401
         # The decode shows in the summary rows.
         decoded = [k["decode"] for k in summary["keyups"] if k["decode"] and k["decode"]["crc_ok"]]
         assert decoded and decoded[0]["seq"] == 3 and decoded[0]["profile"] == "bk4819-2fsk@1"

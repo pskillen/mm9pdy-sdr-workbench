@@ -55,6 +55,7 @@ pointed at. Revisions are immutable.
 | `spectra/k01.json`, ... | A key-up's whole `spectra` result with its spectrograms (about 285 KB each); `GET .../keyups/{n}` puts it back in place of the light copy |
 | `fsk4/k02.json`, ... | A key-up's whole `fsk4` result: `values`, `table`, the `histogram`, `response` and `coherence` series and the three `density` eyes (about 120 KB); `GET .../keyups/{n}` puts it back |
 | `fsk4/k02-voice.wav`, ... | The decoded M17 voice of a key-up that had one: 8 kHz mono WAV, written by `fsk4` and served by `GET .../revs/{rev}/voice/{n}.wav` |
+| `fsk4/k02-voice.mp3`, ... | The same voice as MP3 (mono, 16 kHz, 24 kbit/s), only when the system libmp3lame is installed; served by `GET .../revs/{rev}/voice/{n}.mp3` |
 | `clips/k01.wav`, ... | One WAV per key-up, written by `audio` and named by its `clip` value |
 | `meta.json` | Revision number, provisional flag and byte limit |
 
@@ -71,7 +72,7 @@ is never cut off; `--only` copies the previous clips over when it keeps the prev
 | `spectra` | key-up | 1.0.0 | packed RF and audio spectrograms (series kind `spectrogram`) |
 | `audio` | key-up | 1.0.0 | a 48 kHz WAV clip (`clip`, `duration_s`) |
 | `fsk2` | key-up | 1.0.0 | a generic 2-FSK decode under a [decode profile](../../reference/decode-profile.md): sync, CRC, bit rate, tones, `fields` |
-| `fsk4` | key-up | 1.2.0 | 4FSK eyes, levels, M17 decode, BER estimate, decoded M17 voice (WAV and level readings), H(f), with a flag for a closed eye; [details](fsk4.md) |
+| `fsk4` | key-up | 1.3.0 | 4FSK eyes, levels, M17 decode, BER estimate, decoded M17 voice (WAV and level readings), H(f), with a flag for a closed eye; [details](fsk4.md) |
 
 Definitions are in [levels.md](levels.md), [fsk4.md](fsk4.md) and next to each analyser (`analysis/builtins/*.md`). `levels`,
 `fsk2` and `fsk4` cast no verdict: a pass or fail is a project's threshold test. `fsk2` is generic: the UV-5R messaging frame
@@ -105,6 +106,7 @@ shows its current revision on load.
 | `GET .../revs/{rev}/keyups/{n}` | `{n, results: {levels: result, spectra: result, audio: result, fsk2: result, fsk4: result}}`; `fsk4` is present only for a key-up that passed its gate |
 | `GET .../revs/{rev}/capture` | the detector's result and series |
 | `GET .../revs/{rev}/clips/{n}.wav` | the key-up's WAV clip (`audio/wav`) |
+| `GET .../revs/{rev}/voice/{n}.wav`, `.mp3` | the decoded M17 voice (`audio/wav`, `audio/mpeg`); 404 when there is none; `?download=1` saves it as `<run id>-k03-voice.wav` |
 | `GET /api/runs/{project}/{id}/export/{name}` | a download (`Content-Disposition: attachment`): `results.json`, `keyups.csv`, `power_snr.csv`, `table.csv`, `iq.u8` or `run.json`; any other name is 404 |
 
 The runs library (`GET /api/runs`, rename, delete, clear, `GET /api/disk`) is in

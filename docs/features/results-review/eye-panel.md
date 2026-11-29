@@ -92,6 +92,35 @@ runs again on a canvas that fills the window, with a larger label font, and **Le
 card's five figures. The modal is bound to the revision the card showed. See
 [opening a figure larger](../plugins/cards.md#opening-a-figure-larger).
 
+## Decoded voice
+
+Under the M17 lines, a key-up whose M17 voice the analysis decoded gets a **Decoded voice** row (nothing for an older
+analysis, a DMR or NXDN key-up or one with no M17 sync):
+
+```
+Decoded voice  [▶ Play]  0.00 / 3.12 s   Codec 2 3200 · −19.2 dBFS · 14 % under 300 Hz · energy 23     [WAV] [MP3]
+               4 of 78 frames missing: silent in the audio.
+```
+
+- **Play** plays the 8 kHz WAV the analysis wrote (`GET .../revs/{rev}/voice/{n}.wav`). It pauses the key-up's clip
+  player when it starts, and the clip player pauses it. The key-up's own lanes and playhead are not tied to it.
+- The **level line** is the codec rate, the RMS over the speech (the blocks above −55 dBFS), the share of energy under
+  300 Hz and, at 3200 only, the Codec 2 energy index. A voice with nothing above −55 dBFS reads "no speech above −55 dBFS".
+- **WAV** and **MP3** download as `<run id>-k03-voice.wav` and `.mp3`. When the LAME library is not installed on the
+  workbench computer the MP3 button is disabled, its tooltip and a line under the row say why, and the WAV still works.
+  A revision analysed before MP3 downloads existed shows no MP3 button.
+- **Warning badges** **silent voice**, **quiet voice** (under −36 dBFS) and **bass-heavy voice** (over 70 % of the energy
+  under 300 Hz) sit in the card's header and in the row, in the Inspector header and in the results list's flags column.
+  They are amber, never red: they are warnings with no verdict, and nothing in the workbench fails a key-up on
+  quiet or bassy speech. Under the level line one sentence says what the reading usually points at (a DC offset on the
+  microphone signal, low microphone gain), taken from the analyser's own note.
+- When the voice was not decoded the row says why in one line and has no buttons: "Encrypted (AES 128): the voice cannot be
+  decoded without the key.", "Packet mode: no voice in this transmission.", "Data-only stream: no voice.", "No link setup
+  frame was recovered, so the codec is unknown and the voice was not decoded.", "No voice frames were decoded.", or "Codec 2 is not
+  installed on the workbench computer (libcodec2), so the voice was not decoded."
+- If the revision on screen has been replaced and its files are gone, Play says "These results were replaced by a newer
+  analysis" and is disabled.
+
 ## In the results list and Compare
 
 - The list's **Eye** column (desktop) reads "±2402 / ±803 · 0.98" (matched outer, inner, opening; "· closed eye,
@@ -101,10 +130,11 @@ card's five figures. The modal is bound to the revision the card showed. See
   the M17 decode found sync and the FSK decoder found none; otherwise the FSK text is unchanged. The phone keeps it.
 - [Compare](compare.md) appends Outer (matched), Inner (matched), Ratio, Eye opening, Eye SNR and BER est. rows when
   either side has an eye (Preamble RMS and Preamble matched for preamble key-ups). A side without a value shows "—"
-  and no difference. When either side has a closed eye (`decisions_reliable` false) the Outer, Inner and Ratio labels gain "(unreliable)". A voice pair has the same rows as before.
+  and no difference. When either side has a closed eye (`decisions_reliable` false) the Outer, Inner and Ratio labels gain "(unreliable)". A voice pair has the same rows as before. Voice RMS (dBFS), Under 300 Hz (%) and C2 energy rows appear when either side has a decoded voice.
 
 Browser checks: `tests/e2e/test_eye_panel.py` and `tests/test_web_eye.py`; screenshots with
-`scripts/demo_shot.py eye-take3`, `eye-preamble`, `eye-real` and `eye-closed` (the closed-eye state).
+`scripts/demo_shot.py eye-take3`, `eye-preamble`, `eye-real` and `eye-closed` (the closed-eye state); the Decoded voice row
+has `tests/e2e/test_voice_row.py` and the shots `eye-voice` (a healthy transmitter) and `eye-voice-fault` (the faulty DM-32UV slice, with its warning badges).
 
 ## Known gaps
 
