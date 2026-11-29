@@ -136,7 +136,12 @@ median in its front end but centres on the mean of its four fitted levels afterw
 For a key-up where the M17 decoder found a sync, `fsk4` also decodes the **voice** to audio with the system
 `libcodec2` (loaded through ctypes; nothing else runs) and writes it as an 8 kHz mono WAV, `fsk4/k{nn}-voice.wav`, in
 the revision. `voice_file` names it and `GET /api/runs/.../revs/{rev}/voice/{n}.wav` serves it (`?download=1` saves it
-as `<run id>-k03-voice.wav`; the token is needed as everywhere). A DMR or NXDN key-up, or one with no M17 sync, gets no
+as `<run id>-k03-voice.wav`; the token is needed as everywhere). When the system `libmp3lame` is installed (found like
+`libcodec2`: sonames through ctypes, then the library folders; never `ctypes.util.find_library`, which would start
+ldconfig and gcc) the analysis also writes `fsk4/k{nn}-voice.mp3` (mono, 16 kHz, 24 kbit/s), `voice_mp3_file` names it
+and `.../voice/{n}.mp3` serves it. Without the library, or if the encoder fails, the WAV is still written,
+`voice_mp3_file` is null and a note says "MP3 not made: the LAME library (libmp3lame) is not installed on the workbench
+computer." A DMR or NXDN key-up, or one with no M17 sync, gets no
 voice values at all.
 
 **What gets decoded.** The first link setup frame whose CRC passes says what the stream is; with none, the first one
@@ -271,7 +276,8 @@ The Inspector draws the eyes, levels, M17 decode and H(f): see [the eye card](..
   one. The faulty radio's whole 5.4 s run read -38.9 dBFS, 95 % under 300 Hz, energy median 8 and the first LSP pinned in
   98 % of frames; its fixture is the first 1.1 s, which reads a little worse (energy median 2).
 - `c2_energy_median` and `c2_lsp1_min_share` are 3200 only (null at 1600); the c2fx spec covers 3200 only.
-- There is no player, no quiet-voice or bass-heavy badge and no MP3 yet: the Inspector shows none of the voice values, and
-  the WAV is only served by the route above.
+- The decoded voice has no playhead on the Inspector's lanes: the player in the Eye card is separate from the clip player (each
+  pauses the other).
+- The MP3 needs the system libmp3lame; there is no fallback encoder.
 - An M17 transmission in clipped, noisy or drifting conditions may decode partly or not at all; `ber_est` then
   under-reads (it is a lower bound, see above).

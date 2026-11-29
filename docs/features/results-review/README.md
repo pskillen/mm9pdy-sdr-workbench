@@ -13,7 +13,7 @@ the page only reads them.
 | [library.md](library.md) | **Runs**: every run in one list, search, labels and notes, open a past run, re-analyse, downloads, delete |
 | [Tests and verdicts](../tests-and-verdicts/README.md) | The verdict chip per key-up, the verdict block at the top of the Inspector, the run verdict card and your override |
 | [Analyser cards](../plugins/cards.md) | The card every analyser result is shown as, error in place, the stale badge, Re-run, plug-in lanes |
-| [eye-panel.md](eye-panel.md) | The **Eye** card for 4-level FSK key-ups: three eyes, levels, histogram, H(f), the M17 decode and the preamble reading rule |
+| [eye-panel.md](eye-panel.md) | The **Eye** card for 4-level FSK key-ups: three eyes, levels, histogram, H(f), the M17 decode, the decoded voice player and the preamble reading rule |
 | [compare.md](compare.md) | **Compare**: two key-ups from any runs on the same scales, with a B minus A column |
 
 ## Layout

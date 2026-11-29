@@ -174,7 +174,7 @@ installed in that environment). The system `python3` has neither numpy nor scipy
 
 The capture itself is `<run>/iq.u8` (unsigned 8-bit I/Q pairs; `run.json` gives the sample rate and frequency). Each
 key-up's audio is `<run>/analysis/rev-<N>/clips/k<nn>.wav`, where `N` is `analysis.current_rev` in `run.json`. The
-decoded voice of an M17 key-up is `<run>/analysis/rev-<N>/fsk4/k<nn>-voice.wav` (8 kHz mono; `fsk4.values.voice_file` names it).
+decoded voice of an M17 key-up is `<run>/analysis/rev-<N>/fsk4/k<nn>-voice.wav` (8 kHz mono; `fsk4.values.voice_file` names it), with `k<nn>-voice.mp3` beside it when the LAME library is installed (`fsk4.values.voice_mp3_file`; null otherwise).
 
 ## Over HTTP
 

@@ -54,8 +54,13 @@ quiet, bass-only speech. For a key-up with an M17 voice the workbench decodes th
 (loudness, bass share, and two read from the Codec 2 frames), and flags **quiet** (under -36 dBFS), **bass-heavy**
 (over 70 % under 300 Hz) and **silent** speech as warnings. They are in `results.json` and `keyups.csv` (see
 [reading results](agents-reading-results.md#reading-an-m17-key-ups-voice)), the 8 kHz WAV is in the revision's `fsk4/`
-folder, and a project can warn on them ([writing a project](writing-a-project.md#tests)). The Inspector does not show
-them yet. Without the system Codec 2 library the value `voice_reason` says so and the rest of the card is unchanged.
+folder (and an MP3 beside it when the LAME library is installed), and a project can warn on them
+([writing a project](writing-a-project.md#tests)). The Eye card has a **Decoded voice** row under the M17 lines: press
+**Play** to listen, read the level line (loudness, share under 300 Hz, Codec 2 energy), and save the **WAV** or **MP3**.
+A **quiet voice**, **bass-heavy voice** or **silent voice** badge (amber: a warning, not a failure) also shows on the
+card, in the Inspector header and in the results list, with a sentence on what it usually points at. Without the
+system Codec 2 library the row says the voice was not decoded and the rest of the card is unchanged; without the LAME
+library the MP3 button is disabled and says why.
 
 ## The preamble (T5 rule)
 
