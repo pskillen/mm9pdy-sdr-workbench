@@ -8,10 +8,10 @@ from workbench.dsp import core
 
 def _tdma_hot(seconds: float, on_s: float = 0.0275, period_s: float = 0.060, lead_s: float = 0.0) -> np.ndarray:
     """Per-10 ms-window hot flags for a DMR-style burst train: a window is hot when the burst covers at least half."""
-    n = int(round(seconds / stream.WINDOW_S))
+    n = round(seconds / stream.WINDOW_S)
     hot = np.zeros(n, bool)
     for w in range(n):
-        w0, w1 = w * stream.WINDOW_S, (w + 1) * stream.WINDOW_S
+        w0 = w * stream.WINDOW_S
         phase0 = (w0 - lead_s) % period_s
         covered = 0.0
         for k in (-1, 0, 1):
