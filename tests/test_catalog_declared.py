@@ -21,6 +21,7 @@ from workbench.analysis.builtins import audio, detector, fsk2, fsk4, levels, spe
 from workbench.analysis.declare import OPTION_TYPES
 from workbench.analysis.result import SCOPES
 from workbench.analysis.stream import detect
+from workbench.dsp import codec2
 from workbench.profiles import resolve_profile
 from workbench.project.schema import BUILTIN_ANALYSERS
 from workbench.sdk import synthetic
@@ -29,6 +30,10 @@ FS = 240_000
 MODULES = {"audio": audio, "detector": detector, "fsk2": fsk2, "fsk4": fsk4, "levels": levels, "spectra": spectra}
 # Declared values no scene here can make an analyser emit, and why. Empty means every declared value was seen.
 NOT_REACHED: dict[str, set[str]] = {}
+if not codec2.available()[
+    0
+]:  # without libcodec2 no voice is decoded, so the values that only a decoded voice has never appear
+    NOT_REACHED["fsk4"] = {key for key, item in fsk4.VALUES.items() if item.get("when") == fsk4._VOICE}
 
 
 def _write(tmp_path: Path, name: str, iq: np.ndarray) -> Path:

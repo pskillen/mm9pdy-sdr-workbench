@@ -107,6 +107,13 @@ EYE_VALUES = (
     "preamble_raw_peak_hz",
     "preamble_raw_rms_hz",
     "preamble_matched_hz",
+    "voice_decoded",
+    "voice_silent",
+    "voice_quiet",
+    "voice_bass_heavy",
+    "voice_rms_dbfs",
+    "voice_low_share",
+    "c2_energy_median",
 )
 
 
@@ -201,6 +208,8 @@ def _measure_keyup(
             lambda: fsk4.run(
                 loaded,
                 near_gap=keyup.near_gap,
+                n=keyup.n,
+                voice_dir=staging.path / "fsk4",
                 progress=lambda frac: step("fsk4", 0.7 + 0.3 * frac),
                 **(fsk4_options or {}),
             ),
