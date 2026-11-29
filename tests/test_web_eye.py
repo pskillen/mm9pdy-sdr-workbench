@@ -392,3 +392,34 @@ console.log(JSON.stringify({ both: model.eyeMetrics(a, b).filter((r) => r.key.st
     assert rows["voice_low_share"]["unit"] == "%" and rows["voice_low_share"]["b"] == pytest.approx(95)
     assert rows["voice_rms_dbfs"]["delta"] == pytest.approx(-19.7) and rows["c2_energy_median"]["label"] == "C2 energy"
     assert not [key for key in result["none"] if key.startswith(("voice", "c2"))]
+
+
+def test_every_voice_note_the_python_can_write_is_classified_by_the_web_card():
+    """The card finds the voice notes by their wording (web/eye-model.js voiceNoteKind): feed it every sentence the
+    analyser can produce, so rewording one in Python without the JS fails here."""
+    import itertools
+
+    from workbench.analysis.builtins import fsk4
+    from workbench.dsp import voice
+    from workbench.store import mp3
+
+    expected: dict[str, str | None] = {}
+    for quiet, bass, pinned, energy, silent in itertools.product(
+        (False, True), (False, True), (None, 0.0, 0.9, 1.0), (None, 22.0, 9.0), (False, True)
+    ):
+        marks = {"voice_silent": silent, "voice_quiet": quiet, "voice_bass_heavy": bass}
+        sentence = voice.hint({"c2_lsp1_min_share": pinned, "c2_energy_median": energy}, marks)
+        if sentence:
+            expected[sentence] = "hint"
+    assert len(expected) >= 7  # every rule of the hint, with the three leads of the pinned LSP
+    for note in fsk4.frame_notes(74, 4, 0, False):
+        expected[note] = "missing"
+    for note in fsk4.frame_notes(74, 0, 5, True):
+        expected[note] = None  # the skipped and cap notes stay in the card's notes
+    expected[mp3.MISSING] = "mp3"
+    expected["MP3 not made: libmp3lame returned error -1."] = "mp3"
+    result = run_module(f"""
+const notes = {json.dumps(list(expected))};
+console.log(JSON.stringify(notes.map((note) => model.voiceNoteKind(note))));
+""")
+    assert dict(zip(expected, result, strict=True)) == expected

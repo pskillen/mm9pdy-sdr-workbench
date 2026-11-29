@@ -66,15 +66,21 @@ def _candidates() -> list[str]:
 
 
 def _load() -> tuple[ctypes.CDLL | None, str | None]:
+    """The first candidate that loads and has every call used here; one that lacks a symbol is passed over."""
     global _loaded
     with _lock:
         if _loaded is None:
-            lib = next((found for found in (_try(name) for name in _candidates()) if found is not None), None)
-            if lib is not None:
+            lib = None
+            for name in _candidates():
+                found = _try(name)
+                if found is None:
+                    continue
                 try:
-                    _bind(lib)
+                    _bind(found)
                 except AttributeError:
-                    lib = None
+                    continue
+                lib = found
+                break
             _loaded = (lib, None if lib is not None else MISSING)
         return _loaded
 

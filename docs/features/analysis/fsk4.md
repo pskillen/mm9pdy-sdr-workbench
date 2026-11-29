@@ -279,5 +279,7 @@ The Inspector draws the eyes, levels, M17 decode and H(f): see [the eye card](..
 - The decoded voice has no playhead on the Inspector's lanes: the player in the Eye card is separate from the clip player (each
   pauses the other).
 - The MP3 needs the system libmp3lame; there is no fallback encoder.
+- The MP3 is made at analysis time, so installing LAME later leaves earlier revisions without one until the run is
+  re-analysed.
 - An M17 transmission in clipped, noisy or drifting conditions may decode partly or not at all; `ber_est` then
   under-reads (it is a lower bound, see above).

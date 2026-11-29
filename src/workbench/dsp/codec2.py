@@ -91,12 +91,22 @@ def _candidates() -> list[str]:
 
 
 def _load() -> tuple[ctypes.CDLL | None, str | None]:
+    """The first candidate that loads and passes `_checked`; one with the wrong calls or frame sizes is passed over,
+    and if none passes the reason is the last one found (or MISSING when nothing loaded)."""
     global _loaded
     with _lock:
         if _loaded is None:
-            lib = next((found for found in (_try(name) for name in _candidates()) if found is not None), None)
-            reason = MISSING if lib is None else _checked(lib)
-            _loaded = (lib if reason is None else None, reason)
+            lib, reason = None, MISSING
+            for name in _candidates():
+                found = _try(name)
+                if found is None:
+                    continue
+                why = _checked(found)
+                if why is None:
+                    lib, reason = found, None
+                    break
+                reason = why
+            _loaded = (lib, reason)
         return _loaded
 
 

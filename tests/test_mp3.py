@@ -8,6 +8,7 @@ import pytest
 
 from workbench.store import mp3
 
+mp3_present = mp3.available()[0]
 needs_lame = pytest.mark.skipif(not mp3.available()[0], reason="libmp3lame not installed")
 
 
@@ -55,6 +56,27 @@ def test_finding_the_library_starts_no_external_command(monkeypatch):
         mp3.available()
         if mp3.available()[0]:
             mp3.encode(_tone(0.2), 8000)
+    finally:
+        monkeypatch.undo()
+        mp3.reset()
+
+
+def test_a_library_without_the_calls_is_passed_over_for_the_next_candidate(monkeypatch):
+    class Bare:  # loads, but has no lame_* symbols
+        pass
+
+    real = mp3._try
+    seen = []
+
+    def fake(name):
+        seen.append(name)
+        return Bare() if len(seen) == 1 else real(name)
+
+    monkeypatch.setattr(mp3, "_try", fake)
+    mp3.reset()
+    try:
+        assert mp3.available()[0] is mp3_present
+        assert len(seen) > 1 or not mp3_present
     finally:
         monkeypatch.undo()
         mp3.reset()

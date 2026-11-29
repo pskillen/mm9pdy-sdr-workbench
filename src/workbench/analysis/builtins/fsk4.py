@@ -293,6 +293,22 @@ def _one_line(error: Exception) -> str:
     return " ".join(str(error).split())[:160] or type(error).__name__
 
 
+def frame_notes(frames: int, missing: int, skipped: int, capped: bool) -> list[str]:
+    """The notes about which frames the decoded voice covers (the web card reads the first by its wording)."""
+    notes = []
+    if missing:
+        notes.append(
+            f"{missing} of {frames + missing} voice frames were missing: they are silent in the decoded audio."
+        )
+    if skipped:
+        notes.append(
+            f"{skipped} authentication and signature frames of a signed stream were left out of the decoded audio."
+        )
+    if capped:
+        notes.append(f"The decoded voice covers the first {MAX_ANALYSED_S:g} s of the key-up.")
+    return notes
+
+
 def _voice(result: dict, n: int | None, voice_dir: Path | None, capped: bool) -> tuple[dict, list[str]]:
     """Decode the key-up's M17 voice and read its levels. Returns (values, notes). The decode never costs the eye its
     result: any failure becomes `voice_decoded` false with a plain reason. The 8 kHz WAV is written to `voice_dir`
@@ -343,16 +359,7 @@ def _voice(result: dict, n: int | None, voice_dir: Path | None, capped: bool) ->
                     mp3_note = f"MP3 not made: {_one_line(error)}"
     except Exception as error:  # noqa: BLE001
         return {"voice_decoded": False, "voice_reason": f"The voice could not be decoded: {_one_line(error)}"}, []
-    notes = []
-    if plan.missing:
-        total = plan.frames + plan.missing
-        notes.append(f"{plan.missing} of {total} voice frames were missing: they are silent in the decoded audio.")
-    if plan.skipped:
-        notes.append(
-            f"{plan.skipped} authentication and signature frames of a signed stream were left out of the decoded audio."
-        )
-    if capped:
-        notes.append(f"The decoded voice covers the first {MAX_ANALYSED_S:g} s of the key-up.")
+    notes = frame_notes(plan.frames, plan.missing, plan.skipped, capped)
     sentence = voice_levels.hint(read, marks)
     if sentence:
         notes.append(sentence)
