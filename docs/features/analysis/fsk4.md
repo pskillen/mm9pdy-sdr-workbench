@@ -141,12 +141,12 @@ voice values at all.
 
 **What gets decoded.** The first link setup frame whose CRC passes says what the stream is; with none, the first one
 rebuilt from the LICH chunks of the stream frames does. Both TYPE layouts are read (`layout` in the decoded frame):
-the older one the radios send today (a zero top nibble: bit 0 stream, bits 1-2 the data type, bits 3-4 encryption) and
+the older one the radios send today (spec 2.1.1: a zero top nibble, bit 0 stream, bits 1-2 the data type, bits 3-4 encryption, bit 11 Signed Stream) and
 the 3.0.0-draft one (Payload, Encryption, Signed, Meta, CAN). Voice (3200) is two 20 ms Codec 2 frames per stream
 frame; voice and data (1600) is one 40 ms frame in the first eight bytes. Frames with 1 to 14 corrected bits are used
 as they are. A frame number that is absent between the first and last decoded one is replaced by 40 ms of silence so
-the audio keeps real time, and counted (`voice_frames_missing`); a signed stream's last four frames (the signature)
-are left out and counted (`voice_frames_skipped`). The 10 s cap of the rest of fsk4 applies to the voice too.
+the audio keeps real time, and counted (`voice_frames_missing`); a signed stream (the Signed Stream bit of either layout) ends with an Authentication Frame (frame number 0x7FFB) and four
+signature frames (0x7FFC to 0x7FFF): those five are not voice and are left out and counted (`voice_frames_skipped`). The 10 s cap of the rest of fsk4 applies to the voice too.
 
 **When it is not decoded** `voice_decoded` is false and `voice_reason` says why in one plain line: "Encrypted (AES
 128): the voice cannot be decoded without the key." (or "Scrambled (8-bit)"; any link setup that says encrypted
@@ -189,8 +189,9 @@ never fails) is in [writing a project](../../guide/writing-a-project.md#tests).
 **Codec 2 is not deterministic across decodes in one process.** It adds a random phase to unvoiced sound from a
 generator that runs on across decoder instances, so decoding the same frames twice in one process gives different
 unvoiced samples (measured: 20 dB sample-wise SNR against `c2dec`, RMS within 0.1 dB). A revision is reproducible
-(one fresh worker process per analysis, key-ups in order) and the level values do not depend on it; the bit-field
-values are exact. The tests compare bit for bit with `/usr/bin/c2dec` in a fresh process and by 20 ms level in
+(one fresh worker process per analysis, key-ups in order). Within one process the peak (`voice_peak_dbfs`) and the WAV
+samples can differ by about 1 to 2 dB between decodes, and the other level readings by about 0.1 dB; a fresh process
+reproduces them exactly. The bit-field values are exact. The tests compare bit for bit with `/usr/bin/c2dec` in a fresh process and by 20 ms level in
 process.
 
 ## Storage
@@ -262,15 +263,15 @@ The Inspector draws the eyes, levels, M17 decode and H(f): see [the eye card](..
 - A revision made by fsk4 1.0.0 has no `decisions_reliable`, which means unknown, not reliable. The owner's existing
   analysis revisions still show H(f) unflagged until Re-analyse.
 - No BER against a known transmitted vector (a project analyser, once project analysers run).
-- The decoded voice covers the first 10 s of a key-up. A signed stream's signature frames are left out by the 3.0.0-draft
-  layout, but no signed stream has been captured to try it, and where the older layout's signed bit sits is not
-  confirmed, so an older stream is read as unsigned.
+- The decoded voice covers the first 10 s of a key-up. A signed stream's authentication and signature frames are left
+  out (both layouts read the Signed Stream bit), but no signed stream has been captured to try it.
 - Codec 2's random phase is process-wide (see above): unvoiced samples of the same frames differ between decodes in one
   process.
 - The voice-quality lines (-30 dBFS, 0.5, 14, 0.8) are a starting point from two healthy transmitters and one faulty
   one. The faulty radio's whole 5.4 s run read -38.9 dBFS, 95 % under 300 Hz, energy median 8 and the first LSP pinned in
   98 % of frames; its fixture is the first 1.1 s, which reads a little worse (energy median 2).
 - `c2_energy_median` and `c2_lsp1_min_share` are 3200 only (null at 1600); the c2fx spec covers 3200 only.
-- The MP3 and the player in the Inspector come with the next change; until then the WAV is served by the route above.
+- There is no player, no quiet-voice or bass-heavy badge and no MP3 yet: the Inspector shows none of the voice values, and
+  the WAV is only served by the route above.
 - An M17 transmission in clipped, noisy or drifting conditions may decode partly or not at all; `ber_est` then
   under-reads (it is a lower bound, see above).

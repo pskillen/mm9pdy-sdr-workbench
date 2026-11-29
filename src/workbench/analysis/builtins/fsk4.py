@@ -94,7 +94,9 @@ VALUES = {
     "voice_frames_missing": value(
         "frames", "Frame numbers absent between the first and last decoded one: silence in the audio.", _VOICE
     ),
-    "voice_frames_skipped": value("frames", "A signed stream's signature frames, left out of the audio.", _VOICE),
+    "voice_frames_skipped": value(
+        "frames", "A signed stream's authentication and signature frames, left out of the audio.", _VOICE
+    ),
     "voice_active_share": value(
         "fraction",
         "Share of the decoded audio's 20 ms blocks that are not silence (above -55 dBFS). Near 0 is a muted microphone.",
@@ -330,7 +332,9 @@ def _voice(result: dict, n: int | None, voice_dir: Path | None, capped: bool) ->
         total = plan.frames + plan.missing
         notes.append(f"{plan.missing} of {total} voice frames were missing: they are silent in the decoded audio.")
     if plan.skipped:
-        notes.append(f"{plan.skipped} signature frames of a signed stream were left out of the decoded audio.")
+        notes.append(
+            f"{plan.skipped} authentication and signature frames of a signed stream were left out of the decoded audio."
+        )
     if capped:
         notes.append(f"The decoded voice covers the first {MAX_ANALYSED_S:g} s of the key-up.")
     sentence = voice_levels.hint(read, marks)
