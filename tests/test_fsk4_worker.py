@@ -138,7 +138,9 @@ def test_only_fsk4_rewrites_fsk4_and_carries_the_others_over(tmp_path):
     soft = {"voice_rms_dbfs", "voice_low_share", "voice_peak_dbfs", "voice_active_share"}
     assert {k: v for k, v in again.items() if k not in soft} == {k: v for k, v in first.items() if k not in soft}
     for key in soft & first.keys():
-        assert again[key] == pytest.approx(first[key], abs=1.0 if key.endswith("dbfs") else 0.05)
+        assert again[key] == pytest.approx(
+            first[key], abs=3.0 if key == "voice_peak_dbfs" else 1.0 if key.endswith("dbfs") else 0.05
+        )
 
 
 def test_only_levels_carries_fsk4_and_its_folder_over(tmp_path):

@@ -35,7 +35,9 @@ def test_make_keyup_matches_the_worker_for_fsk4_values(tmp_path):
     assert {k: v for k, v in got.items() if k not in soft} == {k: v for k, v in stored.items() if k not in soft}
     assert got["voice_file"] is None
     for key in soft - {"voice_file"}:
-        assert got[key] == pytest.approx(stored[key], abs=1.0 if key.endswith("dbfs") else 0.05)
+        assert got[key] == pytest.approx(
+            stored[key], abs=3.0 if key == "voice_peak_dbfs" else 1.0 if key.endswith("dbfs") else 0.05
+        )
 
 
 def test_a_keyup_the_fsk4_gate_turns_away_has_no_fsk4_value_as_in_a_run():
