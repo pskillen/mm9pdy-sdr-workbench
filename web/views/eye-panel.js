@@ -51,9 +51,11 @@ function VoiceRow({ row, run, rev, n }) {
     if (!element.paused) { element.pause(); return; }
     document.querySelectorAll("audio").forEach((other) => { if (other !== element) other.pause(); });
     if (element.ended) element.currentTime = 0;
-    element.play().catch(() => setFailed(true));
+    element.play().catch(() => {}); // an interrupted or refused play() is not a lost file: only the element's error event says that
   };
-  const link = (ext, label) => html`<a class="button-link" href=${voiceUrl(run, rev, n, ext, true)} download="" data-download=${ext} title=${`Save the decoded voice as ${label}`}>${label}</a>`;
+  const link = (ext, label) => failed
+    ? html`<button type="button" class="button-link" disabled data-download=${ext} title=${REPLACED}>${label}</button>`
+    : html`<a class="button-link" href=${voiceUrl(run, rev, n, ext, true)} download="" data-download=${ext} title=${`Save the decoded voice as ${label}`}>${label}</a>`;
   return html`<div class="eye-voice" data-voice="decoded" role="group" aria-label="Decoded voice">
     <strong class="eye-voice-name">Decoded voice</strong>
     ${playable && html`<button type="button" class="primary eye-voice-play" disabled=${failed} aria-label=${playing ? "Pause the decoded voice" : "Play the decoded voice"} onClick=${toggle}>${playing ? "❚❚ Pause" : "▶ Play"}</button>

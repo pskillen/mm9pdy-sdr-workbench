@@ -42,7 +42,7 @@ class ResultRow extends Component {
   render({ row: { n, t0, length_s, after_gap, near_gap, values, decode, eye, verdict, superseded, step }, selected, onSelect, onRestore }) {
     return html`<tr data-keyup=${n} class=${(values.silent ? "is-silent" : "") + (selected ? " is-selected" : "") + (superseded ? " is-superseded" : "")}
       data-selected=${selected} data-superseded=${superseded ? "true" : undefined} onClick=${() => onSelect(n)}>
-      <td>${n}</td><td>${captureTime(t0)}</td><td>${length_s.toFixed(2)}</td>
+      <td class="n-cell">${n}${voiceBadges(eye).length > 0 && html`<div class="n-badges">${voiceBadges(eye).map((badge) => html`<span key=${badge.key} class="badge badge-warn" data-badge=${badge.key} title=${badge.title}>${badge.text}</span>`)}</div>`}</td><td>${captureTime(t0)}</td><td>${length_s.toFixed(2)}</td>
       <td class="verdict-cell">${superseded
         ? html`<div class="superseded-cell">
           <span class="badge badge-superseded" title="A redo set this key-up aside: it is left out of the tests and the table">${supersededText(step)}</span>
@@ -59,7 +59,6 @@ class ResultRow extends Component {
         ${isClipped(values.clip_frac) && html`<span class="badge badge-clip" title="More than 1 % of the samples clipped: lower the gain">${clipText(values.clip_frac)}</span>`}
         ${after_gap && html`<span class="badge">after gap</span>`}
         ${near_gap && html`<span class="badge" title="Samples went missing within a second after this key-up">near gap</span>`}
-        ${voiceBadges(eye).map((badge) => html`<span key=${badge.key} class="badge badge-warn" data-badge=${badge.key} title=${badge.title}>${badge.text}</span>`)}
       </div></td>
     </tr>`;
   }
@@ -115,7 +114,7 @@ export function ResultsList({ summary, run, selected = null, onSelect = () => {}
     }
   }, [run]);
   useEffect(() => {
-    scroller.current?.querySelector("tr.is-selected")?.scrollIntoView({ block: "nearest" });
+    scroller.current?.querySelector("tr.is-selected")?.scrollIntoView({ block: "nearest", inline: "start" });
   }, [selected]);
   const onKeyDown = (event) => {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;

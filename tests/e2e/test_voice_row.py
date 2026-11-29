@@ -101,7 +101,7 @@ def test_the_faulty_radio_gets_amber_warning_badges_on_the_card_the_header_and_t
     try:
         errors = watch_errors(page)
         open_shell(page, fault_server)
-        _, rows, row = open_first(page, fault_server, seconds=1.8)
+        results, rows, row = open_first(page, fault_server, seconds=1.8)
         expect(row.locator(".badge-warn")).to_have_text(["quiet voice", "bass-heavy voice"])
         expect(row).to_contain_text("the first LSP at its minimum")
         expect(row).to_contain_text("DC offset")
@@ -109,6 +109,12 @@ def test_the_faulty_radio_gets_amber_warning_badges_on_the_card_the_header_and_t
         for place in (row, page.locator(".eye-panel .acard-head"), page.locator(".inspector-head"), rows.first):
             expect(place.locator(".badge-warn")).to_have_count(2)
             expect(place.locator(".badge-silent")).to_have_count(0)
+        # In the list the badges are in the first column and visible inside the scrolling pane, not past its edge.
+        pane = results.locator(".results-scroll").bounding_box()
+        for badge in rows.first.locator(".badge-warn").all():
+            box = badge.bounding_box()
+            assert box and box["x"] >= pane["x"] and box["x"] + box["width"] <= pane["x"] + pane["width"], box
+            expect(badge).to_be_in_viewport()
         red = page.locator(".inspector-head .badge-warn").first.evaluate("e => getComputedStyle(e).color")
         r, g, b = (int(v) for v in re.findall(r"\d+", red)[:3])
         assert r > g > b and g > 60, red  # amber: red above green above blue, not a pure red
@@ -152,6 +158,9 @@ def test_a_replaced_revision_says_so_and_stops_the_play_button(browser, good_ser
         page.locator(".eye-voice-play").click()
         expect(row.locator("[role=alert]")).to_contain_text("These results were replaced by a newer analysis")
         expect(page.locator(".eye-voice-play")).to_be_disabled()
+        expect(row.locator("a[data-download]")).to_have_count(0)
+        for button in row.locator("button[data-download]").all():
+            expect(button).to_be_disabled()
     finally:
         page.close()
 
@@ -190,5 +199,36 @@ def test_the_phone_wraps_the_row_into_44_px_buttons_with_no_sideways_scroll(brow
         for selector in (".eye-voice-play", 'a[data-download="wav"]', 'a[data-download="mp3"]'):
             assert row.locator(selector).bounding_box()["height"] >= 44, selector
         assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_a_double_click_on_play_before_the_file_loads_is_not_a_replaced_revision(browser, good_server):
+    page = browser.new_page(viewport=DESKTOP)
+    try:
+        open_shell(page, good_server)
+        _, _, row = open_first(page, good_server)
+        play = page.locator(".eye-voice-play")
+        play.evaluate("b => { b.click(); b.click(); }")  # two clicks in one tick: play, then pause, before any data
+        page.wait_for_timeout(500)
+        expect(row.locator("[role=alert]")).to_have_count(0)
+        expect(play).to_be_enabled()
+        play.click()
+        expect(play).to_have_text("❚❚ Pause")
+    finally:
+        page.close()
+
+
+def test_the_list_badges_are_visible_on_the_phone_without_scrolling_sideways(browser, fault_server):
+    page = browser.new_page(viewport=PHONE, is_mobile=True, has_touch=True)
+    try:
+        open_shell(page, fault_server)
+        results = record_and_show(page, fault_server, 1.8)
+        badges = results.locator("tbody tr").first.locator(".badge-warn")
+        expect(badges).to_have_count(2)
+        pane = results.locator(".results-scroll").bounding_box()
+        for badge in badges.all():
+            box = badge.bounding_box()
+            assert box["x"] >= pane["x"] and box["x"] + box["width"] <= pane["x"] + pane["width"], (box, pane)
     finally:
         page.close()
