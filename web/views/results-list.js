@@ -1,7 +1,7 @@
 import htm from "htm";
 import { Component, h } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { eyeSummaryText, m17Text, preambleTitle } from "../eye-model.js";
+import { eyeSummaryText, m17Text, preambleTitle, voiceBadges } from "../eye-model.js";
 import { supersededText, visibleKeyups } from "../table-model.js";
 import { clipText, isClipped } from "../verdict-model.js";
 import { captureTime } from "./keyup-strip.js";
@@ -59,6 +59,7 @@ class ResultRow extends Component {
         ${isClipped(values.clip_frac) && html`<span class="badge badge-clip" title="More than 1 % of the samples clipped: lower the gain">${clipText(values.clip_frac)}</span>`}
         ${after_gap && html`<span class="badge">after gap</span>`}
         ${near_gap && html`<span class="badge" title="Samples went missing within a second after this key-up">near gap</span>`}
+        ${voiceBadges(eye).map((badge) => html`<span key=${badge.key} class="badge badge-warn" data-badge=${badge.key} title=${badge.title}>${badge.text}</span>`)}
       </div></td>
     </tr>`;
   }

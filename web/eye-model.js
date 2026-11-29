@@ -190,7 +190,8 @@ export const RAW_WIDER = "The raw eye opens wider than the matched one: this tra
 // T5 rule.
 export function otherNotes(result) {
   const reason = result.values?.decisions_reason;
-  return (result.notes ?? []).filter((note) => !note.startsWith("H(f) is measured") && !note.startsWith("Preamble:") && note !== reason);
+  const voiced = result.values?.voice_decoded !== undefined;
+  return (result.notes ?? []).filter((note) => !note.startsWith("H(f) is measured") && !note.startsWith("Preamble:") && note !== reason && !(voiced && voiceNoteKind(note)));
 }
 
 export function caveat(result) {
@@ -206,6 +207,9 @@ const EYE_ROWS = [
   { key: "eye_open", from: "eye_open", mode: "4fsk", label: "Eye opening", unit: "", digits: 2 },
   { key: "eye_snr_db", from: "eye_snr_db", mode: "4fsk", label: "Eye SNR", unit: "dB", digits: 1 },
   { key: "ber_est", from: "ber_est", scale: 100, mode: "4fsk", label: "BER est.", unit: "%", digits: 2 },
+  { key: "voice_rms_dbfs", from: "voice_rms_dbfs", mode: "4fsk", optional: true, label: "Voice RMS", unit: "dBFS", digits: 1 },
+  { key: "voice_low_share", from: "voice_low_share", scale: 100, mode: "4fsk", optional: true, label: "Under 300 Hz", unit: "%", digits: 0 },
+  { key: "c2_energy_median", from: "c2_energy_median", mode: "4fsk", optional: true, label: "C2 energy", unit: "", digits: 0 },
   { key: "preamble_raw_rms_hz", from: "preamble_raw_rms_hz", mode: "preamble", label: "Preamble RMS", unit: "Hz", digits: 0 },
   { key: "preamble_matched_hz", from: "preamble_matched_hz", mode: "preamble", label: "Preamble matched", unit: "Hz", digits: 0 },
 ];
@@ -215,7 +219,9 @@ export function eyeMetrics(eyeA, eyeB) {
     const value = eye?.mode === row.mode ? eye[row.from] : null;
     return num(value) ? value * (row.scale ?? 1) : null;
   };
-  return EYE_ROWS.filter((row) => eyeA?.mode === row.mode || eyeB?.mode === row.mode).map((row) => {
+  const rows = EYE_ROWS.filter((row) => eyeA?.mode === row.mode || eyeB?.mode === row.mode);
+  // A voice row appears only when one side has a decoded voice reading.
+  return rows.filter((row) => !row.optional || num(pick(eyeA, row)) || num(pick(eyeB, row))).map((row) => {
     const a = pick(eyeA, row);
     const b = pick(eyeB, row);
     const doubtful = row.levels && (eyeA?.decisions_reliable === false || eyeB?.decisions_reliable === false);
@@ -227,4 +233,57 @@ export function eyeMetrics(eyeA, eyeB) {
 export function skipText(reason) {
   const text = String(reason ?? "").trim();
   return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+// ---- The decoded M17 voice (the Eye card's Decoded voice row, the badges in the Inspector and the results list) ----
+
+export const REPLACED = "These results were replaced by a newer analysis. Press Show on the \"Results updated\" notice to see them.";
+
+// The three flags as warning badges. They are warnings, never a verdict: amber, not red. `values` is the fsk4
+// result's values or a summary row's `eye`.
+const VOICE_BADGES = [
+  { key: "voice_silent", text: "silent voice", title: "Almost nothing above −55 dBFS in the decoded voice: a muted microphone. A warning, not a verdict." },
+  { key: "voice_quiet", text: "quiet voice", title: "The decoded voice is under −36 dBFS: usually low microphone gain, or a limiter held down by something else in the signal. A warning, not a verdict." },
+  { key: "voice_bass_heavy", text: "bass-heavy voice", title: "Over 70 % of the decoded voice's energy is under 300 Hz: usually a DC offset, hum or rumble on the microphone signal. A warning, not a verdict." },
+];
+
+export function voiceBadges(values) {
+  return VOICE_BADGES.filter((badge) => values?.[badge.key] === true);
+}
+
+const HINT = /^(Quiet|Mostly bass|With the first LSP|Most of the energy|The encoder's energy|Nothing but silence)/;
+
+// Which voice note a note is: "hint" (what the readings point at), "mp3" (no MP3 and why), "missing" (frames absent),
+// or null (any other note, which stays in the card's notes).
+export function voiceNoteKind(note) {
+  if (note.startsWith("MP3 not made")) return "mp3";
+  if (/voice frames were missing/.test(note)) return "missing";
+  if (HINT.test(note)) return "hint";
+  return null;
+}
+
+const NO_MP3 = "No MP3 was made for this voice.";
+
+// The Decoded voice row as plain data, or null when the result has no voice values (an older fsk4, or a key-up with no
+// M17 sync). `decoded` false carries only `reason`. Otherwise `line` is the level line, `hint` and `missing` the
+// sentences under it, `wav` and `mp3` say which files exist, and `mp3Why` is the reason the MP3 button is disabled.
+export function voiceRow(values, notes = []) {
+  if (!values || values.voice_decoded === undefined) return null;
+  if (values.voice_decoded !== true) return { decoded: false, reason: values.voice_reason ?? "The voice was not decoded." };
+  const byKind = (kind) => notes.find((note) => voiceNoteKind(note) === kind) ?? null;
+  const parts = [`Codec 2 ${values.voice_codec}`];
+  if (values.voice_silent === true || !num(values.voice_rms_dbfs)) parts.push("no speech above −55 dBFS");
+  else parts.push(`${fixed(values.voice_rms_dbfs, 1)} dBFS`);
+  if (num(values.voice_low_share) && values.voice_silent !== true) parts.push(`${fixed(values.voice_low_share * 100)} % under 300 Hz`);
+  if (num(values.c2_energy_median)) parts.push(`energy ${fixed(values.c2_energy_median, Number.isInteger(values.c2_energy_median) ? 0 : 1)}`);
+  const wav = typeof values.voice_file === "string";
+  const mp3 = typeof values.voice_mp3_file === "string";
+  const missing = values.voice_frames_missing > 0
+    ? `${values.voice_frames_missing} of ${values.voice_frames + values.voice_frames_missing} frames missing: silent in the audio.`
+    : null;
+  return {
+    decoded: true, line: parts.join(" · "), seconds: num(values.voice_s) ? values.voice_s : null,
+    badges: voiceBadges(values), hint: byKind("hint"), missing, wav,
+    mp3, mp3Shown: wav && "voice_mp3_file" in values, mp3Why: mp3 ? null : byKind("mp3") ?? NO_MP3,
+  };
 }

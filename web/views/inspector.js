@@ -6,6 +6,7 @@ import { keyupBlock } from "../id-model.js";
 import { CopyRef, runFields } from "./copy-ref.js";
 import { attachGestures, createAxis } from "../plots/axis.js";
 import { axisLane, clipLane, spectrogramLane, traceLane, traceScale } from "../plots/lanes.js";
+import { REPLACED, voiceBadges } from "../eye-model.js";
 import { clipUrl, loadCapture, loadKeyup } from "../results-cache.js";
 import { DecodePanel } from "./decode-panel.js";
 import { EyePanel, EyeSkipped } from "./eye-panel.js";
@@ -17,7 +18,7 @@ import { KeyupVerdict } from "./verdicts.js";
 const html = htm.bind(h);
 const MARGIN_S = 0.2;
 // The server keeps the two newest revisions; an older one on screen can lose its files.
-export const REPLACED = "These results were replaced by a newer analysis. Press Show on the \"Results updated\" notice to see them.";
+export { REPLACED };
 const BUILTIN_CARDS = ["levels", "spectra", "audio"]; // fsk2 is the Decode card
 const SKIPS_INPUT = new Set(["INPUT", "TEXTAREA", "SELECT", "BUTTON", "SUMMARY", "A"]);
 
@@ -190,6 +191,7 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect }) {
       <h3>#${n}</h3>
       ${row.values.silent && html`<span class="badge badge-silent" title="Carrier present but no audio: a dead carrier">silent</span>`}
       ${isClipped(row.values.clip_frac) && html`<span class="badge badge-clip" title="More than 1 % of the samples clipped: lower the gain">${clipText(row.values.clip_frac)}</span>`}
+      ${voiceBadges(row.eye).map((badge) => html`<span key=${badge.key} class="badge badge-warn" data-badge=${badge.key} title=${badge.title}>${badge.text}</span>`)}
       ${row.after_gap && html`<span class="badge">after gap</span>`}
       ${row.marker && html`<span class="badge">${row.marker}</span>`}
       <span class="inspector-when">${captureTime(row.t0)} · ${row.length_s.toFixed(2)} s</span>
@@ -233,7 +235,7 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect }) {
         <div class="playhead-layer" aria-hidden="true"><div class="playhead" ref=${playhead} hidden></div></div>
       </div>
       <${DecodePanel} result=${results.fsk2} run=${run} rev=${rev} onRerun=${rerun} />
-      ${results.fsk4 && html`<${EyePanel} result=${results.fsk4} run=${run} rev=${rev} onRerun=${rerun} />`}
+      ${results.fsk4 && html`<${EyePanel} result=${results.fsk4} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`}
       ${!results.fsk4 && loaded.data.skipped?.fsk4 && html`<${EyeSkipped} reason=${loaded.data.skipped.fsk4} />`}
       <section class="analysers" aria-label="Analysers">
         ${BUILTIN_CARDS.filter((name) => results[name]).map((name) => html`<${AnalyserCard} key=${name} result=${results[name]} builtin compact run=${run} rev=${rev} onRerun=${rerun} />`)}

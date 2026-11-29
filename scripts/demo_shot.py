@@ -920,6 +920,33 @@ def eye_real_scene(page: Page, server: DemoServer) -> None:
     expect(page.get_by_role("region", name="Eye diagram")).to_contain_text("shape its symbols")
 
 
+def _show_voice_row(page: Page) -> None:
+    """Scroll the Decoded voice row to the middle of the screen, clear of the sticky clip player."""
+    row = page.locator(".eye-panel .eye-voice")
+    expect(row).to_be_visible(timeout=10_000)
+    row.evaluate("element => element.scrollIntoView({ block: 'center' })")
+    page.wait_for_timeout(200)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def eye_voice_scene(page: Page, server: DemoServer) -> None:
+    """The real M17 ECHO burst from a healthy transmitter: the Decoded voice row with Play, the level line and downloads."""
+    open_eye_keyup(page, server, 0, canvases=5 if page.viewport_size["width"] > 700 else 3)
+    row = page.locator(".eye-panel .eye-voice")
+    expect(row).to_contain_text("Codec 2 3200")
+    expect(row.locator(".badge-warn")).to_have_count(0)
+    _show_voice_row(page)
+
+
+def eye_voice_fault_scene(page: Page, server: DemoServer) -> None:
+    """A slice of the owner's faulty DM-32UV: quiet, almost all bass, the first LSP pinned. Amber warning badges, no verdict."""
+    open_eye_keyup(page, server, 0, seconds=1.8, canvases=5 if page.viewport_size["width"] > 700 else 3)
+    row = page.locator(".eye-panel .eye-voice")
+    expect(row.locator(".badge-warn")).to_have_count(2)
+    expect(row).to_contain_text("DC offset")
+    _show_voice_row(page)
+
+
 def project_chip_scene(page: Page, server: DemoServer) -> None:
     """Three projects are registered (two good, one that does not load). Pick the UV-5R one and leave the switcher
     open: the header chip with its firmware pin, the list, and the Run form on the project's frequency."""
@@ -1649,6 +1676,8 @@ EYE_SCENES = {
     "eye-preamble": eye_preamble_scene,
     "eye-real": eye_real_scene,
     "eye-closed": eye_closed_scene,
+    "eye-voice": eye_voice_scene,
+    "eye-voice-fault": eye_voice_fault_scene,
     "figure-modal": figure_modal_scene,
     "figure-modal-zoom": figure_modal_zoom_scene,
 }  # each on its own capture: the synthetic take-3, or the real M17 ECHO burst
@@ -1688,16 +1717,32 @@ PHONE_CAMERA = {"screen-states-phone": {"deny": True}}  # what the fake camera d
 SCENE_CONFIG = {"screen-capture-phone": {"screen_reader": {"engine": "fake", "delay_s": 3.0}}}
 _FIXTURE_IQ = _ROOT / "tests" / "fixtures" / "iq" / "uv5r-131941.u8"
 _ECHO_IQ = _ROOT / "tests" / "fixtures" / "iq" / "m17-155000.u8"
+_FAULT_IQ = _ROOT / "tests" / "fixtures" / "iq" / "dm32-fault-short.u8.gz"
 _EXAMPLE_PROJECTS = tuple(
     _ROOT / "tests" / "fixtures" / "projects" / name for name in ("uv5r-mini-messaging", "dm32-m17-rx", "broken")
 )
 
 
+def fault_iq(path: Path) -> Path:
+    """The faulty DM-32UV slice (its carrier at +60 kHz) moved to the demo's +50 kHz offset, as u8 IQ at `path`."""
+    import gzip
+
+    raw = np.frombuffer(gzip.decompress(_FAULT_IQ.read_bytes()), np.uint8).astype(np.float32) - 127.5
+    iq = raw[0::2] + 1j * raw[1::2]
+    iq *= np.exp(-2j * np.pi * 10_000 * np.arange(len(iq)) / 240_000)
+    out = np.empty(2 * len(iq), np.uint8)
+    out[0::2], out[1::2] = (np.clip(np.round(part + 127.5), 0, 255) for part in (iq.real, iq.imag))
+    out.tofile(path)
+    return path
+
+
 def _scene_iq(scene: str, scratch: Path) -> Path | None:
     if scene in FIXTURE_SCENES or scene in VERDICT_SCENES:
         return _FIXTURE_IQ
-    if scene == "eye-real":
+    if scene in ("eye-real", "eye-voice"):
         return _ECHO_IQ
+    if scene == "eye-voice-fault":
+        return fault_iq(scratch / "fault.u8")
     if scene == "eye-closed":
         return take3_iq(scratch / "take3.u8", closed=True)
     return take3_iq(scratch / "take3.u8") if scene in EYE_SCENES else None

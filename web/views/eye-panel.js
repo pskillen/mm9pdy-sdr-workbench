@@ -3,10 +3,11 @@ import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
   BER_TITLE, RAW_WIDER, UNITS_HELP, VIEWS, carrierText, caveat, eyeCaption, eyeLabel, figureRows, fittedLevels,
-  fixed, headline, m17Lines, modeText, skipText, nominalLevels, otherNotes, responseText, t5Text, unreliable, unreliableReason, vsNominalText,
+  REPLACED, fixed, headline, m17Lines, modeText, skipText, nominalLevels, otherNotes, responseText, t5Text, unreliable, unreliableReason, voiceBadges, voiceRow, vsNominalText,
 } from "../eye-model.js";
 import { drawDensity } from "../plots/density.js";
 import { drawXY } from "../plots/xy.js";
+import { voiceUrl } from "../results-cache.js";
 import { AnalyserCard } from "./analyser-card.js";
 import { EnlargeButton, enlargeable } from "./figure-modal.js";
 
@@ -25,6 +26,54 @@ function named(list, name) {
 // A note with `code` spans: the backtick-quoted parts are set in the mono face.
 function Note({ text }) {
   return html`<li>${text.split("`").map((part, i) => (i % 2 ? html`<code key=${i}>${part}</code>` : part))}</li>`;
+}
+
+const clock = (seconds) => (Number.isFinite(seconds) ? seconds.toFixed(2) : "0.00");
+
+// The Decoded voice row: Play, the time, the level line, warning badges, the sentence on what a reading points at,
+// and the WAV and MP3 downloads. Plays the 8 kHz WAV the analysis wrote; pauses the clip player and is paused by it.
+function VoiceRow({ row, run, rev, n }) {
+  const audio = useRef(null);
+  const [playing, setPlaying] = useState(false);
+  const [time, setTime] = useState(0);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    // Another audio element starting (the key-up's clip) pauses this one.
+    const onOtherPlay = (event) => { if (event.target !== audio.current) audio.current?.pause(); };
+    document.addEventListener("play", onOtherPlay, true);
+    return () => document.removeEventListener("play", onOtherPlay, true);
+  }, []);
+  if (!row.decoded) return html`<div class="eye-voice" data-voice="none"><strong>Decoded voice</strong><span class="eye-voice-reason">${row.reason}</span></div>`;
+  const playable = row.wav && n != null;
+  const toggle = () => {
+    const element = audio.current;
+    if (!element) return;
+    if (!element.paused) { element.pause(); return; }
+    document.querySelectorAll("audio").forEach((other) => { if (other !== element) other.pause(); });
+    if (element.ended) element.currentTime = 0;
+    element.play().catch(() => setFailed(true));
+  };
+  const link = (ext, label) => html`<a class="button-link" href=${voiceUrl(run, rev, n, ext, true)} download="" data-download=${ext} title=${`Save the decoded voice as ${label}`}>${label}</a>`;
+  return html`<div class="eye-voice" data-voice="decoded" role="group" aria-label="Decoded voice">
+    <strong class="eye-voice-name">Decoded voice</strong>
+    ${playable && html`<button type="button" class="primary eye-voice-play" disabled=${failed} aria-label=${playing ? "Pause the decoded voice" : "Play the decoded voice"} onClick=${toggle}>${playing ? "❚❚ Pause" : "▶ Play"}</button>
+      <audio ref=${audio} src=${voiceUrl(run, rev, n, "wav")} preload="none"
+        onError=${() => { setFailed(true); setPlaying(false); }} onPlay=${() => setPlaying(true)} onPause=${() => setPlaying(false)}
+        onEnded=${() => { setPlaying(false); setTime(0); }} onTimeUpdate=${(event) => setTime(event.currentTarget.currentTime)}></audio>`}
+    ${playable && html`<span class="eye-voice-time" aria-label="Decoded voice position">${clock(Math.min(time, row.seconds ?? time))} / ${clock(row.seconds)} s</span>`}
+    <span class="eye-voice-line">${row.line}</span>
+    ${row.badges.map((badge) => html`<span key=${badge.key} class="badge badge-warn" data-badge=${badge.key} title=${badge.title}>${badge.text}</span>`)}
+    ${playable && html`<span class="eye-voice-files">
+      ${link("wav", "WAV")}
+      ${row.mp3Shown && (row.mp3 ? link("mp3", "MP3") : html`<button type="button" class="button-link" disabled title=${row.mp3Why} data-download="mp3">MP3</button>`)}
+    </span>`}
+    <div class="eye-voice-notes">
+      ${failed && html`<p role="alert">${REPLACED}</p>`}
+      ${row.missing && html`<p>${row.missing}</p>`}
+      ${row.hint && html`<p>${row.hint}</p>`}
+      ${row.mp3Shown && !row.mp3 && html`<p>${row.mp3Why}</p>`}
+    </div>
+  </div>`;
 }
 
 function M17Block({ values }) {
@@ -79,7 +128,7 @@ function figureDraws(result, closed, preamble) {
 // The fsk4 analyser's result for one key-up (`{values, table, series, density, notes}`) as props. Reads no live
 // signal. 4FSK mode draws the three eyes, the figures, the symbol histogram and H(f); preamble mode the three
 // level figures and the reading rule. Both end with the M17 decode.
-export function EyePanel({ result, run, rev, onRerun }) {
+export function EyePanel({ result, run, rev, n, onRerun }) {
   const v = result.values ?? {};
   const failed = Boolean(result.status && result.status !== "ok");
   const usable = !failed && Boolean(v.mode);
@@ -120,10 +169,12 @@ export function EyePanel({ result, run, rev, onRerun }) {
   const figures = !preamble && result.table ? figureRows(result) : null;
   const vs = vsNominalText(v);
   const notes = otherNotes(result);
+  const voice = voiceRow(v, result.notes);
   const hasResponse = Boolean(named(result.series, "response"));
   const hasHistogram = Boolean(named(result.series, "histogram"));
   const rawWider = !preamble && v.eye_open_raw > v.eye_open;
-  return card(html`<span class="eye-mode">${preamble ? "Preamble" : modeText(v)}${v.protocol ? ` · ${String(v.protocol).toUpperCase()}` : ""}</span>`, html`
+  return card(html`<span class="eye-mode">${preamble ? "Preamble" : modeText(v)}${v.protocol ? ` · ${String(v.protocol).toUpperCase()}` : ""}</span>
+    ${voiceBadges(v).map((badge) => html`<span key=${badge.key} class="badge badge-warn" data-badge=${badge.key} title=${badge.title}>${badge.text}</span>`)}`, html`
     ${result.status && result.status !== "ok" && html`<p class="live-muted" role="alert">This analyser reported: ${result.status}.</p>`}
     ${!preamble && html`<p class=${"eye-headline" + (closed ? " is-unreliable" : "")}>${headline(v)}</p>`}
     ${closed && html`<p class="eye-unreliable" role="note"><strong>Unreliable.</strong> ${unreliableReason(result)}</p>`}
@@ -167,6 +218,7 @@ export function EyePanel({ result, run, rev, onRerun }) {
     ${hasResponse && html`<p class="eye-response">${responseText(v)}</p>`}
     ${hasResponse && caveat(result) && html`<p class="eye-help">${caveat(result)}</p>`}
     <${M17Block} values=${v} />
+    ${voice && html`<${VoiceRow} key=${`${rev}/${n}`} row=${voice} run=${run} rev=${rev} n=${n} />`}
     ${notes.length > 0 && html`<ul class="eye-notes">${notes.map((note) => html`<${Note} key=${note} text=${note} />`)}</ul>`}
   `);
 }
