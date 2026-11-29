@@ -162,7 +162,7 @@ export function ReviewPanels({ wanted, phone, idle }) {
     <section class="panel results-panel" aria-label="Results" hidden=${inspecting}>
       <div class="panel-head">
         <h2>Results</h2>
-        <${CopyRef} disabled=${!summary} make=${(runs) => runBlock(runFields(runs, wanted.run, summary.rev, Boolean(summary.provisional)))} />
+        <${CopyRef} watch=${wanted ? [wanted.run] : []} disabled=${!summary} make=${(runs) => runBlock(runFields(runs, wanted.run, summary.rev, Boolean(summary.provisional)))} />
       </div>
       <div class="results-body">
         ${ready && tests && html`<${RunVerdict} summary=${summary} run=${wanted.run} tests=${tests} onSelect=${select} />`}
@@ -180,7 +180,7 @@ export function ReviewPanels({ wanted, phone, idle }) {
     ${(!phone || inspecting) && html`<section class="panel inspector-panel" aria-label="Inspector">
       <div class="panel-head">
         <h2>Inspector <small>one time axis · dashed = key-up</small></h2>
-        <${CopyRef} className="copy-in-heading" disabled=${!selected} make=${(runs) => keyupBlock(runFields(runs, wanted.run, summary.rev, Boolean(summary.provisional)), summary.keyups.find((item) => item.n === selected.n))} />
+        <${CopyRef} watch=${wanted ? [wanted.run] : []} className="copy-in-heading" disabled=${!selected} make=${(runs) => keyupBlock(runFields(runs, wanted.run, summary.rev, Boolean(summary.provisional)), summary.keyups.find((item) => item.n === selected.n))} />
       </div>
       <div class="inspector-body">
         ${selected

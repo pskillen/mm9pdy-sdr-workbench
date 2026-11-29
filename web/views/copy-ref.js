@@ -3,31 +3,38 @@ import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { copyText } from "../clipboard.js";
 import { fetchRuns } from "../library.js";
-import { libraryNotice, serverState } from "../state.js";
+import { libraryNotice, resultsNotice, serverState, shownResults } from "../state.js";
 import { phoneWidth } from "../ws.js";
 
 const html = htm.bind(h);
 export const COPY_TITLE = "Copy a reference an agent can resolve: the project, run, revision and key-up, with their folders";
 
-// The run rows (label, current revision) are read when a button is drawn, never in the click, so the click can write
-// the clipboard at once. One request serves every button on the page until the library changes.
-let listed = { seq: null, request: null };
-function runList(seq) {
-  if (listed.seq !== seq || !listed.request) {
-    const request = fetchRuns().catch(() => []);
-    listed = { seq, request };
+// The run rows (the label, and the current revision where the page has none) are read when a button that needs them
+// is drawn, never in the click, so the click can write the clipboard at once. One request serves every such button
+// until the library changes, the run changes or a new analysis arrives. A failed read is not kept: the next draw
+// tries again.
+let listed = { key: null, request: null };
+function runList(key) {
+  if (listed.key !== key || !listed.request) {
+    const request = fetchRuns();
+    listed = { key, request };
+    request.catch(() => { if (listed.request === request) listed = { key: null, request: null }; });
   }
   return listed.request;
 }
 
-function useRuns() {
-  const seq = libraryNotice.value?.seq ?? 0;
+// `watch` is the run ids ("project/id") whose rows the block needs; none means the page has them and reads nothing.
+function useRuns(watch) {
+  const key = watch.length
+    ? `${watch.join(",")}|${libraryNotice.value?.seq ?? 0}|${resultsNotice.value?.seq ?? ""}|${shownResults.value?.rev ?? ""}`
+    : null;
   const [runs, setRuns] = useState(null);
   useEffect(() => {
+    if (!key) return undefined;
     let live = true;
-    runList(seq).then((rows) => live && setRuns(rows));
+    runList(key).then((rows) => live && setRuns(rows), () => {});
     return () => { live = false; };
-  }, [seq]);
+  }, [key]);
   return runs;
 }
 
@@ -59,8 +66,8 @@ export function runFields(runs, run, rev, provisional) {
 
 // The button. `make({runs, runsDir})` returns the text to copy, from what the page shows; it runs inside the click.
 // `className` places it: the Inspector header, a panel heading row, a row of facts.
-export function CopyRef({ make, disabled = false, className = "" }) {
-  const runs = useRuns();
+export function CopyRef({ make, watch = [], disabled = false, className = "" }) {
+  const runs = useRuns(watch);
   const phone = usePhone();
   const [state, setState] = useState("");
   const timer = useRef(0);

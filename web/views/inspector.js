@@ -194,7 +194,7 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect }) {
       ${row.marker && html`<span class="badge">${row.marker}</span>`}
       <span class="inspector-when">${captureTime(row.t0)} · ${row.length_s.toFixed(2)} s</span>
       <a class="button-link" href=${compareHash({ run, rev, n }, null)} title="Put this key-up in A, then pick another to compare it with"><span>Compare<span class="wide-only">${" with"}</span>…</span></a>
-      <${CopyRef} className="copy-in-header" make=${(runs) => keyupBlock(runFields(runs, run, rev, Boolean(revision.provisional)), row)} />
+      <${CopyRef} watch=${[run]} className="copy-in-header" make=${(runs) => keyupBlock(runFields(runs, run, rev, Boolean(revision.provisional)), row)} />
       ${onStep && html`<span class="inspector-step">
         <button type="button" aria-label="Previous key-up" disabled=${n === revision.keyups[0]?.n} onClick=${() => onStep(-1)}>◀</button>
         <button type="button" aria-label="Next key-up" disabled=${n === revision.keyups.at(-1)?.n} onClick=${() => onStep(1)}>▶</button>

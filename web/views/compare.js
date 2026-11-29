@@ -241,7 +241,7 @@ export function Compare({ query }) {
     <section class="panel compare-bar" aria-label="Compare">
       <div class="panel-head">
         <h2>Compare</h2>
-        <${CopyRef} disabled=${!ready.length} make=${(runs) => compareBlock([[a, refA], [b, refB]].map(([side, ref]) => (side.status === "ready" ? { run: runFields(runs, ref.run, ref.rev, Boolean(side.summary.provisional)), row: side.row } : null)))} />
+        <${CopyRef} watch=${[refA?.run, refB?.run].filter(Boolean)} disabled=${!ready.length} make=${(runs) => compareBlock([[a, refA], [b, refB]].map(([side, ref]) => (side.status === "ready" ? { run: runFields(runs, ref.run, ref.rev, Boolean(side.summary.provisional)), row: side.row } : null)))} />
       </div>
       <div class="compare-bar-body">
         <span class="compare-note">${span ? `Same time scale (${span.toFixed(2)} s from each key-up's start), the same RF and audio dB range and the same deviation range on both sides.` : "Choose two key-ups, from any runs, to put them on the same scales."}</span>
