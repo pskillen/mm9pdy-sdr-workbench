@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { formatBytes, formatFrequency, formatLength, gaugeShares } from "../format.js";
 import { fetchDisk, fetchRuns, send } from "../library.js";
 import { analysisJob, conn, libraryNotice, resultsNotice, serverState } from "../state.js";
+import { runBlock } from "../id-model.js";
+import { CopyRef } from "./copy-ref.js";
 import { ReviewPanels } from "./results.js";
 import { VerdictChip } from "./verdicts.js";
 
@@ -132,6 +134,7 @@ function Details({ row, onSave }) {
       <button type="button" disabled=${notes === row.notes} onClick=${save}>Save notes</button>
       ${saved && notes === row.notes && html`<span class="minor-text" role="status">Saved</span>`}
       ${error && html`<span class="field-error" role="alert">${error}</span>`}
+      <${CopyRef} make=${() => runBlock({ project: row.project, id: row.id, label: row.label, rev: row.current_rev, provisional: row.provisional, runsDir: serverState.value.server?.value.runs_dir })} />
     </div>
     <div class="run-files">
       <strong>Downloads</strong>

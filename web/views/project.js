@@ -6,6 +6,8 @@ import {
   appliesText, argvSegments, blockIcon, formatBandwidth, groupSteps, pickSection, recordingWindow, stepFacts,
 } from "../project-model.js";
 import { conn, serverState } from "../state.js";
+import { projectBlock } from "../id-model.js";
+import { CopyRef } from "./copy-ref.js";
 import { Pins } from "./pins.js";
 import { RefreshProjects } from "./project-chip.js";
 
@@ -85,7 +87,7 @@ function Overview({ detail }) {
     <h3>${detail.name}</h3>
     ${manifest?.description && html`<p>${manifest.description}</p>`}
     <${Facts} rows=${[
-      ["Id", html`<code>${detail.id}</code>`],
+      ["Id", html`<code>${detail.id}</code> <${CopyRef} make=${() => projectBlock({ id: detail.id, name: detail.name, path: detail.path, runsDir: serverState.value.server?.value.runs_dir })} />`],
       ["Folder", html`<code class="path">${detail.path}</code>`],
       ["Schema", manifest?.schema],
       ["Workbench", manifest?.workbench],

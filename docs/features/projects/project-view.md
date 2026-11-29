@@ -31,6 +31,9 @@ The pins line sits under the state band on the Bench and at the top of the Proje
 - **Project changed on disk:** the next run uses the new version. A run already recording keeps the version it
   started with. The banner clears when a run starts (which re-reads the folder) or the project is switched.
 
+The Overview has a **Copy unique reference** button beside the project's id: it copies the project's id, name,
+folder, runs folder and API path for an AI agent ([copy-reference](../copy-reference/README.md)).
+
 ## Sections
 
 Desktop shows a section list at the left and one section at the right; a phone shows an accordion with one section

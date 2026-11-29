@@ -131,6 +131,14 @@ in Results and the Inspector under a bar that says "Viewing run ..., not live"; 
 asks you to type `delete all`. A run that is recording, or being analysed, cannot be deleted.
 See [the runs library](../features/results-review/library.md).
 
+## Copy a reference for an AI agent
+
+**Copy unique reference** (**Copy reference** on a phone) sits on the Project view, the Results panel, a run's details
+in **Runs**, the Inspector and Compare. It puts a few plain lines on the clipboard that name exactly what you are
+looking at, with its folders and API path, and never the token. Paste them into your agent. If the browser will not
+let the page copy (plain `http://` on the LAN, or HTTPS before the certificate is trusted), a box opens with the text
+selected: press Ctrl+C, or long-press and Copy. See [copy-reference](../features/copy-reference/README.md).
+
 ## Compare two key-ups
 
 In the Inspector choose **Compare with...**; the open key-up becomes **A**. In **B** choose a run and a key-up.

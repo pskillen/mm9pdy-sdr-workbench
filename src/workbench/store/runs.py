@@ -103,9 +103,14 @@ def _stop_action_orphan(action: dict) -> bool:
     return True
 
 
+def runs_root(data_dir: Path) -> Path:
+    """The folder that holds every run: `<data>/runs`. The store and the server state both read it from here."""
+    return inside(data_dir, Path("runs"))
+
+
 class RunStore:
     def __init__(self, data_dir: Path, disk_cap_bytes: int):
-        self.root = inside(data_dir, Path("runs"))
+        self.root = runs_root(data_dir)
         self.disk_cap_bytes = disk_cap_bytes
         self._lock = RLock()
         self._keyup_counts: dict[tuple[str, str, int], int | None] = {}

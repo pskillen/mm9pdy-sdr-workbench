@@ -4,12 +4,14 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   compareHash, dbRange, metricRows, parseRef, plain, refText, remapSpectrogram, sharedSpan, signed, widest,
 } from "../compare-model.js";
+import { compareBlock } from "../id-model.js";
 import { fetchRuns } from "../library.js";
 import { attachGestures, createAxis, linkAxes } from "../plots/axis.js";
 import { axisLane, spectrogramLane, traceLane, traceScale } from "../plots/lanes.js";
 import { loadKeyup, loadSummary } from "../results-cache.js";
 import { libraryNotice } from "../state.js";
 import { clipText, isClipped } from "../verdict-model.js";
+import { CopyRef, runFields } from "./copy-ref.js";
 import { decodeText } from "./results-list.js";
 import { Lane, REPLACED } from "./inspector.js";
 import { captureTime } from "./keyup-strip.js";
@@ -237,7 +239,10 @@ export function Compare({ query }) {
   const reset = () => (axes.a ?? axes.b)?.reset();
   return html`<div class="compare">
     <section class="panel compare-bar" aria-label="Compare">
-      <h2>Compare</h2>
+      <div class="panel-head">
+        <h2>Compare</h2>
+        <${CopyRef} watch=${[refA?.run, refB?.run].filter(Boolean)} disabled=${!ready.length} make=${(runs) => compareBlock([[a, refA], [b, refB]].map(([side, ref]) => (side.status === "ready" ? { run: runFields(runs, ref.run, ref.rev, Boolean(side.summary.provisional)), row: side.row } : null)))} />
+      </div>
       <div class="compare-bar-body">
         <span class="compare-note">${span ? `Same time scale (${span.toFixed(2)} s from each key-up's start), the same RF and audio dB range and the same deviation range on both sides.` : "Choose two key-ups, from any runs, to put them on the same scales."}</span>
         <span class="compare-actions">

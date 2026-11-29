@@ -12,6 +12,7 @@
 | [projects](projects/README.md) | Project folders: `project.json` format, registration, validate, the current project and run snapshots | In progress |
 | [tests-and-verdicts](tests-and-verdicts/README.md) | A project's tests (one-line thresholds and Python tests), the verdict of every key-up and run, and your override | In progress |
 | [screen-logs](screen-logs/README.md) | Screen presets, server shots and drafts, the desktop screen-log panel (photos, rows, aligner) and the phone capture sheet (live camera, zoom, review) | In progress |
+| [copy-reference](copy-reference/README.md) | The Copy unique reference button: a block of plain text naming the project, run, revision and key-up, with their folders, to paste into an AI agent | Done |
 | [catalog](catalog/README.md) | The Catalog tab: every built-in analyser, test kind, expression name, timeline block, action kind, screen preset, SDK helper and the results-file format, read from the code and filterable | Done |
 | [plugins](plugins/README.md) | A project's own analysers: the SDK, the isolated harness, stale results and self-tests | In progress |
 | [analysis](analysis/README.md) | Streaming analysis worker, key-up detection, levels, spectra, clips, FSK decode, export and revisions | In progress |

@@ -458,6 +458,28 @@ def runs_open_scene(page: Page, server: DemoServer) -> None:
     inspect_keyup(page, results, results.locator("tbody tr").nth(0))
 
 
+def copy_ref_scene(page: Page, server: DemoServer) -> None:
+    """The Inspector header with Copy unique reference, then the box that opens where the browser will not copy."""
+    rows = library_rows(server)
+    open_runs_view(page)
+    runs = page.get_by_role("region", name="Runs", exact=True)
+    runs.locator(f'[data-run="default/{rows["Quiet voice, squelch 3"]["id"]}"]').get_by_role(
+        "button", name="Open", exact=True
+    ).click()
+    results = page.get_by_role("region", name="Results", exact=True)
+    expect(results.locator("tbody tr")).to_have_count(2)
+    dismiss_toast(page)
+    inspect_keyup(page, results, results.locator("tbody tr").nth(0))
+    # No secure clipboard and no copy command, as on plain http over the LAN.
+    page.evaluate(
+        "Object.defineProperty(window, 'isSecureContext', { value: false }); document.execCommand = () => false;"
+    )
+    inspector = page.get_by_role("region", name="Inspector", exact=True)
+    inspector.get_by_role("button", name=re.compile(r"^Copy (unique )?reference$")).click()
+    expect(page.get_by_role("dialog", name="Copy this reference")).to_be_visible()
+    page.evaluate("document.fonts.ready.then(() => true)")
+
+
 def compare_address(a: dict, a_n: int, b: dict, b_n: int) -> str:
     """The Compare address for key-up `a_n` of library row `a` against key-up `b_n` of row `b`."""
     ref = lambda row, n: f"{row['project']}/{row['id']}/{row['current_rev']}/{n}"
@@ -1609,6 +1631,7 @@ FIXTURE_SCENES = {
     "runs-library": runs_library_scene,
     "runs-open": runs_open_scene,
     "compare": compare_scene,
+    "copy-ref": copy_ref_scene,
 }
 PROJECT_SCENES = {
     "project-chip": project_chip_scene,

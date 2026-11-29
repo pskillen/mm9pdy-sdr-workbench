@@ -79,6 +79,10 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   figures. On a phone, pinch and drag zoom and pan inside the modal.
 - Compare two key-ups, from any runs, side by side on the same time, dB and deviation scales, with a **B - A**
   column for the numbers; zooming one side moves the other, and the address reopens the comparison.
+- Copy a unique reference: a **Copy unique reference** button (**Copy reference** on a phone) on the Project view, the
+  Results panel, a run's details, the Inspector and Compare puts a few plain lines on the clipboard (project, run,
+  revision, key-up, their folders and API path, never the token) to paste into an AI agent. See
+  [copy-reference](docs/features/copy-reference/README.md).
 - Replace the bench sheet: a project's `results_table` groups the run's key-ups by tags (radio, rate, length, ...) into
   a table of sent, on air, decoded, what you typed and the worst verdict. Click a row to see its key-ups; a key-up a
   Redo set aside shows greyed with one-click Restore. See [results table](docs/features/timelines/results-table.md).

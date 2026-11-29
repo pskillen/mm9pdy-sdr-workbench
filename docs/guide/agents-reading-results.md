@@ -2,6 +2,52 @@
 
 An agent (or a script) that wants a run's results does not need the page. The workbench writes them to disk.
 
+## A reference pasted from the page
+
+The workbench page has a **Copy unique reference** button (**Copy reference** on a phone) on the Project view, the
+Results panel, a run's details in the Runs list, the Inspector header and Compare. A person pastes its text to you. It
+is plain `name: value` lines, ending with a `how to read:` line that points at this page; the first names the kind and carries the reference,
+`<project>[/<run>[/<revision>[/<key-up>]]]`:
+
+```
+SDR Workbench key-up d890-take3/20261122-131500-take3/2/3
+project: d890-take3
+run: 20261122-131500-take3 "B4 voice"
+revision: 2
+key-up: 3, at 1.70 s, 0.44 s long
+run folder: /home/paddy/.local/share/sdr-workbench/runs/d890-take3/20261122-131500-take3
+revision folder: /home/paddy/.local/share/sdr-workbench/runs/d890-take3/20261122-131500-take3/analysis/rev-2
+api: /api/runs/d890-take3/20261122-131500-take3/revs/2/keyups/3
+how to read: docs/guide/agents-reading-results.md in the sdr-workbench repo
+```
+
+A project block has `project folder:`, `runs folder:` and an `api` path; a run block has the run and revision lines and
+no `key-up:`; a Compare copy is two key-up blocks and a `page:` line. The `revision:` line says `(provisional: covers
+the capture so far)` while a run is still recording.
+
+**Read the files first.** On the workbench computer:
+
+1. `<run folder>/run.json`: the run's settings and `analysis.current_rev`.
+2. `<revision folder>/summary.json`: `keyups[]` with `n`, `t0` and `t1`.
+3. `<revision folder>/<analyser>.json` (`levels`, `spectra`, `audio`, `fsk2`, `fsk4`): `keyups["<n>"]`, and any
+   `series_file` it names (see "Series files" below).
+
+**Mind the revision.**
+
+- `export/` describes the **newest** revision only. If the pasted revision is older, read the revision folder, not
+  `export/`, and say which revision you read.
+- The workbench keeps the two newest revisions. If the revision folder is gone, a newer analysis replaced it: say so and
+  offer the current one (`analysis.current_rev`) instead of reading it silently. Key-up numbers can differ between
+  revisions.
+- The page copies the revision it **shows**, which can be older than the newest: compare it with
+  `analysis.current_rev`.
+
+**Over HTTP.** `sdr-workbench pair --json` on the workbench computer (the command is in the workbench's `.venv/bin` if it is not on your PATH) prints `url`, `host`, `port` and `token`. Send
+`Authorization: Bearer <token>` to the `url` it prints (scheme, host and port, for example `https://192.168.1.20:8766`) followed by the block's `api` path. Never ask the person to
+paste the token, and never write it into a reply or a file. The block never contains it.
+
+A four-part reference opens Compare in the page at `#/compare?a=<ref>`.
+
 ## Where
 
 Every run has a folder `<data>/runs/<project>/<run id>/` (by default `~/.local/share/sdr-workbench/runs/...`). After

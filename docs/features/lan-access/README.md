@@ -25,6 +25,9 @@ for loopback), `on` or `off`, and `serve --tls` / `--no-tls` overrides it for on
 to stderr when HTTPS is on. There is one listener: a plain-HTTP request to an HTTPS port fails, and the workbench
 never redirects it (a redirect would be one more unauthenticated endpoint).
 
+Copy buttons work on loopback and on HTTPS with the CA installed; on plain HTTP or before the CA is trusted they fall
+back to a box with the text selected ([copy-reference](../copy-reference/README.md)).
+
 The certificates come from the workbench itself (made in-process; no `openssl` or other command):
 
 - **A private CA**, made on first use: EC P-256, valid 10 years, `CA:true` with path length 0, key usage limited to

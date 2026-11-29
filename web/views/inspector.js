@@ -2,6 +2,8 @@ import htm from "htm";
 import { h } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { compareHash } from "../compare-model.js";
+import { keyupBlock } from "../id-model.js";
+import { CopyRef, runFields } from "./copy-ref.js";
 import { attachGestures, createAxis } from "../plots/axis.js";
 import { axisLane, clipLane, spectrogramLane, traceLane, traceScale } from "../plots/lanes.js";
 import { clipUrl, loadCapture, loadKeyup } from "../results-cache.js";
@@ -192,6 +194,7 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect }) {
       ${row.marker && html`<span class="badge">${row.marker}</span>`}
       <span class="inspector-when">${captureTime(row.t0)} · ${row.length_s.toFixed(2)} s</span>
       <a class="button-link" href=${compareHash({ run, rev, n }, null)} title="Put this key-up in A, then pick another to compare it with"><span>Compare<span class="wide-only">${" with"}</span>…</span></a>
+      <${CopyRef} watch=${[run]} className="copy-in-header" make=${(runs) => keyupBlock(runFields(runs, run, rev, Boolean(revision.provisional)), row)} />
       ${onStep && html`<span class="inspector-step">
         <button type="button" aria-label="Previous key-up" disabled=${n === revision.keyups[0]?.n} onClick=${() => onStep(-1)}>◀</button>
         <button type="button" aria-label="Next key-up" disabled=${n === revision.keyups.at(-1)?.n} onClick=${() => onStep(1)}>▶</button>

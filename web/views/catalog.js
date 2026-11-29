@@ -2,6 +2,7 @@ import htm from "htm";
 import { h } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { narrow, pickSection } from "../catalog-model.js";
+import { copyText } from "../clipboard.js";
 import { conn } from "../state.js";
 
 const html = htm.bind(h);
@@ -28,15 +29,14 @@ function loadCatalog() {
 
 function Copy({ text, label = "Copy" }) {
   const [done, setDone] = useState(false);
-  async function copy(event) {
+  function copy(event) {
     event.preventDefault();
-    try {
-      await navigator.clipboard.writeText(text);
+    // Over plain http the helper opens a box with the text selected, rather than failing silently.
+    copyText(text, "Copy this text").then((result) => {
+      if (result !== "copied") return;
       setDone(true);
       setTimeout(() => setDone(false), 1200);
-    } catch {
-      // No clipboard permission (plain http on the LAN): the text stays selectable beside the button.
-    }
+    });
   }
   return html`<button type="button" class="copy" onClick=${copy} aria-label=${`${label} ${text}`}>${done ? "Copied" : "Copy"}</button>`;
 }
