@@ -40,7 +40,9 @@ class Workbench:
         self.tls = False  # whether this server serves HTTPS (set by serve())
         self.demo_iq = demo_iq
         # `runs_dir` is where the runs live (it follows `--data`), so a page can write a run's folder for an agent.
-        self.hub = Hub(self.tokens, {**version.describe(), "runs_dir": str(inside(cfg.data_dir, Path("runs")))}, demo=demo)
+        self.hub = Hub(
+            self.tokens, {**version.describe(), "runs_dir": str(inside(cfg.data_dir, Path("runs")))}, demo=demo
+        )
         self.projects = ProjectManager(cfg, self.hub, demo=demo)
         self.recording = RecordingController(cfg, self.hub, demo=demo, demo_iq=demo_iq, projects=self.projects)
         self.jobs = JobsState(self.hub)
