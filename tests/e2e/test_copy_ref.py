@@ -10,6 +10,7 @@ DESKTOP = {"width": 1440, "height": 900}
 PHONE = {"width": 390, "height": 844}
 LONG = "Copy unique reference"
 SHORT = "Copy reference"
+HOW = "how to read: docs/guide/agents-reading-results.md in the sdr-workbench repo"
 FORCE_INSECURE = """
 Object.defineProperty(window, 'isSecureContext', { value: false });
 Object.defineProperty(Navigator.prototype, 'clipboard', { value: undefined });
@@ -43,8 +44,13 @@ def clipboard(page):
     return page.evaluate("navigator.clipboard.readText()")
 
 
-def expected(server, row, n=None):
+def expected(server, row, n=None, hint=True):
     """The block the page should write, built from the API and the temporary data folder."""
+    lines = block(server, row, n)
+    return [*lines, HOW] if hint else lines
+
+
+def block(server, row, n):
     run_folder = f"{server.data / 'runs'}/{row['project']}/{row['id']}"
     rev = row["current_rev"]
     head = [f"project: {row['project']}", f'run: {row["id"]} "{row["label"]}"', f"revision: {rev}"]
@@ -107,8 +113,8 @@ def test_every_button_copies_its_block_without_the_token(context, fixture_server
         compare.get_by_role("button", name=LONG).click()
         text = clipboard(page)
         first, page_line = text.split("\n\n")
-        assert first.split("\n") == expected(server, row, 1)
-        assert page_line == f"page: #/compare?a={row['project']}/{row['id']}/{row['current_rev']}/1"
+        assert first.split("\n") == expected(server, row, 1, hint=False)
+        assert page_line == f"page: #/compare?a={row['project']}/{row['id']}/{row['current_rev']}/1\n{HOW}"
         assert token not in text
 
         page.evaluate("id => { location.hash = `#/runs`; }", row["id"])
@@ -126,7 +132,7 @@ def test_every_button_copies_its_block_without_the_token(context, fixture_server
         assert text.split("\n")[0] == "SDR Workbench project default"
         assert f"project folder: {detail['path']}" in text
         assert f"runs folder: {server.data / 'runs'}/default" in text
-        assert text.endswith("api: /api/projects/default")
+        assert text.endswith(f"api: /api/projects/default\n{HOW}")
         assert token not in text
         assert not errors, errors
     finally:
@@ -194,5 +200,47 @@ def test_a_phone_reads_copy_reference_with_a_touch_sized_button_that_fits(browse
         for edge in inspector.locator(".inspector-head > *").all():
             box = edge.bounding_box()
             assert box is None or box["x"] + box["width"] <= PHONE["width"] + 0.5
+    finally:
+        context.close()
+
+
+def test_a_run_recorded_on_the_bench_copies_with_its_label(browser):
+    with start_server(demo_iq=FIXTURES / "uv5r-131941.u8") as server:
+        context = browser.new_context(viewport=DESKTOP, permissions=["clipboard-read", "clipboard-write"])
+        page = context.new_page()
+        try:
+            open_shell(page, server)
+            band = page.get_by_role("region", name="Recording status")
+            server.start_run("Fresh label")
+            expect(band.get_by_role("button", name="Stop", exact=True)).to_be_enabled(timeout=10_000)
+            page.wait_for_timeout(6000)
+            server.stop_run()
+            toast = page.get_by_role("status").filter(has_text="Results updated")
+            expect(toast).to_be_visible(timeout=30_000)
+            toast.get_by_role("button", name="Show").click()
+            results = page.get_by_role("region", name="Results", exact=True)
+            expect(results.locator("tbody tr").first).to_be_visible(timeout=10_000)
+            results.get_by_role("button", name=LONG).click()
+            expect(results.get_by_role("button", name="Copied")).to_be_visible()
+            assert "run: " in clipboard(page) and '"Fresh label"' in clipboard(page)
+        finally:
+            context.close()
+
+
+def test_the_box_gives_the_focus_back_to_the_button_when_it_closes(browser, fixture_server):
+    row = fixture_server.runs()[0]
+    context = browser.new_context(viewport=DESKTOP)
+    context.add_init_script(FORCE_INSECURE)
+    context.add_init_script("document.execCommand = () => false;")
+    page = context.new_page()
+    try:
+        results = open_run(page, fixture_server, row)
+        button = results.get_by_role("button", name=LONG)
+        button.focus()
+        button.press("Enter")
+        expect(page.get_by_role("dialog", name="Copy this reference")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(page.locator("dialog[open]")).to_have_count(0)
+        expect(button).to_be_focused()
     finally:
         context.close()

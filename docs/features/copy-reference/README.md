@@ -13,7 +13,7 @@ button reads **Copied** for 1.2 s afterwards. The block never holds the token or
 | Project view | the Overview, beside **Id** | the project |
 | Results panel (Bench and an opened past run) | the panel heading, right | the run and the revision it shows |
 | Runs list | the opened details row, beside Save notes | the run and its current revision, or the run alone when it is not analysed |
-| Inspector | the header, after **Compare with…**; on a phone the panel heading instead, so the time axis still fits above the player | the key-up |
+| Inspector | the header, after **Compare with…**; on a phone the panel heading instead (its "one time axis" hint is hidden there and the lanes are a few pixels shorter), so the time axis still fits above the player | the key-up |
 | Compare | the page heading | the key-up of each chosen side, then the Compare address |
 
 The Results panel copies the revision it **shows**, which may be older than the newest while a "Newer results" notice
@@ -34,13 +34,15 @@ key-up: 3, at 1.70 s, 0.44 s long
 run folder: /home/paddy/.local/share/sdr-workbench/runs/d890-take3/20261122-131500-take3
 revision folder: /home/paddy/.local/share/sdr-workbench/runs/d890-take3/20261122-131500-take3/analysis/rev-2
 api: /api/runs/d890-take3/20261122-131500-take3/revs/2/keyups/3
+how to read: docs/guide/agents-reading-results.md in the sdr-workbench repo
 ```
 
 - A project block has `project:` (id and name), `project folder:`, `runs folder:` and `api: /api/projects/<id>`.
 - A run block has `project:`, `run:`, `revision:` (with `(provisional: covers the capture so far)` while recording),
   `run folder:`, `revision folder:` and `api: …/revs/<N>/summary`.
 - A Compare copy is one key-up block for A, a blank line, one for B, a blank line, and `page: #/compare?a=…&b=…`.
-- A label and a project name are written as JSON strings, so a quote or a newline cannot break the block.
+- The last line, `how to read:`, points a cold agent at the guide. A Compare copy has it once, at the end.
+- A label and a project name are written as JSON strings (with U+2028, U+2029 and U+0085 escaped too), so a quote or a line break cannot break the block.
 - The `api` line is a path only, with no host: an agent on the workbench computer gets the address and token from
   `sdr-workbench pair --json`. See [reading results](../../guide/agents-reading-results.md).
 
@@ -49,8 +51,9 @@ api: /api/runs/d890-take3/20261122-131500-take3/revs/2/keyups/3
 The block is composed in the page from what is on screen, inside the click, with no fetch between the click and the
 clipboard write (Safari drops the permission across a network `await`). The run folder is `runs_dir` joined with the
 project and run ids; `runs_dir` is a field of the socket's `server` state (the run store's own root, so `--data` is
-honoured). The run's label, and its current revision where the page has none, are read from the runs list when the
-button is drawn.
+honoured). The run's label is read from the runs list when a button that needs it is drawn (Results, Inspector, Compare), and
+again when the run, a new analysis or the library changes; a failed read is retried. The Project view and the Runs
+list have what they need on screen and read nothing.
 
 ## Clipboard behaviour
 
@@ -60,7 +63,7 @@ button is drawn.
 | --- | --- |
 | Loopback over HTTP, or HTTPS with the workbench CA trusted (a secure context) | `navigator.clipboard.writeText` |
 | HTTPS before the CA is trusted, or plain HTTP on the LAN (`--no-tls`) | the browser's copy command on a hidden text box |
-| The copy command refused too | a **Copy this reference** box with the text already selected, to copy by hand |
+| The copy command refused too | a **Copy this reference** box with the text already selected, to copy by hand; closing it returns focus to the button |
 
 ## Code
 

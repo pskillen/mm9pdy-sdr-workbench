@@ -6,7 +6,10 @@ import { compareHash, refText } from "./compare-model.js";
 export { parseRef, refText } from "./compare-model.js";
 
 // A label or a project name is the owner's text: JSON quoting keeps a quote or a newline on one line.
-const quoted = (text) => JSON.stringify(String(text));
+// JSON leaves U+2028, U+2029 and U+0085 raw, and some viewers break a line there, so they are escaped too.
+const quoted = (text) => JSON.stringify(String(text)).replace(/[\u0085\u2028\u2029]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`);
+// The last line of every block: a cold agent that is given only the block still finds how to read it.
+export const HOW_TO_READ = "how to read: docs/guide/agents-reading-results.md in the sdr-workbench repo";
 const join = (...parts) => parts.map((part, at) => (at ? part : part.replace(/\/+$/, ""))).join("/");
 const seconds = (value) => `${Number(value).toFixed(2)} s`;
 
@@ -37,6 +40,7 @@ export function projectBlock({ id, name, path, runsDir }) {
     path && `project folder: ${path}`,
     runsDir && `runs folder: ${join(runsDir, id)}`,
     `api: /api/projects/${id}`,
+    HOW_TO_READ,
   );
 }
 
@@ -49,11 +53,16 @@ export function runBlock(run) {
     head,
     folders,
     rev != null && `api: /api/runs/${project}/${id}/revs/${rev}/summary`,
+    HOW_TO_READ,
   );
 }
 
 // `run` as for runBlock with `rev` set; `row` is the summary row `{n, t0, length_s}`.
 export function keyupBlock(run, row) {
+  return `${keyupText(run, row)}\n${HOW_TO_READ}`;
+}
+
+function keyupText(run, row) {
   const { project, id, rev } = run;
   const { head, folders } = runParts(run);
   const lengthText = row.length_s == null ? "" : `, ${seconds(row.length_s)} long`;
@@ -71,7 +80,7 @@ export function keyupBlock(run, row) {
 export function compareBlock(sides) {
   const refs = sides.map((side) => side && { run: `${side.run.project}/${side.run.id}`, rev: side.run.rev, n: side.row.n });
   return [
-    ...sides.filter(Boolean).map((side) => keyupBlock(side.run, side.row)),
-    `page: ${compareHash(refs[0], refs[1])}`,
+    ...sides.filter(Boolean).map((side) => keyupText(side.run, side.row)),
+    `page: ${compareHash(refs[0], refs[1])}\n${HOW_TO_READ}`,
   ].join("\n\n");
 }

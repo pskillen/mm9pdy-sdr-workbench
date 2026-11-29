@@ -11,6 +11,7 @@ WEB = Path(__file__).resolve().parents[1] / "web"
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 
 RUNS = "/home/me/.local/share/sdr-workbench/runs"
+HOW = "how to read: docs/guide/agents-reading-results.md in the sdr-workbench repo"
 RUN = f'{{ project: "d890-take3", id: "20261122-131500-take3", label: "B4 voice", rev: 2, runsDir: "{RUNS}" }}'
 
 
@@ -39,6 +40,7 @@ console.log(JSON.stringify(model.keyupBlock({RUN}, {{ n: 3, t0: 1.7, length_s: 0
         f"run folder: {RUNS}/d890-take3/20261122-131500-take3",
         f"revision folder: {RUNS}/d890-take3/20261122-131500-take3/analysis/rev-2",
         "api: /api/runs/d890-take3/20261122-131500-take3/revs/2/keyups/3",
+        HOW,
     ]
 
 
@@ -50,7 +52,8 @@ console.log(JSON.stringify(model.runBlock(run)));
     lines = text.split("\n")
     assert lines[2] == 'run: 20261122-131500-take3 "say \\"hi\\"\\nsecond"'
     assert lines[3] == "revision: 2 (provisional: covers the capture so far)"
-    assert len(lines) == 7
+    assert len(lines) == 8
+    assert lines[-1] == HOW
 
 
 def test_a_run_with_no_revision_leaves_the_revision_lines_out():
@@ -62,6 +65,7 @@ console.log(JSON.stringify(model.runBlock({{ ...{RUN}, rev: null, label: "" }}))
         "project: d890-take3",
         "run: 20261122-131500-take3",
         f"run folder: {RUNS}/d890-take3/20261122-131500-take3",
+        HOW,
     ]
 
 
@@ -79,6 +83,7 @@ console.log(JSON.stringify({{
         "project folder: /home/me/projects/d890",
         f"runs folder: {RUNS}/d890-take3",
         "api: /api/projects/d890-take3",
+        HOW,
     ]
     assert "folder" not in result["bare"]
 
@@ -95,6 +100,19 @@ console.log(JSON.stringify({{ text, only: model.compareBlock([a, null]), ref: mo
     assert len(blocks) == 3
     assert blocks[0].startswith("SDR Workbench key-up d890-take3/20261122-131500-take3/2/1\n")
     assert blocks[1].startswith("SDR Workbench key-up d890-take3/20261122-140000-x/2/2\n")
-    assert blocks[2] == "page: #/compare?a=d890-take3/20261122-131500-take3/2/1&b=d890-take3/20261122-140000-x/2/2"
-    assert result["only"].endswith("page: #/compare?a=d890-take3/20261122-131500-take3/2/1")
+    assert (
+        blocks[2] == f"page: #/compare?a=d890-take3/20261122-131500-take3/2/1&b=d890-take3/20261122-140000-x/2/2\n{HOW}"
+    )
+    assert result["only"].endswith(f"page: #/compare?a=d890-take3/20261122-131500-take3/2/1\n{HOW}")
+    assert result["text"].count(HOW) == 1
     assert result["ref"] == {"run": "d890-take3/20261122-131500-take3", "rev": 2, "n": 1}
+
+
+def test_every_line_separator_in_a_label_is_escaped_so_the_value_stays_on_one_line():
+    text = run_module(f"""
+const run = {{ ...{RUN}, label: "a\\u2028b\\u2029c\\u0085d\\ne\\rf" }};
+console.log(JSON.stringify(model.runBlock(run)));
+""")
+    line = text.split("\n")[2]
+    assert line == 'run: 20261122-131500-take3 "a\\u2028b\\u2029c\\u0085d\\ne\\rf"'
+    assert not any(ch in text for ch in "\u2028\u2029\u0085\r")

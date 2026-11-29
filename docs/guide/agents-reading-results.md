@@ -6,7 +6,7 @@ An agent (or a script) that wants a run's results does not need the page. The wo
 
 The workbench page has a **Copy unique reference** button (**Copy reference** on a phone) on the Project view, the
 Results panel, a run's details in the Runs list, the Inspector header and Compare. A person pastes its text to you. It
-is plain `name: value` lines; the first names the kind and carries the reference,
+is plain `name: value` lines, ending with a `how to read:` line that points at this page; the first names the kind and carries the reference,
 `<project>[/<run>[/<revision>[/<key-up>]]]`:
 
 ```
@@ -18,6 +18,7 @@ key-up: 3, at 1.70 s, 0.44 s long
 run folder: /home/paddy/.local/share/sdr-workbench/runs/d890-take3/20261122-131500-take3
 revision folder: /home/paddy/.local/share/sdr-workbench/runs/d890-take3/20261122-131500-take3/analysis/rev-2
 api: /api/runs/d890-take3/20261122-131500-take3/revs/2/keyups/3
+how to read: docs/guide/agents-reading-results.md in the sdr-workbench repo
 ```
 
 A project block has `project folder:`, `runs folder:` and an `api` path; a run block has the run and revision lines and
@@ -41,8 +42,8 @@ the capture so far)` while a run is still recording.
 - The page copies the revision it **shows**, which can be older than the newest: compare it with
   `analysis.current_rev`.
 
-**Over HTTP.** `sdr-workbench pair --json` on the workbench computer prints `host`, `port` and `token`. Send
-`Authorization: Bearer <token>` to `http(s)://<host>:<port>` followed by the block's `api` path. Never ask the person to
+**Over HTTP.** `sdr-workbench pair --json` on the workbench computer (the command is in the workbench's `.venv/bin` if it is not on your PATH) prints `url`, `host`, `port` and `token`. Send
+`Authorization: Bearer <token>` to the `url` it prints (scheme, host and port, for example `https://192.168.1.20:8766`) followed by the block's `api` path. Never ask the person to
 paste the token, and never write it into a reply or a file. The block never contains it.
 
 A four-part reference opens Compare in the page at `#/compare?a=<ref>`.

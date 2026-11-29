@@ -22,19 +22,18 @@ function copyByCommand(text) {
   }
 }
 
-function showBox(text) {
+function showBox(text, heading, opener) {
   const dialog = document.createElement("dialog");
   dialog.className = "copy-box";
   dialog.setAttribute("aria-labelledby", "copy-box-title");
   const title = document.createElement("h2");
   title.id = "copy-box-title";
-  title.textContent = "Copy this reference";
+  title.textContent = heading;
   const note = document.createElement("p");
   note.textContent = "Your browser would not copy it for the page. Press Ctrl+C (or long-press, Copy).";
   const area = document.createElement("textarea");
   area.readOnly = true;
   area.value = text;
-  area.rows = 12;
   area.setAttribute("aria-label", "Reference text");
   const actions = document.createElement("div");
   actions.className = "dialog-actions";
@@ -44,7 +43,10 @@ function showBox(text) {
   close.addEventListener("click", () => dialog.close());
   actions.append(close);
   dialog.append(title, note, area, actions);
-  dialog.addEventListener("close", () => dialog.remove());
+  dialog.addEventListener("close", () => {
+    dialog.remove();
+    opener?.focus?.(); // the keyboard user is back where they were
+  });
   document.body.append(dialog);
   dialog.showModal();
   area.focus();
@@ -52,19 +54,23 @@ function showBox(text) {
   area.scrollTop = 0; // selecting scrolls to the end; the owner reads from the top
 }
 
-export function copyText(text) {
+export function copyText(text, title = "Copy this reference") {
+  const opener = document.activeElement;
   if (window.isSecureContext && navigator.clipboard?.writeText) {
     // The write starts inside the click; only its result is awaited.
     return navigator.clipboard.writeText(text).then(
       () => "copied",
-      () => fallback(text),
+      () => fallback(text, title, opener),
     );
   }
-  return Promise.resolve(fallback(text));
+  return Promise.resolve(fallback(text, title, opener));
 }
 
-function fallback(text) {
-  if (copyByCommand(text)) return "copied";
-  showBox(text);
+function fallback(text, title, opener) {
+  if (copyByCommand(text)) {
+    opener?.focus?.(); // selecting the hidden box took the focus
+    return "copied";
+  }
+  showBox(text, title, opener);
   return "manual";
 }

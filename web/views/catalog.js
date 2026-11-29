@@ -32,7 +32,7 @@ function Copy({ text, label = "Copy" }) {
   function copy(event) {
     event.preventDefault();
     // Over plain http the helper opens a box with the text selected, rather than failing silently.
-    copyText(text).then((result) => {
+    copyText(text, "Copy this text").then((result) => {
       if (result !== "copied") return;
       setDone(true);
       setTimeout(() => setDone(false), 1200);

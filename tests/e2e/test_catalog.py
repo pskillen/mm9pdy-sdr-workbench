@@ -155,6 +155,6 @@ def test_a_catalog_copy_button_copies_and_over_plain_http_opens_the_box(browser,
         copy = page.locator("[data-ref='levels.rms_dev_audio_hz'] .copy").first
         expect(copy).to_be_visible(timeout=10_000)
         copy.click()
-        expect(page.get_by_role("dialog", name="Copy this reference")).to_be_visible()
+        expect(page.get_by_role("dialog", name="Copy this text")).to_be_visible()
     finally:
         context.close()

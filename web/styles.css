@@ -1809,7 +1809,7 @@ dialog.cap-sheet[open] { display: flex; flex-direction: column; }
 .copy-ref { min-height: 24px; white-space: nowrap; }
 .copy-box { width: min(480px, calc(100% - 24px)); }
 .copy-box p { margin: 8px 0; }
-.copy-box textarea { box-sizing: border-box; width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--chip); color: var(--ink); font: 12px/1.4 var(--mono); }
+.copy-box textarea { box-sizing: border-box; width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--chip); color: var(--ink); font: 12px/1.4 var(--mono); height: min(60vh, 24em); }
 /* One button per place: in the Inspector header on a desktop, and on a phone in the panel heading, where it does not
    push the time axis below the pinned player. */
 .copy-in-heading { display: none; }
