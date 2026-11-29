@@ -1,4 +1,4 @@
-# detector 1.2.0
+# detector 1.2.1
 
 Capture scope. Finds the key-ups (transmissions) in a recording and reports the capture's small series.
 
@@ -7,7 +7,8 @@ Capture scope. Finds the key-ups (transmissions) in a recording and reports the 
 - Power is the mean of `|baseband|^2` over 10 ms windows (480 audio samples).
 - `floor` is the 20th percentile of window power over the whole capture (at least 1e-12).
 - A window is hot when its power is above `floor` by `threshold_db` (default 10 dB).
-- Runs of at least 5 hot windows (50 ms) are kept; runs less than 6 windows (60 ms) apart are joined.
+- Hot runs less than 6 windows (60 ms) apart are joined first; a joined span is a key-up when it holds at least 5 hot
+  windows (50 ms of hot time) in total. A train of DMR TDMA bursts (27.5 ms on, 32.5 ms off) is therefore one key-up.
 - The recorder's `rec.json` gaps split the capture into gap-free stretches at the cut the recorder reported, and
   key-ups after the first gap carry `after_gap`. The recorder only checks for missing samples once a second, so the
   real discontinuity lies up to a second before the cut and its exact place is not recoverable: a key-up that ends

@@ -32,7 +32,7 @@ The same names (and `iq.u8`, the capture, and `run.json`) are served as download
              "votes": [{"source": "voice-has-audio", "kind": "test", "status": "ok", "verdict": "fail", "reason": "...", "refs": []}],
              "values": {"levels": {"values": {"level_db": 37.7}, "status": "ok"},
                         "fsk2": {"values": {"crc_ok": true, "fields": {"seq": 3}}, "status": "ok"}}}],
- "analysers": [{"name": "detector", "version": "1.2.0", "sha256": "...", "status": "ok"}]}
+ "analysers": [{"name": "detector", "version": "1.2.1", "sha256": "...", "status": "ok"}]}
 ```
 
 - `run`: the run's identity and settings, copied from `run.json`.

@@ -9,7 +9,7 @@ from workbench.analysis.result import make_result, make_series, source_sha256
 from workbench.analysis.stream import WINDOW_S, Detection
 
 NAME = "detector"
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 SCOPE = "capture"
 SHA256 = source_sha256(__file__)
 SUMMARY = "Finds the key-ups (transmissions) in a recording and reports the capture's power, SNR and clipping traces."
