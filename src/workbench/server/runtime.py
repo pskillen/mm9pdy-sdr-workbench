@@ -26,6 +26,7 @@ from workbench.server.projects import ProjectManager
 from workbench.server.reader_lane import ReaderLane
 from workbench.server.recording import RecordingController
 from workbench.server.ws import Hub
+from workbench.store.paths import inside
 
 _HTTPS_ON_STDERR = "HTTPS on: install the workbench CA on the phone once, see `sdr-workbench tls ca`"
 
@@ -38,7 +39,8 @@ class Workbench:
         self.demo = demo
         self.tls = False  # whether this server serves HTTPS (set by serve())
         self.demo_iq = demo_iq
-        self.hub = Hub(self.tokens, version.describe(), demo=demo)
+        # `runs_dir` is where the runs live (it follows `--data`), so a page can write a run's folder for an agent.
+        self.hub = Hub(self.tokens, {**version.describe(), "runs_dir": str(inside(cfg.data_dir, Path("runs")))}, demo=demo)
         self.projects = ProjectManager(cfg, self.hub, demo=demo)
         self.recording = RecordingController(cfg, self.hub, demo=demo, demo_iq=demo_iq, projects=self.projects)
         self.jobs = JobsState(self.hub)
