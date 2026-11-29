@@ -107,6 +107,13 @@ EYE_VALUES = (
     "preamble_raw_peak_hz",
     "preamble_raw_rms_hz",
     "preamble_matched_hz",
+    "voice_decoded",
+    "voice_silent",
+    "voice_quiet",
+    "voice_bass_heavy",
+    "voice_rms_dbfs",
+    "voice_low_share",
+    "c2_energy_median",
 )
 
 
@@ -201,6 +208,8 @@ def _measure_keyup(
             lambda: fsk4.run(
                 loaded,
                 near_gap=keyup.near_gap,
+                n=keyup.n,
+                voice_dir=staging.path / "fsk4",
                 progress=lambda frac: step("fsk4", 0.7 + 0.3 * frac),
                 **(fsk4_options or {}),
             ),
@@ -588,7 +597,7 @@ def _offload_series(result: dict, staging: revs.Staging, n: int, folder: str = "
     (staging.path / name).write_text(json.dumps(result), encoding="utf-8")
     light = {key: value for key, value in result.items() if key not in ("density", "table")}
     if folder == "fsk4":
-        light["units"] = {}  # the whole result has them; this keeps the light copy well under 2 KB
+        light["units"] = {}  # the whole result has them; this keeps the light copy under 2.5 KB
     return {**light, "series": [], "series_file": name}
 
 

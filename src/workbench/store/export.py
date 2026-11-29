@@ -56,6 +56,15 @@ FSK4_COLUMNS = (
         "fsk4_decisions_reliable",
         "decisions_reliable",
     ),  # false: H(f), the fitted levels and the ratio are not measurements
+    ("fsk4_voice_decoded", "voice_decoded"),  # the decoded M17 voice: blank for a key-up with no M17 sync
+    ("fsk4_voice_rms_dbfs", "voice_rms_dbfs"),
+    ("fsk4_voice_low_share", "voice_low_share"),
+    ("fsk4_c2_energy_median", "c2_energy_median"),
+    ("fsk4_c2_lsp1_min_share", "c2_lsp1_min_share"),
+    ("fsk4_voice_active_share", "voice_active_share"),
+    ("fsk4_voice_silent", "voice_silent"),
+    ("fsk4_voice_quiet", "voice_quiet"),
+    ("fsk4_voice_bass_heavy", "voice_bass_heavy"),
 )
 RUN_FIELDS = ("project", "id", "label", "started", "frequency_hz", "dongle", "workbench")
 
@@ -261,7 +270,8 @@ def keyups_csv(results: dict) -> str:
         if with_fsk4:
             eye = keyup["values"].get("fsk4", {}).get("values", {})
             row.extend(
-                _flag(eye.get(value)) if value == "decisions_reliable" else eye.get(value) for _, value in FSK4_COLUMNS
+                _flag(eye.get(value)) if isinstance(eye.get(value), bool) else eye.get(value)
+                for _, value in FSK4_COLUMNS
             )
         for _, name, value in own:
             item = keyup["values"].get(name, {}).get("values", {}).get(value)

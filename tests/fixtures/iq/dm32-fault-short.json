@@ -1,0 +1,8 @@
+{
+  "source": "m17-voice/20261129-165100-free/iq.u8",
+  "trim_start_s": 0.45,
+  "trim_end_s": 2.05,
+  "sample_rate": 240000,
+  "offset_hz": 60000,
+  "frequency_hz": 434000000.0
+}

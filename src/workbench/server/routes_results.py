@@ -355,6 +355,31 @@ def clip(
     return FileResponse(path, media_type="audio/wav", headers=_headers(project))
 
 
+@router.get("/api/runs/current/revs/{rev}/voice/{n}.wav")
+@router.get("/api/runs/{project}/{run}/revs/{rev}/voice/{n}.wav")
+def voice(
+    request: Request,
+    rev: Rev,
+    n: Annotated[int, PathParam(ge=1)],
+    project: str = "current",
+    run: str | None = None,
+    download: int = 0,
+):
+    """The decoded M17 voice of key-up `n` (8 kHz mono WAV, made at analysis time). `?download=1` makes the browser
+    save it as `<run id>-k03-voice.wav`."""
+    ref = _resolve(request, project, run)
+    if isinstance(ref, JSONResponse):
+        return ref
+    try:
+        path = inside(revs.rev_dir(ref.dir, rev), Path("fsk4") / f"k{n:02d}-voice.wav")
+    except PathError:
+        return _error("That voice file is not available", 404)
+    if not path.is_file():
+        return _error("That voice file is not available", 404)
+    name = f"{ref.id}-k{n:02d}-voice.wav" if download else None
+    return FileResponse(path, media_type="audio/wav", filename=name, headers=_headers(project))
+
+
 @router.get("/api/runs/current/export/{name}")
 @router.get("/api/runs/{project}/{run}/export/{name}")
 def download(request: Request, name: str, project: str = "current", run: str | None = None):

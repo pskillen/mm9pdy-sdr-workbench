@@ -28,7 +28,16 @@ def test_make_keyup_matches_the_worker_for_fsk4_values(tmp_path):
     folder = analyse_to(tmp_path, iq, name="same")
     stored = load(folder, "fsk4.json")["keyups"]["1"]["values"]
     keyup, _ = synthetic.make_keyup(iq, builtins=("fsk4",))
-    assert keyup.values["fsk4"] == stored
+    got = keyup.values["fsk4"]
+    # The harness has nowhere to write the voice WAV, and Codec 2's random phase runs on within a process, so the
+    # voice level readings may differ slightly between two decodes in one process.
+    soft = {"voice_file", "voice_rms_dbfs", "voice_low_share", "voice_peak_dbfs", "voice_active_share"}
+    assert {k: v for k, v in got.items() if k not in soft} == {k: v for k, v in stored.items() if k not in soft}
+    assert got["voice_file"] is None
+    for key in soft - {"voice_file"}:
+        assert got[key] == pytest.approx(
+            stored[key], abs=3.0 if key == "voice_peak_dbfs" else 1.0 if key.endswith("dbfs") else 0.05
+        )
 
 
 def test_a_keyup_the_fsk4_gate_turns_away_has_no_fsk4_value_as_in_a_run():

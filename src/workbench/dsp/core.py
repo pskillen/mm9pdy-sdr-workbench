@@ -365,7 +365,6 @@ def analyse(raw: np.ndarray, settings: dict, progress=None) -> dict:
         )
         pcm = np.clip(centred / 5000.0 * 30000.0, -32767, 32767).astype("<i2")
         m17_result = m17.inspect(m17_audio[start * window : end * window - 1], afs)
-        voice = m17.voice_pcm(m17_result)
         segments.append(
             {
                 "start": round(core_t0, 3),
@@ -380,7 +379,6 @@ def analyse(raw: np.ndarray, settings: dict, progress=None) -> dict:
                 "fsk": fsk_info,
                 "decodes": [dict(profile="2-FSK", **fsk_info), m17_result],
                 "_pcm": pcm,
-                "_m17_pcm": voice,
             }
         )
     if progress:

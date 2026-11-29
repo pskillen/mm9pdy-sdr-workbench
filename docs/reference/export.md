@@ -58,9 +58,11 @@ name, then an `input_<name>` column for each typed field bound to a key-up. A ma
 spreadsheet does not run it as a formula (`results.json` keeps the real text; a destination such as `@ALL` is
 written `'@ALL`; numbers are never quoted, so `-0.1` stays numeric).
 
-When any key-up has an `fsk4` result, fourteen more columns follow, before any tag columns: `fsk4_mode,
+When any key-up has an `fsk4` result, twenty-three more columns follow, before any tag columns: `fsk4_mode,
 fsk4_outer_hz,fsk4_inner_hz,fsk4_ratio,fsk4_eye_open,fsk4_eye_snr_db,fsk4_m17_src,fsk4_m17_dst,fsk4_ber_est,fsk4_ber_frames,
-fsk4_preamble_raw_peak_hz,fsk4_preamble_raw_rms_hz,fsk4_preamble_matched_hz,fsk4_decisions_reliable`. A run with no 4FSK key-up keeps the
+fsk4_preamble_raw_peak_hz,fsk4_preamble_raw_rms_hz,fsk4_preamble_matched_hz,fsk4_decisions_reliable,
+fsk4_voice_decoded,fsk4_voice_rms_dbfs,fsk4_voice_low_share,fsk4_c2_energy_median,fsk4_c2_lsp1_min_share,
+fsk4_voice_active_share,fsk4_voice_silent,fsk4_voice_quiet,fsk4_voice_bass_heavy`. A run with no 4FSK key-up keeps the
 header above exactly. Key-ups without an `fsk4` result leave these cells empty.
 
 A project's own analysers add one `<analyser>_<value>` column for each scalar value (number, true or false, text or
@@ -90,6 +92,11 @@ a tag's column. The renaming depends only on the data, so the same run exports t
 | `fsk4_ber_est`, `fsk4_ber_frames` | The M17 decoder's own pre-error-correction bit error estimate and the number of frames it covers. It is a **lower bound**: the decoder drops frames it cannot decode (15 or more corrected bits, a failed link setup CRC, no sync) and those leave no trace, so a poor link under-reads, and 0.0 over a few frames is not a perfect link. Compare the frame count with `m17_frames_expected` in `results.json` |
 | `fsk4_decisions_reliable` | `true` when the symbol decisions can be trusted, `false` on a closed eye (the matched eye SNR is under 6 dB). When `false`, `fsk4_outer_hz`, `fsk4_inner_hz` and `fsk4_ratio` are **not measurements** (they are fitted to symbols that were decided wrongly) and `results.json` has no `h_*` values. Empty for a preamble key-up |
 | `fsk4_preamble_raw_peak_hz`, `fsk4_preamble_raw_rms_hz`, `fsk4_preamble_matched_hz` | Preamble mode only. Read the outer level from the RMS or matched figure, not the raw peak (see [fsk4](../features/analysis/fsk4.md#reading-the-preamble-t5)) |
+| `fsk4_voice_decoded` | `true` when the key-up's M17 voice was decoded to audio, `false` when it was not (encrypted, packet or data only, no link setup frame, no libcodec2: `results.json` has `voice_reason`), empty with no M17 sync |
+| `fsk4_voice_rms_dbfs`, `fsk4_voice_active_share` | RMS of the decoded speech over the 20 ms blocks above -55 dBFS ("not silence"), about -20 on a healthy radio; and the share of blocks that are not silence (near 0 is a muted microphone) |
+| `fsk4_voice_low_share` | Share of the speech's energy under 300 Hz, about 0.15 on healthy speech; over 0.5 is boomy and over 0.7 usually a DC offset, hum or rumble on the microphone signal before the encoder |
+| `fsk4_c2_energy_median`, `fsk4_c2_lsp1_min_share` | Read from the bits of Codec 2 3200 frames that are not silence: the median energy index (0-31, about 22 healthy; under 10 usually low microphone gain) and the share of frames whose first LSP is at its minimum (near 0 healthy; near 1 a DC offset on the encoder's input). Empty at 1600 |
+| `fsk4_voice_silent`, `fsk4_voice_quiet`, `fsk4_voice_bass_heavy` | Warning flags, never a verdict: active share under 0.05, RMS under -36 dBFS, low share over 0.7 |
 | `<analyser>_<value>` | A project's own analyser's scalar value for this key-up (see above) |
 
 ## power_snr.csv

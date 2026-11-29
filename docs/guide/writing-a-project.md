@@ -278,6 +278,27 @@ If `pass` holds, the key-up passes; else if `warn` holds it warns; else it fails
 test `unrated` with the reason, never a fail. Names read an analyser's values (`levels.rms_dev_audio_hz`,
 `fsk2.fields.seq`), the tags (`tags.rate`) or typed answers (`input.rx`). See [expressions](../reference/expressions.md).
 
+**Grading M17 voice.** `fsk4` reports how loud and how bassy the decoded voice is, and what the Codec 2 frames
+say about the encoder's input (see [fsk4](../features/analysis/fsk4.md#decoded-voice)). These tests use **warn lines
+only**: they pass a healthy voice and warn on anything else that decoded, and never fail, because a quiet or bassy
+voice is something to look at, not a verdict. The `warn` line `fsk4.voice_decoded == true` is true for every
+key-up whose voice was decoded, so a key-up that misses the `pass` line gets a warn with the readings shown. With no
+M17 voice (or no Codec 2 library) the values are absent and the test is `unrated`.
+
+```json
+{"id": "m17-voice-level", "kind": "threshold", "applies": {"tags": {"kind": "voice"}},
+ "pass": "fsk4.voice_silent == false and fsk4.voice_rms_dbfs >= -30 and fsk4.voice_low_share <= 0.5",
+ "warn": "fsk4.voice_decoded == true",
+ "why": "Decoded M17 speech about -20 dBFS and 15 % under 300 Hz is healthy; quieter than -30 dBFS or over 50 % bass is worth a look (mic gain, DC offset, rumble)"},
+{"id": "m17-encoder-input", "kind": "threshold", "applies": {"tags": {"kind": "voice"}},
+ "pass": "fsk4.c2_energy_median >= 14 and fsk4.c2_lsp1_min_share <= 0.8",
+ "warn": "fsk4.voice_decoded == true",
+ "why": "Codec 2 energy median under 14 means the encoder got a quiet signal; the first LSP at its minimum in most frames is a DC offset on the encoder input"}
+```
+
+A muted microphone makes the first test warn (never fail). At Codec 2 1600 the second test is `unrated`, because
+those two values are empty there.
+
 A **python test** is for a check that needs another key-up: `tests/<name>.py` with a sidecar `.md`, and a `check`
 function that gets the key-up and a `run` helper.
 

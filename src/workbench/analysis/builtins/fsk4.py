@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 from scipy import signal
@@ -11,11 +12,13 @@ from scipy import signal
 from workbench.analysis.declare import option, units, value
 from workbench.analysis.keyup_audio import KeyAudio
 from workbench.analysis.result import make_result, source_sha256
+from workbench.dsp import codec2, m17
 from workbench.dsp import fsk4 as dsp
-from workbench.dsp import m17
+from workbench.dsp import voice as voice_levels
+from workbench.store.wav import write_wav
 
 NAME = "fsk4"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 
@@ -30,7 +33,10 @@ NOMINAL = {"m17": (2400.0, 800.0), "nxdn96": (2400.0, 800.0), "dmr": (1944.0, 64
 VIEWS = (("raw", None), ("rrc0.5", 0.5), ("rrc0.2", 0.2))
 H_BAND = (5.0, 4000.0)
 H_MIN_S = 0.4
-SUMMARY = "Measures a 4-level FSK key-up at 4800 symbols/s (M17, DMR, NXDN96): eyes, levels, M17 decode and H(f)."
+SUMMARY = (
+    "Measures a 4-level FSK key-up at 4800 symbols/s (M17, DMR, NXDN96): eyes, levels, M17 decode, decoded voice "
+    "and H(f)."
+)
 OPTIONS = (
     option(
         "protocol",
@@ -42,6 +48,8 @@ OPTIONS = (
 )
 _PREAMBLE = "preamble mode (the key-up is a 2400 Hz tone)"
 _FSK = "4fsk mode"
+_M17 = "an M17 sync was found"
+_VOICE = "the M17 voice was decoded"
 _TRUSTED = "4fsk mode, and the eye is open enough to trust the decisions"
 VALUES = {
     "mode": value(None, "preamble (a 2400 Hz tone) or 4fsk (symbols)."),
@@ -78,6 +86,58 @@ VALUES = {
     "m17_type_hex": value(None, "The link setup frame's type field as hex, or null."),
     "m17_lich_src": value(None, "Source callsign recovered from the LICH chunks of stream frames, or null."),
     "m17_lich_dst": value(None, "Destination callsign recovered from the LICH chunks, or null."),
+    "voice_decoded": value(None, "True when the M17 voice was decoded to audio and written.", _M17),
+    "voice_reason": value(None, "The plain reason the voice was not decoded, or null when it was.", _M17),
+    "voice_codec": value("bit/s", "Codec 2 rate of the voice: 3200 or 1600.", _VOICE),
+    "voice_s": value("s", "Length of the decoded audio, the silence made up for missing frames included.", _VOICE),
+    "voice_frames": value("frames", "Stream frames the voice was decoded from.", _VOICE),
+    "voice_frames_missing": value(
+        "frames", "Frame numbers absent between the first and last decoded one: silence in the audio.", _VOICE
+    ),
+    "voice_frames_skipped": value(
+        "frames", "A signed stream's authentication and signature frames, left out of the audio.", _VOICE
+    ),
+    "voice_active_share": value(
+        "fraction",
+        "Share of the decoded audio's 20 ms blocks that are not silence (above -55 dBFS). Near 0 is a muted microphone.",
+        _VOICE,
+    ),
+    "voice_rms_dbfs": value(
+        "dBFS",
+        "RMS of the decoded speech over the blocks that are not silence (above -55 dBFS). About -20 on a healthy "
+        "radio. Under -30 is quiet; under -36 is flagged as quiet voice: usually low microphone gain, or a limiter "
+        "held down by a DC offset. Null when every block is silence.",
+        _VOICE,
+    ),
+    "voice_peak_dbfs": value("dBFS", "Peak of the decoded audio.", _VOICE),
+    "voice_low_share": value(
+        "fraction",
+        "Share of the decoded speech's energy under 300 Hz, over the blocks that are not silence (Hann-windowed 20 ms "
+        "blocks, 1024-point spectra summed). About 0.15 on healthy speech. Over 0.5 is boomy; over 0.7 is flagged "
+        "as bass-heavy voice: usually a DC offset, hum or rumble on the microphone signal before the encoder. Null "
+        "when every block is silence.",
+        _VOICE,
+    ),
+    "c2_energy_median": value(
+        "index",
+        "Median Codec 2 energy index (0-31, 1.56 dB a step) of the 3200 codec frames that are not silence, read from "
+        "the bits. About 22 on a healthy radio. Under 14 the encoder got a quiet signal; under 10 usually low "
+        "microphone gain. Null at 1600 or when every frame is silence.",
+        _VOICE,
+    ),
+    "c2_lsp1_min_share": value(
+        "fraction",
+        "Share of those 3200 codec frames whose first LSP index is 0 (25 Hz, its minimum). Near 0 on healthy speech. "
+        "Near 1 is the signature of a DC offset (or strong sub-50 Hz rumble) on the encoder's input. Null at 1600 or "
+        "when every frame is silence.",
+        _VOICE,
+    ),
+    "voice_silent": value(None, "True when voice_active_share is under 0.05: a muted microphone.", _VOICE),
+    "voice_quiet": value(None, "True when voice_rms_dbfs is under -36 dBFS. A warning, not a verdict.", _VOICE),
+    "voice_bass_heavy": value(None, "True when voice_low_share is over 0.7. A warning, not a verdict.", _VOICE),
+    "voice_file": value(
+        None, "The decoded voice's WAV (8 kHz mono) in the revision folder, e.g. fsk4/k03-voice.wav.", _VOICE
+    ),
     "ber_est": value("fraction", "Lower-bound bit error rate over the decoded frames (null when none)."),
     "ber_bits": value("bits", "Coded bits the BER estimate covers."),
     "ber_frames": value("frames", "Frames the BER estimate covers."),
@@ -194,14 +254,14 @@ def reliability(eye_snr_db: float | None) -> tuple[bool, str | None]:
     )
 
 
-def _decode(full: np.ndarray, analysed_s: float) -> dict:
+def _decode(full: np.ndarray, analysed_s: float) -> tuple[dict, dict]:
     result = m17.inspect(signal.resample_poly(full, 1, 4).astype(np.float32), dsp.IN_RATE)
     frames = result["frames"]
     kinds = [frame["kind"] for frame in frames]
     first = next((frame for frame in frames if frame["kind"] == "LSF"), None)
     lich = (result.get("lich_lsf") or [None])[0]
     ber, bits, counted = dsp.ber_estimate(frames)
-    return {
+    values = {
         "m17_sync_found": bool(result["sync_found"]),
         "m17_frames": len(frames),
         "m17_lsf_frames": kinds.count("LSF"),
@@ -219,6 +279,68 @@ def _decode(full: np.ndarray, analysed_s: float) -> dict:
         "ber_bits": bits,
         "ber_frames": counted,
     }
+    return values, result
+
+
+def _one_line(error: Exception) -> str:
+    return " ".join(str(error).split())[:160] or type(error).__name__
+
+
+def _voice(result: dict, n: int | None, voice_dir: Path | None, capped: bool) -> tuple[dict, list[str]]:
+    """Decode the key-up's M17 voice and read its levels. Returns (values, notes). The decode never costs the eye its
+    result: any failure becomes `voice_decoded` false with a plain reason. The 8 kHz WAV is written to `voice_dir`
+    as `k{n:02d}-voice.wav` when both are given."""
+    try:
+        plan = m17.voice_plan(result)
+        if plan.reason is None:
+            ready, why = codec2.available()
+            plan.reason = None if ready else why
+        if plan.reason:
+            return {"voice_decoded": False, "voice_reason": plan.reason}, []
+        pcm = codec2.decode(plan.slots, plan.rate)
+        read = voice_levels.measure(pcm, plan.slots, plan.rate)
+        marks = voice_levels.flags(read)
+        rounding = {
+            "voice_s": 3,
+            "voice_active_share": 3,
+            "voice_rms_dbfs": 1,
+            "voice_peak_dbfs": 1,
+            "voice_low_share": 3,
+            "c2_energy_median": 1,
+            "c2_lsp1_min_share": 3,
+        }
+        values = {
+            "voice_decoded": True,
+            "voice_reason": None,
+            "voice_codec": plan.rate,
+            "voice_frames": plan.frames,
+            "voice_frames_missing": plan.missing,
+            "voice_frames_skipped": plan.skipped,
+            **{key: _clean(read[key], digits) for key, digits in rounding.items()},
+            **marks,
+            "voice_file": None,
+        }
+        if voice_dir is not None and n:
+            voice_dir.mkdir(parents=True, exist_ok=True)
+            name = f"k{n:02d}-voice.wav"
+            write_wav(voice_dir / name, pcm, voice_levels.RATE)
+            values["voice_file"] = f"{voice_dir.name}/{name}"
+    except Exception as error:  # noqa: BLE001
+        return {"voice_decoded": False, "voice_reason": f"The voice could not be decoded: {_one_line(error)}"}, []
+    notes = []
+    if plan.missing:
+        total = plan.frames + plan.missing
+        notes.append(f"{plan.missing} of {total} voice frames were missing: they are silent in the decoded audio.")
+    if plan.skipped:
+        notes.append(
+            f"{plan.skipped} authentication and signature frames of a signed stream were left out of the decoded audio."
+        )
+    if capped:
+        notes.append(f"The decoded voice covers the first {MAX_ANALYSED_S:g} s of the key-up.")
+    sentence = voice_levels.hint(read, marks)
+    if sentence:
+        notes.append(sentence)
+    return values, notes
 
 
 def _response(full: np.ndarray, reliable: bool = True) -> tuple[dict, list[dict]]:
@@ -259,6 +381,8 @@ def run(
     near_gap: bool = False,
     protocol: str = "auto",
     progress=None,
+    n: int | None = None,
+    voice_dir: Path | None = None,
 ) -> dict | Skipped:
     """Gate the key-up, then measure it. Returns `Skipped` (no result) or the result."""
     say = progress or (lambda frac: None)
@@ -373,7 +497,13 @@ def run(
             "rows": rows,
         }
     say(0.6)
-    values.update(_decode(full, analysed_s))
+    decoded, found = _decode(full, analysed_s)
+    values.update(decoded)
+    say(0.7)
+    if values["m17_sync_found"]:
+        voice_values, voice_notes = _voice(found, n, voice_dir, capped)
+        values.update(voice_values)
+        notes.extend(voice_notes)
     say(0.8)
     if values["ber_est"] is not None and (
         values["m17_frames"] < 0.8 * values["m17_frames_expected"] or values["ber_bits"] < 2000

@@ -100,6 +100,31 @@ columns are empty for them (when no key-up has one, the columns are absent). In 
   `fsk4_preamble_matched_hz`, never from `fsk4_preamble_raw_peak_hz`: a 3.4 kHz raw peak on the preamble is correct,
   not 40 % over.
 
+### Reading an M17 key-up's voice
+
+An M17 key-up whose voice was decoded has `fsk4_voice_decoded` `true` and these columns (empty for any other key-up).
+They are readings to weigh, never a verdict:
+
+- `fsk4_voice_rms_dbfs` is the RMS of the decoded speech over the blocks above -55 dBFS: about -20 on a healthy radio.
+  Under -30 is quiet, and under -36 the `fsk4_voice_quiet` flag is set. Quiet speech usually means low microphone
+  gain, or a limiter held down by a DC offset.
+- `fsk4_voice_low_share` is the share of the speech's energy under 300 Hz: about 0.15 healthy, over 0.5 boomy, over 0.7
+  (`fsk4_voice_bass_heavy`) usually a DC offset, hum or rumble on the microphone signal before the encoder.
+- `fsk4_c2_energy_median` (about 22 healthy; under 14 the encoder got a quiet signal, under 10 usually low gain) and
+  `fsk4_c2_lsp1_min_share` (near 0 healthy; **near 1 is the signature of a DC offset** on the encoder's input) are read from the Codec 2 frames
+  themselves, so they say what the encoder was given, not what the radio's audio path later did. Both are empty at
+  Codec 2 1600.
+- `fsk4_voice_active_share` near 0 (flag `fsk4_voice_silent`) is a muted microphone.
+- A DM-32UV with a DC offset on its microphone path read -39 dBFS, 95 % under 300 Hz, energy median 8 and the first LSP
+  pinned in 98 % of frames, with a perfect eye and BER: the eye and the bit errors say nothing about the voice.
+- `fsk4_voice_decoded` `false` has a plain reason in `results.json` (`fsk4.values.voice_reason`): encrypted, packet or data only, no
+  link setup frame, no voice frames, or no Codec 2 library on the workbench computer.
+
+`results.json` has more under `keyups[].values.fsk4`: `voice_s`, `voice_frames`, `voice_frames_missing` (silence
+made up for frames the decoder dropped), `voice_peak_dbfs`, and notes in words (for the faulty radio: "Quiet and mostly
+bass, with the first LSP at its minimum ... likely sits on a DC offset"). Project tests can grade them: see
+[writing a project](writing-a-project.md#tests).
+
 `results.json` holds the rest under `keyups[].values.fsk4.values`: the raw and other-filter eye openings, the protocol
 and the percentage off nominal, the M17 frame counts, and H(f), the FM path's response relative to ideal M17 pulse
 shaping, as `h_db_35hz`, `h_db_300hz`, `h_db_2400hz` and `h_db_3000hz` (negative means droop). H(f) shows a
@@ -148,7 +173,8 @@ installed in that environment). The system `python3` has neither numpy nor scipy
 ## Other files
 
 The capture itself is `<run>/iq.u8` (unsigned 8-bit I/Q pairs; `run.json` gives the sample rate and frequency). Each
-key-up's audio is `<run>/analysis/rev-<N>/clips/k<nn>.wav`, where `N` is `analysis.current_rev` in `run.json`.
+key-up's audio is `<run>/analysis/rev-<N>/clips/k<nn>.wav`, where `N` is `analysis.current_rev` in `run.json`. The
+decoded voice of an M17 key-up is `<run>/analysis/rev-<N>/fsk4/k<nn>-voice.wav` (8 kHz mono; `fsk4.values.voice_file` names it).
 
 ## Over HTTP
 

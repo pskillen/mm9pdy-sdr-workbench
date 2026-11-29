@@ -1,4 +1,4 @@
-# fsk4 1.1.0
+# fsk4 1.2.0
 
 Key-up scope. Measures a key-up that looks like **4-level FSK at 4800 symbols/s** (M17, DMR, NXDN96): the eye, the
 four levels, an M17 decode and the FM path's response. It reads the signal and compares nothing with a known
@@ -48,6 +48,8 @@ M17 decode (both modes, through `dsp/m17.py` on the untrimmed key-up): `m17_sync
 40 ms), `m17_src`, `m17_dst`, `m17_lsf_crc_ok`, `m17_type_hex` (from the first LSF frame), `m17_lich_src`,
 `m17_lich_dst` (rebuilt from the LICH chunks of the stream frames), `ber_est`, `ber_bits` and `ber_frames`. **`ber_est` is a lower bound**: the sum of the decoder's Viterbi path errors (the fewest errors that explain each frame) over the coded bits of the link setup, stream and packet frames it found, before error correction. Frames the decoder drops (stream frames with 15 or more corrected bits, a link setup frame whose CRC fails, frames it cannot sync) leave no trace, so a poor link under-reads. `ber_frames` is how many frames it covers and `ber_bits` how many bits; a result note says when that is under 80 % of `m17_frames_expected` or under 2000 bits ("BER covers N of M frames; the true rate is higher"). A 0.0 over one frame is not a perfect link. Compare `m17_frames` with `m17_frames_expected`.
 
+Decoded voice (when `m17_sync_found`): the M17 voice rebuilt with the system `libcodec2` and written as `fsk4/kNN-voice.wav` (8 kHz mono), named by `voice_file`. `voice_decoded` is false, with `voice_reason` in plain words, for an encrypted or scrambled stream, packet or data-only mode, no link setup frame, no voice frames, or no libcodec2. Otherwise: `voice_codec` (3200 or 1600), `voice_s`, `voice_frames`, `voice_frames_missing` (absent frame numbers, filled with silence), `voice_frames_skipped` (a signed stream's authentication and signature frames) and the quality readings, all over the 20 ms blocks above **-55 dBFS** ("not silence"; made-up silence is never counted): `voice_active_share`, `voice_rms_dbfs` (about -20 healthy), `voice_peak_dbfs`, `voice_low_share` (energy under 300 Hz, about 0.15 healthy), `c2_energy_median` (Codec 2 energy index 0-31, about 22 healthy) and `c2_lsp1_min_share` (share of frames whose first LSP is at its minimum, near 0 healthy; near 1 is a DC offset or rumble on the encoder's input). The `c2_*` values are read from the bits of 3200 frames by the c2fx spec's layout and are null at 1600. Flags `voice_silent` (active share under 0.05), `voice_quiet` (RMS under -36 dBFS) and `voice_bass_heavy` (low share over 0.7) are **warnings, not verdicts**; a note says what a flagged reading usually points at. Every value's catalog text names its warn line.
+
 H(f) (4fsk mode, at least 0.4 s): the FM path's frequency response, decision-directed. The matched view decides the
 symbols, the ideal M17 baseband is rebuilt from them, and the transfer function between the two is estimated at 48 kHz.
 When `decisions_reliable` is false there are no `h_*` values and the `response` series carries `"unreliable": true`: the curve is kept so a page can draw it greyed, not as a measurement. Series `response` (dB, normalised to 1 kHz) and `coherence`, 5 Hz to 4 kHz; values `h_gain_hz_per_outer_1k` (hertz of
@@ -61,7 +63,8 @@ instant at 0), for the page to draw as an eye.
 ## Caveats
 
 - 4800 Bd only. DMR bursts are not split in time, so a DMR eye is smeared by the gaps between them.
-- Only the first 10 s of a longer key-up is analysed, and a note says so. A key-up near a recorder gap may be smeared
+- Only the first 10 s of a longer key-up is analysed (the decoded voice too), and a note says so.
+- Codec 2 adds a random phase that runs on across decodes in one process, so the same frames decoded twice in one process differ in unvoiced samples: the peak and the WAV samples move by about 1 to 2 dB, the other level readings by about 0.1 dB; a fresh process reproduces them exactly. A key-up near a recorder gap may be smeared
   (a note says so).
 - It does not classify transmitter shaping and does not measure occupied bandwidth.
 - Options (`analysers.fsk4.options` in `project.json`): `protocol`, one of `auto` (default), `m17`, `dmr`, `nxdn96`.

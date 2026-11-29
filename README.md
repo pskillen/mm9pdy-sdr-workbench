@@ -36,6 +36,10 @@ sdr-workbench serve
 
 Open the pairing link printed by the server, or run `sdr-workbench open` from another terminal.
 
+Optional: to decode the **voice** of an M17 key-up the workbench uses the system Codec 2 library
+(`apt install libcodec2-1.2`, or your system's package for `libcodec2`). Without it everything else works and
+the key-up says the voice was not decoded.
+
 For phone pairing, start the server with `sdr-workbench serve --lan <address>`, using your computer's LAN IP address.
 A LAN address serves HTTPS with the workbench's own certificate authority; install it on the phone once, as the
 [phone camera guide](docs/guide/phone-camera.md) shows.
@@ -67,7 +71,9 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   download its files, and delete one (asked first) or clear all (type `delete all`).
 - Measure 4-level FSK (M17, DMR, NXDN96): each key-up with a 4800 symbol/s clock gets eye levels, the outer to
   inner deviation ratio, eye opening and SNR, an M17 decode (callsigns, CRC) with the decoder's bit error estimate, and
-  the FM path's response, written to the export. A key-up that is only the M17 preamble reads its level in a mode of
+  the FM path's response, written to the export. An M17 key-up's **voice** is decoded with the system Codec 2 library
+  to an 8 kHz WAV, with four level readings (loudness, bass share, and two read from the Codec 2 frames) that
+  flag quiet or bass-heavy speech, as a warning and never a verdict. A key-up that is only the M17 preamble reads its level in a mode of
   its own.  See [fsk4](docs/features/analysis/fsk4.md). The Inspector draws the three eyes, the levels, the M17 decode
   and H(f) in an Eye card, the results list shows the eye figure and the M17 callsigns, and Compare lists the eye
   figures. See [checking a 4FSK or M17 transmitter](docs/guide/m17-eye.md).

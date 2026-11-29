@@ -78,9 +78,14 @@ def test_the_light_result_keeps_a_wide_margin_in_the_worst_case(tmp_path):
         "The symbol clock reads 4800.15 Hz, not 4800: the transmitter or the dongle clock is off.",
         "BER covers 12 of 120 frames; the true rate is higher.",
         fsk4.HF_NOTE,
+        "4 of 78 voice frames were missing: they are silent in the decoded audio.",
+        (
+            "Quiet and mostly bass, with the first LSP at its minimum in 98 % of frames: the microphone signal likely "
+            "sits on a DC offset or strong rumble before the encoder. Check the mic path's DC blocking and gain."
+        ),
     ]
     light = worker._offload_series(result, SimpleNamespace(path=tmp_path), 999, "fsk4")
-    assert len(json.dumps(light)) < 1_850, len(json.dumps(light))
+    assert len(json.dumps(light)) < 2_500, len(json.dumps(light))
 
 
 def test_the_gate_says_a_weak_clock_is_weak_not_missing(tmp_path, monkeypatch):
