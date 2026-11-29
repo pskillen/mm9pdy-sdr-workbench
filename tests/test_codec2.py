@@ -132,3 +132,23 @@ def test_1600_round_trips_through_c2enc_and_matches_c2dec(tmp_path):
     subprocess.run(["c2enc", "1600", str(raw), str(bits)], check=True, capture_output=True)
     subprocess.run(["c2dec", "1600", str(bits), str(tmp_path / "ref.raw")], check=True, capture_output=True)
     assert _fresh_decode(bits, 1600) == (tmp_path / "ref.raw").read_bytes()
+
+
+def test_finding_the_library_starts_no_external_command(monkeypatch):
+    """ctypes.util.find_library runs ldconfig, gcc and ld; the loader must not (AGENTS.md: no other commands)."""
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("an external command was started")
+
+    monkeypatch.setattr(subprocess, "Popen", forbidden)
+    monkeypatch.setattr("os.system", forbidden)
+    codec2.reset()
+    try:
+        available, reason = codec2.available()
+        assert available or reason == codec2.MISSING
+        monkeypatch.setattr(codec2, "_try", lambda name: None)  # and cleanly missing when nothing loads
+        codec2.reset()
+        assert codec2.available() == (False, codec2.MISSING)
+    finally:
+        monkeypatch.undo()
+        codec2.reset()

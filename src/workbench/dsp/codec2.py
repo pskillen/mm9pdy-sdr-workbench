@@ -13,7 +13,7 @@ first LSP delta index, both binary-reflected Gray coded. The index of the first 
 from __future__ import annotations
 
 import ctypes
-import ctypes.util
+import glob
 import threading
 from dataclasses import dataclass
 
@@ -28,6 +28,14 @@ SONAMES = (
     "libcodec2.so.1",
     "libcodec2.so",
     "libcodec2.dylib",
+)
+LIB_DIRS = (
+    "/usr/lib/x86_64-linux-gnu",
+    "/usr/lib/aarch64-linux-gnu",
+    "/usr/lib64",
+    "/usr/lib",
+    "/usr/local/lib",
+    "/opt/homebrew/lib",
 )
 MISSING = "Codec 2 is not installed on the workbench computer (libcodec2), so the voice was not decoded."
 UNEXPECTED = "an unexpected Codec 2 library (its frame sizes are not the 3200 and 1600 ones)"
@@ -75,12 +83,18 @@ def _checked(lib: ctypes.CDLL) -> str | None:
     return None
 
 
+def _candidates() -> list[str]:
+    """Library names to try: the known sonames, then any libcodec2 in the standard library folders. No external
+    command runs (ctypes.util.find_library would start ldconfig, gcc and ld)."""
+    found = [name for folder in LIB_DIRS for name in sorted(glob.glob(f"{folder}/libcodec2.so*"))]
+    return [*SONAMES, *found]
+
+
 def _load() -> tuple[ctypes.CDLL | None, str | None]:
     global _loaded
     with _lock:
         if _loaded is None:
-            names = [ctypes.util.find_library("codec2"), *SONAMES]
-            lib = next((found for found in (_try(name) for name in names if name) if found is not None), None)
+            lib = next((found for found in (_try(name) for name in _candidates()) if found is not None), None)
             reason = MISSING if lib is None else _checked(lib)
             _loaded = (lib if reason is None else None, reason)
         return _loaded
