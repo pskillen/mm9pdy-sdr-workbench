@@ -57,15 +57,15 @@ def lsf(data):
     """Read a link setup frame. The TYPE field has two layouts. The older one (spec 2.x, what the radios send) has
     a zero top nibble: bit 0 stream, bits 1-2 the data type, bits 3-4 encryption, 5-6 its subtype, 7-10 the CAN. The
     3.0.0-draft layout (Part I, 16 Nov 2025, 3.2-3.4) has Payload (4 bits), Encryption (3), Signed (1), Meta (4)
-    and CAN (4); a zero Payload nibble means the older layout. Where the older layout's signed bit sits is not
-    confirmed, so an older stream is read as unsigned."""
+    and CAN (4); a zero Payload nibble means the older layout. In the older layout (spec 2.1.1, 3.2) the Signed Stream
+    flag is TYPE bit 11."""
     typ = int.from_bytes(data[12:14], "big")
     legacy = typ >> 12 == 0
     if legacy:
         mode = "stream" if typ & 1 else "packet"
         data_type = _DATA_TYPES[(typ >> 1) & 3]
         encryption = _encryption((None, "scrambler", "aes", "?")[(typ >> 3) & 3], (typ >> 5) & 3)
-        signed = False
+        signed = bool(typ & 0x0800)
         can = (typ >> 7) & 15
     else:
         payload = typ >> 12
@@ -357,7 +357,9 @@ def inspect(audio, rate):
     return finish_frames(result)
 
 
-SIGNATURE_FRAMES = range(0x7FFC, 0x8000)  # a signed stream's last four frame numbers carry the signature (spec App. I)
+# A signed stream ends with an Authentication Frame (FN 0x7FFB) and four signature frames (0x7FFC-0x7FFF): not voice
+# (spec 2.1.1, 'Digital Signatures').
+SIGNATURE_FRAMES = range(0x7FFB, 0x8000)
 FRAME_WRAP = 0x8000
 MAX_FILL = 300  # a bigger jump in frame numbers is a break in the stream, not loss: no silence is made for it
 NO_SETUP = "No link setup frame was recovered, so the codec is unknown and the voice was not decoded."
@@ -389,7 +391,7 @@ def voice_plan(result) -> VoicePlan:
     """From an `inspect` result, the voice frames to decode, or why there are none. The first CRC-good LSF says what
     the stream is (the first LICH-rebuilt one if there is none); if any setup says encrypted there is no audio.
     Stream frames with 1-14 corrected bits are used as they are; frame numbers absent between the first and last
-    decoded one become silence (`missing`); a signed stream's signature frames are left out (`skipped`)."""
+    decoded one become silence (`missing`); a signed stream's authentication and signature frames are left out (`skipped`)."""
     setups = _setup_frames(result)
     if not setups:
         return VoicePlan(NO_SETUP)

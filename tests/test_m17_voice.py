@@ -48,10 +48,11 @@ def test_1600_takes_the_first_eight_bytes_only_and_a_gap_is_one_slot_per_frame()
     assert plan.slots == [bytes([7]) * 8, None, bytes([9]) * 8]
 
 
-def test_a_signed_streams_last_four_frames_are_left_out_and_counted():
-    frames = [_setup("2100"), _stream(0x7FFB), _stream(0x7FFC), _stream(0x7FFF)]
+@pytest.mark.parametrize("type_hex", ["2100", "0805"])  # the draft layout and the 2.1.1 layout (bit 11)
+def test_a_signed_streams_authentication_and_signature_frames_are_left_out_and_counted(type_hex):
+    frames = [_setup(type_hex), _stream(0x7FFA), _stream(0x7FFB), _stream(0x7FFC), _stream(0x7FFF)]
     plan = m17.voice_plan(_result(frames))
-    assert (plan.frames, plan.skipped, plan.missing) == (1, 2, 0)
+    assert (plan.frames, plan.skipped, plan.missing) == (1, 3, 0)
     unsigned = m17.voice_plan(_result([_setup("2000"), _stream(0x7FFB), _stream(0x7FFC)]))
     assert unsigned.skipped == 0 and unsigned.frames == 2
 

@@ -23,11 +23,12 @@ def _read(type_hex: str) -> dict:
         ("002d", "voice", 0, "Scrambled (16-bit)"),
         ("0035", "voice", 0, "Encrypted (AES 192)"),
         ("0055", "voice", 0, "Encrypted (AES 256)"),
+        ("0805", "voice", 0, None),  # Signed Stream is TYPE bit 11
     ],
 )
 def test_the_older_layout(type_hex, data_type, can, encryption):
     got = _read(type_hex)
-    assert got["layout"] == "legacy" and got["mode"] == "stream" and got["signed"] is False
+    assert got["layout"] == "legacy" and got["mode"] == "stream" and got["signed"] is (type_hex == "0805")
     assert (got["data_type"], got["can"], got["encryption"]) == (data_type, can, encryption)
 
 
