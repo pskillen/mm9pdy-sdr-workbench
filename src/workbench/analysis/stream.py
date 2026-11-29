@@ -4,8 +4,9 @@ The file is read through an `np.memmap` in gap-free chunks, so memory does not d
 small per-window series (10 ms power, 10 ms clip share, 20 ms SNR) are kept; the baseband never is.
 
 Definitions match the bench prototype (`workbench.dsp.core.analyse`): baseband after a 15 kHz lowpass, power in 10 ms
-windows, floor = 20th percentile of window power, hot = floor + `threshold_db`, runs of 5 windows or more, gaps under
-6 windows joined. The audio rate is exactly 48 kHz (`scipy.signal.resample_poly`), not the prototype's integer
+windows, floor = 20th percentile of window power, hot = floor + `threshold_db`, hot runs with gaps under 6 windows
+joined first, then kept when the joined span holds 5 or more hot windows (so a train of 27.5 ms TDMA bursts is one
+key-up, and a lone spike is not). The audio rate is exactly 48 kHz (`scipy.signal.resample_poly`), not the prototype's integer
 decimation.
 """
 
@@ -133,8 +134,14 @@ def to_audio(raw: np.ndarray, read_start: int, rate: int, offset_hz: float, lo: 
 
 
 def _runs_with_gap_join(hot: np.ndarray) -> list[tuple[int, int]]:
-    spans = [span for span in core._runs(hot) if span[1] - span[0] >= MIN_RUN]
-    return [(a, b) for a, b in core._merge(spans, gap=JOIN_GAP)]
+    """Join hot runs less than JOIN_GAP windows apart, then keep spans with at least MIN_RUN hot windows in total.
+
+    Joining comes first because a DMR TDMA burst is only 2 to 3 windows long (27.5 ms on, 32.5 ms off): filtering
+    short runs first would discard every burst. Counting hot windows (not span length) keeps isolated noise spikes
+    that happen to sit close together from chaining into a key-up unless there are MIN_RUN of them.
+    """
+    merged = core._merge(core._runs(hot), gap=JOIN_GAP)
+    return [(a, b) for a, b in merged if int(np.count_nonzero(hot[a:b])) >= MIN_RUN]
 
 
 @dataclass
