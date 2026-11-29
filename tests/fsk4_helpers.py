@@ -25,7 +25,7 @@ def lab_capture(path: str = "ideal", **kw) -> np.ndarray:
     return synthetic.m17_lab_capture(burst, preamble, path=path, **kw)
 
 
-def build_run(root: Path, iq, *, name="run", sample_rate=FS, manifest: dict | None = None) -> Path:
+def build_run(root: Path, iq, *, name="run", sample_rate=FS, offset_hz=50_000, manifest: dict | None = None) -> Path:
     """A run folder under `root` holding `iq` (an array or a file path); `manifest` becomes a project snapshot."""
     folder = root / name
     folder.mkdir(parents=True)
@@ -34,15 +34,15 @@ def build_run(root: Path, iq, *, name="run", sample_rate=FS, manifest: dict | No
         target.write_bytes(Path(iq).read_bytes())
     else:
         np.asarray(iq, np.uint8).tofile(target)
-    record: dict = {"dongle": {"sample_rate": sample_rate, "offset_hz": 50_000}, "marks": []}
+    record: dict = {"dongle": {"sample_rate": sample_rate, "offset_hz": offset_hz}, "marks": []}
     if manifest is not None:
         record["project_snapshot"] = {"manifest": manifest}
     (folder / "run.json").write_text(json.dumps(record), encoding="utf-8")
     return folder
 
 
-def analyse_to(root: Path, iq, *, name="run", rev=1, sample_rate=FS, manifest=None, **kw) -> Path:
-    folder = build_run(root, iq, name=name, sample_rate=sample_rate, manifest=manifest)
+def analyse_to(root: Path, iq, *, name="run", rev=1, sample_rate=FS, offset_hz=50_000, manifest=None, **kw) -> Path:
+    folder = build_run(root, iq, name=name, sample_rate=sample_rate, offset_hz=offset_hz, manifest=manifest)
     analyse_run(folder, rev, **kw)
     return folder
 
