@@ -34,7 +34,7 @@ function showBox(text) {
   const area = document.createElement("textarea");
   area.readOnly = true;
   area.value = text;
-  area.rows = Math.min(12, text.split("\n").length + 1);
+  area.rows = 12;
   area.setAttribute("aria-label", "Reference text");
   const actions = document.createElement("div");
   actions.className = "dialog-actions";
@@ -49,6 +49,7 @@ function showBox(text) {
   dialog.showModal();
   area.focus();
   area.select();
+  area.scrollTop = 0; // selecting scrolls to the end; the owner reads from the top
 }
 
 export function copyText(text) {

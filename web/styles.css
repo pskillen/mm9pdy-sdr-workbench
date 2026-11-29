@@ -1811,5 +1811,6 @@ dialog.cap-sheet[open] { display: flex; flex-direction: column; }
 .copy-box p { margin: 8px 0; }
 .copy-box textarea { box-sizing: border-box; width: 100%; font: 12px/1.4 var(--mono); }
 @media (max-width: 700px) {
-  .copy-ref { min-height: 44px; padding-inline: 12px; font-size: 13px; }
+  .copy-ref { min-height: 44px; padding-inline: 12px; color: var(--ink); font-size: 13px; }
+  .panel-head { padding-block: 4px; }
 }
