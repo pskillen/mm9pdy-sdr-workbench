@@ -7,6 +7,8 @@ import { filterText, findRow, rowId } from "../table-model.js";
 import { analysisJob, selectedKeyup, shownResults } from "../state.js";
 import { phoneWidth } from "../ws.js";
 import { useCapture } from "./freerun.js";
+import { runBlock } from "../id-model.js";
+import { CopyRef, runFields } from "./copy-ref.js";
 import { Inspector } from "./inspector.js";
 import { RunCards } from "./run-cards.js";
 import { ResultsList } from "./results-list.js";
@@ -158,7 +160,10 @@ export function ReviewPanels({ wanted, phone, idle }) {
   const failed = wanted && loaded?.key === wanted.run && loaded.error;
   return html`
     <section class="panel results-panel" aria-label="Results" hidden=${inspecting}>
-      <h2>Results</h2>
+      <div class="panel-head">
+        <h2>Results</h2>
+        <${CopyRef} disabled=${!summary} make=${(runs) => runBlock(runFields(runs, wanted.run, summary.rev, Boolean(summary.provisional)))} />
+      </div>
       <div class="results-body">
         ${ready && tests && html`<${RunVerdict} summary=${summary} run=${wanted.run} tests=${tests} onSelect=${select} />`}
         ${ready && html`<${RunCards} summary=${summary} run=${wanted.run} />`}

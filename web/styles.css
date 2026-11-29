@@ -1801,3 +1801,15 @@ dialog.cap-sheet[open] { display: flex; flex-direction: column; }
 .cap-sheet .cap-dock button { min-height: 52px; font-size: 18px; font-weight: 700; flex: 0 0 34%; }
 .cap-sheet .cap-dock .primary { flex: 1 1 auto; }
 .rev-sheet .scr-row[data-check="1"] { border-left: 3px solid var(--warn-line); }
+
+/* -- Copy unique reference -- */
+.clip-offscreen { position: fixed; top: 0; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+.panel-head { display: flex; align-items: center; gap: 8px; padding-right: 10px; border-bottom: 1px solid var(--line); }
+.panel-head h2 { flex: 1; min-width: 0; border-bottom: 0; }
+.copy-ref { min-height: 24px; white-space: nowrap; }
+.copy-box { width: min(480px, calc(100% - 24px)); }
+.copy-box p { margin: 8px 0; }
+.copy-box textarea { box-sizing: border-box; width: 100%; font: 12px/1.4 var(--mono); }
+@media (max-width: 700px) {
+  .copy-ref { min-height: 44px; padding-inline: 12px; font-size: 13px; }
+}

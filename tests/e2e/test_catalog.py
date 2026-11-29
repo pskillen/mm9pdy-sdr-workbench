@@ -126,3 +126,35 @@ def test_the_project_tab_still_lists_the_built_in_analysers_from_the_new_source(
             assert not errors, errors
         finally:
             page.close()
+
+
+def test_a_catalog_copy_button_copies_and_over_plain_http_opens_the_box(browser, server):
+    context = browser.new_context(viewport=DESKTOP, permissions=["clipboard-read", "clipboard-write"])
+    page = context.new_page()
+    try:
+        open_shell(page, server)
+        page.goto(f"{server.base_url}/#/catalog")
+        page.reload()
+        copy = page.locator("[data-ref='levels.rms_dev_audio_hz'] .copy").first
+        expect(copy).to_be_visible(timeout=10_000)
+        copy.click()
+        expect(copy).to_have_text("Copied")
+        assert page.evaluate("navigator.clipboard.readText()") == "levels.rms_dev_audio_hz"
+    finally:
+        context.close()
+    # No clipboard at all (plain http on the LAN) and no copy command: the box opens instead of failing silently.
+    context = browser.new_context(viewport=DESKTOP)
+    context.add_init_script(
+        "Object.defineProperty(window, 'isSecureContext', { value: false }); document.execCommand = () => false;"
+    )
+    page = context.new_page()
+    try:
+        open_shell(page, server)
+        page.goto(f"{server.base_url}/#/catalog")
+        page.reload()
+        copy = page.locator("[data-ref='levels.rms_dev_audio_hz'] .copy").first
+        expect(copy).to_be_visible(timeout=10_000)
+        copy.click()
+        expect(page.get_by_role("dialog", name="Copy this reference")).to_be_visible()
+    finally:
+        context.close()
