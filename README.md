@@ -148,7 +148,8 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   with a note (shown as "set by you"), errors are counted apart, and the verdicts reach the export and the Runs
   list. See [tests and verdicts](docs/features/tests-and-verdicts/README.md).
 - Try the recorder without hardware with `sdr-workbench serve --demo`. The demo source writes synthetic I/Q
-  at the selected sample rate.
+  at the selected sample rate. `--demo-scenario FILE` plays a repeatable scenario (noise, carriers, FM key-ups,
+  capture playback) for profiling and screenshots. See [the test source](docs/guide/test-source.md).
 
 ## Planned features
 
