@@ -1892,3 +1892,12 @@ dialog.cap-sheet[open] { display: flex; flex-direction: column; }
 
 .timeline-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
 .timeline-head h3 { margin: 0; }
+
+.switch-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 10px; }
+.switch-notice > span { flex: 1 1 260px; }
+.last-run { margin: 0; color: var(--muted); font-size: 13px; }
+.last-run b { color: var(--ink); font-weight: 650; }
+.last-run a { color: var(--accent); }
+@media (max-width: 700px) {
+  .switch-notice button { min-height: 44px; }
+}

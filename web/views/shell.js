@@ -1,14 +1,14 @@
 import htm from "htm";
 import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { browserId, conn, presence, serverState, shownResults } from "../state.js";
+import { browserId, conn, presence, serverState, shownResults, switchNotice } from "../state.js";
 import { Band, DonglePanel } from "./band.js";
 import { CertBanner } from "./cert-banner.js";
 import { FigureModal } from "./figure-modal.js";
 import { CaptureControls, FreeRun, useCapture } from "./freerun.js";
 import { Live } from "./live.js";
 import { Pins } from "./pins.js";
-import { ProjectChip, ProjectSelect } from "./project-chip.js";
+import { ProjectChip, ProjectSelect, switchProject } from "./project-chip.js";
 import { Results } from "./results.js";
 import { RunHeader } from "./run-header.js";
 import { RunColumn } from "./run-column.js";
@@ -172,6 +172,21 @@ function Header({ navigation, phone }) {
   </header>`;
 }
 
+// Said once after the selected project changed under this page: the Bench was cleared, and the way back.
+export function SwitchNotice() {
+  const notice = switchNotice.value;
+  const recording = ["starting", "recording", "stopping"].includes(serverState.value.recording?.value.state);
+  if (!notice) return null;
+  const { to, from, here } = notice;
+  return html`<div class="banner banner-info switch-notice" role="status">
+    <span>${here ? html`Now in <b>${to.name}</b>.` : html`Another device switched the project to <b>${to.name}</b>.`}
+      ${" "}The Bench is cleared: it only shows this project.</span>
+    <button type="button" disabled=${recording} title=${recording ? "Stop the current run first" : undefined}
+      onClick=${() => switchProject(from.id)}>Back to ${from.name}</button>
+    <button type="button" aria-label="Dismiss" onClick=${() => { switchNotice.value = null; }}>✕</button>
+  </div>`
+}
+
 export function Panel({ title }) {
   return html`<section class="panel" aria-label=${title}><h2>${title}</h2></section>`;
 }
@@ -205,6 +220,7 @@ export function Shell({ tabs, active, phone, children }) {
       <${CaptureControls}>
         <${CertBanner} />
         <${Band} phone=${phone} />
+        ${["bench", "live", "results"].includes(active) && html`<${SwitchNotice} />`}
         ${["bench", "live", "results"].includes(active) && html`<${Pins} phone=${phone} />`}
         <${ResultsToast} />
         ${children}

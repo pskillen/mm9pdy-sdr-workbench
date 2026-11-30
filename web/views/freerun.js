@@ -4,6 +4,7 @@ import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import { formatFrequency } from "../format.js";
 import { benchRun, conn, serverState } from "../state.js";
 import { RecorderError } from "./errors.js";
+import { LastRun } from "./last-run.js";
 import { Ready } from "./ready.js";
 
 const html = htm.bind(h);
@@ -271,6 +272,7 @@ export function FreeRun({ phone }) {
     </div>`}
     ${!showError && form && html`<div class="run-content">
       <h3>Free run</h3>
+      <${LastRun} project=${serverState.value.project?.value.id} />
       ${timelines.length > 0 && html`<button type="button" class="link-button run-back" onClick=${() => setMode("guided")}>Back to the guided run</button>`}
       <form onSubmit=${(event) => { event.preventDefault(); start({ timeline: "" }); }}>
         <fieldset disabled=${active || pending}>

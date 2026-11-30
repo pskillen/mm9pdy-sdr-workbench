@@ -43,3 +43,16 @@ export function gaugeShares(byProject, cap) {
   }
   return shares;
 }
+
+// "today 03:37", "yesterday 21:10", else "30 Nov 03:37": local time, 24 hours. `now` is a parameter for the tests.
+export function friendlyWhen(started, now = new Date()) {
+  const date = new Date(started);
+  if (started == null || Number.isNaN(date.getTime())) return "—";
+  const time = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+  const midnight = (value) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
+  const days = Math.round((midnight(now) - midnight(date)) / 864e5);
+  if (days === 0) return `today ${time}`;
+  if (days === 1) return `yesterday ${time}`;
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  return `${date.getDate()} ${months[date.getMonth()]} ${time}`;
+}
