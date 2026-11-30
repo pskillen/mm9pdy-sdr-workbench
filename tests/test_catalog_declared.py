@@ -14,8 +14,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from tests.decoder_helpers import fake_decoder, setting
 from tests.fsk4_helpers import lab_capture
 from tests.test_fsk4_trust import CLOSED, capture
+from workbench import decoders
 from workbench.analysis import builtins, keyup_audio
 from workbench.analysis.builtins import audio, detector, fsk2, fsk4, levels, spectra
 from workbench.analysis.declare import OPTION_TYPES
@@ -45,7 +47,7 @@ def _write(tmp_path: Path, name: str, iq: np.ndarray) -> Path:
 def _scenes(tmp_path: Path) -> list[Path]:
     """Captures that between them make every analyser's every value appear: voice, a dead carrier and a CTCSS-only
     carrier, a clean 2-FSK frame and a noise burst, the lab M17 burst and preamble (ideal, lossy, closed eye) and a
-    synthetic DMR voice over."""
+    synthetic DMR voice over (also with a fake DMR voice decoder)."""
     profile = resolve_profile("bk4819-2fsk@1")
     voice = synthetic.tone_burst(1.0, 0.5, 300.0, 2500.0, 1000.0, amp=50, seed=3)
     dead = synthetic.dead_carrier(1.0, 0.5, 300.0, amp=50, seed=4)
@@ -75,6 +77,16 @@ def _emitted(tmp_path: Path) -> dict[str, set[str]]:
                 result = fsk4.run(heard, protocol=protocol)
                 if not isinstance(result, fsk4.Skipped):
                     seen["fsk4"] |= set(result["values"])
+            if path.stem == "dmr":  # the owner's decoder (a fake one here) adds the DMR voice values
+                decoder = decoders.validate_dmr(setting(fake_decoder(tmp_path), 30))
+                result = fsk4.run(
+                    heard,
+                    n=keyup.n,
+                    voice_dir=tmp_path / "voice",
+                    dmr_dir=tmp_path / "frames",
+                    dmr_decoder=decoder,
+                )
+                seen["fsk4"] |= set(result["values"])
     return seen
 
 

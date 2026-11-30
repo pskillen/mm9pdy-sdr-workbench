@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 from scipy import signal
 
+from workbench import decoders
 from workbench.analysis.declare import option, units, value
 from workbench.analysis.keyup_audio import KeyAudio
 from workbench.analysis.result import make_result, source_sha256
@@ -21,7 +22,7 @@ from workbench.store import mp3
 from workbench.store.wav import write_wav
 
 NAME = "fsk4"
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 
@@ -52,8 +53,9 @@ OPTIONS = (
 )
 _PREAMBLE = "preamble mode (the key-up is a 2400 Hz tone)"
 _FSK = "4fsk mode"
-_M17 = "an M17 sync was found"
-_VOICE = "the M17 voice was decoded"
+_VOICED = "an M17 sync was found, or a DMR voice decoder is set and the key-up has voice frames"
+_VOICE = "the voice was decoded"
+_DECODER = "a DMR voice decoder is set and the key-up has voice frames"
 _DMR = "a DMR sync was found"
 _TRUSTED = "4fsk mode, and the eye is open enough to trust the decisions"
 VALUES = {
@@ -98,13 +100,34 @@ VALUES = {
     "m17_type_hex": value(None, "The link setup frame's type field as hex, or null."),
     "m17_lich_src": value(None, "Source callsign recovered from the LICH chunks of stream frames, or null."),
     "m17_lich_dst": value(None, "Destination callsign recovered from the LICH chunks, or null."),
-    "voice_decoded": value(None, "True when the M17 voice was decoded to audio and written.", _M17),
-    "voice_reason": value(None, "The plain reason the voice was not decoded, or null when it was.", _M17),
-    "voice_codec": value("bit/s", "Codec 2 rate of the voice: 3200 or 1600.", _VOICE),
+    "voice_decoded": value(
+        None,
+        "True when the voice was decoded to audio and written: M17 by the workbench's Codec 2, DMR by the owner's own "
+        "decoder (see voice_decoder).",
+        _VOICED,
+    ),
+    "voice_reason": value(None, "The plain reason the voice was not decoded, or null when it was.", _VOICED),
+    "voice_codec": value(
+        "bit/s", "Rate of the voice's codec: Codec 2 3200 or 1600 on M17, 2450 (AMBE+2) on DMR.", _VOICE
+    ),
+    "voice_decoder": value(
+        None,
+        "The program name (the last part of argv[0]) of the DMR voice decoder that was run, success or not.",
+        _DECODER,
+    ),
+    "voice_decoder_sha256": value(
+        None,
+        "SHA-256 of that program's file, so the result says what decoded it. Null when the file could not be read.",
+        _DECODER,
+    ),
     "voice_s": value("s", "Length of the decoded audio, the silence made up for missing frames included.", _VOICE),
-    "voice_frames": value("frames", "Stream frames the voice was decoded from.", _VOICE),
+    "voice_frames": value(
+        "frames", "M17 stream frames, or DMR frames received (not erasures), the voice was decoded from.", _VOICE
+    ),
     "voice_frames_missing": value(
-        "frames", "Frame numbers absent between the first and last decoded one: silence in the audio.", _VOICE
+        "frames",
+        "M17 frame numbers absent between the first and last decoded one, or DMR erasure frames: silence in the audio.",
+        _VOICE,
     ),
     "voice_frames_skipped": value(
         "frames", "A signed stream's authentication and signature frames, left out of the audio.", _VOICE
@@ -194,7 +217,7 @@ VALUES = {
     "dmr_voice_frames": value(
         "frames",
         "72-bit AMBE+2 frames in the key-up's frames file (three per voice burst), erasures included. The workbench "
-        "does not decode them.",
+        "does not decode them itself: with a DMR voice decoder set in the config it hands the file to it (voice_*).",
         _DMR,
     ),
     "ber_est": value(
@@ -370,6 +393,64 @@ def frame_notes(frames: int, missing: int, skipped: int, capped: bool) -> list[s
     return notes
 
 
+def _voiced(
+    pcm: np.ndarray,
+    slots: list[bytes | None],
+    rate: int,
+    counts: tuple[int, int, int],
+    n: int | None,
+    voice_dir: Path | None,
+    capped: bool,
+) -> tuple[dict, list[str]]:
+    """The values and notes of decoded audio, whoever decoded it: the readings, the flags, the 8 kHz WAV
+    (`voice_dir/k{n:02d}-voice.wav`, when both are given) and its MP3. `counts` is (frames, missing, skipped);
+    `rate` is the codec's, and only 3200 gives the Codec 2-only readings."""
+    frames, missing, skipped = counts
+    read = voice_levels.measure(pcm, slots, rate)
+    marks = voice_levels.flags(read)
+    rounding = {
+        "voice_s": 3,
+        "voice_active_share": 3,
+        "voice_rms_dbfs": 1,
+        "voice_peak_dbfs": 1,
+        "voice_low_share": 3,
+        "c2_energy_median": 1,
+        "c2_lsp1_min_share": 3,
+    }
+    values = {
+        "voice_decoded": True,
+        "voice_reason": None,
+        "voice_codec": rate,
+        "voice_frames": frames,
+        "voice_frames_missing": missing,
+        "voice_frames_skipped": skipped,
+        **{key: _clean(read[key], digits) for key, digits in rounding.items()},
+        **marks,
+        "voice_file": None,
+        "voice_mp3_file": None,
+    }
+    mp3_ready, mp3_why = mp3.available()
+    mp3_note = None if mp3_ready else mp3_why
+    if voice_dir is not None and n:
+        voice_dir.mkdir(parents=True, exist_ok=True)
+        name = f"k{n:02d}-voice.wav"
+        write_wav(voice_dir / name, pcm, voice_levels.RATE)
+        values["voice_file"] = f"{voice_dir.name}/{name}"
+        if mp3_ready:
+            try:
+                (voice_dir / f"k{n:02d}-voice.mp3").write_bytes(mp3.encode(pcm, voice_levels.RATE))
+                values["voice_mp3_file"] = f"{voice_dir.name}/k{n:02d}-voice.mp3"
+            except Exception as error:  # noqa: BLE001  the WAV is enough: say why there is no MP3
+                mp3_note = f"MP3 not made: {_one_line(error)}"
+    notes = frame_notes(frames, missing, skipped, capped)
+    sentence = voice_levels.hint(read, marks)
+    if sentence:
+        notes.append(sentence)
+    if mp3_note:
+        notes.append(mp3_note)
+    return values, notes
+
+
 def _voice(result: dict, n: int | None, voice_dir: Path | None, capped: bool) -> tuple[dict, list[str]]:
     """Decode the key-up's M17 voice and read its levels. Returns (values, notes). The decode never costs the eye its
     result: any failure becomes `voice_decoded` false with a plain reason. The 8 kHz WAV is written to `voice_dir`
@@ -382,51 +463,43 @@ def _voice(result: dict, n: int | None, voice_dir: Path | None, capped: bool) ->
         if plan.reason:
             return {"voice_decoded": False, "voice_reason": plan.reason}, []
         pcm = codec2.decode(plan.slots, plan.rate)
-        read = voice_levels.measure(pcm, plan.slots, plan.rate)
-        marks = voice_levels.flags(read)
-        rounding = {
-            "voice_s": 3,
-            "voice_active_share": 3,
-            "voice_rms_dbfs": 1,
-            "voice_peak_dbfs": 1,
-            "voice_low_share": 3,
-            "c2_energy_median": 1,
-            "c2_lsp1_min_share": 3,
-        }
-        values = {
-            "voice_decoded": True,
-            "voice_reason": None,
-            "voice_codec": plan.rate,
-            "voice_frames": plan.frames,
-            "voice_frames_missing": plan.missing,
-            "voice_frames_skipped": plan.skipped,
-            **{key: _clean(read[key], digits) for key, digits in rounding.items()},
-            **marks,
-            "voice_file": None,
-            "voice_mp3_file": None,
-        }
-        mp3_ready, mp3_why = mp3.available()
-        mp3_note = None if mp3_ready else mp3_why
-        if voice_dir is not None and n:
-            voice_dir.mkdir(parents=True, exist_ok=True)
-            name = f"k{n:02d}-voice.wav"
-            write_wav(voice_dir / name, pcm, voice_levels.RATE)
-            values["voice_file"] = f"{voice_dir.name}/{name}"
-            if mp3_ready:
-                try:
-                    (voice_dir / f"k{n:02d}-voice.mp3").write_bytes(mp3.encode(pcm, voice_levels.RATE))
-                    values["voice_mp3_file"] = f"{voice_dir.name}/k{n:02d}-voice.mp3"
-                except Exception as error:  # noqa: BLE001  the WAV is enough: say why there is no MP3
-                    mp3_note = f"MP3 not made: {_one_line(error)}"
+        return _voiced(pcm, plan.slots, plan.rate, (plan.frames, plan.missing, plan.skipped), n, voice_dir, capped)
     except Exception as error:  # noqa: BLE001
         return {"voice_decoded": False, "voice_reason": f"The voice could not be decoded: {_one_line(error)}"}, []
-    notes = frame_notes(plan.frames, plan.missing, plan.skipped, capped)
-    sentence = voice_levels.hint(read, marks)
-    if sentence:
-        notes.append(sentence)
-    if mp3_note:
-        notes.append(mp3_note)
-    return values, notes
+
+
+AMBE_RATE = 2450  # bit/s: AMBE+2 half rate, voice_codec on DMR (not 3200, so the Codec 2-only readings are null)
+
+
+def _dmr_voice(
+    setting: dict, frames_file: Path, n: int, voice_dir: Path | None, capped: bool
+) -> tuple[dict, list[str]]:
+    """Hand a DMR key-up's frames file to the owner's decoder and read what it wrote like M17's voice. Every failure
+    is `voice_decoded` false with a plain reason and a note, and never costs the key-up its other results."""
+    who = {
+        "voice_decoder": decoders.program_name(setting),
+        "voice_decoder_sha256": decoders.program_sha256(setting),
+    }
+    try:
+        decoded = decoders.run_dmr(setting, frames_file)
+        pcm, aligned = decoders.align(decoded.pcm, len(decoded.slots))
+        slots = decoded.slots
+        missing = sum(slot is None for slot in slots)
+        values, notes = _voiced(pcm, slots, AMBE_RATE, (len(slots) - missing, missing, 0), n, voice_dir, capped)
+    except decoders.DecoderError as error:
+        note = str(error) + (f" Its last error output: {_last_line(error.stderr)}" if error.stderr else "")
+        return {"voice_decoded": False, "voice_reason": str(error), **who}, [note]
+    except Exception as error:  # noqa: BLE001
+        reason = f"The DMR voice could not be read back: {_one_line(error)}"
+        return {"voice_decoded": False, "voice_reason": reason, **who}, [reason]
+    if aligned:
+        notes.append(aligned)
+    return {**values, **who}, notes
+
+
+def _last_line(text: str) -> str:
+    lines = [line for line in text.splitlines() if line.strip()]
+    return " ".join(lines[-1].split())[:200] if lines else ""
 
 
 def _response(full: np.ndarray, reliable: bool = True, alpha: float = 0.5) -> tuple[dict, list[dict]]:
@@ -597,10 +670,13 @@ def run(
     n: int | None = None,
     voice_dir: Path | None = None,
     dmr_dir: Path | None = None,
+    dmr_decoder: dict | None = None,
 ) -> dict | Skipped:
     """Gate the key-up, then measure it. Returns `Skipped` (no result) or the result.
 
-    `dmr_dir` is where a DMR key-up's frames file goes (`{n}.frames` and `{n}.json`); None writes nothing."""
+    `dmr_dir` is where a DMR key-up's frames file goes (`{n}.frames` and `{n}.json`); None writes nothing.
+    `dmr_decoder` is the config's `decoders.dmr` (`{"argv", "timeout_s"}`): when it is set and a frames file was
+    written, the owner's program decodes the voice from it."""
     say = progress or (lambda frac: None)
     skipped, rate, line, n_cap = gate(audio)
     wants_dmr = protocol in ("auto", "dmr")
@@ -765,6 +841,10 @@ def run(
         values.update(ber_est=_clean(errors / bits, 5) if bits else None, ber_bits=bits, ber_frames=counted)
         if frames is not None and dmr_dir is not None and n:
             write_frames(frames, n, dmr_dir)
+            if dmr_decoder:
+                voice_values, voice_notes = _dmr_voice(dmr_decoder, dmr_dir / f"{n}.frames", n, voice_dir, capped)
+                values.update(voice_values)
+                notes.extend(voice_notes)
     say(0.7)
     if values["m17_sync_found"]:
         voice_values, voice_notes = _voice(m17_found, n, voice_dir, capped)
