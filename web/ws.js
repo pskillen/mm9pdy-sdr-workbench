@@ -3,6 +3,10 @@ import {
   benchRun, browserId, conn, libraryNotice, liveKeyups, liveRun, noteActionJob, onAir, resultsNotice, serverState,
   waterfallFrames,
 } from "./state.js";
+import { holdOnAir } from "./onair-model.js";
+
+// ON AIR rises at once and falls after a short hold, so a DMR key-up's bursts do not make the title flicker.
+const setOnAir = holdOnAir((value) => { onAir.value = value; });
 
 export const phoneWidth = matchMedia("(max-width: 700px)");
 
@@ -52,7 +56,7 @@ export function connect() {
     pendingKeyups.clear();
     waterfallFrames.value = [];
     liveKeyups.value = [];
-    onAir.value = false;
+    setOnAir(false, true);
     liveRun.value = run;
   }
   clearLiveNow = () => selectRun(null);
@@ -150,7 +154,7 @@ export function connect() {
             if (adopt) restoreWaterfall(message.wf ?? []);
             if (!sawOnAirEvent || (seq.onair ?? 0) > onAirSeq) {
               onAirSeq = seq.onair ?? 0;
-              onAir.value = message.state.onair?.value.on ?? false;
+              setOnAir(message.state.onair?.value.on ?? false, true);
             }
           }
           conn.value = "open";
@@ -163,7 +167,7 @@ export function connect() {
       } else if (ready && message.type === "onair") {
         onAirSeq = message.seq;
         sawOnAirEvent = true;
-        onAir.value = message.on;
+        setOnAir(message.on);
       } else if (ready && message.type === "keyup" && liveRun.peek()) {
         mergeKeyups([message]);
         if (pendingKeyups.size) restoreKeyups();
@@ -189,7 +193,7 @@ export function connect() {
         }
         if (changed) batch(() => {
           serverState.value = parts;
-          if (!sawOnAirEvent) onAir.value = parts.onair?.value.on ?? false;
+          if (!sawOnAirEvent) setOnAir(parts.onair?.value.on ?? false);
         });
         if (parts.live?.value.keyups > liveKeyups.peek().length) restoreKeyups();
       }
