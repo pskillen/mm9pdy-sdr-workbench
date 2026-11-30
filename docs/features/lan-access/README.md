@@ -3,7 +3,8 @@
 **Status:** Done
 
 Run the workbench on the loopback interface for local use, or bind it to one private address assigned to the
-computer to pair a phone on the LAN. Keep the listener off the internet.
+computer to pair a phone on the LAN. Keep the listener off the internet; to reach the workbench from outside, use a
+[reverse proxy and a public address](../public-url/README.md).
 
 ## Pairing and authentication
 
@@ -57,15 +58,15 @@ browser).
 | Check | Rule |
 | --- | --- |
 | Bind | Defaults to `127.0.0.1:8766`. `--lan ADDRESS` or config `bind` selects one numeric private or loopback address. Wildcards and public addresses are refused. The OS bind must succeed on the selected address. |
-| Host | Must match the bind address, `localhost` or `127.0.0.1`, optionally with a port. Invalid hosts get 400. |
+| Host | Must match the bind address, `localhost` or `127.0.0.1`, optionally with a port, or the host of a configured [`public_url`](../public-url/README.md). Invalid hosts get 400. |
 | Token | A pairing GET needs the current query token. Other requests need the Bearer token or the derived cookie. Missing or invalid credentials get 401. |
-| Origin | Cookie-authenticated POST, PUT, PATCH, DELETE and WebSocket upgrades require an Origin whose host and port match Host. Missing or foreign origins get 403. Bearer authentication uses Host and token checks. |
+| Origin | Cookie-authenticated POST, PUT, PATCH, DELETE and WebSocket upgrades require an Origin whose host and port match Host (for the public host, exactly the public origin). Missing or foreign origins get 403. Bearer authentication uses Host and token checks. |
 | WebSocket rotation | The workbench checks the token every second and closes sockets using a revoked token with code 4401. |
 | CORS | Preflights get 403. The server offers no cross-origin access. |
 | Response headers | Responses include `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and a Content Security Policy for same-origin resources. |
 
 `GET /api/health` returns the package version and source commit when available. `GET /api/pair` returns the pairing
-URL (`https://` when the page was served over HTTPS) and `GET /api/pair.svg` renders its QR code.
+URL (the public address when `public_url` is set, else `https://` when the page was served over HTTPS) and `GET /api/pair.svg` renders its QR code.
 `POST /api/token/rotate` rotates the token and returns 204.
 
 ## CLI
@@ -93,7 +94,7 @@ The default data directory is `~/.local/share/sdr-workbench`. A missing director
 | File | Contents and lifetime |
 | --- | --- |
 | `secret` | One lowercase hexadecimal token and a newline. Must be a regular file owned by the current user with mode `0600`. Rotation replaces it atomically. |
-| `server.json` | Host, actual port, whether it serves HTTPS, PID and start time. Published atomically at startup and removed on shutdown. |
+| `server.json` | Host, actual port, whether it serves HTTPS, the public address if any, PID and start time. Published atomically at startup and removed on shutdown. |
 | `tls/` | Mode `0700`. `ca.pem` and `server.pem` (public), `ca-key.pem` and `server-key.pem` (mode `0600`, checked like `secret`: a regular file owned by the current user, else the server refuses to start and names the fix). Made on first HTTPS start. |
 | `workbench.lock` | An advisory lock held by the server to prevent a second server using the same directory. The file records the holder's PID while the lock is held. |
 

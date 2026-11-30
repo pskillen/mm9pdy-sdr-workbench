@@ -172,3 +172,9 @@ To revoke access, open **Device options** (⋯) and choose **Forget all devices*
 paired browser, including the one you're using. Run `sdr-workbench pair` to get the new link and QR code.
 
 See the [LAN access guide](../features/lan-access/README.md) for bind options and command-line pairing.
+
+## Use it from outside the LAN
+
+If you run an HTTPS reverse proxy with its own sign-in, you can publish the workbench through it: set `public_url`,
+and **Pair phone** then shows a link to that address. Pair each device at the public address once. See
+[public address](../features/public-url/README.md).
