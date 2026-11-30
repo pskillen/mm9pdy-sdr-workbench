@@ -19,8 +19,24 @@ def main(argv: list[str] | None = None) -> int:
         print("usage: python -I -m workbench.sdk.selftest <analysers/name_test.py>", file=sys.stderr)
         return 2
     path = Path(args[0]).resolve()
-    sys.path.insert(0, str(path.parent))
     analyser = path.stem.removesuffix("_test")
+    # `main` may run inside another process's interpreter (the tests call it directly), so whatever it puts on
+    # `sys.path` and in `sys.modules` is put back afterwards: an analyser named `random` must not stay `random`.
+    saved_path = list(sys.path)
+    saved_modules = {name: sys.modules.get(name) for name in (analyser, path.stem)}
+    sys.path.insert(0, str(path.parent))
+    try:
+        return _run(path, analyser)
+    finally:
+        sys.path[:] = saved_path
+        for name, module in saved_modules.items():
+            if module is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = module
+
+
+def _run(path: Path, analyser: str) -> int:
     try:
         if analyser in sys.modules:
             # The analyser is named like a module that is already imported (`random`): load the project's file by path

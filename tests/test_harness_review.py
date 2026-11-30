@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 import time
 
 import pytest
@@ -152,6 +153,23 @@ def test_an_analyser_named_like_a_stdlib_module_can_be_self_tested(tmp_path):
         encoding="utf-8",
     )
     assert selftest_main([str(project / "analysers" / "random_test.py")]) == 0
+
+
+def test_a_self_test_puts_sys_path_and_modules_back(tmp_path):
+    import random as stdlib_random
+
+    project = make_project(tmp_path / "project", {"random": {}})
+    (project / "analysers" / "random_test.py").write_text(
+        "import unittest\n\nimport random\n\n\nclass T(unittest.TestCase):\n"
+        "    def test_it(self):\n        self.assertEqual(random.VERSION, '1.0.0')\n",
+        encoding="utf-8",
+    )
+    before = list(sys.path)
+    assert selftest_main([str(project / "analysers" / "random_test.py")]) == 0
+    assert sys.modules["random"] is stdlib_random
+    assert not hasattr(sys.modules["random"], "VERSION")
+    assert sys.path == before
+    assert "random_test" not in sys.modules
 
 
 def test_a_provisional_analysis_does_not_run_plugins_but_carries_the_last_ones(tmp_path, make_run):
