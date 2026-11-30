@@ -42,7 +42,7 @@ def test_doc_renders_a_project_markdown_file_and_a_built_in(tmp_path):
         readme = client.get("/api/projects/uv5r-mini-messaging/doc", params={"path": "README.md"})
         assert readme.status_code == 200 and "<h1>" in readme.text
         built = client.get("/api/projects/uv5r-mini-messaging/doc", params={"builtin": "levels"})
-        assert built.status_code == 200 and "<h1>levels 1.1.0</h1>" in built.text
+        assert built.status_code == 200 and "<h1>levels 1.2.0</h1>" in built.text
 
 
 def test_doc_refuses_paths_outside_the_project_and_non_markdown(tmp_path):
@@ -70,7 +70,7 @@ def test_detail_has_profiles_files_builtins_and_env_names_without_values(tmp_pat
         assert [row["name"] for row in uv5r["builtin_analysers"]] == [
             "audio", "detector", "fsk2", "fsk4", "levels", "spectra"
         ]  # fmt: skip
-        assert next(row for row in uv5r["builtin_analysers"] if row["name"] == "levels")["version"] == "1.1.0"
+        assert next(row for row in uv5r["builtin_analysers"] if row["name"] == "levels")["version"] == "1.2.0"
         [profile] = uv5r["decode_profile_rows"]
         assert profile["ref"] == "bk4819-2fsk@2" and profile["source"] == "project" and profile["problem"] is None
         assert profile["status"] in ("inferred", "verified")

@@ -1,12 +1,19 @@
-# levels 1.1.0
+# levels 1.2.0
 
 Key-up scope. Measures one key-up found by `detector`. It reports values and flags; it never casts a verdict (a
 project's threshold test does that).
 
 - Baseband: as `detector` (channel at DC, 15 kHz lowpass, exactly 48 kHz), for the key-up plus 200 ms either side
   (clipped at the capture or a recorder gap). The FM demodulation is the instantaneous frequency in hertz.
+- TDMA key-ups (DMR: 27.5 ms on, 32.5 ms off) are measured over the bursts only. The 0.5 ms power envelope of the
+  48 kHz baseband is thresholded halfway in dB between the key-up's 5th and 95th percentiles, when they are more than
+  10 dB apart and the key-up has at least two gaps inside it. The on-air blocks, eroded by 1.5 ms each side (the PA
+  ramp), gate `offset_demod_hz`, `peak_dev_hz`, `rms_dev_audio_hz` and `level_db`, and a note says so. A continuous key-up
+  has no mask and reads as it did before. `offset_hz`, `snr_db` and the series cover the whole key-up.
+- `on_air_share`: share of the key-up's envelope blocks above that threshold (before erosion); 1.0 when continuous.
 - `length_s`: the key-up's duration from the detector's 10 ms windows.
-- `level_db` = 10 log10(mean window power over the key-up / the capture's noise floor).
+- `level_db` = 10 log10(mean window power over the key-up / the capture's noise floor); on a TDMA key-up the mean power
+  is that of the bursts only.
 - `snr_db`: median of the 20 ms SNR trace over the key-up (mean power within +/-6.25 kHz of the channel against the
   15-25 kHz side bins).
 - `offset_demod_hz`: median of the demodulated frequency over the key-up (the prototype's `offset`).
@@ -23,6 +30,6 @@ project's threshold test does that).
 - Series: `deviation` (Hz, signed, block-averaged to at most 20 000 points, with a "dead carrier" zone of +/-100 Hz)
   and `snr` (dB, 20 ms).
 - A key-up is measured whole, whatever its length: the worker streams it in chunks of at most about 1 M input
-  samples in two passes (median offset and spectrum, then deviation), so memory does not grow with the key-up.
+  samples in two passes (median offset, spectrum and power envelope, then deviation; a TDMA key-up adds a pass for the bursts' median offset), so memory does not grow with the key-up.
   The median and the 99th percentile come from 0.1 Hz histograms (accurate to about 0.1 Hz); the band-pass runs
   causally with its state carried across chunks, and the 200 ms of context lets it settle before the key-up.
