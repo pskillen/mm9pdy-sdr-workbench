@@ -249,13 +249,13 @@ function Step({ step }) {
 
 // Open the Bench on this timeline. Nothing starts until Start is pressed there.
 function RunOnBench({ project, id }) {
-  const { edit } = useCapture();
+  const { edit, setMode } = useCapture();
   const state = serverState.value.recording?.value.state;
   const busy = ["starting", "recording", "stopping"].includes(state);
   const readOnly = Boolean(project?.read_only);
   return html`<button type="button" class="timeline-run" disabled=${busy || readOnly}
     title=${busy ? "Stop the run first" : readOnly ? "This project is read-only" : undefined}
-    onClick=${() => { rememberTimeline(project.id, id); edit("timeline", id); location.hash = "#/bench"; }}>Run on the Bench</button>`;
+    onClick=${() => { rememberTimeline(project.id, id); edit("timeline", id); setMode("guided"); location.hash = "#/bench"; }}>Run on the Bench</button>`;
 }
 
 function Timelines({ detail, project }) {

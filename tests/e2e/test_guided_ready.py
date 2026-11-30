@@ -145,6 +145,17 @@ def test_project_timelines_page_runs_the_timeline_on_the_bench(browser):
         assert not errors
 
 
+def test_run_on_the_bench_leaves_free_run_mode(browser):
+    with mic_gain(browser) as (_server, page, errors):
+        ready(page).get_by_role("button", name="Free run instead").click()
+        expect(page.get_by_role("region", name="Run", exact=True)).to_be_visible()
+        page.evaluate("location.hash = '#/project?section=timelines'")
+        page.get_by_role("button", name="Run on the Bench").click()
+        ready(page)
+        expect(page.get_by_label("Frequency", exact=True)).to_have_count(0)
+        assert not errors
+
+
 def test_try_again_after_a_busy_dongle_starts_the_guided_run_again(browser):
     with mic_gain(browser, demo_fail="busy") as (_server, page, errors):
         ready(page).get_by_role("button", name="Start guided run").click()
