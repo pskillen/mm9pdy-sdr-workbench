@@ -75,6 +75,8 @@ def test_a_row_carries_the_fields_later_phases_rely_on(client):
         "project": "default",
         "id": ref.id,
         "kind": "free",
+        "project_name": "default",
+        "timeline": None,
         "label": "Voice",
         "notes": "n",
         "state": "stopped",
@@ -93,6 +95,28 @@ def test_a_row_carries_the_fields_later_phases_rely_on(client):
     assert row["disk_bytes"] >= 5000
     assert add_run(client).id != ref.id
     assert [r["keyups"] for r in client.get("/api/runs").json() if r["id"] != ref.id] == [None]
+
+
+def test_a_guided_run_row_names_its_project_and_timeline(client):
+    store = client.app.state.wb.recording.store
+    ref = store.create("default", "timeline", {"timeline_id": "ab"})
+    store.update(
+        ref,
+        timeline={"id": "ab", "name": "Mic gain A/B: two key-ups"},
+        project_snapshot={"manifest": {"name": "Mic gain A/B"}},
+    )
+    row = next(r for r in client.get("/api/runs").json() if r["id"] == ref.id)
+    assert row["kind"] == "timeline"
+    assert row["project_name"] == "Mic gain A/B"
+    assert row["timeline"] == {"id": "ab", "name": "Mic gain A/B: two key-ups"}
+
+
+def test_a_guided_run_from_before_the_timeline_field_has_null_parts(client):
+    store = client.app.state.wb.recording.store
+    ref = store.create("default", "timeline", {"timeline_id": "ab"})
+    row = next(r for r in client.get("/api/runs").json() if r["id"] == ref.id)
+    assert row["timeline"] == {"id": None, "name": None}
+    assert row["project_name"] == "default"
 
 
 def test_label_and_notes_are_edited_and_persist(client):

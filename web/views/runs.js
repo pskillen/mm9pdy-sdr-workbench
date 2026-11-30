@@ -7,6 +7,7 @@ import { analysisJob, conn, libraryNotice, resultsNotice, serverState } from "..
 import { runBlock } from "../id-model.js";
 import { CopyRef } from "./copy-ref.js";
 import { ReviewPanels } from "./results.js";
+import { RunHeader } from "./run-header.js";
 import { VerdictChip } from "./verdicts.js";
 
 const html = htm.bind(h);
@@ -56,7 +57,7 @@ function Verdict({ row }) {
 
 // Progress of the analysis the server is running, when it is this run's. Read from the `jobs` state part, which
 // only the library reads: no result component does.
-function Progress({ run }) {
+export function Progress({ run }) {
   const job = analysisJob.value;
   if (!job || job.run !== run) return null;
   if (job.status === "queued") return html`<span class="run-progress" role="status">Waiting to analyse…</span>`;
@@ -375,16 +376,8 @@ function Viewer({ run, phone }) {
     return html`<section class="panel" aria-label="Run"><h2>Run</h2>
       <div class="runs-body"><p class="live-muted" role="alert">That run is not in the library any more.</p>${back}</div></section>`;
   }
-  const reanalyse = () => send("POST", `/api/runs/${run}/analyse`, {});
   return html`<div class="viewer">
-    <div class="viewer-bar" role="status">
-      ${back}
-      <span class="viewer-title">Viewing run <strong>${title(row)}</strong>, ${when(row.started)}, not live</span>
-      <${Progress} run=${run} />
-      ${newer && html`<span class="viewer-newer">Newer results (rev ${newer}) are ready.
-        <button type="button" class="primary" onClick=${() => setWanted({ run, rev: newer })}>Show</button></span>`}
-      ${row.current_rev == null && row.state !== "recording" && html`<button type="button" disabled=${analysing(run)} onClick=${reanalyse}>Analyse</button>`}
-    </div>
+    <${RunHeader} run=${run} mode="viewer" row=${row} newer=${newer} onShowNewer=${() => setWanted({ run, rev: newer })} />
     <div class="bench-grid review">
       <${ReviewPanels} wanted=${wanted} phone=${phone} idle=${row.current_rev == null ? "This run has not been analysed yet." : "Loading the results…"} />
     </div>

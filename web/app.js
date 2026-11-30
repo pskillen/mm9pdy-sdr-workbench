@@ -1,11 +1,13 @@
 import htm from "htm";
 import { h, render } from "preact";
-import { useEffect, useState } from "preact/hooks";
-import { libraryNotice, selectedKeyup, shownResults } from "./state.js";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { clearBench } from "./bench.js";
+import { benchRun, libraryNotice, selectedKeyup, serverState, shownResults, switchNotice } from "./state.js";
 import { CatalogView } from "./views/catalog.js";
 import { Compare } from "./views/compare.js";
 import { ProjectView } from "./views/project.js";
 import { Runs } from "./views/runs.js";
+import { wasSwitchedHere } from "./views/project-chip.js";
 import { Bench, Shell } from "./views/shell.js";
 import { connect, phoneWidth } from "./ws.js";
 
@@ -58,6 +60,26 @@ function App() {
     if (gone && (notice.change === "clear" || notice.runs.includes(shownResults.peek()?.run))) shownResults.value = null;
     if (gone && (notice.change === "clear" || notice.runs.includes(selectedKeyup.peek()?.run))) selectedKeyup.value = null;
   }, [notice]);
+
+  // A project switch, made here or on another device, clears the Bench: it only shows the selected project. This is a
+  // user action, announced by the notice under the band. The precedent is the delete above, which also clears
+  // results shown in another browser.
+  const project = serverState.value.project?.value;
+  const lastProject = useRef(null);
+  useEffect(() => {
+    if (!project?.id) return;
+    const before = lastProject.current;
+    lastProject.current = { id: project.id, name: project.name ?? project.id };
+    if (before && before.id !== project.id) {
+      clearBench();
+      switchNotice.value = { to: lastProject.current, from: before, here: wasSwitchedHere(project.id) };
+    }
+  }, [project?.id]);
+  // A run starting is the Bench following something new: the notice has done its job.
+  const followed = benchRun.value;
+  useEffect(() => {
+    if (followed) switchNotice.value = null;
+  }, [followed?.project, followed?.id]);
 
   const [page, search = ""] = hash.slice(2).split("?");
   const query = new URLSearchParams(search);

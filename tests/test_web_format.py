@@ -48,3 +48,18 @@ console.log(JSON.stringify({
     assert [(s["project"], s["percent"]) for s in result["small"]] == [("default", 10), ("other", 30)]
     assert sum(s["percent"] for s in result["over"]) == 100
     assert result["empty"] == [] and result["nocap"] == []
+
+
+def test_friendly_when_names_today_and_yesterday_and_dates_the_rest():
+    result = run_module("""
+const { friendlyWhen } = format;
+const now = new Date(2026, 10, 30, 12, 0);
+console.log(JSON.stringify([
+  friendlyWhen(new Date(2026, 10, 30, 3, 37).toISOString(), now),
+  friendlyWhen(new Date(2026, 10, 29, 21, 10).toISOString(), now),
+  friendlyWhen(new Date(2026, 10, 28, 9, 5).toISOString(), now),
+  friendlyWhen(new Date(2026, 0, 2, 0, 0).toISOString(), now),
+  friendlyWhen("not a date", now), friendlyWhen(null, now),
+]));
+""")
+    assert result == ["today 03:37", "yesterday 21:10", "28 Nov 09:05", "2 Jan 00:00", "—", "—"]

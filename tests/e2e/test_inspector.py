@@ -119,7 +119,6 @@ def test_a_new_revision_changes_nothing_until_show_and_a_playing_clip_keeps_play
         open_shell(page, fixture_server)
         results, rows = open_voice_keyup(page, fixture_server)
         panel = inspector(page)
-        band = page.get_by_role("region", name="Recording status")
         expect(panel.locator(".inspector")).to_have_attribute("data-rev", "1")
         audio = page.locator(".inspector audio").element_handle()
         panel.get_by_role("button", name="Play", exact=True).click()
@@ -128,7 +127,7 @@ def test_a_new_revision_changes_nothing_until_show_and_a_playing_clip_keeps_play
         audio.evaluate("element => { element.playbackRate = 0.1; }")
         started = audio.evaluate("element => element.currentTime")
 
-        band.get_by_role("button", name="Re-analyse").click()
+        page.get_by_role("region", name="This run", exact=True).get_by_role("button", name="Re-analyse").click()
         toast = page.get_by_role("status").filter(has_text="Results updated (rev 2)")
         expect(toast).to_be_visible(timeout=40_000)
 

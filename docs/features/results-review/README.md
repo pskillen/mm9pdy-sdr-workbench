@@ -19,7 +19,8 @@ the page only reads them.
 ## Layout
 
 - **Review (desktop).** Once the results of the stopped run are shown, the Results panel takes the left column
-  (about 60 %), the Inspector the right (about 40 %), and the live columns step aside until **New run**.
+  (about 60 %), the Inspector the right (about 40 %), and the live columns step aside until **New run** in the run header. The Bench shows only the run it
+  recorded, until **New run** or a project switch (see [the browser interface](../web-ui/README.md)).
 - **While recording.** Results and Inspector sit below the live columns. Choosing **Analyse now** gives a
   provisional revision, and a click on a row opens the inspector there.
 - **Phone.** The **Results** tab shows the overview strip and the list. Tapping a row opens the inspector full

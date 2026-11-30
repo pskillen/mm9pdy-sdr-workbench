@@ -38,7 +38,8 @@ before the first frame or live event of that run.
 `GET /api/runs/current/live-keyups` returns completed live key-ups in capture order. An optional
 `run=project/id` query limits the response to that run so a reconnect read cannot mix key-ups from
 different runs. The current run takes precedence. Its completed key-ups stay available after stopping
-until another run starts.
+until another run starts. The page asks for them only for the run it follows: after a reload it does not
+recover an older run's waterfall or key-ups.
 
 `POST /api/runs/current/markers` takes a key or text and a nonce. The browser also sends the displayed
 run as `run: "project/id"`. The server checks it before saving or replaying the marker.

@@ -103,9 +103,8 @@ def test_an_inspector_whose_revision_was_replaced_says_so(browser, fixture_serve
     try:
         open_shell(page, fixture_server)
         _, rows = open_keyup(page, fixture_server, 0)
-        band = page.get_by_role("region", name="Recording status")
         for rev in (2, 3):
-            band.get_by_role("button", name="Re-analyse").click()
+            page.get_by_role("region", name="This run", exact=True).get_by_role("button", name="Re-analyse").click()
             toast = page.get_by_role("status").filter(has_text=f"Results updated (rev {rev})")
             expect(toast).to_be_visible(timeout=40_000)
         # Revision 1 has lost its files now; key-up 2 was never loaded.

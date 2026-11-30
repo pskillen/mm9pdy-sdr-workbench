@@ -7,6 +7,7 @@ import { factsLine, timelineFacts } from "../run-model.js";
 import { conn, serverState } from "../state.js";
 import { lastTimeline, rememberTimeline } from "../timeline-choice.js";
 import { CaptureFields, sampleRate, useCapture } from "./freerun.js";
+import { LastRun } from "./last-run.js";
 import { Rail } from "./rail.js";
 
 const html = htm.bind(h);
@@ -83,6 +84,7 @@ export function Ready({ phone }) {
           <${CaptureFields} form=${form} edit=${edit} defaults=${defaults} recording=${recording} state=${state} />
         </fieldset>`}
         ${readOnly && html`<p class="field-hint" role="status">This project is read-only: it was ${readOnly}.</p>`}
+        <${LastRun} project=${project?.id} />
         <div class=${phone ? "rstep-dock" : "ready-actions"}>
           <button type="button" class="ready-free" onClick=${() => { edit("timeline", ""); setMode("free"); }}>Free run instead</button>
           <button type="button" class="primary" disabled=${!ready} onClick=${begin}>Start guided run

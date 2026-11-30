@@ -19,6 +19,12 @@ export const shownResults = signal(null);
 // The newest "library" message (a run was renamed, deleted or cleared, here or in another browser). The Runs list
 // reads it to refresh itself; no result component does.
 export const libraryNotice = signal(null);
+// The one run this Bench shows, `{project, id}`. The Bench shows a run only while it records, and until New run or a
+// project switch: it never loads an older run by itself. A reload or a phone that joins later starts with null.
+export const benchRun = signal(null);
+// Set when the selected project changed under this page (here or on another device): `{to, from, here}` with
+// `{id, name}` for each project. The Bench was cleared; the notice says so and offers the way back.
+export const switchNotice = signal(null);
 export const analysisJob = computed(() => serverState.value.jobs?.value.analysis ?? null);
 // What a check's or action's command has printed, by `"project/run|step uid"`: `{from, lines, gap, done, exit}` (see
 // `mergeOutput`). The `job` messages with `lane: "action"` fill it; the step card reads the tail from the server when

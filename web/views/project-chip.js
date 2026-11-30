@@ -5,6 +5,36 @@ import { conn, serverState } from "../state.js";
 
 const html = htm.bind(h);
 
+let switchedHere = null;
+// The project this page asked for, so the switch notice can tell "I switched" from "another device switched".
+export function markSwitchedHere(id) {
+  switchedHere = id;
+}
+export function wasSwitchedHere(id) {
+  const here = switchedHere === id;
+  switchedHere = null;
+  return here;
+}
+
+// Posts the switch; the server then publishes the new `project` state part to every browser.
+export async function switchProject(id) {
+  markSwitchedHere(id);
+  try {
+    const response = await fetch("/api/projects/current", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    });
+    if (response.ok) return { ok: true };
+    const data = await response.json().catch(() => ({}));
+    markSwitchedHere(null);
+    return { ok: false, error: data.error || "Could not switch project. Try again." };
+  } catch {
+    markSwitchedHere(null);
+    return { ok: false, error: "Could not switch project. Try again." };
+  }
+}
+
 // The registered projects, fetched when the page connects, when the current project changes and when a menu opens.
 // Picking one posts it as the current project; the server publishes the new `project` state part to every browser.
 function useProjects(refresh) {
@@ -48,17 +78,9 @@ function useProjects(refresh) {
     setPending(true);
     setIssue("");
     try {
-      const response = await fetch("/api/projects/current", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id }),
-      });
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        setIssue(data.error || "Could not switch project. Try again.");
-        return false;
-      }
-      return true;
+      const result = await switchProject(id);
+      if (!result.ok) setIssue(result.error);
+      return result.ok;
     } catch {
       setIssue("Could not switch project. Try again.");
       return false;

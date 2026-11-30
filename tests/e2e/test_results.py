@@ -75,7 +75,7 @@ def test_stopped_run_lists_keyups_and_flags_the_dead_carrier(browser, fixture_se
         # Review layout: results take the left column and Live steps aside until New run.
         expect(page.get_by_role("region", name="Live", exact=True)).to_be_hidden()
         expect(page.get_by_role("region", name="Run", exact=True)).to_be_hidden()
-        band.get_by_role("button", name="New run").click()
+        page.get_by_role("region", name="This run", exact=True).get_by_role("button", name="New run").click()
         expect(page.get_by_role("region", name="Live", exact=True)).to_be_visible()
         expect(page.get_by_role("region", name="Run", exact=True).get_by_role("button", name="Start")).to_be_enabled()
         assert not errors, errors

@@ -69,7 +69,9 @@ The card's body by block:
   progress.
 
 **Abort…** opens a dialog asking why, with quick picks ("Voice failed", "Radio crashed"); the reason is stored with
-the run. After the run the card says how it ended and offers **Analyse**.
+the run. After the run the card says how it ended and offers **Analyse**, and keeps its place until **New run**.
+After a project switch the ended card of the old project is still published by the engine; the page ignores it, because
+the Bench only shows the run it followed.
 
 ## The clock
 

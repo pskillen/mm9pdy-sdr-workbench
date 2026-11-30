@@ -19,7 +19,7 @@ pairing and signing out devices. See the [browser guide](../../guide/browser.md)
   fits on one row: app name, connection status, Demo chip in demo mode and device menu. The project name, its
   pins and a **Switch project** select are at the top of that menu. Pair phone is available in the desktop header.
   See [projects](../projects/README.md).
-- The Bench shows the recording state band above two rows. Run and Live share the upper row in a 60/40 split,
+- The Bench shows the status band above two rows. Run and Live share the upper row in a 60/40 split,
   with Results and Inspector below (in review the live columns step aside and the two share the width, about
   60/40). On a phone the state band sticks to the top while scrolling and the selected
   tab fills the content area. The Run panel is the guided Ready card when the project has a timeline,
@@ -29,6 +29,29 @@ pairing and signing out devices. See the [browser guide](../../guide/browser.md)
   and error states.
 - `web/state.js` exposes connection, state and presence signals. Result components receive immutable analysis
   revision objects as props and append list items by stable ID. Keep their rendering independent of live signals.
+
+## What the Bench shows
+
+The Bench belongs to the selected project. It shows a run while it records and until you press **New run** or switch
+project; it never loads an older run by itself, so a reload, or a phone that joins later, starts with an empty Bench.
+An idle Bench says where the project's last run is ("Last run here: today 03:37 · 4 key-ups · Open results"), and
+**Open results** opens it in Runs.
+
+- **The run header.** Once a run has stopped, a header across the top of the Bench names it
+  (`project › Free run · 03:34`, or `project › timeline › label` for a guided run) and holds **Re-analyse** and **New
+  run**. Both act on the run the header names: Re-analyse posts to that run's own address, never to "the current run".
+  The same header, with the same name, heads a run opened from Runs. On a phone it heads the **Results** tab.
+- **A project switch clears the Bench.** Switching on any device clears every device's Bench, and a notice under the
+  status band says so ("Now in X. The Bench is cleared: it only shows this project." or "Another device switched the
+  project to X. ...") with **Back to <previous project>**. The server does not say which device switched, so the
+  notice names none. This is a deliberate user action; the precedent is a run deleted in one browser, which also
+  clears its results shown in another.
+- **The status band** describes a run only while it records (or fails). It carries no STOPPED chip, no run name when
+  idle, and no Re-analyse or New run.
+- **An ended guided run** keeps its card in the Run column until **New run**. After a project switch the engine still
+  publishes the old project's ended card; the page ignores it.
+- `GET /api/runs/current` still means the newest run of any project (agents rely on it). The page does not use it to
+  decide what the Bench shows; it follows the run it saw recorded.
 
 ## Browser modules
 
@@ -93,6 +116,8 @@ Resize the browser to 390 px and check that the state band and bottom tabs fit. 
 run `.venv/bin/python scripts/demo_shot.py shell --out <directory>`.
 
 ## Known gaps
+
+- The phone header does not show the project: it sits in the device menu.
 
 Results, the Inspector, Runs and Compare are described in [results review](../results-review/README.md); the Project
 view in [projects](../projects/project-view.md).

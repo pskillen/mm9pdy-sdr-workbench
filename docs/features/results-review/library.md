@@ -26,10 +26,13 @@ one colour per project, and how much room the disk itself has left.
 
 ## Actions
 
-- **Open** loads the run's current revision into the same Results and Inspector panels the Bench uses, under a bar
-  that reads "Viewing run ..., not live". The address is `#/runs?open=<project>/<id>`, so it can be bookmarked.
+- **Open** loads the run's current revision into the same Results and Inspector panels the Bench uses, under the run
+  header, which names the run (`project › kind › label`) and reads "Viewing run ..., not live". The address is `#/runs?open=<project>/<id>`, so it can be bookmarked.
   Nothing here follows the recorder. If a newer revision arrives for the run (a **Re-analyse**), the bar offers
   **Show**; until then the list, the open key-up and a playing clip stay as they are. **All runs** returns to the list.
+  The header holds **Re-analyse this run**, which acts on the run it names. A run from a project other than the
+  selected one is framed in amber ("Viewing a run from another project") with **Switch to <project>**, disabled while
+  a run records.
 - **Re-analyse** (**Analyse** for a run never analysed) sends `POST /api/runs/{project}/{id}/analyse`. The row shows
   the phase and percentage from the analysis `job` messages. It is disabled while the run records or an analysis of
   it is waiting.
@@ -64,10 +67,12 @@ All routes need the pairing token (cookie, or `Authorization: Bearer`) like ever
 | `POST /api/runs/clear` | See above. `{removed: N}` |
 | `GET /api/disk` | `{cap, used, free, volume_free, by_project}`. `free` is the room left under the cap; `volume_free` is what the disk has |
 
-A summary is `{project, id, kind, label, notes, state, error, started, stopped, seconds, bytes, disk_bytes,
+A summary is `{project, id, kind, project_name, timeline, label, notes, state, error, started, stopped, seconds, bytes, disk_bytes,
 frequency_hz, keyups, current_rev, provisional, verdict}`. `bytes` is the IQ capture, `disk_bytes` the whole
 folder, `keyups` and `current_rev` are null before the first analysis, and `verdict` is null until run verdicts
-exist. Every ID is checked as a slug and every folder through `workbench.store.paths.inside()`; a link in the runs
+exist. `project_name` is the project's name as the run recorded it (its id when the run has no
+snapshot); `timeline` is `{id, name}` for a guided run (both null for a run from before the field existed) and null for
+a free run. Every ID is checked as a slug and every folder through `workbench.store.paths.inside()`; a link in the runs
 folder is never listed, followed or deleted.
 
 ## Other browsers

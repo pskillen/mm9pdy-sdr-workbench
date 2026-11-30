@@ -109,7 +109,7 @@ time axis, and **Play** for the audio. Scroll to zoom, drag to pan, double-click
 
 **Runs** lists every run with its label, length, key-ups and size, and a gauge for the disk cap. Search by label,
 notes or frequency; click a label to rename it; **Notes and files** holds the notes and the downloads; **Open** shows
-a past run in Results and the Inspector ("Viewing run ..., not live"); **Re-analyse** runs the analysis again.
+a past run in Results and the Inspector under a header that names it ("Viewing run ..., not live"; amber, with **Switch to ...**, when it is from another project); **Re-analyse** runs the analysis again.
 **Delete** asks first, and **Clear all...** needs you to type `delete all`. A run that is still recording cannot be
 deleted.
 
@@ -149,5 +149,6 @@ level and SNR. Export `keyups.csv` and check the same two rows there.
 | **CLIP** or `clipped` | Lower the gain or add attenuation |
 | **after gap** / the band lists missing samples | The computer or the dongle dropped samples; close other heavy programs |
 | Results do not change after Re-analyse | Press **Show** on the toast: the screen only changes when you ask |
+| The Bench is empty after a reload or a project switch | By design: it shows a run only while it records and until **New run** or a switch. **Open results** in "Last run here" opens the last one |
 | "These results were replaced by a newer analysis" | The server keeps the two newest analyses of a run; press **Show** |
 | Recording refuses to start: disk cap | Delete old runs in **Runs**, or raise `disk_cap_bytes` in `~/.config/sdr-workbench/config.json` |

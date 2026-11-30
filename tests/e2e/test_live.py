@@ -61,11 +61,12 @@ def test_live_waterfall_and_strip_append_while_markers_save(browser, server):
         assert [mark["label"] for mark in marks] == ["Bench note", "Voice (marker)", "Voice (marker)"]
         assert len({mark["nonce"] for mark in marks}) == 3
 
-        # A newly paired browser recovers the current run even after it stops.
+        # The Bench is for now: after Stop and a reload nothing of the old run comes back by itself.
         band.get_by_role("button", name="Stop", exact=True).click()
         expect(band.get_by_role("status")).to_have_text("IDLE")
         page.reload(wait_until="commit")
-        expect(live.locator("tbody tr").nth(1)).to_have_attribute("data-live-id", "2")
+        expect(live.locator("tbody tr")).to_have_count(0)
+        expect(page.get_by_role("region", name="Results", exact=True)).to_contain_text("No results to show yet.")
         assert not errors, errors
     finally:
         page.close()

@@ -1,6 +1,6 @@
 import htm from "htm";
 import { h } from "preact";
-import { analysisJob, onAir, shownResults } from "../state.js";
+import { analysisJob, onAir } from "../state.js";
 import { recorderSource, sampleRate, tuningOffset, useCapture } from "./freerun.js";
 import { WaterfallStrip } from "./live.js";
 
@@ -28,23 +28,20 @@ export function Band({ phone }) {
     showError, state, stop } = useCapture();
   const job = analysisJob.value;
   const failed = state === "error";
-  const stopped = state === "idle" && current?.state === "stopped";
   const transmitting = active && connected && onAir.value && state !== "stopping";
   const bandColor = transmitting ? "on-air" : failed ? "error" : active ? "recording" : "idle";
   const title = transmitting ? "ON AIR" : { idle: "IDLE", starting: "STARTING", recording: "LISTENING", stopping: "STOPPING",
     error: "NOT RECORDING" }[state];
-  const run = active || failed || stopped ? current : null;
+  // The band describes a run only while it records or has failed; an idle band names none (the run header does).
+  const run = active || failed ? current : null;
   const frequency = run?.frequency_hz ?? (failed ? attempt?.frequency : null) ?? defaults?.frequency_hz;
   const offset = run?.dongle?.offset_hz ?? defaults?.offset_hz;
-  const bytes = stopped ? current.bytes : recording?.bytes;
-  const elapsed = stopped ? current.seconds : failed && !bytes ? null : recording?.elapsed_s;
+  const bytes = recording?.bytes;
+  const elapsed = failed && !bytes ? null : recording?.elapsed_s;
   const disk = recording?.disk;
-  const source = stopped ? current.recorder.source : recorder?.source;
-  const clip = stopped ? current.rec?.clip_frac_1s : recorder?.clip_frac_1s;
-  const gap = stopped && current.gaps.length ? {
-    ok: false, missing_s: current.gaps.reduce((sum, item) => sum + item.missing_samples, 0) / current.dongle.sample_rate,
-    at_s: current.gaps.at(-1).at_s, count: current.gaps.length,
-  } : recorder?.gapless;
+  const source = recorder?.source;
+  const clip = recorder?.clip_frac_1s;
+  const gap = recorder?.gapless;
   const runKey = run && `${run.project}/${run.id}`;
   const analysing = job && job.run === runKey && ["queued", "running"].includes(job.status);
   const analysisFailed = job && job.run === runKey && job.status === "error";
@@ -55,7 +52,6 @@ export function Band({ phone }) {
     <div class="band-mode">
       <div class="band-title"><strong role="status">${title}</strong>
         ${(state === "recording" || transmitting) && html`<span class="band-chip">REC</span>`}
-        ${stopped && html`<span class="band-chip">STOPPED</span>`}
       </div>
       ${frequency != null && html`<div>${typeof frequency === "number" ? mhz(frequency) : frequency}
         ${offset != null && " · " + tuningOffset(offset)}</div>`}
@@ -84,10 +80,6 @@ export function Band({ phone }) {
       <time class="capture-clock" aria-label="Capture clock">${clock(elapsed)}</time>
       ${state === "recording" && html`<button type="button" disabled=${!connected || pending || !recording?.bytes}
         onClick=${() => analyse(true)}>Analyse now</button>`}
-      ${!active && ["stopped", "interrupted", "error"].includes(current?.state) && current.bytes > 0 && html`<button type="button" disabled=${!connected || pending || analysing}
-        onClick=${() => analyse(false)}>Re-analyse</button>`}
-      ${stopped && !phone && shownResults.value?.run === runKey && html`<button type="button" class="primary"
-        onClick=${() => { shownResults.value = null; }}>New run</button>`}
       ${active && html`<button type="button" disabled=${!connected || stopPending || state === "stopping"}
         onClick=${stop}>${state === "stopping" ? "Stopping…" : "Stop"}</button>`}
     </div>

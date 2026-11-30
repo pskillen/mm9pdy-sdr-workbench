@@ -38,7 +38,10 @@ def test_start_record_and_stop_from_the_page(browser, server):
 
         band.get_by_role("button", name="Stop", exact=True).click()
         expect(band.get_by_role("status")).to_have_text("IDLE")
-        expect(band.get_by_text("STOPPED", exact=True)).to_be_visible()
+        # The band no longer describes a stopped run: no STOPPED chip, no run name; the run header names it.
+        expect(band.get_by_text("STOPPED", exact=True)).to_have_count(0)
+        expect(band.get_by_text("Bench recording")).to_have_count(0)
+        expect(page.get_by_role("region", name="This run", exact=True)).to_contain_text("Bench recording")
         expect(run.get_by_role("button", name="Start", exact=True)).to_be_enabled()
         assert not errors, errors
     finally:
