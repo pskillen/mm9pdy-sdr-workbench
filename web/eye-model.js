@@ -47,6 +47,15 @@ export function m17Text(eye) {
   return `M17${who}${lsf ? ` · ${lsf}` : ""}`;
 }
 
+// "DMR 2357910 → TG 9 · CC 1" for the Decode cell, or null when no DMR sync was found.
+export function dmrText(eye) {
+  if (!eye?.dmr_sync_found) return null;
+  const who = eye.dmr_call === "group" ? ` ${eye.dmr_src ?? "?"} → TG ${eye.dmr_dst ?? "?"}`
+    : eye.dmr_call === "private" ? ` ${eye.dmr_src ?? "?"} → ${eye.dmr_dst ?? "?"}` : "";
+  const cc = num(eye.dmr_colour_code) ? ` · CC ${eye.dmr_colour_code}` : "";
+  return `DMR${who}${cc}`;
+}
+
 // `[outer, inner]` nominal levels (Hz) when the protocol is known, else null.
 export function nominalLevels(values) {
   return num(values?.nominal_outer_hz) && num(values?.nominal_inner_hz) ? [values.nominal_outer_hz, values.nominal_inner_hz] : null;
@@ -73,6 +82,16 @@ export function headline(values) {
   if (num(values.ratio)) parts.push(`ratio ${values.ratio.toFixed(3)}`);
   if (num(values.eye_open)) parts.push(`open ${values.eye_open.toFixed(2)}`);
   return (unreliable(values) ? "Levels unreliable (closed eye): " : "") + parts.join(" · ");
+}
+
+// True for a key-up the DMR decode found SYNCs in.
+export const isDmr = (values) => values?.dmr_sync_found === true;
+
+// The mode chip's protocol part: "DMR bursts" for a bursty DMR key-up, else the protocol in capitals.
+export function protocolText(values) {
+  if (!values.protocol) return "";
+  if (values.protocol === "dmr" && isDmr(values) && values.dmr_continuous !== true) return "DMR bursts";
+  return String(values.protocol).toUpperCase();
 }
 
 export function modeText(values) {
@@ -145,6 +164,13 @@ export function vsNominalText(values) {
 
 export function carrierText(values) {
   const parts = [];
+  if (isDmr(values)) {
+    if (num(values.symbol_rate_hz)) parts.push(`symbol clock ${fixed(values.symbol_rate_hz, 3)} Hz (from the SYNC train)`);
+    if (num(values.carrier_offset_hz)) parts.push(`carrier ${fixed(values.carrier_offset_hz)} Hz`);
+    if (num(values.symbols)) parts.push(`${fixed(values.symbols, 0, true)} symbols${num(values.dmr_bursts) ? ` over ${values.dmr_bursts} bursts` : ""}`);
+    if (num(values.analysed_s)) parts.push(`${fixed(values.analysed_s, 1)} s analysed`);
+    return parts.join(" · ");
+  }
   if (num(values.symbol_rate_hz)) parts.push(`${fixed(values.symbol_rate_hz, 1)} Bd`);
   if (num(values.carrier_offset_hz)) parts.push(`carrier ${fixed(values.carrier_offset_hz)} Hz`);
   if (num(values.symbols)) parts.push(`${fixed(values.symbols)} symbols`);
@@ -183,6 +209,53 @@ export function m17Lines(values) {
 
 export const BER_TITLE = "Counted from the bits the decoder corrected. Frames it could not decode are left out, so a poor link reads low: compare the frame count with the expected.";
 
+export const DMR_VOICE = "Voice not decoded: DMR voice is AMBE+2, which the workbench does not decode.";
+export const DMR_BER_TITLE = "Counted from the bits the decoder corrected in the parts the public DMR spec protects: the SYNC, slot type, BPTC payload, EMB and embedded LC. The vocoder's own bits are not counted, and bursts it could not decode are left out, so a poor link reads low: compare the burst count with the expected.";
+export const DMR_UNITS_HELP = "Outer and inner are read through DMR's receive filter (α 0.2): an ideal DMR signal reads ±1944 / ±648 Hz. The raw view reads higher because the RRC pulse overshoots between symbols.";
+const DMR_EYES_NOTE = "Eyes and levels are measured over the 132 symbols";
+export const DMR_EYES_LINE = "Eyes and levels are measured over the 132 symbols of each burst; the gaps between bursts are left out. Headline view: RRC α 0.2 (DMR's receive filter).";
+
+// "2357910 → TG 9" (group), "2351234 → 2357910" (private) or null.
+const dmrIds = (v) => v.dmr_call === "group" ? `${v.dmr_src ?? "?"} → TG ${v.dmr_dst ?? "?"}` : v.dmr_call === "private" ? `${v.dmr_src ?? "?"} → ${v.dmr_dst ?? "?"}` : null;
+
+// The DMR block's lines: `{found, lines, ber, voice}`. Plain words, no markup. `found` is false with no SYNC.
+export function dmrLines(values) {
+  const v = values ?? {};
+  if (!v.dmr_sync_found) return { found: false, lines: ["No DMR sync."], ber: null, voice: null };
+  const voiced = (v.dmr_voice_bursts ?? 0) > 0;
+  const data = [["CSBK", v.dmr_csbk], ["idle", v.dmr_idle], ["PI header", v.dmr_pi_headers], ["other data", v.dmr_data_other]]
+    .filter(([, count]) => count > 0).map(([name, count]) => `${name} ${count}`);
+  const ids = dmrIds(v);
+  const call = ids ? `${v.dmr_call} call ${ids}` : voiced ? "no call ID read" : `no voice call${data.length ? `: ${data.join(", ")}` : ""}`;
+  const lcSent = (v.dmr_lc_headers ?? 0) + (v.dmr_terminators ?? 0) > 0;
+  const lc = v.dmr_lc_ok === true ? `LC ${v.dmr_lc_from === "terminator" ? "terminator" : "header"} ok`
+    : v.dmr_lc_from === "embedded" ? "from the embedded LC"
+    : lcSent ? "LC check failed" : voiced ? "no LC read" : null;
+  const head = ["DMR", v.dmr_sync ?? "?", num(v.dmr_colour_code) ? `CC ${v.dmr_colour_code}` : null, call, lc].filter(Boolean).join(" · ");
+
+  const continuous = v.dmr_continuous === true;
+  const expected = num(v.dmr_bursts_expected) && v.dmr_bursts_expected > 0 ? ` of ~${v.dmr_bursts_expected}` : "";
+  const air = num(v.dmr_on_air_share) && !continuous ? `, ${fixed(v.dmr_on_air_share * 100)} % on air` : "";
+  const kinds = [];
+  if (v.dmr_lc_headers) kinds.push(`LC header ${v.dmr_lc_headers}`);
+  if (voiced) kinds.push(`superframes ${v.dmr_superframes ?? 0}: A–F ${v.dmr_voice_bursts}`, `terminator ${v.dmr_terminators || "none"}`, `CSBK ${v.dmr_csbk ?? 0}`);
+  else kinds.push(...(v.dmr_terminators ? [`terminator ${v.dmr_terminators}`] : []), ...data);
+  const lines = [head, `Bursts ${v.dmr_bursts ?? 0}${expected} in ${continuous ? 30 : fixed(v.dmr_burst_period_ms ?? 60, 0)} ms frames${air}${kinds.length ? ` (${kinds.join(", ")})` : ""}`];
+
+  const blocks = v.dmr_embedded_lc_blocks ?? 0;
+  if (blocks > 0) {
+    const good = v.dmr_embedded_lc_ok ?? 0;
+    lines.push(good > 0 ? `Embedded LC: ${ids ? `${ids} in ` : ""}${good} of ${blocks} blocks` : `Embedded LC: none of ${blocks} blocks passed its checksum`);
+  }
+
+  let ber = null;
+  if (num(v.ber_est) && v.ber_bits > 0) {
+    const covered = num(v.ber_frames) ? `, ${v.ber_frames} bursts` : "";
+    ber = `FEC BER ≈ ${fixed(v.ber_est * 100, 2)} % (${fixed(Math.round(v.ber_est * v.ber_bits), 0, true)} of ${fixed(v.ber_bits, 0, true)} bits${covered}: sync, slot type, BPTC, EMB, embedded LC; the voice bits are not counted; a lower bound)`;
+  }
+  return { found: true, lines, ber, voice: voiced ? DMR_VOICE : null };
+}
+
 export const UNITS_HELP = "Outer and inner are read through the M17 receive filter (α 0.5): an ideal M17 signal reads ±2400 / ±800 Hz. The raw view reads higher because the RRC pulse overshoots between symbols.";
 export const RAW_WIDER = "The raw eye opens wider than the matched one: this transmitter may shape its symbols for a plain discriminator rather than M17's RRC.";
 
@@ -191,7 +264,8 @@ export const RAW_WIDER = "The raw eye opens wider than the matched one: this tra
 export function otherNotes(result) {
   const reason = result.values?.decisions_reason;
   const voiced = result.values?.voice_decoded !== undefined;
-  return (result.notes ?? []).filter((note) => !note.startsWith("H(f) is measured") && !note.startsWith("Preamble:") && note !== reason && !(voiced && voiceNoteKind(note)));
+  const dmr = isDmr(result.values);
+  return (result.notes ?? []).filter((note) => !note.startsWith("H(f) is measured") && !note.startsWith("Preamble:") && !(dmr && note.startsWith(DMR_EYES_NOTE)) && note !== reason && !(voiced && voiceNoteKind(note)));
 }
 
 export function caveat(result) {
