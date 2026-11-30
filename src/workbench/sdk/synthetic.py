@@ -256,6 +256,108 @@ def m17_lab_capture(
     return _fm_iq(f, np.repeat(on8, up), rf_hz, snr_db, np.random.default_rng(seed), fs)
 
 
+def dmr_bursts(
+    superframes: int,
+    *,
+    cc: int = 1,
+    src: int = 2351234,
+    dst: int = 91,
+    group: bool = True,
+    sync: str = "ms",
+    header: bool = True,
+    terminator: bool = True,
+    seed: int = 1,
+) -> list[tuple[str, bytes]]:
+    """The 264-bit bursts of one DMR voice over as `(label, 33 bytes)`, first bit in the top bit of the first byte.
+
+    Built from ETSI TS 102 361-1's tables: an LC header (RS(12,9) with its mask, BPTC), `superframes` voice
+    superframes A to F (A carries the voice SYNC; B to E the embedded LC; F the Null message; random vocoder bits),
+    then a terminator with LC. The labels are H, A to F and T. `sync` is "ms", "bs", "dm1" or "dm2"; `group` False
+    makes a private call. Bits 0-107 and 156-263 of a voice burst are its three 72-bit vocoder frames' bits."""
+    from workbench.dsp import dmr
+
+    over = dmr.build_over(
+        superframes,
+        cc=cc,
+        src=src,
+        dst=dst,
+        group=group,
+        sync=sync,
+        header=header,
+        terminator=terminator,
+        rng=np.random.default_rng(seed),
+    )
+    return [(label, np.packbits(np.array(bits, np.uint8)).tobytes()) for label, bits in over]
+
+
+def dmr_voice(
+    superframes: int = 8,
+    *,
+    bursts: list[tuple[str, bytes]] | None = None,
+    drop: tuple[int, ...] = (),
+    period: str = "direct",
+    outer_hz: float = 1944.0,
+    alpha: float = 0.2,
+    snr_db: float = 30.0,
+    audio_leak_hz: float = 0.0,
+    audio_tone_hz: float = 400.0,
+    ramp_s: float = 0.0015,
+    pad: float = 0.5,
+    fs: int = 240_000,
+    rf_hz: float = 50_000.0,
+    seed: int = 3,
+    **over,
+) -> np.ndarray:
+    """A DMR voice over as uint8 IQ: noise, the bursts, noise. `over` is `dmr_bursts`' options (`cc`, `src`, `dst`,
+    `group`, `sync`, `header`, `terminator`) and `bursts` replaces the built bursts (for a test that flips bits).
+
+    "direct" sends one 27.5 ms burst per 60 ms with the carrier off between them (a direct-mode radio), each with a
+    raised-cosine power ramp of `ramp_s`; "continuous" sends one every 30 ms with the carrier up. `drop` lists burst
+    indexes that are not sent (their slot stays empty). Symbols are shaped through RRC `alpha` and scaled so the
+    outer symbols read `outer_hz` (1944 Hz is ETSI's nominal). `audio_leak_hz` adds a tone of `audio_tone_hz` to the
+    deviation: a microphone leaking into the modulation. `snr_db` is the carrier over the noise."""
+    from workbench.dsp import dmr
+
+    if period not in ("direct", "continuous"):
+        raise ValueError("period is 'direct' or 'continuous'")
+    if bursts is None:
+        bursts = dmr_bursts(superframes, **{"seed": seed, **over})
+    elif over:
+        raise ValueError("pass either bursts or the options that build them")
+    rng = np.random.default_rng(seed)
+    f4 = SPS * 4800
+    slot = int(round(0.030 * f4))
+    per = 2 if period == "direct" else 1
+    pad_n = int(pad * f4)
+    total = pad_n * 2 + per * len(bursts) * slot
+    impulses = np.zeros(total)
+    on = np.zeros(total)
+    ramp = max(int(ramp_s * f4), 1)
+    w = 0.5 - 0.5 * np.cos(np.pi * np.arange(ramp) / ramp)
+    for k, (_, packed) in enumerate(bursts):
+        if k in drop:
+            continue
+        bits = np.unpackbits(np.frombuffer(packed, np.uint8))
+        centre = pad_n + k * per * slot + slot // 2
+        first = centre - int(65.5 * SPS)  # 10.2.3.1.2: the first symbol is 65.5 symbols before the slot centre
+        impulses[first : first + dmr.BURST_SYMBOLS * SPS : SPS] = dmr.bits_to_symbols(bits) / 3.0
+        a, b = first - SPS // 2, first + dmr.BURST_SYMBOLS * SPS - SPS // 2
+        on[a:b] = 1.0
+        on[a - ramp : a] = np.maximum(on[a - ramp : a], w)
+        on[b : b + ramp] = np.maximum(on[b : b + ramp], w[::-1])
+    if per == 1:
+        on[pad_n : total - pad_n] = 1.0  # continuous: the carrier stays up between bursts
+    shaped = signal.fftconvolve(impulses, rrc_taps(alpha) * SPS, "same") * outer_hz
+    if audio_leak_hz:
+        shaped += audio_leak_hz * np.sin(2 * np.pi * audio_tone_hz * np.arange(total) / f4)
+    ratio = Fraction(fs, f4)
+    fdev = signal.resample_poly(shaped, ratio.numerator, ratio.denominator)
+    env = np.clip(signal.resample_poly(on, ratio.numerator, ratio.denominator), 0, 1)
+    x = env * np.exp(2j * np.pi * np.cumsum(fdev + rf_hz) / fs)
+    x = x + _noise(len(x), 10 ** (-snr_db / 20) / np.sqrt(2), rng)
+    return to_u8(x * 40)
+
+
 # JSON `{"project_dir", "references": {name: path}, "options": {...}, "builtin_options": {name: {...}}}`, set by
 # `sdr-workbench selftest` from the project's own `analysers` settings.
 SELFTEST_ENV = "WORKBENCH_SELFTEST"
