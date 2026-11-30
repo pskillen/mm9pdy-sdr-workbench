@@ -1986,7 +1986,9 @@ def strip_guided_scene(page: Page, server: DemoServer) -> None:
     """ON AIR mid guided run: the strip heads the Live column and names the timeline and step."""
     _project(page, server, "mic-gain-ab")
     start_timeline(page)
-    expect(page.get_by_role("region", name="Recording status")).to_contain_text("step 1 of 7", timeout=10_000)
+    band = page.get_by_role("region", name="Recording status")
+    # The phone's small banner carries no run name; the Steps card has it.
+    expect(band).to_contain_text("step 1 of 7" if page.viewport_size["width"] > 700 else "LISTENING", timeout=10_000)
     time.sleep(5)
     _settled(page)
 
@@ -2018,7 +2020,8 @@ def strip_runs_view_scene(page: Page, server: DemoServer) -> None:
     server.start_run("Free run")
     time.sleep(3)
     page.evaluate("hash => { location.hash = hash; }", "#/runs")
-    expect(page.get_by_role("region", name="Recording status")).to_contain_text("Back to the Bench", timeout=10_000)
+    band = page.get_by_role("region", name="Recording status")
+    expect(band).to_contain_text("Back to the Bench" if page.viewport_size["width"] > 700 else "REC", timeout=10_000)
     _settled(page)
 
 

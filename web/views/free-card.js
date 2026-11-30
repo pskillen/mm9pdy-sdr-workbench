@@ -31,13 +31,13 @@ export function FreeRunCard({ phone, recording }) {
         <p class="rstep-text" role="status">Key up when you are ready</p>
         <p class="rstep-hint">${phone ? "Press a marker below when something happens, then Stop."
           : "Watch the FFT on the right. Press a marker when something happens, then Stop."}</p>
-        <p class="rstep-reason">${newest
+        <p class="rstep-hint">${newest
           ? `Key-up #${newest.live_id} heard · ${(newest.t1 - newest.t0).toFixed(2)} s · ${captureTime(newest.t0)}`
           : "No key-up yet"}</p>
-        ${settings && html`<p class="rstep-reason">${settings}</p>`}`
+        ${settings && html`<p class="rstep-hint">${settings}</p>`}`
       : html`
         <p class="rstep-text" role="status">Run stopped</p>
-        ${settings && html`<p class="rstep-reason">${settings}</p>`}
+        ${settings && html`<p class="rstep-hint">${settings}</p>`}
         ${analysis && html`<${Analysis} run=${analysis} />`}
         <div class="rstep-actions"><${NextButton} phone=${phone} analysable=${bench?.bytes > 0} /></div>`}
     </div>
