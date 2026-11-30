@@ -78,3 +78,19 @@ def test_the_socket_only_sets_the_signal_through_the_latch():
     source = (WEB / "ws.js").read_text(encoding="utf-8")
     assert source.count("onAir.value =") == 1 and "holdOnAir((value) => { onAir.value = value; })" in source
     assert "setOnAir(message.on);" in source  # the live "onair" event is held, not applied raw
+
+
+def test_the_default_timers_survive_being_called_as_methods_of_another_object():
+    """A browser throws "Illegal invocation" for `{setTimeout}.setTimeout(...)`: model it with a global that checks."""
+    script = """
+import { holdOnAir } from "%s";
+const real = globalThis.setTimeout;
+globalThis.setTimeout = function (fn, ms) { if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation"); return real(fn, ms); };
+const set = holdOnAir(() => {});
+set(true); set(false); set(true);
+console.log("ok");
+""" % (WEB / "onair-model.js")
+    done = subprocess.run(
+        ["node", "--input-type=module", "-e", script], capture_output=True, text=True, timeout=60, check=False
+    )
+    assert done.returncode == 0 and "ok" in done.stdout, done.stderr
