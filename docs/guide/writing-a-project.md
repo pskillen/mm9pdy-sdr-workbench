@@ -299,6 +299,37 @@ M17 voice (or no Codec 2 library) the values are absent and the test is `unrated
 A muted microphone makes the first test warn (never fail). At Codec 2 1600 the second test is `unrated`, because
 those two values are empty there.
 
+<a id="grading-dmr"></a>**Grading DMR.** A DMR key-up's `fsk4` values are `fsk4.dmr_*` (see [fsk4](../features/analysis/fsk4.md#dmr))
+and the eye and BER values read DMR's own way: `fsk4.eye_open` is the RRC α 0.2 view over the bursts only, and
+`fsk4.ber_est` counts the corrections in the SYNC, slot type, BPTC payload, EMB and embedded LC (not the voice bits) and
+is empty without bursts, which leaves the test `unrated`. The ones a bench test usually wants:
+
+| Want | Expression |
+| --- | --- |
+| A DMR signal at all | `fsk4.dmr_sync_found == true` |
+| Colour code | `fsk4.dmr_colour_code == 1` |
+| Caller and talkgroup | `fsk4.dmr_src == 2357910` and `fsk4.dmr_dst == 9` |
+| Link control read from a header or terminator | `fsk4.dmr_lc_ok == true` |
+| Bursts not lost | `fsk4.dmr_burst_share >= 0.95` (the value is a ratio because expressions have no arithmetic) |
+| Symbol clock | `fsk4.symbol_rate_hz >= 4795 and fsk4.symbol_rate_hz <= 4805` |
+| Deviation within ETSI's 10 % | `abs(fsk4.outer_vs_nominal_pct) <= 10` |
+| Eye open, BER | `fsk4.eye_open >= 0.5` (warn at 0.3), `fsk4.ber_est <= 0.01` (warn at 0.05) |
+
+```json
+{"id": "dmr-sync", "kind": "threshold", "pass": "fsk4.dmr_sync_found == true",
+ "why": "No DMR sync: the radio is not sending DMR, or the signal is too poor to read"},
+{"id": "low-ber", "kind": "threshold", "pass": "fsk4.ber_est <= 0.01", "warn": "fsk4.ber_est <= 0.05",
+ "why": "Bits corrected in the sync, slot type, LC and EMB (not the voice); a clean bench link corrects almost nothing"},
+{"id": "bursts", "kind": "threshold", "pass": "fsk4.dmr_burst_share >= 0.95", "warn": "fsk4.dmr_burst_share >= 0.8",
+ "why": "Bursts the decoder could not read are lost speech at the receiver"}
+```
+
+On a key-up with no DMR the `dmr_*` values other than `dmr_sync_found` are absent, so those tests are `unrated`, not
+failed. `dmr_sync_found` itself is written when `protocol` is `auto` or `dmr` (false on a key-up with no SYNC, so
+`dmr_sync_found == true` fails there); under `protocol: m17` it is absent and that test is `unrated`. On a closed eye
+`outer_vs_nominal_pct` is absent too, so the deviation test is `unrated`. The Eye card and the results list read the same values: the call, colour code and BER you test are the ones on
+screen.
+
 A **python test** is for a check that needs another key-up: `tests/<name>.py` with a sidecar `.md`, and a `check`
 function that gets the key-up and a `run` helper.
 

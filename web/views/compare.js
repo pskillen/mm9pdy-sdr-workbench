@@ -12,7 +12,7 @@ import { loadKeyup, loadSummary } from "../results-cache.js";
 import { libraryNotice } from "../state.js";
 import { clipText, isClipped } from "../verdict-model.js";
 import { CopyRef, runFields } from "./copy-ref.js";
-import { decodeText } from "./results-list.js";
+import { decodeOrEyeText } from "./results-list.js";
 import { Lane, REPLACED } from "./inspector.js";
 import { captureTime } from "./keyup-strip.js";
 
@@ -175,7 +175,7 @@ function Pane({ side, label, target, runs, data, axis, scales, onChange }) {
 
 function Numbers({ a, b }) {
   const rows = metricRows(a.row, b.row);
-  const decode = (side) => (side.row ? decodeText(side.row.decode) : "—");
+  const decode = (side) => (side.row ? decodeOrEyeText(side.row.decode, side.row.eye) : "—");
   return html`<section class="panel" aria-label="Numbers">
     <h2>Numbers <small>B − A</small></h2>
     <div class="compare-table-wrap"><table class="compare-table">

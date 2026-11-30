@@ -1,7 +1,7 @@
 import htm from "htm";
 import { Component, h } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { eyeSummaryText, m17Text, preambleTitle, voiceBadges } from "../eye-model.js";
+import { dmrText, eyeSummaryText, m17Text, preambleTitle, voiceBadges } from "../eye-model.js";
 import { supersededText, visibleKeyups } from "../table-model.js";
 import { clipText, isClipped } from "../verdict-model.js";
 import { captureTime } from "./keyup-strip.js";
@@ -22,10 +22,23 @@ export function decodeText(decode) {
   return parts.join(" · ");
 }
 
+// The Decode text for a summary row: the FSK decode, or the M17 or DMR decode when the FSK decoder found no sync (the
+// list's cell and Compare's Decode row).
+export function decodeOrEyeText(decode, eye) {
+  if (!decode?.sync_found) {
+    const other = m17Text(eye) ?? dmrText(eye);
+    if (other) return other;
+  }
+  return decodeText(decode);
+}
+
 function Decode({ decode, eye }) {
   // An M17 key-up the FSK decoder found nothing in reads as its M17 decode (green when the LSF CRC is ok).
   const m17 = !decode?.sync_found ? m17Text(eye) : null;
   if (m17) return html`<td class=${"decode" + (eye.m17_lsf_crc_ok ? " decode-ok" : "")}>${m17}</td>`;
+  // A DMR key-up reads as its DMR decode (green when a header or terminator passed its Reed-Solomon check).
+  const dmr = !decode?.sync_found ? dmrText(eye) : null;
+  if (dmr) return html`<td class=${"decode" + (eye.dmr_lc_ok ? " decode-ok" : "")}>${dmr}</td>`;
   if (!decode) return html`<td class="decode">—</td>`;
   const found = decode.sync_found;
   return html`<td class=${"decode" + (found && decode.crc_ok ? " decode-ok" : "")}>

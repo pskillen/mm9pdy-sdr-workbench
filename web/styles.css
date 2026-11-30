@@ -1901,3 +1901,6 @@ dialog.cap-sheet[open] { display: flex; flex-direction: column; }
 @media (max-width: 700px) {
   .switch-notice button { min-height: 44px; }
 }
+
+/* DMR block (the Eye card): the M17 block's styling plus wrapping for the long burst and BER lines. */
+.eye-dmr p { overflow-wrap: anywhere; }

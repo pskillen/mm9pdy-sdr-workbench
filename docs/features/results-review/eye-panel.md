@@ -12,7 +12,7 @@ It is an [analyser card](../plugins/cards.md): the common header (`fsk4`, a **BU
 
 ## 4FSK mode
 
-- **Three eyes**: the raw discriminator, **RRC α 0.5 (matched)** and **RRC α 0.2**, each a density plot (how often a
+- **Three eyes**: the raw discriminator, **RRC α 0.5** and **RRC α 0.2** (the headline view is marked "(matched)": α 0.5 on M17, α 0.2 on DMR, from `matched_view`; it also gets the accent border, the bold figures column and the phone's first tab), each a density plot (how often a
   trace of two symbols passed through each cell, on a log scale in the same deep-navy palette as the spectrogram
   lanes, so it reads the same in light and dark). The y axis is in kHz, the x axis from one symbol before the symbol
   instant to one after, the instant itself a faint line at 0. Dashed lines mark the **nominal** levels
@@ -47,6 +47,25 @@ It is an [analyser card](../plugins/cards.md): the common header (`fsk4`, a **BU
   49 frames, decoder estimate, a lower bound)". The BER is counted from the bits the decoder corrected, so frames it
   could not decode are left out and a poor link reads low: compare the frame count with the expected. Without sync it
   says "No M17 sync."
+- **DMR block** (when the DMR decode found SYNCs, or `protocol` is `dmr`): in place of the M17 block, in the same
+  styling (`DmrBlock`, from the pure `dmrLines(values)`). Four lines, each left out when it has nothing to say:
+  - "DMR · MS sourced · CC 1 · group call 2357910 → TG 9 · LC header ok": the SYNC family, the colour code and the call
+    (a private call reads "private call 2351234 → 2357910"). The last part says where the IDs came from: "LC header
+    ok" or "LC terminator ok" (a Reed-Solomon pass), "from the embedded LC" (no header; late entry), or "LC check
+    failed". With no voice it reads "no voice call: CSBK 2".
+  - "Bursts 25 of ~25 in 60 ms frames, 49 % on air (LC header 3, superframes 4: A–F 22, terminator none, CSBK 0)" (a
+    continuous key-up says "30 ms frames" and has no on-air share).
+  - "Embedded LC: no call ID in any of 3 complete blocks (talker alias and GPS are not read)", or "5 of 6 complete blocks carried a call ID (the rest: talker alias, GPS or a failed checksum)"; the IDs are named only when the over's IDs came from the embedded LC.
+  - "FEC BER ≈ 2.11 % (35 of 1,656 bits, 25 bursts: sync, slot type, BPTC, EMB, embedded LC; the voice bits are not
+    counted; a lower bound)", with a tooltip that says what is and is not counted.
+  - "Voice not decoded: DMR voice is AMBE+2, which the workbench does not decode." (voice key-ups only).
+
+  Without SYNC (protocol `dmr` set on a key-up that is not DMR) it says "No DMR sync." The rest of the card reads DMR
+  too: the mode chip says "4FSK 4800 Bd · DMR bursts", a line above the eyes says they are measured over each burst's
+  132 symbols with RRC α 0.2 as the headline, the units help gives DMR's ideal ±1944 / ±648 Hz, "vs DMR nominal" is
+  the comparison (on a closed eye it says the levels are unreliable and so not compared; M17 reads the same), and the carrier line reads "symbol clock 4799.972 Hz (from the SYNC train) · carrier 42 Hz · 3,300
+  symbols over 25 bursts · 1.5 s analysed". A continuous key-up's line does not mention gaps. H(f) is not drawn on a bursty key-up, and a continuous key-up's missing
+  frames file is the analyser's own note in the notes list.
 - **Notes**: every analyser note not already worded elsewhere on the card (the cap, a gap near the key-up, "BER covers
   N of M frames; the true rate is higher", "No protocol: set `analysers.fsk4.options.protocol` …").
 
@@ -127,17 +146,22 @@ Decoded voice  [▶ Play]  0.00 / 3.12 s   Codec 2 3200 · −19.2 dBFS · 14 % 
   unreliable" is added when the decisions are not trusted), "pre 2412" for a
   preamble key-up (its tooltip gives the raw peak, RMS and matched figures) and "—" with no result.
 - The **Decode** cell shows "M17 MM9PDY → @ALL · LSF ok" (green when the LSF CRC is ok, "LSF CRC fail" otherwise) when
-  the M17 decode found sync and the FSK decoder found none; otherwise the FSK text is unchanged. The phone keeps it.
+  the M17 decode found sync and the FSK decoder found none, or "DMR 2357910 → TG 9 · CC 1" (green when a header or
+  terminator passed its Reed-Solomon check; `dmrText(eye)`) for a DMR key-up; otherwise the FSK text is unchanged.
+  Compare's Decode row reads the same text.
+  The phone keeps it.
 - [Compare](compare.md) appends Outer (matched), Inner (matched), Ratio, Eye opening, Eye SNR and BER est. rows when
   either side has an eye (Preamble RMS and Preamble matched for preamble key-ups). A side without a value shows "—"
   and no difference. When either side has a closed eye (`decisions_reliable` false) the Outer, Inner and Ratio labels gain "(unreliable)". A voice pair has the same rows as before. Voice RMS (dBFS), Under 300 Hz (%) and C2 energy rows appear when either side has a decoded voice.
 
-Browser checks: `tests/e2e/test_eye_panel.py` and `tests/test_web_eye.py`; screenshots with
-`scripts/demo_shot.py eye-take3`, `eye-preamble`, `eye-real` and `eye-closed` (the closed-eye state); the Decoded voice row
+Browser checks: `tests/e2e/test_eye_panel.py`, `tests/e2e/test_dmr_card.py` (the DMR block, the Decode cell and the
+phone in light and dark) and `tests/test_web_eye.py` and `tests/test_web_dmr.py` (the pure text); screenshots with
+`scripts/demo_shot.py eye-take3`, `eye-preamble`, `eye-real`, `eye-closed` (the closed-eye state) and `eye-dmr` (a slice of a DM-32UV DMR over); the Decoded voice row
 has `tests/e2e/test_voice_row.py` and the shots `eye-voice` (a healthy transmitter) and `eye-voice-fault` (the faulty DM-32UV slice, with its warning badges).
 
 ## Known gaps
 
 - Compare shows the eye figures, not the eyes side by side, and marks the Outer, Inner and Ratio rows "(unreliable)" when either side has a closed eye, but still shows the numbers.
 - No transmit-shaping class name beyond the raw-wider-than-matched note, and no occupied bandwidth.
-- A DMR TDMA burst has gaps and smears the eye.
+- The DMR block does not show a talker alias or GPS from the embedded LC (the analyser does not read them), and the
+  voice line is a fixed sentence: the workbench decodes no DMR voice.

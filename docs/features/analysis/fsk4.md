@@ -295,7 +295,13 @@ The convolutions use FFT filtering, the first level fit a stride-7 subsample, an
 first 12,000 symbols. There is no progress silence over a view's work: a progress line goes out after each stage, far
 inside the lane's three-minute stall limit.
 
-The Inspector draws the eyes, levels, M17 decode and H(f): see [the eye card](../results-review/eye-panel.md).
+The Inspector draws the eyes, levels, M17 or DMR decode and H(f): see [the eye card](../results-review/eye-panel.md).
+For a DMR key-up the card shows a DMR block (the call and its source, the burst counts, the embedded LC, the FEC BER and
+the line "Voice not decoded: DMR voice is AMBE+2, which the workbench does not decode") in place of the M17 lines, the
+mode chip reads "4FSK 4800 Bd · DMR bursts", and the results list's Decode cell reads "DMR 2357910 → TG 9 · CC 1". The
+summary row's `eye` carries the values those need (`dmr_sync_found`, `dmr_call`, `dmr_src`, `dmr_dst`,
+`dmr_colour_code`, `dmr_lc_ok`, `matched_view`). To grade a DMR key-up in a project see
+[writing a project](../../guide/writing-a-project.md#grading-dmr).
 
 ## Known gaps
 

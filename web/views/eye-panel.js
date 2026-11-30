@@ -2,7 +2,7 @@ import htm from "htm";
 import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
-  BER_TITLE, RAW_WIDER, UNITS_HELP, VIEWS, carrierText, caveat, eyeCaption, eyeLabel, figureRows, fittedLevels,
+  BER_TITLE, DMR_BER_TITLE, DMR_UNITS_HELP, RAW_WIDER, UNITS_HELP, VIEWS, dmrEyesLine, dmrLines, isDmr, matchedView, noNominalText, viewTitle, protocolText, carrierText, caveat, eyeCaption, eyeLabel, figureRows, fittedLevels,
   REPLACED, fixed, headline, m17Lines, modeText, skipText, nominalLevels, otherNotes, responseText, t5Text, unreliable, unreliableReason, voiceBadges, voiceRow, vsNominalText,
 } from "../eye-model.js";
 import { drawDensity } from "../plots/density.js";
@@ -12,7 +12,6 @@ import { AnalyserCard } from "./analyser-card.js";
 import { EnlargeButton, enlargeable } from "./figure-modal.js";
 
 const html = htm.bind(h);
-const MATCHED = "rrc0.5";
 
 const kilo = (hz) => {
   const k = hz / 1000;
@@ -87,6 +86,17 @@ function M17Block({ values }) {
   </div>`;
 }
 
+// The DMR block, in the M17 block's styling: the call, the bursts, the embedded LC, the FEC BER and the voice line.
+function DmrBlock({ values }) {
+  const { found, lines, ber, voice } = dmrLines(values);
+  return html`<div class="eye-m17 eye-dmr" data-block="dmr">
+    ${lines.map((line, i) => html`<p key=${i} class=${i === 0 ? "eye-m17-head" : ""}>${line}</p>`)}
+    ${ber && html`<p class="eye-ber" title=${DMR_BER_TITLE}>${ber}</p>`}
+    ${found && !ber && html`<p class="eye-ber">No bit error estimate: no burst was decoded.</p>`}
+    ${voice && html`<p class="eye-ber">${voice}</p>`}
+  </div>`;
+}
+
 // One line for a key-up the fsk4 gate turned away (`reason` is its `skipped` text), where 4FSK is in play.
 export function EyeSkipped({ reason }) {
   return html`<p class="eye-skipped" role="status" data-analyser="fsk4"><strong>Eye:</strong> none. ${skipText(reason)}.</p>`;
@@ -136,7 +146,7 @@ export function EyePanel({ result, run, rev, n, onRerun }) {
   const usable = !failed && Boolean(v.mode);
   const preamble = v.mode === "preamble";
   const closed = unreliable(v);
-  const [view, setView] = useState(MATCHED);
+  const [view, setView] = useState(matchedView(result.values));
   const canvases = useRef({});
   const onSwitchKey = (event) => {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
@@ -174,11 +184,15 @@ export function EyePanel({ result, run, rev, n, onRerun }) {
   const voice = voiceRow(v, result.notes);
   const hasResponse = Boolean(named(result.series, "response"));
   const hasHistogram = Boolean(named(result.series, "histogram"));
+  const dmr = isDmr(v);
+  const matched = matchedView(v);
+  const dmrBlock = dmr || v.protocol === "dmr"; // protocol dmr with no SYNC says "No DMR sync." rather than "No M17 sync."
   const rawWider = !preamble && v.eye_open_raw > v.eye_open;
-  return card(html`<span class="eye-mode">${preamble ? "Preamble" : modeText(v)}${v.protocol ? ` · ${String(v.protocol).toUpperCase()}` : ""}</span>
+  return card(html`<span class="eye-mode">${preamble ? "Preamble" : modeText(v)}${v.protocol ? ` · ${protocolText(v)}` : ""}</span>
     ${voiceBadges(v).map((badge) => html`<span key=${badge.key} class="badge badge-warn" data-badge=${badge.key} title=${badge.title}>${badge.text}</span>`)}`, html`
     ${result.status && result.status !== "ok" && html`<p class="live-muted" role="alert">This analyser reported: ${result.status}.</p>`}
     ${!preamble && html`<p class=${"eye-headline" + (closed ? " is-unreliable" : "")}>${headline(v)}</p>`}
+    ${dmr && !preamble && html`<p class="eye-help eye-dmr-eyes">${dmrEyesLine(v)}</p>`}
     ${closed && html`<p class="eye-unreliable" role="note"><strong>Unreliable.</strong> ${unreliableReason(result)}</p>`}
     ${preamble && html`<div class="eye-preamble">
       <dl class="eye-preamble-figures">
@@ -194,23 +208,23 @@ export function EyePanel({ result, run, rev, n, onRerun }) {
           class=${view === name ? "is-on" : ""} onClick=${() => setView(name)}>${short}</button>`)}
       </div>
       <div class="eye-views">
-        ${VIEWS.map(({ name, title }) => html`<figure key=${name} class=${"eye-view" + (draws[name] ? " enlargeable" : "") + (name === MATCHED ? " is-matched" : "")} data-view=${name} data-active=${view === name} ...${enlarge(name, title, 8 / 7)}>
-          <figcaption class="eye-title">${title}</figcaption>
+        ${VIEWS.map(({ name }) => html`<figure key=${name} class=${"eye-view" + (draws[name] ? " enlargeable" : "") + (name === matched ? " is-matched" : "")} data-view=${name} data-active=${view === name} ...${enlarge(name, viewTitle(name, v), 8 / 7)}>
+          <figcaption class="eye-title">${viewTitle(name, v)}</figcaption>
           <canvas ref=${bind(name)} role="img"></canvas>
-          ${button(name, title)}
+          ${button(name, viewTitle(name, v))}
           <figcaption class="eye-caption">${eyeCaption(result, name)}</figcaption>
         </figure>`)}
       </div>`}
     ${figures && html`<table class="eye-figures">
-      <thead><tr><th scope="col"></th>${figures.views.map(({ name, short }) => html`<th scope="col" key=${name} class=${name === MATCHED ? "is-matched" : ""}>${short}</th>`)}</tr></thead>
+      <thead><tr><th scope="col"></th>${figures.views.map(({ name, short }) => html`<th scope="col" key=${name} class=${name === matched ? "is-matched" : ""}>${short}</th>`)}</tr></thead>
       <tbody>${figures.rows.map((row) => html`<tr key=${row.key} data-figure=${row.key} class=${closed && ["outer_hz", "inner_hz", "ratio"].includes(row.key) ? "is-unreliable" : ""}>
         <th scope="row">${row.label}${row.unit && html` <span class="unit">${row.unit}</span>`}</th>
-        ${row.cells.map((cell, i) => html`<td key=${i} class=${VIEWS[i].name === MATCHED ? "is-matched" : ""}>${cell}</td>`)}
+        ${row.cells.map((cell, i) => html`<td key=${i} class=${VIEWS[i].name === matched ? "is-matched" : ""}>${cell}</td>`)}
       </tr>`)}</tbody>
     </table>`}
     ${!preamble && vs && html`<p class="eye-vs">${vs}</p>`}
-    ${!preamble && !vs && html`<p class="eye-vs live-muted">No protocol, so no nominal levels to compare with.</p>`}
-    ${figures && html`<p class="eye-help">${UNITS_HELP}</p>`}
+    ${!preamble && !vs && html`<p class="eye-vs live-muted">${noNominalText(v)}</p>`}
+    ${figures && html`<p class="eye-help">${dmrBlock ? DMR_UNITS_HELP : UNITS_HELP}</p>`}
     ${rawWider && html`<p class="eye-help">${RAW_WIDER}</p>`}
     <p class="eye-carrier">${carrierText(v)}</p>
     ${(hasHistogram || hasResponse) && html`<div class="eye-plots">
@@ -219,7 +233,7 @@ export function EyePanel({ result, run, rev, n, onRerun }) {
     </div>`}
     ${hasResponse && html`<p class="eye-response">${responseText(v)}</p>`}
     ${hasResponse && caveat(result) && html`<p class="eye-help">${caveat(result)}</p>`}
-    <${M17Block} values=${v} />
+    ${dmrBlock ? html`<${DmrBlock} values=${v} />` : html`<${M17Block} values=${v} />`}
     ${voice && html`<${VoiceRow} key=${`${rev}/${n}`} row=${voice} run=${run} rev=${rev} n=${n} />`}
     ${notes.length > 0 && html`<ul class="eye-notes">${notes.map((note) => html`<${Note} key=${note} text=${note} />`)}</ul>`}
   `);
