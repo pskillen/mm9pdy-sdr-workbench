@@ -36,8 +36,9 @@ Stage each build checkpoint by file and run its focused checks before committing
 ## Rules for every phase
 
 - **Receive only.** Nothing opens a transmitter. The only external commands are the recorder, the fixed argv
-  `git rev-parse --short HEAD` in `version.py` to read the build SHA, and, from the actions phase on, a project's
-  allow-listed argv lists. `version.py` ignores failures. Never `shell=True`, never a command string from HTTP.
+  `git rev-parse --short HEAD` in `version.py` to read the build SHA, from the actions phase on a project's
+  allow-listed argv lists, and the owner's DMR voice decoder: one argv list from the workbench config, never a
+  project file or HTTP. `version.py` ignores failures. Never `shell=True`, never a command string from HTTP.
 - **Token everywhere.** Every HTTP and WebSocket request needs the token cookie or `Authorization: Bearer <token>`,
   localhost included. No new endpoint is exempt.
 - **Every served path is checked** with `workbench.store.paths.inside()` (resolve, must stay under its root).

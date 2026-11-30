@@ -46,8 +46,16 @@ class Job:
 
 
 class AnalysisLane:
-    def __init__(self, store: RunStore, hub: Hub, *, plugin_memory_bytes: int | None = None):
+    def __init__(
+        self,
+        store: RunStore,
+        hub: Hub,
+        *,
+        plugin_memory_bytes: int | None = None,
+        dmr_decoder: dict | None = None,
+    ):
         self.store = store
+        self.dmr_decoder = dmr_decoder  # the config's decoders.dmr, read once at server start
         self.plugin_memory_bytes = plugin_memory_bytes
         self.hub = hub
         self._cond = Condition()
@@ -171,6 +179,8 @@ class AnalysisLane:
             argv += ["--upto-bytes", str(job.upto_bytes)]
         if self.plugin_memory_bytes:
             argv += ["--plugin-memory-bytes", str(self.plugin_memory_bytes)]
+        if self.dmr_decoder:
+            argv += ["--dmr-decoder", json.dumps(self.dmr_decoder)]
         self._publish("running", job, phase="detect", frac=0.0)
         stderr_file = tempfile.TemporaryFile("w+")  # noqa: SIM115 - a file, so a chatty worker can never fill a pipe
         process = subprocess.Popen(argv, start_new_session=True, stdout=subprocess.PIPE, stderr=stderr_file, text=True)

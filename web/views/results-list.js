@@ -55,18 +55,18 @@ class ResultRow extends Component {
   render({ row: { n, t0, length_s, after_gap, near_gap, values, decode, eye, verdict, superseded, step }, selected, onSelect, onRestore }) {
     return html`<tr data-keyup=${n} class=${(values.silent ? "is-silent" : "") + (selected ? " is-selected" : "") + (superseded ? " is-superseded" : "")}
       data-selected=${selected} data-superseded=${superseded ? "true" : undefined} onClick=${() => onSelect(n)}>
-      <td class="n-cell">${n}${voiceBadges(eye).length > 0 && html`<div class="n-badges">${voiceBadges(eye).map((badge) => html`<span key=${badge.key} class="badge badge-warn" data-badge=${badge.key} title=${badge.title}>${badge.text}</span>`)}</div>`}</td><td>${captureTime(t0)}</td><td>${length_s.toFixed(2)}</td>
+      <td class="n-cell">${n}${voiceBadges(eye).length > 0 && html`<div class="n-badges">${voiceBadges(eye).map((badge) => html`<span key=${badge.key} class="badge badge-warn" data-badge=${badge.key} title=${badge.title}>${badge.text}</span>`)}</div>`}</td><td class="minor">${captureTime(t0)}</td><td>${length_s.toFixed(2)}</td>
       <td class="verdict-cell">${superseded
         ? html`<div class="superseded-cell">
           <span class="badge badge-superseded" title="A redo set this key-up aside: it is left out of the tests and the table">${supersededText(step)}</span>
           ${onRestore && html`<button type="button" class="restore-button" data-restore=${n} onClick=${(event) => { event.stopPropagation(); onRestore(t0); }}>Restore</button>`}
         </div>`
         : html`<${VerdictChip} status=${verdict?.status ?? null} title=${verdict ? `${verdict.source ?? "no test"}: ${verdict.reason}` : "No verdict"} />`}</td>
+      <${Decode} decode=${decode} eye=${eye} />
       <td class="minor">${number(values.level_db)}</td><td class="minor">${number(values.snr_db)}</td>
-      <td class="minor">${number(values.offset_hz, 0)}</td><td>${number(values.peak_dev_hz, 0)}</td>
+      <td class="minor">${number(values.offset_hz, 0)}</td><td class="minor">${number(values.peak_dev_hz, 0)}</td>
       <td class="minor">${number(values.rms_dev_audio_hz)}</td>
       <td class="minor eye-cell" title=${preambleTitle(eye)}>${eyeSummaryText(eye)}</td>
-      <${Decode} decode=${decode} eye=${eye} />
       <td><div class="result-flags">
         ${values.silent && html`<span class="badge badge-silent">silent</span>`}
         ${isClipped(values.clip_frac) && html`<span class="badge badge-clip" title="More than 1 % of the samples clipped: lower the gain">${clipText(values.clip_frac)}</span>`}
@@ -147,10 +147,10 @@ ${" "}· ${keyups.length} ${keyups.length === 1 ? "key-up" : "key-ups"}</p>
     ${!keyups.length && html`<p class="live-muted">No key-ups found in this recording.</p>`}
     <div class="results-scroll" ref=${scroller} tabindex="0" role="group" aria-label="Key-ups. Up and down arrows choose one." onKeyDown=${onKeyDown}>
       <table hidden=${!keyups.length}>
-        <thead><tr><th scope="col">#</th><th scope="col">Time</th><th scope="col">Length s</th><th scope="col">Verdict</th>
-          <th scope="col" class="minor">Level dB</th><th scope="col" class="minor">SNR dB</th>
-          <th scope="col" class="minor">Offset Hz</th><th scope="col">Peak Hz</th>
-          <th scope="col" class="minor">RMS Hz</th><th scope="col" class="minor">Eye</th><th scope="col">Decode</th><th scope="col">Flags</th></tr></thead>
+        <thead><tr><th scope="col">#</th><th scope="col" class="minor">Time</th><th scope="col">Length s</th><th scope="col">Verdict</th>
+          <th scope="col">Decode</th><th scope="col" class="minor">Level dB</th><th scope="col" class="minor">SNR dB</th>
+          <th scope="col" class="minor">Offset Hz</th><th scope="col" class="minor">Peak Hz</th>
+          <th scope="col" class="minor">RMS Hz</th><th scope="col" class="minor">Eye</th><th scope="col">Flags</th></tr></thead>
         <tbody>${keyups.map((row) => html`<${ResultRow} key=${row.n} row=${row} selected=${row.n === selected} onSelect=${onSelect} onRestore=${run ? restore : null} />`)}</tbody>
       </table>
     </div>

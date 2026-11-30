@@ -68,6 +68,10 @@ def test_analyse_now_then_stop_writes_two_revisions(tmp_path):
         assert client.post("/api/runs/current/analyse", json={}).status_code == 202
         run = _poll(client, lambda run: run.get("analysis", {}).get("current_rev") == 3)
         runs_dir = tmp_path / "runs" / ref["project"] / ref["id"] / "analysis"
+        # The pointer moves to rev 3 before the lane has pruned the revisions it replaces: wait for the folder to settle.
+        deadline = time.monotonic() + 10
+        while sorted(p.name for p in runs_dir.iterdir()) != ["rev-2", "rev-3"] and time.monotonic() < deadline:
+            time.sleep(0.05)
         assert sorted(p.name for p in runs_dir.iterdir()) == ["rev-2", "rev-3"]
 
 

@@ -35,7 +35,8 @@ def test_first_hello_and_presence_updates(client, bearer):
     with client.websocket_connect(_WS, headers=bearer) as first:
         hello = first.receive_json()
         assert hello["type"] == "hello"
-        assert {"version", "git_sha", "runs_dir"} == set(hello["server"])
+        assert {"version", "git_sha", "runs_dir", "dmr_decoder"} == set(hello["server"])
+        assert hello["server"]["dmr_decoder"] == {"set": False, "program": None}
         assert hello["state"]["server"]["value"]["demo"] is True
         # Where the runs live follows --data, so the page can write a run's folder for an agent.
         assert hello["state"]["server"]["value"]["runs_dir"] == str(client.app.state.wb.recording.store.root)

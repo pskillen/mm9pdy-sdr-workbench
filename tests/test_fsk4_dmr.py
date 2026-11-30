@@ -1,4 +1,4 @@
-"""fsk4 1.4.0 on DMR: the gate's SYNC-train pass, eyes over the bursts only, the DMR values, the frames file, and the
+"""fsk4 1.5.0 on DMR: the gate's SYNC-train pass, eyes over the bursts only, the DMR values, the frames file, and the
 two committed slices of the owner's DM-32UV run."""
 
 from __future__ import annotations

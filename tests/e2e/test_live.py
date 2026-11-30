@@ -6,7 +6,14 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 
-from scripts.demo_shot import open_shell, signal_rows, start_server, wait_for_signal_rows, watch_errors
+from scripts.demo_shot import (
+    WATERFALL_SIGNAL_JS,
+    open_shell,
+    signal_rows,
+    start_server,
+    wait_for_signal_rows,
+    watch_errors,
+)
 
 pytestmark = pytest.mark.e2e
 
@@ -108,14 +115,15 @@ def test_burst_paints_newest_rows_and_moves_down_with_a_current_meter(browser, s
         assert current >= 8, current
 
         # After the burst the newest rows are quiet and the carrier moves down at the sample clock.
-        expect(status).to_have_text("LISTENING", timeout=6_000)
-
         def first_signal():
             return signal_rows(page).index(True)
 
+        page.wait_for_function(f"() => !({WATERFALL_SIGNAL_JS})()[0]", timeout=6_000)  # the carrier has dropped
         before = first_signal()
-        page.wait_for_timeout(400)
-        assert first_signal() - before >= 10
+        page.wait_for_timeout(80)  # about 8 rows at the sample clock, well inside the gap before the next burst
+        assert first_signal() - before >= 4
+        # ON AIR is held 200 ms after the carrier drops, so the title follows the waterfall by that much.
+        expect(status).to_have_text("LISTENING", timeout=6_000)
         assert not errors, errors
     finally:
         page.close()

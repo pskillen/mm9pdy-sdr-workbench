@@ -1,6 +1,7 @@
 import htm from "htm";
 import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { clearBench } from "../bench.js";
 import { useKeys } from "../keyboard.js";
 import { blockIcon } from "../project-model.js";
 import { unresolvedChoices } from "../screen-model.js";
@@ -562,6 +563,7 @@ function Ended({ state, phone }) {
     <${Analysis} run=${state} />
     <div class="rstep-actions">
       <${NextButton} phone=${phone} analysable=${hasSamples} />
+      ${phone && html`<button type="button" onClick=${clearBench}>New run</button>`}
     </div>
   </div>`;
 }

@@ -58,7 +58,12 @@ It is an [analyser card](../plugins/cards.md): the common header (`fsk4`, a **BU
   - "Embedded LC: no call ID in any of 3 complete blocks (talker alias and GPS are not read)", or "5 of 6 complete blocks carried a call ID (the rest: talker alias, GPS or a failed checksum)"; the IDs are named only when the over's IDs came from the embedded LC.
   - "FEC BER ≈ 2.11 % (35 of 1,656 bits, 25 bursts: sync, slot type, BPTC, EMB, embedded LC; the voice bits are not
     counted; a lower bound)", with a tooltip that says what is and is not counted.
-  - "Voice not decoded: DMR voice is AMBE+2, which the workbench does not decode." (voice key-ups only).
+  - With no DMR voice decoder set: "Voice not decoded: DMR voice is AMBE+2, which the workbench does not decode.
+    Set up a decoder: see Voice decoder in the guide." (voice key-ups only). With the owner's decoder set (see [Voice
+    decoder](../../guide/voice-decoder.md)) that line gives way to the **Decoded voice** row, as on M17: play, the time,
+    the level line starting "AMBE+2" (no Codec 2 readings), warning badges and WAV and MP3 downloads. When the
+    decoder fails the row says why in plain words and a note carries the last line it printed.
+  - The header's **⋯** menu says "DMR voice decoder: set (program name)" or "not set".
 
   Without SYNC (protocol `dmr` set on a key-up that is not DMR) it says "No DMR sync." The rest of the card reads DMR
   too: the mode chip says "4FSK 4800 Bd · DMR bursts", a line above the eyes says they are measured over each burst's

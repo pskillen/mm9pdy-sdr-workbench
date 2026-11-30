@@ -1,4 +1,4 @@
-# fsk4 1.4.0
+# fsk4 1.5.0
 
 Key-up scope. Measures a key-up that looks like **4-level FSK at 4800 symbols/s** (M17, DMR, NXDN96): the eye, the
 four levels, an M17 or DMR decode and the FM path's response. It reads the signal and compares nothing with a known
@@ -85,9 +85,20 @@ DMR voice frames: the key-up's AMBE+2 voice is written, **undecoded**, as `dmr/{
 revision (`n` is the key-up number), and `dmr_voice_frames` counts the 72-bit frames in it (three per voice burst,
 erasures included). **The workbench does not decode them:** it applies no vocoder deinterleave or error correction and
 names no decoder; the files are for a decoder the owner supplies. The exact layout is in `docs/reference/dmr-frames.md`.
-The card's voice line stays "Voice not decoded". A continuous key-up (`dmr_continuous`, a burst every 30 ms) gets no frames file, with a note, because two logical channels can interleave there.
+With no decoder set the card's voice line stays "Voice not decoded" and points at the guide. A continuous key-up (`dmr_continuous`, a burst every 30 ms) gets no frames file, with a note, because two logical channels can interleave there.
 
-Decoded voice (when `m17_sync_found`): the M17 voice rebuilt with the system `libcodec2` and written as `fsk4/kNN-voice.wav` (8 kHz mono), named by `voice_file`, and, when the system `libmp3lame` is installed, as `fsk4/kNN-voice.mp3` (mono, 16 kHz, 24 kbit/s) named by `voice_mp3_file` (null otherwise, with a note saying why; the WAV is always written). `voice_decoded` is false, with `voice_reason` in plain words, for an encrypted or scrambled stream, packet or data-only mode, no link setup frame, no voice frames, or no libcodec2. Otherwise: `voice_codec` (3200 or 1600), `voice_s`, `voice_frames`, `voice_frames_missing` (absent frame numbers, filled with silence), `voice_frames_skipped` (a signed stream's authentication and signature frames) and the quality readings, all over the 20 ms blocks above **-55 dBFS** ("not silence"; made-up silence is never counted): `voice_active_share`, `voice_rms_dbfs` (about -20 healthy), `voice_peak_dbfs`, `voice_low_share` (energy under 300 Hz, about 0.15 healthy), `c2_energy_median` (Codec 2 energy index 0-31, about 22 healthy) and `c2_lsp1_min_share` (share of frames whose first LSP is at its minimum, near 0 healthy; near 1 is a DC offset or rumble on the encoder's input). The `c2_*` values are read from the bits of 3200 frames by the c2fx spec's layout and are null at 1600. Flags `voice_silent` (active share under 0.05), `voice_quiet` (RMS under -36 dBFS) and `voice_bass_heavy` (low share over 0.7) are **warnings, not verdicts**; a note says what a flagged reading usually points at. Every value's catalog text names its warn line.
+**Owner's DMR voice decoder.** When `decoders.dmr` is set in the workbench config (the server reads it once at
+start; see `docs/guide/voice-decoder.md`) and a DMR key-up has a frames file, `fsk4` runs the owner's program on it
+(`{frames}` in, `{wav}` out: mono, 16-bit, 8000 Hz; `shell=False`, no stdin, 60 s by default, cwd a temp dir, 4 KB of
+each output kept) and the WAV goes the way M17's voice does below: `voice_file`, `voice_mp3_file`, the readings and flags,
+with `voice_codec` 2450 (AMBE+2), `voice_frames` the frames received and `voice_frames_missing` the erasures (silent
+blocks, never counted). The Codec 2-only readings `c2_*` are null. `voice_decoder` is the program's name and
+`voice_decoder_sha256` the SHA-256 of its file, set whether or not it succeeded. A non-zero exit, a timeout, no file or a
+WAV of another format gives `voice_decoded` false, a `voice_reason` and a note; the rest of the key-up is unchanged. Audio
+of another length than the frames is cut or padded, with a note. A key-up with no frames file (continuous, no voice)
+runs no decoder and has no voice values. Changing the decoder gives a new revision on re-analysis.
+
+Decoded voice (M17, when `m17_sync_found`): the M17 voice rebuilt with the system `libcodec2` and written as `fsk4/kNN-voice.wav` (8 kHz mono), named by `voice_file`, and, when the system `libmp3lame` is installed, as `fsk4/kNN-voice.mp3` (mono, 16 kHz, 24 kbit/s) named by `voice_mp3_file` (null otherwise, with a note saying why; the WAV is always written). `voice_decoded` is false, with `voice_reason` in plain words, for an encrypted or scrambled stream, packet or data-only mode, no link setup frame, no voice frames, or no libcodec2. Otherwise: `voice_codec` (3200 or 1600), `voice_s`, `voice_frames`, `voice_frames_missing` (absent frame numbers, filled with silence), `voice_frames_skipped` (a signed stream's authentication and signature frames) and the quality readings, all over the 20 ms blocks above **-55 dBFS** ("not silence"; made-up silence is never counted): `voice_active_share`, `voice_rms_dbfs` (about -20 healthy), `voice_peak_dbfs`, `voice_low_share` (energy under 300 Hz, about 0.15 healthy), `c2_energy_median` (Codec 2 energy index 0-31, about 22 healthy) and `c2_lsp1_min_share` (share of frames whose first LSP is at its minimum, near 0 healthy; near 1 is a DC offset or rumble on the encoder's input). The `c2_*` values are read from the bits of 3200 frames by the c2fx spec's layout and are null at 1600. Flags `voice_silent` (active share under 0.05), `voice_quiet` (RMS under -36 dBFS) and `voice_bass_heavy` (low share over 0.7) are **warnings, not verdicts**; a note says what a flagged reading usually points at. Every value's catalog text names its warn line.
 
 H(f) (4fsk mode, at least 0.4 s): the FM path's frequency response, decision-directed. The matched view decides the
 symbols, the ideal M17 baseband is rebuilt from them, and the transfer function between the two is estimated at 48 kHz.

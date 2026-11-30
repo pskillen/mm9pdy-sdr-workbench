@@ -457,7 +457,7 @@ def runs_open_scene(page: Page, server: DemoServer) -> None:
     ).click()
     expect(page.get_by_text("not live")).to_be_visible()
     results = page.get_by_role("region", name="Results", exact=True)
-    expect(results.locator("tbody tr")).to_have_count(3)
+    expect(results.locator("tbody tr")).to_have_count(2)
     dismiss_toast(page)
     inspect_keyup(page, results, results.locator("tbody tr").nth(0))
 

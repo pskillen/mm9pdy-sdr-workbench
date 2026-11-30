@@ -159,6 +159,7 @@ function Header({ navigation, phone }) {
         <summary aria-label="Device options">⋯</summary>
         <div class="options">
           ${phone && html`<${ProjectSelect} />`}
+          ${server?.dmr_decoder && html`<p class="decoder-status" data-decoder-status>DMR voice decoder: ${server.dmr_decoder.set ? html`set (<code>${server.dmr_decoder.program}</code>)` : "not set"}</p>`}
           ${!signedOut && html`<button type="button" onClick=${confirmRotation}>Forget all devices</button>`}
         </div>
       </details>

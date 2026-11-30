@@ -173,7 +173,17 @@ def _fsk4_options(record: dict) -> dict:
 
 
 def _measure_keyup(
-    det, keyup, iq, chosen, staging, profile_list, profile_error, step, levels_options=None, fsk4_options=None
+    det,
+    keyup,
+    iq,
+    chosen,
+    staging,
+    profile_list,
+    profile_error,
+    step,
+    levels_options=None,
+    fsk4_options=None,
+    dmr_decoder=None,
 ) -> dict[str, dict | fsk4.Skipped]:
     """Run the chosen per-key-up analysers on one key-up. An analyser that raises gets an error result."""
     made: dict[str, dict | fsk4.Skipped] = {}
@@ -218,6 +228,7 @@ def _measure_keyup(
                 n=keyup.n,
                 voice_dir=staging.path / "fsk4",
                 dmr_dir=staging.path / "dmr",
+                dmr_decoder=dmr_decoder,
                 progress=lambda frac: step("fsk4", 0.7 + 0.3 * frac),
                 **(fsk4_options or {}),
             ),
@@ -238,6 +249,7 @@ def analyse_run(
     data_dir: Path | None = None,
     export: bool = True,
     plugin_memory_bytes: int | None = None,
+    dmr_decoder: dict | None = None,
 ) -> dict:
     record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
     project_profiles, project_folder, levels_options = _project_settings(record)
@@ -298,7 +310,7 @@ def analyse_run(
             width = bind.bandwidth_hz(bound[keyup.n]["tags"])
             options = {**levels_options, "bandwidth_hz": width} if width else levels_options
             made = _measure_keyup(
-                det, keyup, iq, chosen, staging, profile_list, profile_error, step, options, fsk4_options
+                det, keyup, iq, chosen, staging, profile_list, profile_error, step, options, fsk4_options, dmr_decoder
             )
             for name, result in made.items():
                 if isinstance(result, fsk4.Skipped):
@@ -770,6 +782,16 @@ def _run_plugins(
     return errors
 
 
+def _decoder_setting(text: str | None) -> dict | None:
+    """The `--dmr-decoder` JSON as a setting. An unreadable one is ignored: the decoder is the owner's addition and
+    must never stop an analysis."""
+    try:
+        found = json.loads(text) if text else None
+    except ValueError:
+        return None
+    return found if isinstance(found, dict) and isinstance(found.get("argv"), list) else None
+
+
 def main(argv: list[str] | None = None) -> int:
     with contextlib.suppress(OSError):
         os.nice(10)  # a mid-run analysis must not take CPU from the recorder
@@ -779,6 +801,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--only", metavar="NAME", help="re-run one analyser (a built-in or one of the project's own)")
     parser.add_argument(
         "--plugin-memory-bytes", type=int, help="address-space limit for each of the project's own analysers"
+    )
+    parser.add_argument(
+        "--dmr-decoder",
+        metavar="JSON",
+        help="the config's decoders.dmr setting ({argv, timeout_s}), read once by the server that starts the worker",
     )
     parser.add_argument(
         "--profile",
@@ -823,6 +850,7 @@ def main(argv: list[str] | None = None) -> int:
             data_dir=args.data_dir,
             export=not args.no_export,
             plugin_memory_bytes=args.plugin_memory_bytes,
+            dmr_decoder=_decoder_setting(args.dmr_decoder),
         )
     except Exception as error:  # noqa: BLE001
         print(f"Analysis failed: {type(error).__name__}: {error}", file=sys.stderr)

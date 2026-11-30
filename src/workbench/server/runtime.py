@@ -13,8 +13,8 @@ from urllib.parse import urlencode
 
 import uvicorn
 
+from workbench import decoders, version
 from workbench import tls as tls_files
-from workbench import version
 from workbench.config import Config
 from workbench.reader import build_reader
 from workbench.run.engine import RunEngine
@@ -43,14 +43,27 @@ class Workbench:
         self.demo_iq = demo_iq
         self.demo_scenario = demo_scenario
         # `runs_dir` is where the runs live (it follows `--data`), so a page can write a run's folder for an agent.
-        self.hub = Hub(self.tokens, {**version.describe(), "runs_dir": str(runs_root(cfg.data_dir))}, demo=demo)
+        dmr = cfg.decoders.get("dmr")
+        self.hub = Hub(
+            self.tokens,
+            {
+                **version.describe(),
+                "runs_dir": str(runs_root(cfg.data_dir)),
+                # Whether the owner's DMR voice decoder is set, and its program name: the page's one status line.
+                "dmr_decoder": {"set": bool(dmr), "program": decoders.program_name(dmr) if dmr else None},
+            },
+            demo=demo,
+        )
         self.projects = ProjectManager(cfg, self.hub, demo=demo)
         self.recording = RecordingController(
             cfg, self.hub, demo=demo, demo_iq=demo_iq, demo_scenario=demo_scenario, projects=self.projects
         )
         self.jobs = JobsState(self.hub)
         self.analysis = AnalysisLane(
-            self.recording.store, LaneHub(self.hub, self.jobs), plugin_memory_bytes=cfg.plugin_memory_bytes
+            self.recording.store,
+            LaneHub(self.hub, self.jobs),
+            plugin_memory_bytes=cfg.plugin_memory_bytes,
+            dmr_decoder=cfg.decoders.get("dmr"),
         )
         self.recording.on_stopped = self.analysis.request
         # What an action may be given by name (a secret is an environment variable name): read once, here.
