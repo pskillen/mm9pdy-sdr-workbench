@@ -138,7 +138,7 @@ level and SNR. Export `keyups.csv` and check the same two rows there.
 - **Phone.** Watch **ON AIR** appear while you key the radio and press a numbered marker on the phone; the marker shows
   on the key-up list.
 
-- **4FSK or M17.** To check an M17 transmitter's eye, levels and decode, see [checking a 4FSK or M17
+- **4FSK, M17 or DMR.** To check an M17 or DMR transmitter's eye, levels and decode, see [checking a 4FSK, M17 or DMR
   transmitter](m17-eye.md).
 
 ## If something looks wrong

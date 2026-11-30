@@ -79,7 +79,7 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   and H(f) in an Eye card, the results list shows the eye figure and the M17 callsigns, and Compare lists the eye
   figures. A DMR key-up is decoded too: SYNC, colour code, LC, group or private call and IDs, burst counts and a BER
   estimate reach `results.json`, the CSV and project tests, with the eyes measured over the bursts only; the voice
-  frames are written undecoded (see [DMR frames file](docs/reference/dmr-frames.md)). See [checking a 4FSK or M17 transmitter](docs/guide/m17-eye.md).
+  frames are written undecoded (see [DMR frames file](docs/reference/dmr-frames.md)). The Eye card shows the DMR call, burst counts and FEC BER, and the results list the DMR call. See [checking a 4FSK, M17 or DMR transmitter](docs/guide/m17-eye.md).
 - See what you can use: the **Catalog** tab lists the built-in analysers (version, scope, options, every value with
   its unit), the test kinds and expression names, timeline blocks, action kinds, SDK helpers and the results-file
   format, read from the code of this build and filterable. See [catalog](docs/features/catalog/README.md).
