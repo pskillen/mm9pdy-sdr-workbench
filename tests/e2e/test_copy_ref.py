@@ -119,7 +119,7 @@ def test_every_button_copies_its_block_without_the_token(context, fixture_server
 
         page.evaluate("id => { location.hash = `#/runs`; }", row["id"])
         runs = page.get_by_role("region", name="Runs", exact=True)
-        runs.locator(f'[data-run="default/{row["id"]}"]').get_by_role("button", name="Notes and files").click()
+        runs.locator(f'[data-run="default/{row["id"]}"]').locator("summary").click()
         runs.get_by_role("button", name=LONG).click()
         assert clipboard(page).split("\n") == expected(server, row)
 

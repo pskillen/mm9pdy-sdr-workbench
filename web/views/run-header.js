@@ -70,7 +70,7 @@ export function RunHeader({ run, mode, row: given, newer, onShowNewer }) {
   const label = !analysed ? "Analyse" : foreign ? "Re-analyse this run" : "Re-analyse";
   return html`<section class=${"run-header" + (foreign ? " foreign" : "")} aria-label="This run" role="region">
     <div class="run-header-title">
-      ${mode === "viewer" && html`<a class="button-link" href="#/runs">← All runs</a>`}
+      ${mode === "viewer" && html`<a class="button-link" href=${foreign ? "#/runs?scope=all" : "#/runs"}>← All runs</a>`}
       ${mode === "viewer" && html`<span class="run-header-lead">${foreign ? "Viewing a run from another project" : "Viewing run"}, not live</span>`}
       <${RunName} row=${row} />
     </div>
