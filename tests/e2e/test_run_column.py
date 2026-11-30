@@ -94,23 +94,31 @@ def test_every_block_type_has_its_buttons_and_up_next_above_the_fold(desktop):
     assert not _unexpected(errors), errors
 
 
+def _key(page, card, key, button):
+    """Press a shortcut once the card can take it. The card ignores keys while its previous command is in flight (its
+    buttons are disabled then), and the new step's text shows a moment before that command's answer arrives, so the
+    step being visible is not enough: wait for the button the key stands for to be enabled."""
+    expect(_button(card, button)).to_be_enabled(timeout=10_000)
+    page.keyboard.press(key)
+
+
 def test_enter_s_and_r_press_the_card_and_typing_in_a_field_is_left_alone(desktop):
     page, errors = desktop
     card = _start(page)
-    page.keyboard.press("Enter")  # Next on the set-tags step
+    _key(page, card, "Enter", "Next")  # Next on the set-tags step
     _at(card, "Key up on voice")
-    page.keyboard.press("r")  # Redo
+    _key(page, card, "r", "Next")  # Redo
     expect(card.get_by_text("Redo 2", exact=True)).to_be_visible(timeout=10_000)
-    page.keyboard.press("s")  # Skip: the timer is next
+    _key(page, card, "s", "Next")  # Skip: the timer is next
     _at(card, "Let the receiver settle")
-    page.keyboard.press("Enter")  # Start
+    _key(page, card, "Enter", "Start")  # Start
     expect(_button(card, "Next")).to_be_disabled()
     page.keyboard.press("Enter")  # Next is not allowed until 0: nothing happens
     _at(card, "Let the receiver settle")
     expect(_button(card, "Next")).to_be_enabled(timeout=10_000)
     page.keyboard.press("Enter")
     _at(card, "Which radio listened?")
-    page.keyboard.press("b")  # the choice's own letter answers it
+    _key(page, card, "b", "B")  # the choice's own letter answers it
     _at(card, "What did Radio B show?")
     note = card.get_by_label("text")
     note.click()

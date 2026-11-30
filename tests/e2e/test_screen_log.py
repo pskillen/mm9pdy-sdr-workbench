@@ -2,6 +2,7 @@
 for a row read two ways, Submit, undo, clear, the Skip confirm, and two browsers on one server."""
 
 import json
+import time
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -412,6 +413,23 @@ def test_a_read_that_took_too_long_can_be_read_again(browser, server):
         page.close()
 
 
+def wait_for_draft_plain(server, want, timeout=10.0):
+    """Wait until the saved draft's plain text is `want`: the page saves a moment after the box changes or blurs."""
+    deadline = time.monotonic() + timeout
+    seen = "no draft file yet"
+    while time.monotonic() < deadline:
+        found = next((server.data / "runs").glob("*/*/inputs/copy-log#1/log/draft.json"), None)
+        if found is not None:
+            try:
+                seen = json.loads(found.read_text(encoding="utf-8"))["plain"]
+            except (OSError, ValueError, KeyError):
+                seen = "draft file being written"
+            if seen == want:
+                return
+        time.sleep(0.05)
+    pytest.fail(f"The saved draft's plain text never became {want!r}; last seen {seen!r}")
+
+
 def test_plain_text_keeps_every_keystroke_and_back_to_rows_restores_the_rows(browser, server):
     page = browser.new_page(viewport=DESKTOP)
     try:
@@ -429,14 +447,13 @@ def test_plain_text_keeps_every_keystroke_and_back_to_rows_restores_the_rows(bro
         assert box.input_value() == typed
         card.locator(".scr-who").click()  # blur
         expect(submit_button(card)).to_be_enabled()
-        folder = next((server.data / "runs").glob("*/*/inputs/copy-log#1/log"))
-        assert json.loads((folder / "draft.json").read_text(encoding="utf-8"))["plain"] == typed
+        wait_for_draft_plain(server, typed)  # the blur's save is asynchronous: the button enabling does not wait for it
         # Back to rows: the typed text would be lost, so it asks once, then the rows are the log again.
         card.get_by_role("button", name="Back to rows").click()
         expect(card.get_by_role("button", name="Discard typed text?")).to_be_visible()
         card.get_by_role("button", name="Discard typed text?").click()
         expect(card.locator(".scr-row-input")).to_have_count(4, timeout=10_000)
-        assert json.loads((folder / "draft.json").read_text(encoding="utf-8"))["plain"] is None
+        wait_for_draft_plain(server, None)
         card.get_by_label("Row 1", exact=True).fill("P2 S0 rows again")
         submit_button(card).click()
         expect(card.get_by_text("Run complete", exact=False)).to_be_visible(timeout=15_000)
