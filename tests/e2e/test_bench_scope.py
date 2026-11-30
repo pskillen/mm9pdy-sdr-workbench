@@ -183,7 +183,9 @@ def test_the_nameplate_for_each_run_kind(browser):
         server.start_run("")
         expect(page.get_by_text("REC", exact=True)).to_be_visible(timeout=10_000)
         server.stop_run()
-        expect(this_run(page)).to_contain_text(re.compile(r"Default project\s*›\s*Free run · \d\d:\d\d"), timeout=10_000)
+        expect(this_run(page)).to_contain_text(
+            re.compile(r"Default project\s*›\s*Free run · \d\d:\d\d"), timeout=10_000
+        )
 
         server.api("POST", "/api/projects/current", {"id": "mic-gain-ab"})
         server.api("POST", "/api/runs", {"timeline": "ab", "label": "Take 1"})

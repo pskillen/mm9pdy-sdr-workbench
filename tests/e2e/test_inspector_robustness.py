@@ -103,7 +103,6 @@ def test_an_inspector_whose_revision_was_replaced_says_so(browser, fixture_serve
     try:
         open_shell(page, fixture_server)
         _, rows = open_keyup(page, fixture_server, 0)
-        band = page.get_by_role("region", name="Recording status")
         for rev in (2, 3):
             page.get_by_role("region", name="This run", exact=True).get_by_role("button", name="Re-analyse").click()
             toast = page.get_by_role("status").filter(has_text=f"Results updated (rev {rev})")

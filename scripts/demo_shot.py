@@ -1867,7 +1867,9 @@ def bench_results_scene(page: Page, server: DemoServer) -> None:
     _default_project(page, server)
     record_and_show(page, server, 4)
     expect(page.get_by_role("region", name="This run", exact=True)).to_be_visible()
-    expect(page.get_by_role("region", name="Results", exact=True).locator("tbody tr").first).to_be_visible(timeout=20_000)
+    expect(page.get_by_role("region", name="Results", exact=True).locator("tbody tr").first).to_be_visible(
+        timeout=20_000
+    )
     expect(page.locator(".run-progress")).to_have_count(0, timeout=30_000)
     dismiss_toast(page)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "the page scrolls sideways"
@@ -1881,7 +1883,9 @@ def viewer_other_scene(page: Page, server: DemoServer) -> None:
     page.evaluate(f"location.hash = '#/runs?open=default/{row['id']}'")
     header = page.get_by_role("region", name="This run", exact=True)
     expect(header).to_have_class(re.compile(r"\bforeign\b"))
-    expect(page.get_by_role("region", name="Results", exact=True).locator("tbody tr").first).to_be_visible(timeout=15_000)
+    expect(page.get_by_role("region", name="Results", exact=True).locator("tbody tr").first).to_be_visible(
+        timeout=15_000
+    )
     dismiss_toast(page)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "the page scrolls sideways"
 
