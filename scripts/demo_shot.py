@@ -97,6 +97,7 @@ def start_server(
     demo_fail: str | None = None,
     demo_anthropic_line: bool = False,
     demo_iq: Path | None = None,
+    demo_scenario: Path | None = None,
     projects: tuple[Path, ...] = (),
     tls: bool = False,
     config: dict | None = None,
@@ -123,6 +124,8 @@ def start_server(
             command.append("--tls")
         if demo_iq is not None:
             command += ["--demo-iq", str(demo_iq.resolve())]
+        if demo_scenario is not None:
+            command += ["--demo-scenario", str(demo_scenario.resolve())]
         env = os.environ.copy()
         env.pop("WORKBENCH_DEMO_FAIL", None)
         env.pop("WORKBENCH_DEMO_ANTHROPIC_LINE", None)

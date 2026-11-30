@@ -22,8 +22,10 @@ from workbench.server.auth import SECURITY_HEADERS, AuthMiddleware
 from workbench.server.runtime import Workbench
 
 
-def create_app(cfg: Config, *, demo: bool = False, demo_iq: Path | None = None) -> FastAPI:
-    wb = Workbench(cfg, demo=demo, demo_iq=demo_iq)
+def create_app(
+    cfg: Config, *, demo: bool = False, demo_iq: Path | None = None, demo_scenario: Path | None = None
+) -> FastAPI:
+    wb = Workbench(cfg, demo=demo, demo_iq=demo_iq, demo_scenario=demo_scenario)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):

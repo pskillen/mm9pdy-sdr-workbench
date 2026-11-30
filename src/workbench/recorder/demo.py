@@ -2,6 +2,7 @@ import os
 import time
 from io import BytesIO
 
+from workbench.recorder import scenario
 from workbench.recorder.counters import BUFFER_BYTES
 from workbench.sdk import synthetic
 
@@ -39,7 +40,14 @@ def capture(args, write, stopped):
     release = time.monotonic() + hold
     while time.monotonic() < release and not stopped():
         time.sleep(0.01)
-    with args.demo_iq.open("rb") if args.demo_iq else _scene(args.rate, args.offset) as file:
+    if args.demo_scenario:
+        source = scenario.load(args.demo_scenario, args.rate, args.offset)
+    elif args.demo_iq:
+        scenario.check_capture_rate(args.demo_iq, args.rate)
+        source = args.demo_iq.open("rb")
+    else:
+        source = _scene(args.rate, args.offset)
+    with source as file:
         file.seek(0, 2)
         if file.tell() == 0 or file.tell() % 2:
             raise RuntimeError("The demo IQ file needs complete I and Q samples")

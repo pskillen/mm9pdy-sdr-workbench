@@ -1,0 +1,9 @@
+{
+  "description": "NEEDS CAPTURES: key-ups from two real 240 kHz captures with the second 10 dB down. Link a folder of captures as scenarios/captures first.",
+  "segments": [
+    {"type": "noise", "seconds": 2},
+    {"type": "capture", "path": "captures/20261118-131941/iq.u8", "seconds": 8},
+    {"type": "noise", "seconds": 3},
+    {"type": "capture", "path": "captures/20261118-132456/iq.u8", "level_db": -10}
+  ]
+}

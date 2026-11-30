@@ -87,7 +87,15 @@ def _serve(args: argparse.Namespace, cfg: Config) -> int:
     if not 0 <= port <= 65535:
         raise ServerError("--port must be an integer from 0 to 65535")
     secure = args.tls if args.tls is not None else resolve_tls(cfg.tls, str(address))
-    serve(cfg, address, port, demo=args.demo, demo_iq=args.demo_iq, tls=secure)
+    serve(
+        cfg,
+        address,
+        port,
+        demo=args.demo or args.demo_scenario is not None,
+        demo_iq=args.demo_iq,
+        demo_scenario=args.demo_scenario,
+        tls=secure,
+    )
     return 0
 
 
@@ -331,6 +339,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     server.add_argument("--demo", action="store_true", help="request demo mode")
     server.add_argument("--demo-iq", type=Path, metavar="FILE", help="request a demo IQ file")
+    server.add_argument("--demo-scenario", type=Path, metavar="FILE", help="play a JSON test scenario (implies --demo)")
     server.set_defaults(handler=_serve)
 
     validate = commands.add_parser("validate", help="check a project folder and print every problem with a fix")

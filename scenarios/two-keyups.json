@@ -1,0 +1,10 @@
+{
+  "description": "Two FM key-ups with a quiet gap, 9 s, then it loops. Needs no captures.",
+  "segments": [
+    {"type": "noise", "seconds": 2},
+    {"type": "fm", "seconds": 2, "tone_hz": 1000, "deviation_hz": 2500, "offset_hz": 300},
+    {"type": "noise", "seconds": 2},
+    {"type": "fm", "seconds": 2, "tone_hz": 1500, "deviation_hz": 2500, "level_db": -10},
+    {"type": "noise", "seconds": 1}
+  ]
+}
