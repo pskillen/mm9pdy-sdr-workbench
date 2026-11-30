@@ -953,6 +953,17 @@ def eye_voice_fault_scene(page: Page, server: DemoServer) -> None:
     _show_voice_row(page)
 
 
+def eye_dmr_scene(page: Page, server: DemoServer) -> None:
+    """A slice of the owner's DM-32UV speech over, as DMR: the DMR block, the burst line and the FEC BER."""
+    open_eye_keyup(page, server, 0, seconds=1.8, canvases=4 if page.viewport_size["width"] > 700 else 2)
+    card = page.get_by_role("region", name="Eye diagram")
+    expect(card.locator("[data-block=dmr]")).to_contain_text("group call 2357910 → TG 9")
+    expect(card.locator(".eye-m17-head")).to_have_count(1)
+    card.locator("[data-block=dmr]").evaluate("element => element.scrollIntoView({ block: 'center' })")
+    page.wait_for_timeout(200)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 def project_chip_scene(page: Page, server: DemoServer) -> None:
     """Three projects are registered (two good, one that does not load). Pick the UV-5R one and leave the switcher
     open: the header chip with its firmware pin, the list, and the Run form on the project's frequency."""
@@ -1684,6 +1695,7 @@ EYE_SCENES = {
     "eye-closed": eye_closed_scene,
     "eye-voice": eye_voice_scene,
     "eye-voice-fault": eye_voice_fault_scene,
+    "eye-dmr": eye_dmr_scene,
     "figure-modal": figure_modal_scene,
     "figure-modal-zoom": figure_modal_zoom_scene,
 }  # each on its own capture: the synthetic take-3, or the real M17 ECHO burst
@@ -1742,9 +1754,25 @@ def fault_iq(path: Path) -> Path:
     return path
 
 
+def dmr_iq(path: Path, name: str = "dmr-speech-short") -> Path:
+    """A committed DMR slice of the owner's DM-32UV run (carrier at +60 kHz) moved to the demo's +50 kHz offset."""
+    import gzip
+
+    raw = np.frombuffer(gzip.decompress((_ROOT / "tests" / "fixtures" / "iq" / f"{name}.u8.gz").read_bytes()), np.uint8)
+    iq = raw.astype(np.float32) - 127.5
+    iq = iq[0::2] + 1j * iq[1::2]
+    iq *= np.exp(-2j * np.pi * 10_000 * np.arange(len(iq)) / 240_000)
+    out = np.empty(2 * len(iq), np.uint8)
+    out[0::2], out[1::2] = (np.clip(np.round(part + 127.5), 0, 255) for part in (iq.real, iq.imag))
+    out.tofile(path)
+    return path
+
+
 def _scene_iq(scene: str, scratch: Path) -> Path | None:
     if scene in FIXTURE_SCENES or scene in VERDICT_SCENES:
         return _FIXTURE_IQ
+    if scene == "eye-dmr":
+        return dmr_iq(scratch / "dmr.u8")
     if scene in ("eye-real", "eye-voice"):
         return _ECHO_IQ
     if scene == "eye-voice-fault":
