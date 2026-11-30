@@ -89,4 +89,5 @@ An armed recorder writes `rec.json` with `state: "armed"` (and no samples) until
 
 The authenticated `GET /api/runs/current` combines the active or latest run's metadata with a nested
 `rec` snapshot. It shows the in-memory terminal metadata while a failed final write is pending. The snapshot
-is null until it exists, and the entire response is null when there is no run.
+is null until it exists, and the entire response is null when there is no run. It names the newest run of any
+project; the page does not use it to decide what the Bench shows, which follows the run it saw recorded.

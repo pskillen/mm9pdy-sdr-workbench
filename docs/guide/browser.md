@@ -84,7 +84,7 @@ carrier whose audio deviation is under 10 Hz RMS (a transmitter sending no voice
 marks a key-up where more than 1% of the samples clipped: lower the gain. The run's verdict card adds "3 key-ups
 clipped" when any did. **after gap** and **near gap** mark key-ups next to a stretch of lost samples; a near-gap key-up may have a glitch at its end. **Analyse now** during a recording gives a provisional list from the samples so
 far, and **Re-analyse** repeats the analysis of a stopped run. The list only changes when you press **Show** on a
-newer revision. On the desktop the list takes over the left column; **New run** brings the controls back. On a
+newer revision. The run header above the list names the run and holds **Re-analyse** and **New run**. On the desktop the list takes over the left column; **New run** brings the controls back, and so does switching project. After a reload the Bench is empty and says where the last run is: **Open results** takes you to it. On a
 phone the list is on the **Results** tab, which shows fewer columns.
 
 ## Inspect a key-up
@@ -129,7 +129,8 @@ folder for scripts and agents to read (see [reading results without a browser](a
 **Runs** lists every run, newest first, with a gauge of the disk used against the cap. Type in the search box to
 match a label, notes, run ID or frequency. Click a label to rename it. **Notes and files** opens the notes and the
 downloads (`results.json`, `keyups.csv`, `power_snr.csv`, `table.csv`, the IQ capture and `run.json`). **Open** shows the run
-in Results and the Inspector under a bar that says "Viewing run ..., not live"; **All runs** goes back.
+in Results and the Inspector under a header that names the run ("Viewing run ..., not live"); **All runs** goes back.
+A run from another project has an amber header with **Switch to ...**; **Re-analyse this run** acts on that run.
 **Re-analyse** repeats the analysis and shows its progress in the row. **Delete** asks first, and **Clear all...**
 asks you to type `delete all`. A run that is recording, or being analysed, cannot be deleted.
 See [the runs library](../features/results-review/library.md).
