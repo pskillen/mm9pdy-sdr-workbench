@@ -9,7 +9,8 @@ import { fetchRuns } from "../library.js";
 import { attachGestures, createAxis, linkAxes } from "../plots/axis.js";
 import { axisLane, spectrogramLane, traceLane, traceScale } from "../plots/lanes.js";
 import { loadKeyup, loadSummary } from "../results-cache.js";
-import { libraryNotice } from "../state.js";
+import { nameParts } from "../run-name.js";
+import { libraryNotice, serverState } from "../state.js";
 import { clipText, isClipped } from "../verdict-model.js";
 import { CopyRef, runFields } from "./copy-ref.js";
 import { decodeOrEyeText } from "./results-list.js";
@@ -66,7 +67,19 @@ function useRuns() {
 
 function runTitle(runs, run) {
   const row = runs?.find((item) => `${item.project}/${item.id}` === run);
-  return row ? row.label || `Run ${row.id}` : `Run ${run.split("/")[1]}`;
+  return row ? nameParts(row).text : `Run ${run.split("/")[1]}`;
+}
+
+// The runs under their project: the selected project first, then the others by their newest run.
+export function groupRuns(runs, selected) {
+  const groups = new Map();
+  for (const row of runs) {
+    if (!groups.has(row.project)) groups.set(row.project, { project: row.project, name: row.project_name || row.project, rows: [], newest: 0 });
+    const group = groups.get(row.project);
+    group.rows.push(row);
+    group.newest = Math.max(group.newest, new Date(row.started).getTime() || 0);
+  }
+  return [...groups.values()].sort((x, y) => (y.project === selected) - (x.project === selected) || y.newest - x.newest);
 }
 
 // Choose the run, then the key-up, for one side. A change goes into the address, which is the state.
@@ -87,7 +100,12 @@ function Picker({ side, target, runs, summary, onChange }) {
     <select aria-label=${`Run for ${side}`} value=${target?.run ?? ""} onChange=${pickRun} disabled=${!runs}>
       <option value="" disabled>Choose a run…</option>
       ${target && !known && html`<option value=${target.run}>${runTitle(runs, target.run)}</option>`}
-      ${(runs ?? []).map((row) => html`<option key=${row.id} value=${`${row.project}/${row.id}`}>${row.label || `Run ${row.id}`} · ${when(row.started)}</option>`)}
+      ${groupRuns(runs ?? [], serverState.value.project?.value.id).map((group) => html`<optgroup key=${group.project} label=${group.name}>
+        ${group.rows.map((row) => {
+          const parts = nameParts(row);
+          return html`<option key=${row.id} value=${`${row.project}/${row.id}`}>${parts.label || parts.time || `Run ${row.id}`} · ${when(row.started)}</option>`;
+        })}
+      </optgroup>`)}
     </select>
     <select aria-label=${`Key-up for ${side}`} value=${target?.n ?? ""} disabled=${!summary}
       onChange=${(event) => onChange({ ...target, n: Number(event.target.value) })}>

@@ -3,16 +3,12 @@ import { h } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { clearBench } from "../bench.js";
 import { fetchRuns, send } from "../library.js";
+import { nameParts } from "../run-name.js";
 import { analysisJob, conn, libraryNotice, resultsNotice, serverState } from "../state.js";
 import { switchProject } from "./project-chip.js";
 import { Progress } from "./runs.js";
 
 const html = htm.bind(h);
-
-function clock(started) {
-  const date = new Date(started);
-  return Number.isNaN(date.getTime()) ? null : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-}
 
 function day(started) {
   const date = new Date(started);
@@ -22,14 +18,12 @@ function day(started) {
 // `project › kind › label`. Without a label the start time takes the label's place, and for a free run it joins the
 // kind: "Scratch bench › Free run · 03:34".
 export function RunName({ row }) {
-  const time = clock(row.started);
-  const guided = row.kind === "timeline" || Boolean(row.timeline);
-  const kind = guided ? row.timeline?.name || "Guided run" : "Free run";
+  const { project, kind, label, time, guided } = nameParts(row);
   return html`<span class="run-name">
-    <span class="run-name-project">${row.project_name || row.project}</span>
+    <span class="run-name-project">${project}</span>
     <span class="run-name-sep" aria-hidden="true">›</span>
-    ${row.label
-      ? html`<span>${kind}</span><span class="run-name-sep" aria-hidden="true">›</span><strong>${row.label}</strong>`
+    ${label
+      ? html`<span>${kind}</span><span class="run-name-sep" aria-hidden="true">›</span><strong>${label}</strong>`
       : guided
         ? html`<span>${kind}</span>${time && html`<span class="run-name-sep" aria-hidden="true">›</span><strong>${time}</strong>`}`
         : html`<strong>${kind}${time && ` · ${time}`}</strong>`}
