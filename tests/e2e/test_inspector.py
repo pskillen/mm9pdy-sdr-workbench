@@ -128,7 +128,7 @@ def test_a_new_revision_changes_nothing_until_show_and_a_playing_clip_keeps_play
         audio.evaluate("element => { element.playbackRate = 0.1; }")
         started = audio.evaluate("element => element.currentTime")
 
-        band.get_by_role("button", name="Re-analyse").click()
+        page.get_by_role("region", name="This run", exact=True).get_by_role("button", name="Re-analyse").click()
         toast = page.get_by_role("status").filter(has_text="Results updated (rev 2)")
         expect(toast).to_be_visible(timeout=40_000)
 

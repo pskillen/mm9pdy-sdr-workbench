@@ -191,7 +191,7 @@ def test_the_card_stays_put_until_show_and_then_shows_the_new_revision(browser, 
         element = card(page).element_handle()
         before = card(page).inner_text()
         band = page.get_by_role("region", name="Recording status")
-        band.get_by_role("button", name="Re-analyse").click()
+        page.get_by_role("region", name="This run", exact=True).get_by_role("button", name="Re-analyse").click()
         toast = page.get_by_role("status").filter(has_text="Results updated (rev 2)")
         expect(toast).to_be_visible(timeout=40_000)
         # Nothing moved: the same card element, the same text, the same revision.

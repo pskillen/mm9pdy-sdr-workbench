@@ -1829,8 +1829,70 @@ def guided_ready_scene(page: Page, server: DemoServer) -> None:
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "the page scrolls sideways"
 
 
+def _default_project(page: Page, server: DemoServer) -> None:
+    """Start a layout on the Default project with nothing recording. A earlier layout may have left another project
+    selected; the page then shows the switch notice, which is dismissed so it does not sit in the picture."""
+    reset_run(server)
+    if next(row for row in server.api("GET", "/api/projects") if row["current"])["id"] == "default":
+        return
+    server.api("POST", "/api/projects/current", {"id": "default"})
+    notice = page.get_by_role("status").filter(has_text="The Bench is cleared")
+    expect(notice).to_be_visible(timeout=10_000)
+    notice.get_by_role("button", name="Dismiss").click()
+
+
+def project_switch_scene(page: Page, server: DemoServer) -> None:
+    """A run in the Default project is shown, then the project is switched: the Bench is empty, says so and offers
+    the way back, with the new project's guided run ready."""
+    _default_project(page, server)
+    record_and_show(page, server, 4)
+    phone = page.viewport_size["width"] <= 700
+    header = page.get_by_role("banner")
+    if phone:
+        header.get_by_label("Device options").click()
+        header.get_by_label("Switch project").select_option("mic-gain-ab")
+        page.keyboard.press("Escape")
+        page.get_by_role("navigation", name="Views").get_by_role("link", name="Steps", exact=True).click()
+    else:
+        header.locator(".project-switch summary").click()
+        header.get_by_role("button", name="Mic gain A/B").click()
+    expect(page.get_by_role("status").filter(has_text="The Bench is cleared")).to_be_visible(timeout=10_000)
+    expect(page.get_by_role("region", name="Guided run", exact=True)).to_be_visible()
+    page.get_by_label("Device options").evaluate("element => element.closest('details')?.removeAttribute('open')")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "the page scrolls sideways"
+
+
+def bench_results_scene(page: Page, server: DemoServer) -> None:
+    """A run just stopped and shown: the run header names it and holds Re-analyse and New run."""
+    _default_project(page, server)
+    record_and_show(page, server, 4)
+    expect(page.get_by_role("region", name="This run", exact=True)).to_be_visible()
+    expect(page.get_by_role("region", name="Results", exact=True).locator("tbody tr").first).to_be_visible(timeout=20_000)
+    expect(page.locator(".run-progress")).to_have_count(0, timeout=30_000)
+    dismiss_toast(page)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "the page scrolls sideways"
+
+
+def viewer_other_scene(page: Page, server: DemoServer) -> None:
+    """A Default-project run opened while Mic gain A/B is selected: the amber frame and Switch to ..."""
+    _default_project(page, server)
+    row = server.record_run(4, "Squelch check")
+    server.api("POST", "/api/projects/current", {"id": "mic-gain-ab"})
+    page.evaluate(f"location.hash = '#/runs?open=default/{row['id']}'")
+    header = page.get_by_role("region", name="This run", exact=True)
+    expect(header).to_have_class(re.compile(r"\bforeign\b"))
+    expect(page.get_by_role("region", name="Results", exact=True).locator("tbody tr").first).to_be_visible(timeout=15_000)
+    dismiss_toast(page)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "the page scrolls sideways"
+
+
 # Scenes for the interface review: run on the two-key-ups test source with the mic-gain project, in four layouts.
-UI_SCENES = {"guided-ready": guided_ready_scene}
+UI_SCENES = {
+    "guided-ready": guided_ready_scene,
+    "project-switch": project_switch_scene,
+    "bench-results": bench_results_scene,
+    "viewer-other": viewer_other_scene,
+}
 _UI_SCENARIO = _ROOT / "scenarios" / "two-keyups.json"
 _MIC_GAIN = _ROOT / "tests" / "fixtures" / "projects" / "mic-gain-ab"
 _UI_LAYOUTS = (
