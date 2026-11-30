@@ -10,6 +10,26 @@ scrolling, for every block type, beside the Live column (the waterfall stays vis
 wrap; the hint is capped and scrolls, so it never pushes the buttons down. `tests/e2e/test_run_column.py` measures
 the bounding boxes of the card's buttons and of up next for each block.
 
+## Before Start: the Ready card
+
+In a project that has a timeline the Bench opens on a **Ready card**, not a form. Its heading is **Guided run**: the
+state line "READY not recording yet" with the timeline's facts on the right ("7 steps · 2 key-ups · 1 question"), the
+timeline's name as the title, one line saying that the steps tell you when to key up and what to change, a settings line
+(channel, gain, sample rate, "up to 10 min"), **Change settings…** (it unfolds gain, digital AGC, PPM correction, sample
+rate and the label), and two buttons: **Start guided run** (primary, **Enter**) and **Free run instead**. Under it the
+**Steps** panel lists every step, groups all open, with no times. Nothing records until **Start guided run** is pressed.
+
+- With more than one timeline the title is a select named Timeline. The last timeline started in this browser (or
+  chosen with **Run on the Bench** in the Project view) opens first; the choice is kept per browser, per project.
+- **Free run instead** shows the free-run form, with a **Back to the guided run** link; a free run records no steps.
+- **Try again** after a recorder error sends the same guided run again, and the Ready card returns with that timeline
+  selected.
+- On a phone the two buttons are the fixed dock above the tab bar, **Free run instead** beside **Start guided run**,
+  where Next and Stop appear once the run starts.
+- A project with no timeline keeps the plain Run card.
+- The rule above applies here too: at 1440 × 900 **Start guided run** and the first five step rows are on screen
+  without scrolling (`tests/e2e/test_guided_ready.py` measures them).
+
 ## Desktop, top to bottom
 
 | Part | What it shows |

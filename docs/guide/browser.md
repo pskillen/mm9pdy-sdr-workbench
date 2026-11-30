@@ -27,6 +27,8 @@ On a phone, the header shows **Connected** when the page is ready.
 
 ## Record a free run
 
+In a project that has a timeline, press **Free run instead** on the guided run card first.
+
 1. In **Run**, enter the channel frequency. For example, `433.4M` means 433.400 MHz.
 2. Choose **Auto** or **Manual** gain. For manual gain, enter a value in dB. A gain of 0 selects Auto.
    Digital AGC is a separate checkbox supported by librtlsdr.
@@ -49,8 +51,9 @@ Use `sdr-workbench serve --demo` to try the controls with synthetic samples.
 
 ## Run a timeline
 
-When the current project has timelines, the Run card has a **Run** select: **Free run** (the default) or a timeline.
-Choose one and press **Start**; the frequency comes from the timeline. The card then shows the current step, large,
+When the current project has timelines, the first things you see on the Bench are the **guided run**: the timeline's
+name, its facts and every step listed. With several timelines the title is a select. Press **Start guided run** (or
+**Enter**); the frequency comes from the timeline. **Free run instead** is for a plain recording. The card then shows the current step, large,
 with its hint, one main button (**Next**, **Start** for a timer, a button per choice, or **Submit** for a form) and
 **Skip**, **Redo** and **Abort**. Abort asks why. Every paired browser sees the same step and can press its buttons;
 a press that arrives after another browser's is ignored. **Stop** in the state band ends a timeline run as an abort.
