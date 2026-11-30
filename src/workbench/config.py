@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+from workbench import decoders
 from workbench.paths import default_config_path, default_data_dir
 from workbench.public_url import parse_public_url
 from workbench.reader import ENGINES
@@ -43,6 +44,9 @@ class Config:
     screen_reader: dict = field(
         default_factory=dict
     )  # {"engine": "off" | "fake" | "anthropic", "delay_s"?}; empty: off, fake in --demo
+    decoders: dict = field(
+        default_factory=dict
+    )  # {"dmr": {"argv": [...], "timeout_s"?}}: the owner's own voice decoders (docs/guide/voice-decoder.md)
     config_path: Path | None = None  # where this was read from (not a config key); a running server re-reads it
 
 
@@ -140,6 +144,15 @@ def load_config(path: Path | None = None, *, data: Path | None = None) -> Config
         cfg.screen_reader["anthropic"] = _validate_anthropic_block(cfg.screen_reader["anthropic"], engine=engine)
     elif engine == "anthropic":
         cfg.screen_reader["anthropic"] = _validate_anthropic_block(None, engine=engine)
+
+    if not isinstance(cfg.decoders, dict):
+        raise ConfigError("decoders must be a JSON object")
+    _object(cfg.decoders, "decoders", {"dmr": None})
+    if "dmr" in cfg.decoders:
+        try:
+            cfg.decoders = {**cfg.decoders, "dmr": decoders.validate_dmr(cfg.decoders["dmr"])}
+        except ValueError as exc:
+            raise ConfigError(f"decoders.dmr: {exc}") from None
 
     dongle = DongleDefaults(**_object(values.get("dongle", {}), "dongle", DongleDefaults.__dataclass_fields__))
     if dongle.gain_db != "auto" and (type(dongle.gain_db) not in (int, float) or not math.isfinite(dongle.gain_db)):
