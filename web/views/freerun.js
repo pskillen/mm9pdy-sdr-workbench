@@ -242,7 +242,7 @@ export function FreeRun({ phone }) {
   // While a timeline run is going, the step card has the Run column.
   if (run && run.state !== "ended" && !showError) return null;
   // A project with a timeline offers it first; the form below is for a free run.
-  const guided = timelines.length > 0 && mode === "guided" && !showError && Boolean(form);
+  const guided = timelines.length > 0 && mode === "guided" && !showError && !active && Boolean(form);
   if (guided) return html`<${Ready} phone=${phone} />`;
 
   return html`<section class="panel run-panel" aria-label="Run">

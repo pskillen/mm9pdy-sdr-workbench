@@ -68,6 +68,17 @@ def test_free_run_instead_shows_the_form_and_records_a_free_run(browser):
         assert not errors
 
 
+def test_a_free_run_in_progress_does_not_show_the_ready_card(browser):
+    with mic_gain(browser) as (server, page, errors):
+        ready(page).get_by_role("button", name="Free run instead").click()
+        page.get_by_role("region", name="Run", exact=True).get_by_role("button", name="Start", exact=True).click()
+        expect(page.get_by_text("REC", exact=True)).to_be_visible(timeout=10_000)
+        expect(page.get_by_text("not recording yet")).to_have_count(0)
+        expect(page.get_by_role("button", name="Start guided run")).to_have_count(0)
+        assert server.runs()[0]["id"].endswith("-free")
+        assert not errors
+
+
 def test_ready_is_above_the_fold_at_1440(browser):
     with mic_gain(browser) as (_server, page, errors):
         card = ready(page)
