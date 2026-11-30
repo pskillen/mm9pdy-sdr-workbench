@@ -19,6 +19,7 @@ def _arguments():
     parser.add_argument("--dagc", choices=("on", "off"), required=True)
     parser.add_argument("--max-samples", type=int, required=True)
     parser.add_argument("--demo-iq", type=Path)
+    parser.add_argument("--demo-scenario", type=Path)
     parser.add_argument("--offset", type=int, default=50000)
     parser.add_argument("--wait-for-start", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument(
@@ -132,6 +133,8 @@ def main():
     except OSError as exc:
         if exc.errno == errno.ENOSPC:
             error = "Disk full"
+        elif args.demo_scenario and exc.filename == str(args.demo_scenario):
+            error = "Could not read the scenario file"
         elif args.demo_iq and exc.filename == str(args.demo_iq):
             error = "Could not read the demo IQ file"
         else:

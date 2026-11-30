@@ -32,17 +32,22 @@ _HTTPS_ON_STDERR = "HTTPS on: install the workbench CA on the phone once, see `s
 
 
 class Workbench:
-    def __init__(self, cfg: Config, *, demo: bool = False, demo_iq: Path | None = None):
+    def __init__(
+        self, cfg: Config, *, demo: bool = False, demo_iq: Path | None = None, demo_scenario: Path | None = None
+    ):
         self.cfg = cfg
         self.tokens = TokenSource(cfg.data_dir)
         self.started = datetime.now(UTC).isoformat()
         self.demo = demo
         self.tls = False  # whether this server serves HTTPS (set by serve())
         self.demo_iq = demo_iq
+        self.demo_scenario = demo_scenario
         # `runs_dir` is where the runs live (it follows `--data`), so a page can write a run's folder for an agent.
         self.hub = Hub(self.tokens, {**version.describe(), "runs_dir": str(runs_root(cfg.data_dir))}, demo=demo)
         self.projects = ProjectManager(cfg, self.hub, demo=demo)
-        self.recording = RecordingController(cfg, self.hub, demo=demo, demo_iq=demo_iq, projects=self.projects)
+        self.recording = RecordingController(
+            cfg, self.hub, demo=demo, demo_iq=demo_iq, demo_scenario=demo_scenario, projects=self.projects
+        )
         self.jobs = JobsState(self.hub)
         self.analysis = AnalysisLane(
             self.recording.store, LaneHub(self.hub, self.jobs), plugin_memory_bytes=cfg.plugin_memory_bytes
@@ -175,6 +180,7 @@ def serve(
     *,
     demo: bool,
     demo_iq: Path | None,
+    demo_scenario: Path | None = None,
     tls: bool = False,
 ) -> None:
     from workbench.server.app import create_app
@@ -195,7 +201,7 @@ def serve(
         files = tls_files.ensure(cfg.data_dir, host) if tls else None
         if tls:
             print(_HTTPS_ON_STDERR, file=sys.stderr, flush=True)
-        app = create_app(cfg, demo=demo, demo_iq=demo_iq)
+        app = create_app(cfg, demo=demo, demo_iq=demo_iq, demo_scenario=demo_scenario)
         wb = app.state.wb
         wb.tls = tls
         wb.tokens.current()

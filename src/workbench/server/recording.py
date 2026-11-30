@@ -105,13 +105,21 @@ class _PendingFinish:
 
 class RecordingController:
     def __init__(
-        self, cfg: Config, hub: Hub, *, demo: bool, demo_iq: Path | None, projects: ProjectManager | None = None
+        self,
+        cfg: Config,
+        hub: Hub,
+        *,
+        demo: bool,
+        demo_iq: Path | None,
+        demo_scenario: Path | None = None,
+        projects: ProjectManager | None = None,
     ):
         self.cfg = cfg
         self.hub = hub
         self.store = RunStore(cfg.data_dir, cfg.disk_cap_bytes)
         self.source = "demo" if demo else cfg.recorder
         self.demo_iq = demo_iq
+        self.demo_scenario = demo_scenario
         self.projects = projects if projects is not None else ProjectManager(cfg, hub, demo=demo)
         self._lock = RLock()
         self._active: _Active | None = None
@@ -396,6 +404,8 @@ class RecordingController:
             argv.extend(["--offset", str(offset)])
             if self.demo_iq is not None:
                 argv.extend(["--demo-iq", str(self.demo_iq)])
+            if self.demo_scenario is not None:
+                argv.extend(["--demo-scenario", str(self.demo_scenario)])
         iq = self.store.path(ref, "iq.u8")
         argv.append(str(iq))
         process = None

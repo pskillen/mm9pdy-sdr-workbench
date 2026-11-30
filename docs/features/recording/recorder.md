@@ -12,7 +12,8 @@ python -I -m workbench.recorder --source demo --freq 433350000 --rate 240000 --g
 --ppm 0 --dagc off --max-samples 240000 --offset 50000 <run-dir>/iq.u8
 ```
 
-The controller passes `--demo-iq <file>` when the server was started with that option. It uses an internal
+The controller passes `--demo-scenario <file>` when the server was started with that option; see
+[the test source](../../guide/test-source.md). It passes `--demo-iq <file>` when the server was started with that option. It uses an internal
 `--wait-for-start` flag so the child waits to open the IQ file until the controller has saved its process
 and process group IDs in `run.json`. If the start pipe closes before that signal, the child exits. The child writes its
 diagnostics to `rtl.log` through stderr. The default librtlsdr path skips the first two buffers while the tuner
