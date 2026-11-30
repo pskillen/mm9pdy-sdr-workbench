@@ -4,7 +4,16 @@ results list's Decode cell. Runs on the demo source, never the dongle."""
 import pytest
 from playwright.sync_api import expect
 
-from scripts.demo_shot import dmr_iq, inspect_keyup, open_shell, record_and_show, start_server, watch_errors
+from scripts.demo_shot import (
+    compare_address,
+    dmr_iq,
+    inspect_keyup,
+    open_shell,
+    record_and_show,
+    start_server,
+    wait_for_compare,
+    watch_errors,
+)
 
 pytestmark = pytest.mark.e2e
 
@@ -80,5 +89,36 @@ def test_the_phone_card_does_not_scroll_sideways(browser, dmr_server, scheme):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         box = block.bounding_box()
         assert box and box["x"] >= 0 and box["x"] + box["width"] <= PHONE["width"], box
+    finally:
+        page.close()
+
+
+def test_the_headline_view_is_the_one_marked_matched_on_a_dmr_card(browser, dmr_server):
+    page = browser.new_page(viewport=DESKTOP)
+    try:
+        open_shell(page, dmr_server)
+        results, rows = open_first(page, dmr_server)
+        inspect_keyup(page, results, rows.first)
+        card = page.get_by_role("region", name="Eye diagram")
+        expect(card.locator(".eye-view.is-matched")).to_have_attribute("data-view", "rrc0.2")
+        expect(card.locator(".eye-view.is-matched .eye-title")).to_have_text("RRC α 0.2 (matched)")
+        expect(card.locator(".eye-view[data-view='rrc0.5'] .eye-title")).to_have_text("RRC α 0.5")
+        expect(card.locator("th.is-matched")).to_have_text("α 0.2")
+        expect(card.locator(".eye-switch button[aria-checked=true]")).to_have_text("α 0.2")
+        expect(card.locator("[data-block=dmr]")).to_contain_text("Embedded LC: no call ID in any of")
+    finally:
+        page.close()
+
+
+def test_compare_names_the_dmr_decode_not_no_sync(browser, dmr_server):
+    row = dmr_server.record_run(1.8, "dmr compare")
+    page = browser.new_page(viewport=DESKTOP)
+    try:
+        open_shell(page, dmr_server)
+        page.evaluate("hash => { location.hash = hash; }", compare_address(row, 1, row, 1))
+        wait_for_compare(page)
+        decode = page.get_by_role("region", name="Numbers").locator("tr[data-metric=decode]")
+        expect(decode.locator(".cell-a")).to_have_text("DMR 2357910 → TG 9 · CC 1")
+        expect(decode.locator(".cell-b")).to_have_text("DMR 2357910 → TG 9 · CC 1")
     finally:
         page.close()

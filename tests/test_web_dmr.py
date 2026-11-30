@@ -16,7 +16,7 @@ SILENT = {
     "protocol": "dmr",
     "matched_view": "rrc0.2",
     "symbol_rate_hz": 4799.964,
-    "carrier_offset_hz": 49.0,
+    "carrier_offset_hz": 27.7,
     "symbols": 3300,
     "analysed_s": 1.48,
     "ber_est": 0.01208,
@@ -48,7 +48,13 @@ SILENT = {
     "dmr_embedded_lc_ok": 0,
     "dmr_embedded_lc_blocks": 3,
 }
-SPEECH = {**SILENT, "ber_est": 0.02114, "dmr_on_air_share": 0.488}
+SPEECH = {
+    **SILENT,
+    "symbol_rate_hz": 4799.972,
+    "carrier_offset_hz": 41.5,
+    "ber_est": 0.02114,
+    "dmr_on_air_share": 0.488,
+}
 
 
 def run(source: str):
@@ -75,7 +81,7 @@ def test_a_silent_over_reads_its_ids_bursts_and_fec_ber():
     assert out["lines"] == [
         "DMR · MS sourced · CC 1 · group call 2357910 → TG 9 · LC header ok",
         "Bursts 25 of ~25 in 60 ms frames, 49 % on air (LC header 3, superframes 4: A–F 22, terminator none, CSBK 0)",
-        "Embedded LC: none of 3 blocks passed its checksum",
+        "Embedded LC: no call ID in any of 3 complete blocks (talker alias and GPS are not read)",
     ]
     assert out["ber"] == (
         "FEC BER ≈ 1.21 % (20 of 1,656 bits, 25 bursts: sync, slot type, BPTC, EMB, embedded LC; "
@@ -106,7 +112,13 @@ def test_an_embedded_lc_only_over_takes_its_ids_from_the_embedded_lc():
     )
     assert out["lines"][0] == "DMR · MS sourced · CC 1 · group call 2357910 → TG 9 · from the embedded LC"
     assert out["lines"][1].endswith("(superframes 6: A–F 22, terminator none, CSBK 0)")
-    assert out["lines"][2] == "Embedded LC: 2357910 → TG 9 in 5 of 6 blocks"
+    assert out["lines"][2].startswith("Embedded LC: 2357910 → TG 9 in 5 of 6 complete blocks carried a call ID")
+
+
+def test_a_good_header_does_not_lend_its_ids_to_the_embedded_lc_line():
+    out = lines_for({"dmr_embedded_lc_ok": 5, "dmr_embedded_lc_blocks": 6})
+    assert out["lines"][2].startswith("Embedded LC: 5 of 6 complete blocks carried a call ID (the rest:")
+    assert "2357910" not in out["lines"][2]
 
 
 def test_a_private_call_and_a_terminator():
@@ -174,13 +186,46 @@ def test_the_mode_chip_the_carrier_line_and_the_eyes_note_follow_dmr():
   continuous: model.protocolText({ ...SILENT, dmr_continuous: true }),
   m17: model.protocolText({ protocol: "m17" }),
   carrier: model.carrierText({ ...SILENT, symbol_rate_hz: 4799.998, symbols: 11352, dmr_bursts: 86, analysed_s: 5.9 }),
-  notes: model.otherNotes({ values: SILENT, notes: [model.DMR_EYES_LINE.replace("Headline view: RRC α 0.2 (DMR's receive filter).", "x"), "BER covers only 1656 bits, so the rate is coarse."] }),
+  notes: model.otherNotes({ values: SILENT, notes: [model.dmrEyesLine(SILENT), "BER covers only 1656 bits, so the rate is coarse."] }),
+  eyes: model.dmrEyesLine(SILENT),
+  eyesContinuous: model.dmrEyesLine({ dmr_continuous: true }),
   units: model.DMR_UNITS_HELP,
 }));"""
     )
     assert out["chip"] == "DMR bursts" and out["continuous"] == "DMR" and out["m17"] == "M17"
     assert out["carrier"] == (
-        "symbol clock 4799.998 Hz (from the SYNC train) · carrier 49 Hz · 11,352 symbols over 86 bursts · 5.9 s analysed"
+        "symbol clock 4799.998 Hz (from the SYNC train) · carrier 28 Hz · 11,352 symbols over 86 bursts · 5.9 s analysed"
     )
     assert out["notes"] == ["BER covers only 1656 bits, so the rate is coarse."]
+    assert "gaps between bursts" in out["eyes"] and "gaps" not in out["eyesContinuous"]
     assert "±1944 / ±648" in out["units"] and "α 0.2" in out["units"]
+
+
+def test_the_matched_view_follows_the_analyser_and_only_it_is_titled_matched():
+    out = run(
+        """console.log(JSON.stringify({
+  dmr: model.matchedView(SILENT), m17: model.matchedView({ matched_view: "rrc0.5" }), none: model.matchedView({}),
+  titles: ["raw", "rrc0.5", "rrc0.2"].map((n) => model.viewTitle(n, SILENT)),
+  m17Titles: ["raw", "rrc0.5", "rrc0.2"].map((n) => model.viewTitle(n, {})),
+  label: model.eyeLabel({ values: SILENT, table: null }, "rrc0.5"),
+}));"""
+    )
+    assert (out["dmr"], out["m17"], out["none"]) == ("rrc0.2", "rrc0.5", "rrc0.5")
+    assert out["titles"] == ["Raw", "RRC α 0.5", "RRC α 0.2 (matched)"]
+    assert out["m17Titles"] == ["Raw", "RRC α 0.5 (matched)", "RRC α 0.2"]
+    assert out["label"].startswith("RRC alpha 0.5 eye")
+
+
+def test_a_closed_dmr_eye_is_not_called_protocol_less():
+    out = run(
+        """console.log(JSON.stringify([
+  model.noNominalText({ ...SILENT, mode: "4fsk", decisions_reliable: false, nominal_outer_hz: 1944, nominal_inner_hz: 648 }),
+  model.noNominalText({ mode: "4fsk", protocol: null }),
+  model.noNominalText({ ...SILENT, mode: "4fsk", decisions_reliable: false, protocol: "m17", nominal_outer_hz: 2400, nominal_inner_hz: 800 }),
+]));"""
+    )
+    assert out == [
+        "Levels unreliable (closed eye), so not compared with DMR nominal ±1944 / ±648 Hz.",
+        "No protocol, so no nominal levels to compare with.",
+        "Levels unreliable (closed eye), so not compared with M17 nominal ±2400 / ±800 Hz.",
+    ]

@@ -8,6 +8,17 @@ export const VIEWS = [
   { name: "rrc0.2", title: "RRC α 0.2", short: "α 0.2" },
 ];
 
+// The headline ("matched") view's name: the analyser's `matched_view` (rrc0.2 on DMR), else the M17 pulse's rrc0.5.
+export function matchedView(values) {
+  return VIEWS.some(({ name }) => name === values?.matched_view) ? values.matched_view : "rrc0.5";
+}
+
+// A view's title, with "(matched)" on the headline view only.
+export function viewTitle(name, values) {
+  const base = name === "raw" ? "Raw" : name === "rrc0.5" ? "RRC α 0.5" : "RRC α 0.2";
+  return name === matchedView(values) ? `${base} (matched)` : base;
+}
+
 const num = (value) => typeof value === "number" && Number.isFinite(value);
 
 // 1234.5 -> "1235" ("1,235" with `group`); a real minus sign for negatives; null -> "—".
@@ -143,7 +154,9 @@ export function eyeCaption(result, name) {
 // The words a screen reader gets for one eye canvas.
 export function eyeLabel(result, name) {
   const row = viewRow(result, name);
-  const title = name === "raw" ? "Raw eye" : name === "rrc0.5" ? "Matched eye, RRC alpha 0.5" : "RRC alpha 0.2 eye";
+  const matched = name === matchedView(result.values);
+  const alpha = name === "rrc0.5" ? "RRC alpha 0.5" : "RRC alpha 0.2";
+  const title = name === "raw" ? "Raw eye" : matched ? `Matched eye, ${alpha}` : `${alpha} eye`;
   if (!row) return `${title}: no figures`;
   const open = num(row.eye_open) ? row.eye_open.toFixed(2) : "unknown";
   if (unreliable(result.values)) return `${title}: open ${open}, levels not trusted (closed eye)`;
@@ -160,6 +173,16 @@ export function vsNominalText(values) {
   if (!nominal || values.mode === "preamble" || unreliable(values)) return null;
   const name = values.protocol === "m17" ? "M17" : String(values.protocol ?? "").toUpperCase();
   return `vs ${name} nominal ±${fixed(nominal[0])} / ±${fixed(nominal[1])}: ${signedPct(values.outer_vs_nominal_pct)} / ${signedPct(values.inner_vs_nominal_pct)}`;
+}
+
+// The line under the figures when there is no "vs nominal" comparison: no protocol, or levels too unreliable to compare.
+export function noNominalText(values) {
+  const nominal = nominalLevels(values);
+  if (nominal && unreliable(values)) {
+    const name = values.protocol === "m17" ? "M17" : String(values.protocol ?? "").toUpperCase();
+    return `Levels unreliable (closed eye), so not compared with ${name} nominal ±${fixed(nominal[0])} / ±${fixed(nominal[1])} Hz.`;
+  }
+  return "No protocol, so no nominal levels to compare with.";
 }
 
 export function carrierText(values) {
@@ -213,7 +236,13 @@ export const DMR_VOICE = "Voice not decoded: DMR voice is AMBE+2, which the work
 export const DMR_BER_TITLE = "Counted from the bits the decoder corrected in the parts the public DMR spec protects: the SYNC, slot type, BPTC payload, EMB and embedded LC. The vocoder's own bits are not counted, and bursts it could not decode are left out, so a poor link reads low: compare the burst count with the expected.";
 export const DMR_UNITS_HELP = "Outer and inner are read through DMR's receive filter (α 0.2): an ideal DMR signal reads ±1944 / ±648 Hz. The raw view reads higher because the RRC pulse overshoots between symbols.";
 const DMR_EYES_NOTE = "Eyes and levels are measured over the 132 symbols";
-export const DMR_EYES_LINE = "Eyes and levels are measured over the 132 symbols of each burst; the gaps between bursts are left out. Headline view: RRC α 0.2 (DMR's receive filter).";
+const DMR_EYES_LINE = "Eyes and levels are measured over the 132 symbols of each burst; the gaps between bursts are left out. Headline view: RRC α 0.2 (DMR's receive filter).";
+const DMR_EYES_LINE_CONTINUOUS = "Eyes and levels are measured over the 132 symbols of each burst. Headline view: RRC α 0.2 (DMR's receive filter).";
+
+// The line above a DMR key-up's eyes. A continuous key-up has no gaps to leave out.
+export function dmrEyesLine(values) {
+  return values?.dmr_continuous === true ? DMR_EYES_LINE_CONTINUOUS : DMR_EYES_LINE;
+}
 
 // "2357910 → TG 9" (group), "2351234 → 2357910" (private) or null.
 const dmrIds = (v) => v.dmr_call === "group" ? `${v.dmr_src ?? "?"} → TG ${v.dmr_dst ?? "?"}` : v.dmr_call === "private" ? `${v.dmr_src ?? "?"} → ${v.dmr_dst ?? "?"}` : null;
@@ -242,10 +271,14 @@ export function dmrLines(values) {
   else kinds.push(...(v.dmr_terminators ? [`terminator ${v.dmr_terminators}`] : []), ...data);
   const lines = [head, `Bursts ${v.dmr_bursts ?? 0}${expected} in ${continuous ? 30 : fixed(v.dmr_burst_period_ms ?? 60, 0)} ms frames${air}${kinds.length ? ` (${kinds.join(", ")})` : ""}`];
 
+  // `dmr_embedded_lc_ok` counts complete blocks whose checksum passed AND that carried a group or private call; a block
+  // with a talker alias or GPS, or a failed checksum, is not in it. The values hold no IDs of the embedded LC's own, so
+  // they are named only when the over's IDs came from it.
   const blocks = v.dmr_embedded_lc_blocks ?? 0;
   if (blocks > 0) {
     const good = v.dmr_embedded_lc_ok ?? 0;
-    lines.push(good > 0 ? `Embedded LC: ${ids ? `${ids} in ` : ""}${good} of ${blocks} blocks` : `Embedded LC: none of ${blocks} blocks passed its checksum`);
+    const own = v.dmr_lc_from === "embedded" && ids ? `${ids} in ` : "";
+    lines.push(good > 0 ? `Embedded LC: ${own}${good} of ${blocks} complete blocks carried a call ID (the rest: talker alias, GPS or a failed checksum)` : `Embedded LC: no call ID in any of ${blocks} complete blocks (talker alias and GPS are not read)`);
   }
 
   let ber = null;
