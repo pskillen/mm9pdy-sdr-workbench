@@ -7,8 +7,9 @@ owner; recording runs in the background over the timeline's recording window; ta
 carried by every later key-up; typed answers bind to a key-up by time. Any paired browser can press the buttons, and
 a second browser or a phone sees the same step because all run state lives in the server.
 
-A **free run** is a run with no steps: pick *Free run* in the Run card's **Run** select (the default). Pick a
-timeline of the current project to start a **timeline run** instead. Its frequency comes from the timeline's
+A **free run** is a run with no steps: press **Free run instead** on the Bench's Ready card (a project with no
+timeline shows the free-run form straight away). **Start guided run** starts a **timeline run** of the project's
+timeline instead. Its frequency comes from the timeline's
 `frequency`, its length ceiling from `recording.max_s`; the dongle settings in the form still apply.
 
 - [Project format](../../reference/project-format.md#timeline-files) defines a timeline file and its blocks.
