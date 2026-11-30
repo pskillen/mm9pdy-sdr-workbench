@@ -19,7 +19,8 @@ the list is disabled with "Stop the run to switch project." while a run records.
 
 ## The pins line and its banners
 
-The pins line sits under the state band on the Bench and at the top of the Project view:
+The pins line sits at the top of the Bench page on a desktop, at the end of the **Steps** tab on a phone, and at
+the top of the Project view:
 
 - **Workbench:** the range the project was made for against the running version, with a green tick inside the range
   ("made for >=0.1,<0.2, running 0.1.3"), amber with a cross outside it. The server decides "inside"

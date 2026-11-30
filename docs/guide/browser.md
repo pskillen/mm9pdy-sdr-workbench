@@ -11,7 +11,7 @@ their values, tests, timeline steps, actions, SDK helpers and the results-file f
 narrow every section. The free-run controls are in **Run** on the desktop and **Steps** on a phone.
 
 The **Project** tab shows what is in the current project (frequencies, tags, analysers, tests, timelines, actions
-and files); on a phone it is an accordion with one section open. Under the state band, a pins line says which
+and files); on a phone it is an accordion with one section open. At the top of the Bench, a pins line says which
 workbench the project was made for and which firmware it expects.
 
 The header shows the current project. On desktop, click its name to see the registered projects and pick one; the
@@ -41,7 +41,7 @@ In a project that has a timeline, press **Free run instead** on the guided run c
    `gain_db` is a starting point, not a promise. **CLIP**
    appears when more than 1% of I/Q bytes clip in the latest counter window. When the recorder detects gaps,
    the band shows the total missing time, how many gaps it detected and when the latest gap appeared on the capture clock.
-5. Choose **Stop** in the band. The controls return to **IDLE**. **STOPPED** accompanies the saved totals.
+5. Choose **Stop** on the recorder strip at the top of the Live column. The strip returns to **IDLE**, and the **Free run** card says **Run stopped**.
 
 If the band turns red and says **NOT RECORDING**, read the Run card for the cause and steps to try.
 **Try again** uses the settings already entered. Choose **Edit settings** to change them before retrying.
@@ -56,7 +56,7 @@ name, its facts and every step listed. With several timelines the title is a sel
 **Enter**); the frequency comes from the timeline. **Free run instead** is for a plain recording. The card then shows the current step, large,
 with its hint, one main button (**Next**, **Start** for a timer, a button per choice, or **Submit** for a form) and
 **Skip**, **Redo** and **Abort**. Abort asks why. Every paired browser sees the same step and can press its buttons;
-a press that arrives after another browser's is ignored. **Stop** in the state band ends a timeline run as an abort.
+a press that arrives after another browser's is ignored. **Stop** on the recorder strip ends a timeline run as an abort.
 A **check** step runs a command by itself and goes on when it passes; when it fails it turns red with what it printed
 and offers **Override** (it asks why, and the run record keeps that you let it pass and the reason), **Redo**, **Skip** and
 **Abort**.
@@ -68,7 +68,7 @@ and [timelines](../features/timelines/README.md).
 ## Watch and mark a live run
 
 On desktop, **Live** is to the right of **Run**. On a phone, use the **Live** tab for the full waterfall,
-FFT, SNR meter and markers. The strip under the phone's recording band shows the most recent RF activity
+FFT, SNR meter and markers. The strip under the phone's small recording banner shows the most recent RF activity
 on every tab. New waterfall rows appear at the top and scroll down.
 
 Click or tap a numbered marker to stamp its label on the capture. On the desktop Bench, press **1–9**
@@ -78,7 +78,7 @@ the last marker set before it started. The live timing is provisional.
 
 ## Read the results of a run
 
-Stopping a run starts an analysis. When it finishes a toast says "Results updated (rev N)". Choose **Show** to
+Stopping a run starts an analysis. When it finishes a line at the top of the Bench says "Results updated (rev N)". Choose **Show** (or **Show results** on the run's card) to
 list the run's key-ups: time, length, level, SNR, offset, peak and RMS deviation. A **silent** badge marks a
 carrier whose audio deviation is under 10 Hz RMS (a transmitter sending no voice), and a **clip 5.2 %** badge
 marks a key-up where more than 1% of the samples clipped: lower the gain. The run's verdict card adds "3 key-ups
@@ -108,7 +108,7 @@ original** link. **Left** and **Right** step through that card's figures, **Esc*
 you were. On a phone, pinch to zoom in the window and drag to pan (the page behind does not move); double-tap toggles
 between fit and a closer look, and **Reset** returns. A plot is redrawn sharp at the zoomed size. The lanes themselves do not open this way; zoom them instead.
 
-The inspector stays as it is when a newer revision arrives: you get the **Results updated** toast, and a clip
+The inspector stays as it is when a newer revision arrives: you get the **Results updated** line, and a clip
 that is playing keeps playing. **Show** swaps to the new revision and keeps the same transmission open.
 See [results review](../features/results-review/README.md) for the details.
 

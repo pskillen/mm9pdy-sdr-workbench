@@ -5,9 +5,14 @@
 A free run captures one stream of unsigned I/Q samples into its own folder under
 `runs/<project>/` (`runs/default/` unless a [project](../projects/README.md) is current, whose frequency and dongle
 settings the form starts with, and which the run snapshots). There is one shared recorder. Start a run on **Bench** or **Steps**,
-and use **Stop** in the state band to end it. The band shows **REC** and switches
-between **LISTENING** and **ON AIR** during capture. After a clean stop it returns to **IDLE** and shows
-**STOPPED** with the saved run's size and duration.
+and use **Stop** on the recorder strip (the head of the Live column; one slim line on the other views; a small
+banner on a phone) to end it. The strip shows **REC** and switches between **LISTENING** and **ON AIR** during
+capture, and names a guided run and its step ("Mic gain A/B · step 2 of 7"). After a clean stop it returns to **IDLE**.
+
+While a free run records, a **Free run** card takes the place of the form: "Key up when you are ready", the newest
+key-up heard and the settings in force. After the stop the card says **Run stopped** and, like an ended guided run's
+card, offers **Show results** once the analysis is ready (the primary button reads **Analysing** meanwhile). The Run
+form stays below it, so a second run is one press.
 
 - [Recorder process](recorder.md) covers the sources, counters and lifecycle.
 - [Run folder](../../reference/run-folder.md) lists the files and fields.

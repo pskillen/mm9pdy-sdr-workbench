@@ -159,7 +159,7 @@ Register the folder and open the **Project** tab: that page is what the owner se
   of each step, so write them for someone at the bench.
 - **Actions** shows each argv as chips with `{placeholders}` highlighted, and each `env` name as set or missing in
   the server's environment. Never put a secret in `argv`: list its name under `env` and set it where the workbench starts.
-- The **pins line** under the state band says whether the project was made for this workbench version (green) or
+- The **pins line** at the top of the Bench page (the end of the Steps tab on a phone) says whether the project was made for this workbench version (green) or
   not (amber: the project opens read-only, with the reason) and shows the firmware you pinned: "shown only", or
   "checked by `<step id>`" once a check step that uses `{firmware}` has passed in the run.
 
