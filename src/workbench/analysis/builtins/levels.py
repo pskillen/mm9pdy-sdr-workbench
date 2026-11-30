@@ -48,8 +48,13 @@ _HIST_RANGE = 25_000  # demodulated frequency is within +/-24 kHz at 48 kHz audi
 _PSD_BLOCKS = 400
 _ENV_BLOCK = 24  # audio samples in one 0.5 ms envelope block
 _ENV_ERODE = 3  # blocks (1.5 ms) trimmed from each side of a burst: the PA ramp
-_ENV_SPREAD_DB = 10.0  # 5th-95th percentile spread above which the envelope can be bursty
-_ENV_MIN_GAPS = 2  # interior off-runs a bursty key-up must have
+_ENV_BLOCK_MS = 0.5
+_ENV_SPREAD_DB = 25.0  # 5th-95th percentile spread above which the envelope can be bursty (real DMR: about 50 dB)
+_ENV_FLOOR_DB = 60.0  # the dB trace is floored this far under its 95th percentile
+_ENV_MIN_GAPS = 2  # off-runs a bursty key-up must have
+_TDMA_ON_MS = (22.0, 33.0)  # median burst length (DMR: 27.5 ms plus the ramps)
+_TDMA_OFF_MS = (26.0, 38.0)  # median gap length (DMR: 32.5 ms minus the ramps)
+_TDMA_JITTER_MS = 4.0
 SUMMARY = "Measures each key-up: level, SNR, offset, peak and RMS deviation, silence and clipping."
 OPTIONS = (
     option(
@@ -71,7 +76,7 @@ VALUES = {
     ),
     "on_air_share": value(
         "fraction",
-        "Share of the key-up with the carrier on: 1 for a continuous key-up, about 0.46 for DMR TDMA bursts.",
+        "Share of the key-up with the carrier on: 1 for a continuous key-up, about 0.48 for DMR TDMA bursts (the bursts plus their ramps).",
     ),
     "snr_db": value("dB", "Median SNR over the key-up: in-channel power against the 15-25 kHz side bins."),
     "offset_hz": value(
@@ -90,7 +95,10 @@ VALUES = {
         "Hz",
         "RMS deviation of the audio, band-passed 300 Hz to 3 kHz, trimmed at each end by 200 ms or 20 % of the key-up, whichever is less (over the bursts only on a TDMA key-up).",
     ),
-    "silent": value(None, "True when the RMS deviation is under silent_rms_hz: a carrier with no audio."),
+    "silent": value(
+        None,
+        "True when the RMS deviation is under silent_rms_hz: a carrier with no audio. Not meaningful on a 4FSK key-up (DMR, M17).",
+    ),
     "clip_frac": value("fraction", "Share of raw samples at full scale during the key-up (over 0.01 raises a note)."),
     "length_s": value("s", "Duration of the key-up."),
 }
@@ -112,26 +120,47 @@ def _block_power(audio: np.ndarray) -> np.ndarray:
     return out
 
 
+def _tdma_runs(inside: np.ndarray) -> bool:
+    """True when the on/off runs of `inside` look like DMR: bursts near 27.5 ms on and gaps near 32.5 ms off, each
+    run within 4 ms of its kind's median (at least 90 % of them). The first and last on-runs may be cut short."""
+    on_at = np.flatnonzero(inside)
+    if not len(on_at):
+        return False
+    span = inside[on_at[0] : on_at[-1] + 1].astype(np.int8)
+    edges = np.flatnonzero(np.diff(span)) + 1
+    lengths = np.diff(np.r_[0, edges, len(span)]) * _ENV_BLOCK_MS  # on, off, on, ..., on
+    ons, offs = lengths[2:-1:2], lengths[1::2]  # interior on-runs and every off-run
+    if len(offs) < _ENV_MIN_GAPS or not len(ons):
+        return False
+    on_med, off_med = float(np.median(ons)), float(np.median(offs))
+    if not (_TDMA_ON_MS[0] <= on_med <= _TDMA_ON_MS[1] and _TDMA_OFF_MS[0] <= off_med <= _TDMA_OFF_MS[1]):
+        return False
+    steady = np.count_nonzero(np.abs(ons - on_med) <= _TDMA_JITTER_MS) + np.count_nonzero(
+        np.abs(offs - off_med) <= _TDMA_JITTER_MS
+    )
+    return steady >= 0.9 * (len(ons) + len(offs))
+
+
 def _burst_mask(env: np.ndarray, b0: int, b1: int) -> tuple[np.ndarray | None, float]:
     """(measurement mask over the envelope blocks, on-air share of blocks b0..b1).
 
-    The threshold sits halfway in dB between the key-up's 5th and 95th percentile of block power, used only when they
-    are more than 10 dB apart and the key-up has interior gaps (a carrier with a noisy lead-in or tail is not TDMA).
-    The mask is the on-air blocks eroded by 1.5 ms each side. None means continuous: no gating.
+    The block power in dB is floored 60 dB under its 95th percentile (noise-free gaps must not drag the threshold
+    down). The threshold sits halfway between the 5th and 95th percentiles and is used only when they are more than
+    25 dB apart and the on and off runs look like DMR TDMA (see `_tdma_runs`): dropouts, fading and AM on a
+    continuous carrier are not masked. The mask is the on-air blocks eroded by 1.5 ms each side. None means
+    continuous: no gating.
     """
     if b1 <= b0:
         return None, 1.0
-    db = 10 * np.log10(np.maximum(env, 1e-20))
+    db = 10 * np.log10(np.maximum(env, 1e-30))
     lo, hi = np.percentile(db[b0:b1], [5, 95])
+    db = np.maximum(db, hi - _ENV_FLOOR_DB)
+    lo = max(lo, hi - _ENV_FLOOR_DB)
     if hi - lo <= _ENV_SPREAD_DB:
         return None, 1.0
     on = db >= (lo + hi) / 2
     inside = on[b0:b1]
-    if not inside.any():
-        return None, 1.0
-    on_at = np.flatnonzero(inside)
-    core_span = inside[on_at[0] : on_at[-1] + 1]
-    if np.count_nonzero(np.diff(core_span.astype(np.int8)) == -1) < _ENV_MIN_GAPS:
+    if not _tdma_runs(inside):
         return None, 1.0
     mask = binary_erosion(on, structure=np.ones(2 * _ENV_ERODE + 1, bool), border_value=1)
     if not mask[b0:b1].any():
