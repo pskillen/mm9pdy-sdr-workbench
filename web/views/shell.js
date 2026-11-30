@@ -183,7 +183,7 @@ export function Bench({ route, phone }) {
   const review = !phone && !active && Boolean(shown && current && shown.run === `${current.project}/${current.id}`);
   return html`<div class=${review ? "bench-grid review" : "bench-grid"}>
     ${(!phone || route === "bench") && html`
-      <div class="bench-column" hidden=${review}><${RunColumn} phone=${phone} /><${FreeRun} />${phone && html`<${DonglePanel} />`}</div>
+      <div class="bench-column" hidden=${review}><${RunColumn} phone=${phone} /><${FreeRun} phone=${phone} />${phone && html`<${DonglePanel} />`}</div>
     `}
     ${(!phone || route === "live") && html`
       <div class="bench-column" hidden=${review}><${Live} phone=${phone} />${!phone && html`<${DonglePanel} />`}</div>
