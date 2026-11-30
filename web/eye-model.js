@@ -232,7 +232,7 @@ export function m17Lines(values) {
 
 export const BER_TITLE = "Counted from the bits the decoder corrected. Frames it could not decode are left out, so a poor link reads low: compare the frame count with the expected.";
 
-export const DMR_VOICE = "Voice not decoded: DMR voice is AMBE+2, which the workbench does not decode.";
+export const DMR_VOICE = "Voice not decoded: DMR voice is AMBE+2, which the workbench does not decode. Set up a decoder: see Voice decoder in the guide.";
 export const DMR_BER_TITLE = "Counted from the bits the decoder corrected in the parts the public DMR spec protects: the SYNC, slot type, BPTC payload, EMB and embedded LC. The vocoder's own bits are not counted, and bursts it could not decode are left out, so a poor link reads low: compare the burst count with the expected.";
 export const DMR_UNITS_HELP = "Outer and inner are read through DMR's receive filter (α 0.2): an ideal DMR signal reads ±1944 / ±648 Hz. The raw view reads higher because the RRC pulse overshoots between symbols.";
 const DMR_EYES_NOTE = "Eyes and levels are measured over the 132 symbols";
@@ -286,7 +286,7 @@ export function dmrLines(values) {
     const covered = num(v.ber_frames) ? `, ${v.ber_frames} bursts` : "";
     ber = `FEC BER ≈ ${fixed(v.ber_est * 100, 2)} % (${fixed(Math.round(v.ber_est * v.ber_bits), 0, true)} of ${fixed(v.ber_bits, 0, true)} bits${covered}: sync, slot type, BPTC, EMB, embedded LC; the voice bits are not counted; a lower bound)`;
   }
-  return { found: true, lines, ber, voice: voiced ? DMR_VOICE : null };
+  return { found: true, lines, ber, voice: voiced && v.voice_decoded === undefined ? DMR_VOICE : null };
 }
 
 export const UNITS_HELP = "Outer and inner are read through the M17 receive filter (α 0.5): an ideal M17 signal reads ±2400 / ±800 Hz. The raw view reads higher because the RRC pulse overshoots between symbols.";
@@ -378,7 +378,7 @@ export function voiceRow(values, notes = []) {
   if (!values || values.voice_decoded === undefined) return null;
   if (values.voice_decoded !== true) return { decoded: false, reason: values.voice_reason ?? "The voice was not decoded." };
   const byKind = (kind) => notes.find((note) => voiceNoteKind(note) === kind) ?? null;
-  const parts = [`Codec 2 ${values.voice_codec}`];
+  const parts = [values.voice_codec === 2450 ? "AMBE+2" : `Codec 2 ${values.voice_codec}`];
   if (values.voice_silent === true || !num(values.voice_rms_dbfs)) parts.push("no speech above −55 dBFS");
   else parts.push(`${fixed(values.voice_rms_dbfs, 1)} dBFS`);
   if (num(values.voice_low_share) && values.voice_silent !== true) parts.push(`${fixed(values.voice_low_share * 100)} % under 300 Hz`);

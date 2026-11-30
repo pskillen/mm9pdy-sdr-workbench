@@ -250,6 +250,7 @@ button:hover:not(:disabled), summary:hover { background: var(--chip); }
 }
 
 .options button { border-color: transparent; background: transparent; }
+.decoder-status { margin: 4px 8px; font-size: 0.85em; color: var(--muted, inherit); }
 
 main {
   flex: 1;

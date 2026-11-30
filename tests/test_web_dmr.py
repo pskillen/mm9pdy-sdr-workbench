@@ -87,7 +87,25 @@ def test_a_silent_over_reads_its_ids_bursts_and_fec_ber():
         "FEC BER ≈ 1.21 % (20 of 1,656 bits, 25 bursts: sync, slot type, BPTC, EMB, embedded LC; "
         "the voice bits are not counted; a lower bound)"
     )
-    assert out["voice"] == "Voice not decoded: DMR voice is AMBE+2, which the workbench does not decode."
+    assert out["voice"] == (
+        "Voice not decoded: DMR voice is AMBE+2, which the workbench does not decode. "
+        "Set up a decoder: see Voice decoder in the guide."
+    )
+
+
+def test_a_decoder_result_replaces_the_not_decoded_line():
+    for decoded in (True, False):
+        assert lines_for({"voice_decoded": decoded})["voice"] is None
+
+
+def test_an_ambe_voice_row_names_the_codec_and_has_no_codec_2_readings():
+    row = run(
+        "console.log(JSON.stringify(model.voiceRow({ voice_decoded: true, voice_codec: 2450, voice_rms_dbfs: -15.3, "
+        "voice_low_share: 0.1, c2_energy_median: null, voice_s: 1.44, voice_file: 'fsk4/k01-voice.wav', "
+        "voice_frames: 66, voice_frames_missing: 6 })));"
+    )
+    assert row["line"] == "AMBE+2 · −15.3 dBFS · 10 % under 300 Hz"
+    assert row["missing"] == "6 of 72 frames missing: silent in the audio."
 
 
 def test_a_speech_over_reads_the_worse_ber():
