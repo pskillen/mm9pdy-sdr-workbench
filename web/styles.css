@@ -1044,6 +1044,7 @@ dialog .dialog-actions { margin-top: 12px; }
 }
 .run-header.foreign { border-color: var(--warn-line); background: var(--warn-bg); }
 .run-header.foreign .run-header-lead { color: var(--warn); font-weight: 700; }
+.run-header.foreign .run-name-project { border-color: var(--warn-line); }
 .run-header-title, .run-header-meta, .run-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
 .run-header-title { flex: 1 1 320px; }
 .run-header-meta { color: var(--muted); font-size: 12.5px; }

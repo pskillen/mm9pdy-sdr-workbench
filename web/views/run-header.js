@@ -6,6 +6,7 @@ import { fetchRuns, send } from "../library.js";
 import { nameParts } from "../run-name.js";
 import { analysisJob, conn, libraryNotice, resultsNotice, serverState } from "../state.js";
 import { switchProject } from "./project-chip.js";
+import { useCapture } from "./freerun.js";
 import { Progress } from "./runs.js";
 
 const html = htm.bind(h);
@@ -55,7 +56,16 @@ export function useRunRow(run) {
 // mode "viewer" is a run opened from Runs, framed in amber when it belongs to another project.
 export function RunHeader({ run, mode, row: given, newer, onShowNewer }) {
   const fetched = useRunRow(given ? null : run);
-  const row = given ?? fetched;
+  const { bench } = useCapture();
+  const project = serverState.value.project?.value;
+  // Until the library row of this run arrives (just after Stop) the header names the run from what the recorder
+  // told the page, so it does not blink in and shift the Bench. A row of another run is never shown.
+  const own = fetched && `${fetched.project}/${fetched.id}` === run ? fetched : null;
+  const provisional = mode === "bench" && bench && `${bench.project}/${bench.id}` === run
+    ? { project: bench.project, project_name: project?.id === bench.project ? project.name : "", kind: bench.kind,
+      timeline: bench.timeline, label: bench.label, started: bench.started, current_rev: null, bytes: 0 }
+    : null;
+  const row = given ?? own ?? provisional;
   const connected = conn.value === "open";
   const job = analysisJob.value;
   const recording = serverState.value.recording?.value;

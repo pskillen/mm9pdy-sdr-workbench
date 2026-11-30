@@ -71,7 +71,7 @@ export function Band({ phone }) {
         ${source && html`<span class="band-chip">${recorderSource(source)}</span>`}
         ${analysing && html`<span class="band-chip" aria-live="polite">${job.status === "queued" ? "Analysis queued"
           : "Analysing" + (job.frac ? " " + Math.round(job.frac * 100) + " %" : "…")}</span>`}
-        ${analysisFailed && html`<strong>The analysis stopped unexpectedly. Try Re-analyse.</strong>`}
+        ${analysisFailed && html`<strong>The analysis stopped unexpectedly. Use Re-analyse in the run header above.</strong>`}
         ${active && recorder?.warnings.filter((warning) => !warning.startsWith("rtl_sdr does not support"))
           .map((warning) => html`<span key=${warning}>${warning}</span>`)}
       </div>

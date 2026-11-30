@@ -211,7 +211,7 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect }) {
       <${Tile} label="RMS" value=${number(v.rms_dev_audio_hz)} unit="Hz dev" />
       <${Tile} label="Clip" value=${number(v.clip_frac * 100)} unit="%" />
     </div>
-    ${loaded?.key === key && loaded.error && html`<p class="live-muted" role="alert">${loaded.status === 404 ? REPLACED : "Could not load this key-up. Try Re-analyse."}</p>`}
+    ${loaded?.key === key && loaded.error && html`<p class="live-muted" role="alert">${loaded.status === 404 ? REPLACED : "Could not load this key-up. Use Re-analyse in the run header above."}</p>`}
     ${!ready && !(loaded?.key === key && loaded.error) && html`<p class="live-muted">Loading key-up…</p>`}
     ${ready && html`
       <div class="player" role="group" aria-label="Audio player">
