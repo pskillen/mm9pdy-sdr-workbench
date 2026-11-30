@@ -615,16 +615,15 @@ dialog form { margin: 0; }
 
 .results-body { padding: 8px 12px 12px; }
 .results-head { margin: 0 0 6px; font-weight: 650; }
-.results-scroll { overflow-x: auto; container-type: inline-size; }
+.results-scroll { overflow-x: auto; }
 .results-list table { width: 100%; border-spacing: 0; color: var(--ink); font: 12px var(--mono); }
-.results-list th, .results-list td { padding: 4px 6px; text-align: left; white-space: nowrap; }
+/* 5 px, not 6: the 12 columns then fit the 818 px list of a 1440 px screen, Flags and all. */
+.results-list th, .results-list td { padding: 4px 5px; text-align: left; white-space: nowrap; }
 .results-list th { color: var(--muted); }
 .results-list td { border-top: 1px solid var(--line); }
 .results-list .is-silent td { background: var(--error-panel); }
 .result-flags { display: flex; flex-wrap: wrap; gap: 4px; }
 .results-list td:last-child { white-space: normal; }
-/* With the Inspector open the list is about 820 px wide: the Eye column (also in the Inspector) gives way so Decode and Flags stay whole. */
-@container (max-width: 900px) { .results-list .minor-wide { display: none; } }
 /* The decoded voice's warnings sit under the key-up number, in the first column, so they show without scrolling the table sideways. */
 .n-badges { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin-top: 2px; }
 .n-badges .badge { white-space: nowrap; }

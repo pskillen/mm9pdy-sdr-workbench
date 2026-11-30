@@ -66,7 +66,7 @@ class ResultRow extends Component {
       <td class="minor">${number(values.level_db)}</td><td class="minor">${number(values.snr_db)}</td>
       <td class="minor">${number(values.offset_hz, 0)}</td><td class="minor">${number(values.peak_dev_hz, 0)}</td>
       <td class="minor">${number(values.rms_dev_audio_hz)}</td>
-      <td class="minor minor-wide eye-cell" title=${preambleTitle(eye)}>${eyeSummaryText(eye)}</td>
+      <td class="minor eye-cell" title=${preambleTitle(eye)}>${eyeSummaryText(eye)}</td>
       <td><div class="result-flags">
         ${values.silent && html`<span class="badge badge-silent">silent</span>`}
         ${isClipped(values.clip_frac) && html`<span class="badge badge-clip" title="More than 1 % of the samples clipped: lower the gain">${clipText(values.clip_frac)}</span>`}
@@ -150,7 +150,7 @@ ${" "}· ${keyups.length} ${keyups.length === 1 ? "key-up" : "key-ups"}</p>
         <thead><tr><th scope="col">#</th><th scope="col" class="minor">Time</th><th scope="col">Length s</th><th scope="col">Verdict</th>
           <th scope="col">Decode</th><th scope="col" class="minor">Level dB</th><th scope="col" class="minor">SNR dB</th>
           <th scope="col" class="minor">Offset Hz</th><th scope="col" class="minor">Peak Hz</th>
-          <th scope="col" class="minor">RMS Hz</th><th scope="col" class="minor minor-wide">Eye</th><th scope="col">Flags</th></tr></thead>
+          <th scope="col" class="minor">RMS Hz</th><th scope="col" class="minor">Eye</th><th scope="col">Flags</th></tr></thead>
         <tbody>${keyups.map((row) => html`<${ResultRow} key=${row.n} row=${row} selected=${row.n === selected} onSelect=${onSelect} onRestore=${run ? restore : null} />`)}</tbody>
       </table>
     </div>
