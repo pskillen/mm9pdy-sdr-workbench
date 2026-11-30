@@ -110,11 +110,56 @@ def test_the_phone_switches_project_in_the_device_menu(browser):
             errors = watch_errors(page)
             open_shell(page, server)
             header = page.get_by_role("banner")
-            expect(header.locator(".project-name")).to_have_count(0)
+            expect(header.locator(".project-name")).to_have_count(1)
+            expect(header.locator(".brand")).to_have_count(0)
             header.get_by_label("Device options").click()
             header.get_by_label("Switch project").select_option("uv5r-mini-messaging")
             expect(header.locator(".menu-project")).to_have_text("UV-5R Mini FSK messaging")
             assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+            assert not errors, errors
+        finally:
+            page.close()
+
+
+def test_the_desktop_chip_says_project(browser):
+    with start_server(projects=(UV5R,)) as server:
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        try:
+            errors = watch_errors(page)
+            open_shell(page, server)
+            key = page.get_by_role("banner").locator(".project-key")
+            expect(key).to_have_text("Project")
+            assert key.evaluate("node => getComputedStyle(node).textTransform") == "uppercase"
+            expect(chip(page)).to_contain_text("Default project")
+            assert not errors, errors
+        finally:
+            page.close()
+
+
+def test_the_phone_header_shows_and_switches_the_project(browser):
+    with start_server(projects=(UV5R,)) as server:
+        page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        try:
+            errors = watch_errors(page)
+            open_shell(page, server)
+            header = page.get_by_role("banner")
+            button = header.locator(".project-name")
+            expect(button).to_contain_text("Default project")
+            button.click()
+            menu = page.locator(".project-menu")
+            expect(menu).to_be_visible()
+            box = menu.bounding_box()
+            assert box is not None and box["x"] >= 0 and box["x"] + box["width"] <= 390
+            rows = menu.locator("li button")
+            for index in range(rows.count()):
+                row_box = rows.nth(index).bounding_box()
+                assert row_box is not None and row_box["height"] >= 44
+            menu.get_by_role("button", name="UV-5R Mini FSK messaging").click()
+            expect(button).to_contain_text("UV-5R Mini FSK messaging")
+            assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+            expect(page.get_by_text("Now in UV-5R Mini FSK messaging").first).to_be_visible()
+            bounds = header.bounding_box()
+            assert bounds is not None and bounds["height"] <= 48
             assert not errors, errors
         finally:
             page.close()

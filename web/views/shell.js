@@ -145,8 +145,9 @@ function Header({ navigation, phone }) {
   }
 
   return html`<header class="app-header">
-    <div class="brand">SDR WORKBENCH${!phone && html`<small>MM9PDY${server?.version ? " · v" + server.version : ""}</small>`}</div>
-    ${!phone && html`<${ProjectChip} />`}
+    ${phone
+      ? html`<${ProjectChip} phone />`
+      : html`<div class="brand">SDR WORKBENCH<small>MM9PDY${server?.version ? " · v" + server.version : ""}</small></div><${ProjectChip} />`}
     ${navigation}
     <${Presence} phone=${phone} />
     ${server?.demo && html`<span class="demo">Demo</span>`}
