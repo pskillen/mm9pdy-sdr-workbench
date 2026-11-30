@@ -7,11 +7,13 @@ from pathlib import Path
 
 import segno
 
-from workbench import tls
+from workbench import decoders, tls
 from workbench.analysis import plugins
 from workbench.config import Config, ConfigError, load_config, resolve_tls
 from workbench.paths import default_config_path
 from workbench.project import Problem, builtin_projects, read_project, registry, validate_project
+from workbench.project.registry import _read as read_raw_config
+from workbench.project.registry import _write as write_raw_config
 from workbench.secret import SecretError, TokenSource, rotate_token
 from workbench.server.runtime import ServerError, live_address, live_public_url, live_tls, pairing_url
 from workbench.store.runs import write_json
@@ -312,6 +314,114 @@ def _projects(args: argparse.Namespace, cfg: Config) -> int:
     return 0
 
 
+def _decoder_config(args: argparse.Namespace) -> tuple[Path, dict]:
+    path = (args.config if args.config is not None else default_config_path()).expanduser()
+    return path, read_raw_config(path)
+
+
+def _stored_setting(values: dict) -> dict | None:
+    found = values.get("decoders")
+    return found.get("dmr") if isinstance(found, dict) else None
+
+
+def _frames_of(target: Path) -> Path:
+    """A frames file as given, or a run folder's first DMR key-up of its newest revision that has any."""
+    if target.is_file():
+        return target
+    if not target.is_dir():
+        raise ServerError(f"{target} is neither a frames file nor a run folder")
+    revisions = sorted(
+        (int(p.name[4:]), p) for p in (target / "analysis").glob("rev-*") if p.name[4:].isdecimal() and p.is_dir()
+    )
+    for _, folder in reversed(revisions):
+        found = sorted((p for p in (folder / "dmr").glob("*.frames") if p.stem.isdecimal()), key=lambda p: int(p.stem))
+        if found:
+            return found[0]
+    raise ServerError(f"{target} has no DMR frames file in any analysis revision")
+
+
+def _decoder_test(setting: dict, args: argparse.Namespace) -> int:
+    from workbench.dsp import voice as voice_levels
+
+    frames = _frames_of(args.target)
+    try:
+        done = decoders.run_dmr(setting, frames)
+    except decoders.DecoderError as error:
+        print(f"FAILED: {error}", file=sys.stderr)
+        if error.stderr:
+            print("Decoder stderr (last 4 KB):", file=sys.stderr)
+            print(error.stderr, file=sys.stderr)
+        return 1
+    erasures = sum(slot is None for slot in done.slots)
+    read = voice_levels.measure(done.pcm, done.slots, decoders.WAV_RATE)
+    rms, peak = read["voice_rms_dbfs"], read["voice_peak_dbfs"]
+    print(f"Frames file: {frames}")
+    print(f"Frames:      {len(done.slots)} ({erasures} erasures)")
+    print(f"WAV:         {len(done.pcm) / decoders.WAV_RATE:.2f} s, mono 16-bit {decoders.WAV_RATE} Hz")
+    level = "no speech above -55 dBFS" if rms is None else f"{rms:.1f} dBFS RMS"
+    print(f"Level:       {level}, peak {'none' if peak is None else f'{peak:.1f} dBFS'}")
+    if done.stderr:
+        print("Decoder stderr (last lines):")
+        print("\n".join(f"  {line}" for line in done.stderr.splitlines()[-10:]))
+    if args.out is not None:
+        args.out.write_bytes(done.wav)
+        print(f"WAV kept as {args.out}")
+    return 0
+
+
+def _decoder(args: argparse.Namespace) -> int:
+    """`decoder set|show|clear|test`: the DMR voice decoder in the workbench config (never a project file)."""
+    path, values = _decoder_config(args)
+    stored = _stored_setting(values)
+    if args.action == "set":
+        argv = [item for item in args.argv]
+        if not argv:
+            raise ServerError("decoder set needs the program and its arguments after `--`")
+        setting = {"argv": argv}
+        if args.timeout is not None:
+            setting["timeout_s"] = args.timeout
+        try:
+            setting = decoders.validate_dmr(setting)
+        except ValueError as error:
+            raise ServerError(f"Not set: {error}") from None
+        block = values.get("decoders")
+        values["decoders"] = {**(block if isinstance(block, dict) else {}), "dmr": setting}
+        write_raw_config(path, values)
+        print(f"DMR voice decoder set ({decoders.program_name(setting)}), timeout {setting['timeout_s']:g} s")
+        print("Try it with `sdr-workbench decoder test <frames file or run folder>`.")
+        print("A running workbench uses it after it is restarted.")
+        return 0
+    if args.action == "clear":
+        block = values.get("decoders")
+        if isinstance(block, dict) and "dmr" in block:
+            block.pop("dmr")
+            if not block:
+                values.pop("decoders")
+            write_raw_config(path, values)
+            print("DMR voice decoder cleared. A running workbench stops using it after it is restarted.")
+        else:
+            print("DMR voice decoder was not set.")
+        return 0
+    if stored is None:
+        if args.action == "show":
+            print("DMR voice decoder: not set")
+            return 0
+        raise ServerError(
+            f"No DMR voice decoder is set. Set one with: sdr-workbench decoder set dmr -- {decoders.SETUP_HINT}"
+        )
+    try:
+        setting = decoders.validate_dmr(stored)
+    except ValueError as error:
+        raise ServerError(f"The DMR voice decoder in {path} is not usable: {error}") from None
+    if args.action == "show":
+        print(f"DMR voice decoder: set ({decoders.program_name(setting)})")
+        print(f"  argv:    {json.dumps(setting['argv'])}")
+        print(f"  timeout: {setting['timeout_s']:g} s")
+        print(f"  config:  {path}")
+        return 0
+    return _decoder_test(setting, args)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="sdr-workbench")
     parser.add_argument("--config", type=Path, help="path to config.json")
@@ -366,6 +476,20 @@ def build_parser() -> argparse.ArgumentParser:
     certificates.add_argument("--yes", action="store_true", help="rotate-ca: confirm")
     certificates.set_defaults(handler=_tls)
 
+    decoder = commands.add_parser("decoder", help="set up, show, clear or test your own DMR voice decoder")
+    actions = decoder.add_subparsers(dest="action", required=True)
+    put = actions.add_parser("set", help="name the decoder: set dmr [--timeout S] -- /abs/path/prog {frames} {wav}")
+    put.add_argument("kind", choices=("dmr",))
+    put.add_argument("--timeout", type=float, metavar="S", help="seconds before it is stopped (default 60)")
+    put.add_argument("argv", nargs="*", help="after `--`: the program (an absolute path) and its arguments")
+    actions.add_parser("show", help="print the setting")
+    drop = actions.add_parser("clear", help="remove the setting")
+    drop.add_argument("kind", choices=("dmr",))
+    check = actions.add_parser("test", help="run the decoder on one frames file or a run folder")
+    check.add_argument("target", type=Path, help="a frames file, or a run folder (its first DMR key-up)")
+    check.add_argument("--out", type=Path, metavar="WAV", help="keep the decoder's WAV here")
+    decoder.set_defaults(handler=_decoder)
+
     browser = commands.add_parser("open", help="open the loopback pairing URL in a browser")
     browser.set_defaults(handler=_open)
     return parser
@@ -379,6 +503,8 @@ def main(argv=None) -> int:
     if args.command == "projects" and args.action != "list" and not args.target:
         parser.error(f"projects {args.action} needs a {'folder' if args.action == 'add' else 'project id'}")
     try:
+        if args.command == "decoder":
+            return _decoder(args)  # reads the raw config: it must work to repair a decoder that no longer loads
         return args.handler(args, load_config(args.config, data=args.data))
     except (ConfigError, SecretError, ServerError, tls.TlsError, registry.RegistryError, OSError) as exc:
         print(exc, file=sys.stderr)
