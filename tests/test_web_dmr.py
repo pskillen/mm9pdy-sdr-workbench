@@ -1,4 +1,4 @@
-"""The DMR parts of the eye card and the results list (pure, no DOM), under Node. The values are what fsk4 1.4.0
+"""The DMR parts of the eye card and the results list (pure, no DOM), under Node. The values are what fsk4 1.4.0 (and 1.5.0)
 writes for the committed `dmr-silent-short` and `dmr-speech-short` slices of the owner's DM-32UV run."""
 
 import json

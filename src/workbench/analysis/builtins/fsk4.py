@@ -487,7 +487,8 @@ def _dmr_voice(
         missing = sum(slot is None for slot in slots)
         values, notes = _voiced(pcm, slots, AMBE_RATE, (len(slots) - missing, missing, 0), n, voice_dir, capped)
     except decoders.DecoderError as error:
-        note = str(error) + (f" Its last error output: {_last_line(error.stderr)}" if error.stderr else "")
+        # The card's row already says why: the note adds what the decoder printed, or says it again when it printed nothing.
+        note = f"The decoder's last error output: {_last_line(error.stderr)}" if error.stderr else str(error)
         return {"voice_decoded": False, "voice_reason": str(error), **who}, [note]
     except Exception as error:  # noqa: BLE001
         reason = f"The DMR voice could not be read back: {_one_line(error)}"

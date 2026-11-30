@@ -307,7 +307,7 @@ inside the lane's three-minute stall limit.
 
 The Inspector draws the eyes, levels, M17 or DMR decode and H(f): see [the eye card](../results-review/eye-panel.md).
 For a DMR key-up the card shows a DMR block (the call and its source, the burst counts, the embedded LC, the FEC BER and
-the line "Voice not decoded: DMR voice is AMBE+2, which the workbench does not decode") in place of the M17 lines, the
+the line "Voice not decoded: DMR voice is AMBE+2, which the workbench does not decode", or the Decoded voice row when the owner's decoder is set) in place of the M17 lines, the
 mode chip reads "4FSK 4800 Bd · DMR bursts", and the results list's Decode cell reads "DMR 2357910 → TG 9 · CC 1". The
 summary row's `eye` carries the values those need (`dmr_sync_found`, `dmr_call`, `dmr_src`, `dmr_dst`,
 `dmr_colour_code`, `dmr_lc_ok`, `matched_view`). To grade a DMR key-up in a project see
@@ -326,7 +326,7 @@ summary row's `eye` carries the values those need (`dmr_sync_found`, `dmr_call`,
 - Talker alias and GPS in the embedded LC are counted, not read.
 - A superframe whose voice SYNC (burst A) is not found is 18 erasure records in the frames file even when its bursts B to F would decode: B to F are only looked for after a found A.
 - A continuous DMR key-up (a burst every 30 ms) gets no frames file: two logical channels can interleave there, and a note says so.
-- The DMR voice frames are not decoded: an AMBE+2 decoder is outside the workbench.
+- The workbench does not decode the DMR voice frames itself: an AMBE+2 decoder is outside it. It runs the owner's own decoder when one is set (see [Decoded voice](#decoded-voice)); with none set the voice is not decoded.
 - No classification of transmit shaping, and no occupied bandwidth.
 - The gate is one number (eye SNR 6 dB), chosen from synthetic channels and two real captures; a path that closes the eye
   in a way not tried (heavy noise, multipath) is not covered. Compare and the results list mark the figures

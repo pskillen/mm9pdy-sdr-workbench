@@ -67,7 +67,10 @@ FSK4_COLUMNS = (
         "fsk4_decisions_reliable",
         "decisions_reliable",
     ),  # false: H(f), the fitted levels and the ratio are not measurements
-    ("fsk4_voice_decoded", "voice_decoded"),  # the decoded M17 voice: blank for a key-up with no M17 sync
+    (
+        "fsk4_voice_decoded",
+        "voice_decoded",
+    ),  # the decoded voice (M17, or DMR via the owner's decoder): blank when neither ran
     ("fsk4_voice_rms_dbfs", "voice_rms_dbfs"),
     ("fsk4_voice_low_share", "voice_low_share"),
     ("fsk4_c2_energy_median", "c2_energy_median"),

@@ -100,8 +100,9 @@ lets such a key-up in by its SYNC patterns, decodes it and measures the eyes ove
   specification protects: the SYNC, slot type, payload of a data burst, EMB and embedded LC. The 216 vocoder bits of
   each voice burst are not counted, so it is **a lower bound**: a burst that failed outright leaves no trace. Read it
   with the burst count. A clean bench link corrects almost nothing; a few per cent is a poor one.
-- **Voice** is not decoded: "DMR voice is AMBE+2, which the workbench does not decode". The key-up's voice frames are
-  written undecoded for a decoder you supply (see [DMR frames file](../reference/dmr-frames.md)).
+- **Voice** is not decoded by the workbench: "DMR voice is AMBE+2, which the workbench does not decode". The key-up's
+  voice frames are written undecoded (see [DMR frames file](../reference/dmr-frames.md)). If you have set up
+  [your own decoder](voice-decoder.md), the card shows the Decoded voice row instead, as for M17.
 - **The eyes** are measured over the 132 symbols of each burst, so the gaps leave no smear, and the headline is **RRC α
   0.2**, DMR's receive filter: an ideal DMR signal reads **±1944 / ±648 Hz** there, and "vs DMR nominal" gives the
   difference. The carrier line reads "symbol clock 4799.972 Hz (from the SYNC train)". H(f) is not measured on bursts.

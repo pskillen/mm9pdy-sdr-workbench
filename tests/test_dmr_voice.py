@@ -102,7 +102,8 @@ def test_a_failing_decoder_is_a_reason_and_a_note_and_never_fails_the_analysis(t
     assert result["status"] == "ok" and v["dmr_sync_found"] is True and v["eye_open"] is not None
     assert v["voice_decoded"] is False and reason in v["voice_reason"] and "voice_file" not in v
     assert v["voice_decoder"] == f"fake-dmr-{mode}" and len(v["voice_decoder_sha256"]) == 64
-    assert any(reason in note for note in result["notes"])
+    if mode != "exit":  # a decoder that printed nothing: the note says the reason again; one that printed adds its line
+        assert any(reason in note for note in result["notes"])
     assert not (tmp_path / "fsk4").exists()
     if mode == "exit":
         assert any("no good" in note for note in result["notes"])

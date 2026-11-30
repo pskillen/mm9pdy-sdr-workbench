@@ -43,8 +43,12 @@ def test_the_decode_cell_is_inside_the_visible_table(browser, dmr_server, size, 
             expect(cell).to_have_text("DMR 2357910 → TG 9 · CC 1")
         else:
             expect(cell).to_contain_text("M17")
+        # A real callsign pair is longer than the demo's: make the first row's Decode text long, as the owner's are.
+        cell.evaluate("(td) => { td.textContent = 'M17 MM9PDY-LONGER → @ALL · LSF ok · DMR 16777215 → TG 16777214'; }")
         place = cell.evaluate(INSIDE)
         assert place["left"] >= -1 and place["right"] >= -1, place  # no sideways scroll needed to read it
+        sideways = results.locator(".results-scroll").evaluate("(box) => box.scrollWidth - box.clientWidth")
+        assert sideways <= 1, f"the table scrolls {sideways}px sideways: a column is clipped"  # Flags too
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     finally:
         page.close()
