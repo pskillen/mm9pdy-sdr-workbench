@@ -70,7 +70,7 @@ def test_a_card_plot_opens_larger_redrawn_and_the_arrows_step_between_the_cards_
             while modal(page).locator("img").count() == 0:
                 page.keyboard.press("ArrowRight")
             expect(modal(page).get_by_role("link", name="Open original")).to_have_attribute(
-                "href", re.compile(r"/api/.+\.(png|svg)")
+                "href", re.compile(r"api/.+\.(png|svg)")
             )
             assert modal(page).locator("img").evaluate("node => node.complete && node.naturalWidth > 0")
             # Esc closes it and focus goes back to the figure's enlarge button.

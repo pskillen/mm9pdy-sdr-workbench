@@ -20,7 +20,7 @@ export function wasSwitchedHere(id) {
 export async function switchProject(id) {
   markSwitchedHere(id);
   try {
-    const response = await fetch("/api/projects/current", {
+    const response = await fetch("api/projects/current", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id }),
@@ -47,7 +47,7 @@ function useProjects(refresh) {
   useEffect(() => {
     if (!connected) return;
     const request = new AbortController();
-    fetch("/api/projects", { signal: request.signal, cache: "no-store" })
+    fetch("api/projects", { signal: request.signal, cache: "no-store" })
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error())))
       .then((rows) => { setList(rows); setIssue(""); })
       .catch(() => { if (!request.signal.aborted) setIssue("Could not load the projects."); });
@@ -61,7 +61,7 @@ function useProjects(refresh) {
     setPending(true);
     setIssue("");
     try {
-      const response = await fetch("/api/projects/rescan", { method: "POST" });
+      const response = await fetch("api/projects/rescan", { method: "POST" });
       const data = await response.json().catch(() => null);
       if (!response.ok) setIssue(data?.error || "Could not refresh the projects. Try again.");
       else setList(data);

@@ -21,8 +21,10 @@ does the audio come through, does the data burst decode, and is the second key-u
   traffic through a hotspot; those commands may make other equipment transmit, and the project that lists them is
   responsible for what they do.
 - **Your machine, your LAN.** The workbench runs on your computer and can serve your phone on the local network.
-  Every device needs a pairing token, including the computer running the server. Access stays on your local
-  network, with no accounts or cloud service.
+  Every device needs a pairing token, including the computer running the server. By default access stays on your
+  local network, with no accounts or cloud service. You can opt in to
+  [publishing it through your own reverse proxy](docs/features/public-url/README.md); the workbench still never
+  listens on a public address, and who may reach the proxy is yours to control.
 - **One capture at a time.** The dongle is a single shared device.
 - **Results stay put.** Live updates never disturb a clip you are playing or a section you have open.
 
@@ -52,6 +54,9 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
 - A workbench listening on a LAN address serves HTTPS with its own private certificate authority (limited to
   private addresses), so a phone's browser treats the page as secure once the certificate is installed. Loopback
   stays plain HTTP.
+- Reach it from outside the LAN, if you choose to: set `public_url` and put your own HTTPS reverse proxy in front,
+  at the root of a host name or under a path such as `/sdr/`. See
+  [public address](docs/features/public-url/README.md).
 - Start and stop a free run from a desktop or phone. The band shows the capture clock, file size, remaining room,
   clipping and a summary of sample gaps. Each run saves I/Q and capture metadata together.
 - Follow the live FFT, waterfall, SNR and **ON AIR** band while recording, with large **RX level** (dBFS), **SNR**

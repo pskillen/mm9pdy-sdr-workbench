@@ -89,7 +89,7 @@ const EXPORTS = [
 export function ExportMenu({ run, provisional }) {
   return html`<details class="export-menu">
     <summary>Export</summary>
-    <ul>${EXPORTS.filter(([name]) => !(provisional && name === "iq.u8")).map(([name, label]) => html`<li key=${name}><a href=${`/api/runs/${run}/export/${name}`} download>${label}</a></li>`)}</ul>
+    <ul>${EXPORTS.filter(([name]) => !(provisional && name === "iq.u8")).map(([name, label]) => html`<li key=${name}><a href=${`api/runs/${run}/export/${name}`} download>${label}</a></li>`)}</ul>
   </details>`;
 }
 
@@ -115,7 +115,7 @@ export function ResultsList({ summary, run, selected = null, onSelect = () => {}
     const [project, id] = run.split("/");
     setRestoring("Restoring…");
     try {
-      const response = await fetch(`/api/runs/${project}/${id}/keyups/restore`, {
+      const response = await fetch(`api/runs/${project}/${id}/keyups/restore`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ t0 }),

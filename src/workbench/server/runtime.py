@@ -95,11 +95,20 @@ def acquire_lock(data_dir: Path):
         yield
 
 
-def write_server_json(data_dir: Path, host: str, port: int, *, started: str | None = None, tls: bool = False) -> None:
+def write_server_json(
+    data_dir: Path,
+    host: str,
+    port: int,
+    *,
+    started: str | None = None,
+    tls: bool = False,
+    public_url: str | None = None,
+) -> None:
     state = {
         "host": host,
         "port": port,
         "tls": tls,
+        "public_url": public_url,
         "pid": os.getpid(),
         "started": started if started is not None else datetime.now(UTC).isoformat(),
     }
@@ -144,12 +153,20 @@ def live_tls(data_dir: Path) -> bool | None:
     return None if state is None else state.get("tls") is True
 
 
+def live_public_url(data_dir: Path, configured: str | None) -> str | None:
+    """The public address of the live server; with no server live, the one the config would give it."""
+    state = _live_state(data_dir)
+    return configured if state is None else state.get("public_url")
+
+
 def authority_host(host: str) -> str:
     return f"[{host}]" if ":" in host else host
 
 
-def pairing_url(host: str, port: int, token: str, *, tls: bool = False) -> str:
-    return f"{'https' if tls else 'http'}://{authority_host(host)}:{port}/?{urlencode({'t': token})}"
+def pairing_url(host: str, port: int, token: str, *, tls: bool = False, public_url: str | None = None) -> str:
+    """The link that pairs a browser: at the public address when one is configured, else at the listener."""
+    base = public_url or f"{'https' if tls else 'http'}://{authority_host(host)}:{port}/"
+    return f"{base}?{urlencode({'t': token})}"
 
 
 class _Server(uvicorn.Server):
@@ -162,8 +179,11 @@ class _Server(uvicorn.Server):
         if not self.started:
             return
         cfg = self.wb.cfg
-        write_server_json(cfg.data_dir, cfg.bind, cfg.port, started=self.wb.started, tls=self.wb.tls)
-        print(pairing_url(cfg.bind, cfg.port, self.wb.tokens.current(), tls=self.wb.tls), flush=True)
+        write_server_json(
+            cfg.data_dir, cfg.bind, cfg.port, started=self.wb.started, tls=self.wb.tls, public_url=cfg.public_url
+        )
+        token = self.wb.tokens.current()
+        print(pairing_url(cfg.bind, cfg.port, token, tls=self.wb.tls, public_url=cfg.public_url), flush=True)
 
     async def shutdown(self, sockets=None) -> None:
         try:

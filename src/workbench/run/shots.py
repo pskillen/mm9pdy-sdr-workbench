@@ -187,7 +187,7 @@ class ShotsMixin:
     @staticmethod
     def _shot_view(draft: Draft, shot: Shot) -> dict:
         found = shot.to_dict()
-        found["url"] = f"/api/runs/current/inputs/{quote(draft.uid, safe='')}/{draft.field}/{shot.id}.jpg"
+        found["url"] = f"api/runs/current/inputs/{quote(draft.uid, safe='')}/{draft.field}/{shot.id}.jpg"
         return found
 
     def _publish_screens(self, run) -> None:

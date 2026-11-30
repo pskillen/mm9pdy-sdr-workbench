@@ -29,12 +29,19 @@ def rotate(request: Request) -> Response:
 
 def _pairing_url(request: Request) -> str:
     wb = request.app.state.wb
-    return pairing_url(wb.cfg.bind, wb.cfg.port, request.state.workbench_token, tls=request.url.scheme == "https")
+    return pairing_url(
+        wb.cfg.bind,
+        wb.cfg.port,
+        request.state.workbench_token,
+        tls=request.url.scheme == "https",
+        public_url=wb.cfg.public_url,
+    )
 
 
 @router.get("/api/pair")
 def pair(request: Request) -> dict:
-    return {"url": _pairing_url(request)}
+    public = {"public": True} if request.app.state.wb.cfg.public_url else {}
+    return {"url": _pairing_url(request), **public}
 
 
 @router.get("/api/pair.svg")
@@ -44,10 +51,15 @@ def pair_svg(request: Request) -> Response:
     return Response(output.getvalue(), media_type="image/svg+xml")
 
 
+def _serves_own_tls(request: Request) -> bool:
+    """Whether the browser asking sees the workbench's own certificate: never through the public address."""
+    return request.app.state.wb.tls and not request.state.public
+
+
 def _ca_pem(request: Request) -> bytes | None:
     """The CA certificate (never a key) when this server serves HTTPS; None when it does not or it is unreadable."""
     wb = request.app.state.wb
-    if not wb.tls:
+    if not _serves_own_tls(request):
         return None
     try:
         return inside(wb.cfg.data_dir, Path("tls/ca.pem")).read_bytes()
@@ -60,7 +72,7 @@ _NO_CA = {"error": "No certificate to download: this workbench is not serving HT
 
 @router.get("/api/tls")
 def tls_state(request: Request) -> Response:
-    if not request.app.state.wb.tls:
+    if not _serves_own_tls(request):
         return JSONResponse({"on": False, "fingerprint": None, "not_after": None})
     pem = _ca_pem(request)
     if pem is None:
@@ -72,7 +84,7 @@ def tls_state(request: Request) -> Response:
 
 
 def _download(request: Request, der: bool) -> Response:
-    if not request.app.state.wb.tls:
+    if not _serves_own_tls(request):
         return JSONResponse(_NO_CA, 404)
     pem = _ca_pem(request)
     if pem is None:

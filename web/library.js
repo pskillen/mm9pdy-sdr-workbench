@@ -4,13 +4,13 @@ export async function fetchRuns({ project, q, signal } = {}) {
   const query = new URLSearchParams();
   if (project) query.set("project", project);
   if (q) query.set("q", q);
-  const response = await fetch(`/api/runs${query.size ? `?${query}` : ""}`, { cache: "no-store", signal });
+  const response = await fetch(`api/runs${query.size ? `?${query}` : ""}`, { cache: "no-store", signal });
   if (!response.ok) throw new Error("Could not load the runs");
   return response.json();
 }
 
 export async function fetchDisk(signal) {
-  const response = await fetch("/api/disk", { cache: "no-store", signal });
+  const response = await fetch("api/disk", { cache: "no-store", signal });
   if (!response.ok) throw new Error("Could not read the disk figures");
   return response.json();
 }

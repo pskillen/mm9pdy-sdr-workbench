@@ -106,7 +106,7 @@ def test_an_upload_is_kept_as_a_read_only_file_and_the_draft_is_saved(rig):
         [100.0, 200.0, 640.0, 512.0],
     )
     assert shot["zoom"] == "2.0" and shot["device"] == "Phone" and shot["bytes"] == len(JPEG)
-    assert shot["url"] == "/api/runs/current/inputs/copy-log%231/log/s01.jpg"
+    assert shot["url"] == "api/runs/current/inputs/copy-log%231/log/s01.jpg"
     folder = rig.run_dir() / "inputs" / UID / "log"
     assert stat.S_IMODE((folder / "s01.jpg").stat().st_mode) == 0o444
     assert (folder / "s01.jpg").read_bytes() == JPEG

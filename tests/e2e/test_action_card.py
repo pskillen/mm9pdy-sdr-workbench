@@ -48,11 +48,11 @@ def test_the_pictures_and_downloads_are_served_from_inside_the_run_only(page, se
     assert picture.evaluate("node => node.complete && node.naturalWidth === 320")
     link = card.get_by_role("link", name="demo_chain/response.csv")
     href = link.get_attribute("href")
-    assert re.fullmatch(r"/api/runs/demo/[^/]+/files\?rev=\d+&path=demo_chain%2Fresponse\.csv", href), href
-    got = page.request.get(server.base_url + href)
+    assert re.fullmatch(r"api/runs/demo/[^/]+/files\?rev=\d+&path=demo_chain%2Fresponse\.csv", href), href
+    got = page.request.get(f"{server.base_url}/" + href)
     assert got.status == 200 and got.text().startswith("hz,db\n")
     assert got.headers["content-type"] == "application/octet-stream"
-    base = server.base_url + href.split("?")[0]
+    base = f"{server.base_url}/" + href.split("?")[0]
     rev = parse_qs(urlsplit(href).query)["rev"][0]
     for path in ("run.json", "iq.u8", "../../../etc/hostname", "demo_chain/../run.json", "results/demo_chain.json"):
         refused = page.request.get(base, params={"rev": rev, "path": path})

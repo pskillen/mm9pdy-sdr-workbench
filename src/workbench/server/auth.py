@@ -7,6 +7,7 @@ from starlette.requests import HTTPConnection
 from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from workbench.public_url import PublicUrl
 from workbench.secret import SecretError, TokenSource, cookie_for
 from workbench.server.runtime import authority_host
 
@@ -31,8 +32,9 @@ def _matches(value: str | None, expected: str) -> bool:
 
 
 class AuthMiddleware:
-    def __init__(self, app: ASGIApp, *, bind: str, tokens: TokenSource):
+    def __init__(self, app: ASGIApp, *, bind: str, tokens: TokenSource, public: PublicUrl | None = None):
         self.app = app
+        self.public = public
         hosts = "|".join(re.escape(host) for host in {authority_host(bind), "localhost", "127.0.0.1"})
         self.host_pattern = re.compile(rf"(?:{hosts})(?::[0-9]{{1,5}})?", re.ASCII | re.IGNORECASE)
         self.tokens = tokens
@@ -78,8 +80,12 @@ class AuthMiddleware:
     def _check(self, request: HTTPConnection) -> Response | None:
         hosts = request.headers.getlist("host")
         host = hosts[0] if len(hosts) == 1 else ""
-        if not self.host_pattern.fullmatch(host):
+        # A public request is one whose Host is the configured public address: the proxy keeps that name, serves it
+        # over HTTPS and strips the base path, so the browser's address differs from the one seen here.
+        public = self.public if self.public is not None and self.public.serves(host) else None
+        if public is None and not self.host_pattern.fullmatch(host):
             return JSONResponse({"error": "Invalid Host"}, status_code=400)
+        request.state.public = public is not None
 
         method = request.scope.get("method")
         if method == "OPTIONS" and "access-control-request-method" in request.headers:
@@ -98,11 +104,15 @@ class AuthMiddleware:
             raw_path = request.scope.get("raw_path")
             path = quote_from_bytes(raw_path, safe="/%") if raw_path else quote(request.scope["path"], safe="/")
             query = urlencode([(key, value) for key, value in request.query_params.multi_items() if key != "t"])
-            location = f"{request.scope['scheme']}://{host}{path}" + (f"?{query}" if query else "")
+            if public is None:
+                site, base, secure = f"{request.scope['scheme']}://{host}", "/", request.scope["scheme"] == "https"
+            else:
+                site, base, secure = public.origin + public.base.rstrip("/"), public.base, True
+            location = f"{site}{path}" + (f"?{query}" if query else "")
             destination = escape(location)
             response = HTMLResponse(
                 '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Paired</title>'
-                '<link rel="icon" href="/favicon.ico">'
+                f'<link rel="icon" href="{base}favicon.ico">'
                 f'<meta http-equiv="refresh" content="0;url={destination}"></head>'
                 f'<body><a href="{destination}">Paired. Continue</a></body></html>',
                 headers={"Cache-Control": "no-store"},
@@ -112,8 +122,8 @@ class AuthMiddleware:
                 cookie,
                 httponly=True,
                 samesite="strict",
-                path="/",
-                secure=request.scope["scheme"] == "https",
+                path=base,
+                secure=secure,
             )
             return response
 
@@ -128,7 +138,7 @@ class AuthMiddleware:
 
         if method in _WRITE_METHODS or request.scope["type"] == "websocket":
             origins = request.headers.getlist("origin")
-            accepted = {f"http://{host.lower()}", f"https://{host.lower()}"}
+            accepted = {f"http://{host.lower()}", f"https://{host.lower()}"} if public is None else {public.origin}
             if len(origins) != 1 or origins[0].lower() not in accepted:
                 return JSONResponse({"error": "Origin must match Host"}, status_code=403)
         request.state.workbench_token = token

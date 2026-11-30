@@ -138,7 +138,7 @@ export function ReviewPanels({ wanted, phone, idle }) {
     if (first != null && !phoneWidth.matches) select(first);
   }, [select]);
   const loadSteps = useCallback(async () => {
-    const response = await fetch(`/api/runs/${wantedRef.current.run}/export/run.json`);
+    const response = await fetch(`api/runs/${wantedRef.current.run}/export/run.json`);
     if (!response.ok) throw new Error("run.json");
     const record = await response.json();
     return Array.isArray(record.steps) ? record.steps : [];

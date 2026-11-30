@@ -3,6 +3,7 @@
 | Topic | What | Status |
 | --- | --- | --- |
 | [lan-access](lan-access/README.md) | Local serving, HTTPS, pairing and request checks | Done |
+| [public-url](public-url/README.md) | Opt in to publishing through your own HTTPS reverse proxy, at a root or under a base path | Done |
 | [web-ui](web-ui/README.md) | Browser shell, themes, presence and WebSocket updates | In progress |
 | [recording](recording/README.md) | Free runs, capture status, recorder process and disk cap | In progress |
 | [live-view](live-view/README.md) | Live RF plots, ON AIR, markers and completed key-ups | In progress |

@@ -39,7 +39,7 @@ function useDetail(project) {
   useEffect(() => {
     if (!connected || !id) return;
     const request = new AbortController();
-    fetch(`/api/projects/${encodeURIComponent(id)}`, { cache: "no-store", signal: request.signal })
+    fetch(`api/projects/${encodeURIComponent(id)}`, { cache: "no-store", signal: request.signal })
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error())))
       .then((body) => { setDetail(body); setFailed(false); })
       .catch(() => { if (!request.signal.aborted) setFailed(true); });
@@ -55,7 +55,7 @@ export function Doc({ project, path, builtin, empty }) {
   useEffect(() => {
     const request = new AbortController();
     const query = builtin ? `builtin=${encodeURIComponent(builtin)}` : `path=${encodeURIComponent(path)}`;
-    fetch(`/api/projects/${encodeURIComponent(project)}/doc?${query}`, { signal: request.signal })
+    fetch(`api/projects/${encodeURIComponent(project)}/doc?${query}`, { signal: request.signal })
       .then((response) => (response.ok ? response.text() : Promise.reject(new Error())))
       .then((body) => setState({ key, html: body, failed: false }))
       .catch(() => { if (!request.signal.aborted) setState({ key, html: null, failed: true }); });

@@ -269,7 +269,7 @@ def test_zoom_chips_set_the_camera_zoom_and_the_choice_is_remembered(browser, se
         sheet.get_by_role("button", name="3×").click()
         expect(sheet.locator(".cap-readout")).to_have_text("3.0×")
         assert {"zoom": 3} in applied(page)
-        assert page.evaluate("localStorage.getItem('wb.camera.zoom:chrome')") == "3"
+        assert page.evaluate("localStorage.getItem('sdr-workbench.camera.zoom:chrome')") == "3"
         sheet.get_by_role("button", name="Step").click()  # the camera stops with the sheet
         expect(sheet).to_have_count(0)
         page.wait_for_function("window.__fakeCam.stops >= 1")
@@ -836,7 +836,7 @@ def test_pinching_the_frame_zooms_the_camera_and_remembers_where_it_ended(browse
         zooms = [one["zoom"] for one in applied(page)[before:] if "zoom" in one]
         assert zooms and abs(zooms[-1] - zoom) < 0.06, (zooms, zoom)  # the camera was given the zoom, not just the page
         assert zooms == sorted(zooms)  # the fingers only spread
-        assert abs(float(page.evaluate("localStorage.getItem('wb.camera.zoom:chrome')")) - zoom) < 0.06
+        assert abs(float(page.evaluate("localStorage.getItem('sdr-workbench.camera.zoom:chrome')")) - zoom) < 0.06
         # And back in: fingers closing bring it down, never below 1x.
         pinch(page, centre, 90, 10)
         assert float(page.locator(".cap-frame").get_attribute("data-zoom")) < 2

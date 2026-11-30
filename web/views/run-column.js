@@ -43,7 +43,7 @@ function useRunData(state) {
   useEffect(() => {
     if (!connected) return;
     const request = new AbortController();
-    fetch("/api/runs/current/steps", { cache: "no-store", signal: request.signal })
+    fetch("api/runs/current/steps", { cache: "no-store", signal: request.signal })
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error())))
       .then((body) => {
         if (body.run?.id === state.run.id) runSteps.value = { run: body.run, steps: body.steps, inputs: body.inputs ?? [] };

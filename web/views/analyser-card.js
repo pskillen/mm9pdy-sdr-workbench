@@ -26,7 +26,7 @@ const VERDICTS = { pass: "pass", warn: "warn", fail: "fail", unrated: "unrated" 
 
 // Ask the server to re-run one analyser over a run ("project/id"): a new revision, announced by the toast.
 export async function rerunAnalyser(run, name) {
-  const response = await fetch(`/api/runs/${run}/analyse`, {
+  const response = await fetch(`api/runs/${run}/analyse`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ only: name }),

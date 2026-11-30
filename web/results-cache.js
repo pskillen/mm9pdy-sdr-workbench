@@ -24,7 +24,7 @@ function load(path, failure) {
 }
 
 export function revisionPath(run, rev) {
-  return `/api/runs/${run}/revs/${rev}`;
+  return `api/runs/${run}/revs/${rev}`;
 }
 
 export function loadSummary(project, id, rev) {
@@ -66,7 +66,7 @@ export function loadExternal(run, rev) {
 
 // A file an action's results named, from inside the run's folder (the server checks it).
 export function fileUrl(run, rev, path) {
-  return `/api/runs/${run}/files?rev=${rev}&path=${encodeURIComponent(path)}`;
+  return `api/runs/${run}/files?rev=${rev}&path=${encodeURIComponent(path)}`;
 }
 
 export function clipUrl(run, rev, n) {

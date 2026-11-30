@@ -365,7 +365,7 @@ def _results() -> dict:
         "title": document["title"],
         "keys": keys,
         "limits": {"file_bytes": external.FILE_BYTES, "files": external.FILES_MAX},
-        "download": "/api/catalog/results-schema.json",
+        "download": "api/catalog/results-schema.json",
         "doc": RESULTS_DOC,
     }
 

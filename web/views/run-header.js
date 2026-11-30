@@ -76,7 +76,7 @@ export function RunHeader({ run, mode, row: given, newer, onShowNewer }) {
   const busy = Boolean(job && job.run === run && ["queued", "running"].includes(job.status));
   const foreign = mode === "viewer" && row.project !== selected;
   const analysed = row.current_rev != null;
-  const reanalyse = () => send("POST", `/api/runs/${run}/analyse`, {});
+  const reanalyse = () => send("POST", `api/runs/${run}/analyse`, {});
   const label = !analysed ? "Analyse" : foreign ? "Re-analyse this run" : "Re-analyse";
   return html`<section class=${"run-header" + (foreign ? " foreign" : "")} aria-label="This run" role="region">
     <div class="run-header-title">

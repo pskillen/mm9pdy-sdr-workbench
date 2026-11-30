@@ -51,9 +51,9 @@ def test_starting_zoom_defaults_to_two_and_stays_in_the_cameras_range():
 
 
 def test_the_saved_zoom_is_kept_per_browser():
-    assert call("zoomKey", "chrome") == "wb.camera.zoom:chrome"
-    assert call("zoomKey", "firefox") == "wb.camera.zoom:firefox"
-    assert call("zoomKey", "something-odd") == "wb.camera.zoom:other"
+    assert call("zoomKey", "chrome") == "sdr-workbench.camera.zoom:chrome"
+    assert call("zoomKey", "firefox") == "sdr-workbench.camera.zoom:firefox"
+    assert call("zoomKey", "something-odd") == "sdr-workbench.camera.zoom:other"
 
 
 def test_box_to_video_rect_for_a_wide_frame_over_a_wide_video():
@@ -161,7 +161,7 @@ def test_a_camera_with_zoom_gets_the_constraint_at_two_and_remembers_a_change():
     )
     assert out["first"] == {"zoom": 2, "digital": False}
     assert out["then"] == {"zoom": 3, "digital": False}
-    assert out["store"] == {"wb.camera.zoom:chrome": "3"}
+    assert out["store"] == {"sdr-workbench.camera.zoom:chrome": "3"}
     assert out["asked"] == {"facingMode": "environment", "width": {"ideal": 1920}, "height": {"ideal": 1080}}
     assert {"zoom": 2} in out["applied"] and {"zoom": 3} in out["applied"]
 

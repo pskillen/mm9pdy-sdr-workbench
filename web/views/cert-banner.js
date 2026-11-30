@@ -3,7 +3,7 @@ import { h } from "preact";
 import { useEffect, useState } from "preact/hooks";
 
 const html = htm.bind(h);
-const KEY = "wb-cert-hint-dismissed";
+const KEY = "sdr-workbench.cert-hint-dismissed";
 
 function wasDismissed() {
   try {
@@ -32,7 +32,7 @@ export function CertBanner() {
   useEffect(() => {
     if (!https) return;
     let live = true;
-    fetch("/api/tls", { cache: "no-store" })
+    fetch("api/tls", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
       .then((state) => live && setTls(state))
       .catch(() => {});
@@ -54,8 +54,8 @@ export function CertBanner() {
       ? "Install the certificate once on this device if the camera still does not start."
       : "This browser does not trust the workbench yet, so it will not offer the camera. Install the certificate once, then reload this page."}</p>
     <p class="cert-actions">
-      <a class="cert-download" href="/api/tls/ca.crt" download="sdr-workbench-ca.crt">Download certificate</a>
-      <a href="/api/tls/ca.pem" download="sdr-workbench-ca.pem">PEM copy</a>
+      <a class="cert-download" href="api/tls/ca.crt" download="sdr-workbench-ca.crt">Download certificate</a>
+      <a href="api/tls/ca.pem" download="sdr-workbench-ca.pem">PEM copy</a>
       ${trusted && html`<button type="button" onClick=${() => { remember(); setDismissed(true); }}>Dismiss</button>`}
     </p>
     <p class="cert-print">Compare the fingerprint with the one from <code>sdr-workbench tls ca</code> on the computer.

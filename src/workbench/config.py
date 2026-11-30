@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Literal
 
 from workbench.paths import default_config_path, default_data_dir
+from workbench.public_url import parse_public_url
 from workbench.reader import ENGINES
 
 ALLOWED_CLAUDE_MODELS = frozenset({"claude-sonnet-5-5", "claude-opus-5-5"})
@@ -31,6 +32,7 @@ class Config:
     bind: str = "127.0.0.1"
     port: int = 8766
     tls: Literal["auto", "on", "off"] = "auto"  # auto: HTTPS on a LAN bind, plain HTTP on loopback
+    public_url: str | None = None  # the https address a reverse proxy serves this at, base path included
     data_dir: Path = field(default_factory=default_data_dir)
     disk_cap_bytes: int = 10 * 2**30
     recorder: Literal["librtlsdr", "rtl_sdr"] = "librtlsdr"
@@ -111,6 +113,11 @@ def load_config(path: Path | None = None, *, data: Path | None = None) -> Config
         raise ConfigError("port must be an integer from 0 to 65535")
     if cfg.tls not in ("auto", "on", "off"):
         raise ConfigError("tls must be auto, on or off")
+    if cfg.public_url is not None:
+        try:
+            cfg.public_url = parse_public_url(cfg.public_url).url
+        except ValueError as exc:
+            raise ConfigError(str(exc)) from None
     if type(cfg.disk_cap_bytes) is not int or cfg.disk_cap_bytes <= 0:
         raise ConfigError("disk_cap_bytes must be a positive integer")
     if type(cfg.plugin_memory_bytes) is not int or not 64 * 2**20 <= cfg.plugin_memory_bytes <= 64 * 2**30:

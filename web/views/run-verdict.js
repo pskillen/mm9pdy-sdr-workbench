@@ -61,7 +61,7 @@ export function RunVerdict({ summary, run, tests, onSelect }) {
     setState(null);
     setEditing(false);
     setMessage("");
-    fetch(`/api/runs/${run}/verdict`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then(
+    fetch(`api/runs/${run}/verdict`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then(
       (stored) => live && setState({ stored }),
       () => live && setState({ stored: null }),
     );
@@ -83,13 +83,13 @@ export function RunVerdict({ summary, run, tests, onSelect }) {
     return result.ok ? null : result.error;
   };
   const save = async (body) => {
-    const failure = await apply(send("POST", `/api/runs/${run}/verdict`, { ...body, device: deviceLabel() }));
+    const failure = await apply(send("POST", `api/runs/${run}/verdict`, { ...body, device: deviceLabel() }));
     if (!failure) setEditing(false);
     return failure;
   };
-  const clear = () => apply(send("DELETE", `/api/runs/${run}/verdict`)).then((failure) => setMessage(failure ?? ""));
+  const clear = () => apply(send("DELETE", `api/runs/${run}/verdict`)).then((failure) => setMessage(failure ?? ""));
   const retest = async () => {
-    const result = await send("POST", `/api/runs/${run}/retest`);
+    const result = await send("POST", `api/runs/${run}/retest`);
     setMessage(result.ok ? "Tests queued. A \"Results updated\" notice appears when they are done." : result.error);
   };
   return html`<section class=${`run-verdict run-verdict-${effective}`} aria-label="Run verdict" data-verdict=${effective} data-set-by-you=${Boolean(override)}>
