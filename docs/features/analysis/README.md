@@ -69,7 +69,7 @@ is never cut off; `--only` copies the previous clips over when it keeps the prev
 | Analyser | Scope | Version | Reports |
 | --- | --- | --- | --- |
 | `detector` | capture | 1.2.1 | key-up times, noise floor, power, SNR, in-channel power and clipping series |
-| `levels` | key-up | 1.1.0 | level, SNR, offset (centroid and median), peak and RMS deviation, `silent`, clip share, deviation and SNR series |
+| `levels` | key-up | 1.2.0 | level, SNR, offset (centroid and median), peak and RMS deviation (over the bursts only on a TDMA key-up), on-air share, `silent`, clip share, deviation and SNR series |
 | `spectra` | key-up | 1.0.0 | packed RF and audio spectrograms (series kind `spectrogram`) |
 | `audio` | key-up | 1.0.0 | a 48 kHz WAV clip (`clip`, `duration_s`) |
 | `fsk2` | key-up | 1.0.0 | a generic 2-FSK decode under a [decode profile](../../reference/decode-profile.md): sync, CRC, bit rate, tones, `fields` |

@@ -35,7 +35,7 @@ def test_every_builtin_analyser_is_there_with_version_scope_and_values(api):
         assert row["values"], row["name"]
         assert row["doc_html"] and "<" in row["doc_html"], f"{row['name']} has no rendered sidecar"
     levels = next(row for row in body["analysers"] if row["name"] == "levels")
-    assert levels["version"] == "1.1.0" and levels["scope"] == "keyup"
+    assert levels["version"] == "1.2.0" and levels["scope"] == "keyup"
     assert {item["name"] for item in levels["options"]} == {"silent_rms_hz", "bandwidth_hz"}
     value = next(item for item in levels["values"] if item["name"] == "rms_dev_audio_hz")
     assert value["unit"] == "Hz" and value["meaning"]
