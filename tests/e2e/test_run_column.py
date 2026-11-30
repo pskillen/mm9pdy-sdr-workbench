@@ -99,6 +99,8 @@ def _key(page, card, key, button):
     buttons are disabled then), and the new step's text shows a moment before that command's answer arrives, so the
     step being visible is not enough: wait for the button the key stands for to be enabled."""
     expect(_button(card, button)).to_be_enabled(timeout=10_000)
+    # A step registers its keys in an effect, which Preact runs after the paint that showed its buttons: let it run.
+    page.evaluate("new Promise((done) => requestAnimationFrame(() => setTimeout(done, 50)))")
     page.keyboard.press(key)
 
 
