@@ -32,6 +32,7 @@ def test_pick_a_project_from_the_header(browser):
             expect(menu).to_have_count(0)  # picking closes the menu
             expect(chip(page)).to_contain_text("DM32 M17 RX")
             expect(chip(page)).to_contain_text("fw 7c4f06c")
+            page.get_by_role("button", name="Free run instead").click()  # a project with a timeline offers it first
             expect(frequency).to_have_value("438.8M")  # the form takes the project's frequency
             expect(page.get_by_role("region", name="Markers")).not_to_contain_text("Voice")
 
@@ -74,7 +75,7 @@ def test_a_read_only_project_cannot_start(browser, tmp_path):
             page.locator(".project-menu").get_by_role("button", name="UV-5R Mini FSK messaging").click()
             expect(chip(page)).to_contain_text("read-only")
             expect(page.get_by_text("This project is read-only: it was made for workbench >=9,<10")).to_be_visible()
-            expect(page.get_by_role("button", name="Start", exact=True)).to_be_disabled()
+            expect(page.get_by_role("button", name="Start guided run")).to_be_disabled()
             assert not errors, errors
         finally:
             page.close()
