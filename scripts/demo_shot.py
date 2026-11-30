@@ -1965,6 +1965,73 @@ def phone_header_scene(page: Page, server: DemoServer) -> None:
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "the page scrolls sideways"
 
 
+def _project(page: Page, server: DemoServer, project: str) -> None:
+    """Start a layout on `project` with nothing recording; the switch notice an earlier layout's project leaves is
+    dismissed so it does not sit in the picture."""
+    reset_run(server)
+    if next(row for row in server.api("GET", "/api/projects") if row["current"])["id"] == project:
+        return
+    server.api("POST", "/api/projects/current", {"id": project})
+    notice = page.get_by_role("status").filter(has_text="The Bench is cleared")
+    expect(notice).to_be_visible(timeout=10_000)
+    notice.get_by_role("button", name="Dismiss").click()
+
+
+def _settled(page: Page) -> None:
+    page.evaluate("document.fonts.ready.then(() => true)")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "the page scrolls sideways"
+
+
+def strip_guided_scene(page: Page, server: DemoServer) -> None:
+    """ON AIR mid guided run: the strip heads the Live column and names the timeline and step."""
+    _project(page, server, "mic-gain-ab")
+    start_timeline(page)
+    expect(page.get_by_role("region", name="Recording status")).to_contain_text("step 1 of 7", timeout=10_000)
+    time.sleep(5)
+    _settled(page)
+
+
+def strip_free_scene(page: Page, server: DemoServer) -> None:
+    """A free run: the strip, the Free run card and no form."""
+    _project(page, server, "default")
+    server.start_run("Free run")
+    expect(page.get_by_role("region", name="Free run", exact=True)).to_contain_text("Key up when you are ready")
+    time.sleep(5)
+    _settled(page)
+
+
+def strip_ended_scene(page: Page, server: DemoServer) -> None:
+    """An aborted guided run: its card offers Show results."""
+    _project(page, server, "mic-gain-ab")
+    start_timeline(page)
+    expect(page.get_by_role("region", name="Run steps")).to_be_visible(timeout=10_000)
+    time.sleep(4)
+    server.stop_run()
+    card = page.get_by_role("region", name="Run steps")
+    expect(card.get_by_role("button", name="Show results")).to_be_enabled(timeout=60_000)
+    _settled(page)
+
+
+def strip_runs_view_scene(page: Page, server: DemoServer) -> None:
+    """The slim line on Runs while a run records."""
+    _project(page, server, "default")
+    server.start_run("Free run")
+    time.sleep(3)
+    page.evaluate("hash => { location.hash = hash; }", "#/runs")
+    expect(page.get_by_role("region", name="Recording status")).to_contain_text("Back to the Bench", timeout=10_000)
+    _settled(page)
+
+
+def phone_recording_scene(page: Page, server: DemoServer) -> None:
+    """The phone while recording: the small banner over the FFT preview, the card, the markers row and the pins line.
+    (The desktop pages show the same free run on the Bench.)"""
+    _project(page, server, "mic-gain-ab")
+    start_timeline(page)
+    expect(page.get_by_role("region", name="Run steps")).to_be_visible(timeout=10_000)
+    time.sleep(6)
+    _settled(page)
+
+
 # Scenes for the interface review: run on the two-key-ups test source with the mic-gain project, in four layouts.
 UI_SCENES = {
     "guided-ready": guided_ready_scene,
@@ -1974,6 +2041,11 @@ UI_SCENES = {
     "runs-this-project": runs_this_project_scene,
     "runs-all-projects": runs_all_projects_scene,
     "phone-header": phone_header_scene,
+    "strip-guided": strip_guided_scene,
+    "strip-free": strip_free_scene,
+    "strip-ended": strip_ended_scene,
+    "strip-runs-view": strip_runs_view_scene,
+    "phone-recording": phone_recording_scene,
 }
 _UI_SCENARIO = _ROOT / "scenarios" / "two-keyups.json"
 _MIC_GAIN = _ROOT / "tests" / "fixtures" / "projects" / "mic-gain-ab"
