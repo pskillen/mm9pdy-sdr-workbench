@@ -546,20 +546,29 @@ def reset_run(server: DemoServer) -> None:
             time.sleep(0.1)
 
 
+def start_timeline(page: Page, timeline: str | None = None) -> None:
+    """Start a project's guided run from the Ready card: pick `timeline` when the card offers a choice, then press
+    Start guided run. A new run's results may fill the page, so New run is pressed first when it is there."""
+    new_run = page.get_by_role("button", name="New run", exact=True)
+    if new_run.is_visible():
+        new_run.click()
+    ready = page.get_by_role("region", name="Guided run", exact=True)
+    expect(ready).to_be_visible(timeout=10_000)
+    if timeline is not None:
+        choice = ready.get_by_label("Timeline")
+        if choice.count():
+            choice.select_option(timeline)
+    dismiss_toast(page)
+    ready.get_by_role("button", name="Start guided run", exact=True).click()
+
+
 def start_demo_timeline(
     page: Page, server: DemoServer, timeline: str = "demo", first: str = "Radio A is the transmitter"
 ):
     """Choose the demo project, then Start one of its timelines from the page. Returns the step card."""
     reset_run(server)
     server.api("POST", "/api/projects/current", {"id": "demo"})
-    new_run = page.get_by_role("button", name="New run", exact=True)  # an earlier run's results fill the page
-    if new_run.is_visible():
-        new_run.click()
-    run = page.get_by_role("region", name="Run", exact=True)
-    expect(run.get_by_label("Timeline")).to_be_visible(timeout=10_000)
-    run.get_by_label("Timeline").select_option(timeline)
-    dismiss_toast(page)
-    run.get_by_role("button", name="Start", exact=True).click()
+    start_timeline(page, timeline)
     card = page.get_by_role("region", name="Run steps")
     expect(card.get_by_text(first)).to_be_visible(timeout=10_000)
     return card
@@ -792,13 +801,7 @@ def run_rail_groups_scene(page: Page, server: DemoServer) -> None:
     """The UV-5R project's Bench 2 timeline a few steps in: its groups fold into one rail row each, with counts."""
     reset_run(server)
     server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
-    new_run = page.get_by_role("button", name="New run", exact=True)
-    if new_run.is_visible():
-        new_run.click()
-    run = page.get_by_role("region", name="Run", exact=True)
-    expect(run.get_by_label("Timeline")).to_be_visible(timeout=10_000)
-    run.get_by_label("Timeline").select_option("bench2")
-    run.get_by_role("button", name="Start", exact=True).click()
+    start_timeline(page, "bench2")
     card = page.get_by_role("region", name="Run steps")
     for _ in range(4):  # the two set-tags prompts, then the first two voice prompts
         card.get_by_role("button", name="Next", exact=True).click()
@@ -1816,6 +1819,27 @@ QUIET_SCENES = {
     "screen-log-confirm": quiet_skip_409,
 }
 
+
+def guided_ready_scene(page: Page, server: DemoServer) -> None:
+    """A project with a timeline, before Start: the guided run and its steps, not the free-run form."""
+    reset_run(server)
+    server.api("POST", "/api/projects/current", {"id": "mic-gain-ab"})
+    expect(page.get_by_role("region", name="Guided run", exact=True)).to_be_visible(timeout=10_000)
+    expect(page.get_by_role("region", name="Steps", exact=True)).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "the page scrolls sideways"
+
+
+# Scenes for the interface review: run on the two-key-ups test source with the mic-gain project, in four layouts.
+UI_SCENES = {"guided-ready": guided_ready_scene}
+_UI_SCENARIO = _ROOT / "scenarios" / "two-keyups.json"
+_MIC_GAIN = _ROOT / "tests" / "fixtures" / "projects" / "mic-gain-ab"
+_UI_LAYOUTS = (
+    ("desktop-light.png", 1440, 900, "light"),
+    ("desktop-dark.png", 1440, 900, "dark"),
+    ("phone.png", 390, 844, "light"),
+    ("phone-dark.png", 390, 844, "dark"),
+)
+
 _LAYOUTS = (
     ("desktop-light.png", 1440, 900, "light"),
     ("desktop-dark.png", 1440, 900, "dark"),
@@ -1839,6 +1863,7 @@ def main() -> None:
             *PROJECT_SCENES,
             *VERDICT_SCENES,
             *RESULTS_SCENES,
+            *UI_SCENES,
         ],
     )
     parser.add_argument("--out", required=True, type=Path)
@@ -1853,7 +1878,8 @@ def main() -> None:
             demo_anthropic_line=args.scene.startswith("screen-log")
             or args.scene in ("screen-capture-phone", "screen-review-phone"),
             demo_iq=_scene_iq(args.scene, Path(scratch)),
-            projects=_scene_projects(args.scene, Path(scratch)),
+            demo_scenario=_UI_SCENARIO if args.scene in UI_SCENES else None,
+            projects=(_MIC_GAIN,) if args.scene in UI_SCENES else _scene_projects(args.scene, Path(scratch)),
             tls=args.scene in TLS_SCENES,
             config=SCENE_CONFIG.get(args.scene),
         ) as server,
@@ -1865,7 +1891,10 @@ def main() -> None:
             time.sleep(3)
         browser = playwright.chromium.launch(channel="chrome")
         try:
-            for name, width, height, scheme in _PHONE_LAYOUTS if args.scene in PHONE_SCENES else _LAYOUTS:
+            layouts = (
+                _PHONE_LAYOUTS if args.scene in PHONE_SCENES else _UI_LAYOUTS if args.scene in UI_SCENES else _LAYOUTS
+            )
+            for name, width, height, scheme in layouts:
                 mobile = name.startswith("phone")
                 page = browser.new_page(
                     viewport={"width": width, "height": height},
@@ -1905,6 +1934,7 @@ def main() -> None:
                             **PROJECT_SCENES,
                             **VERDICT_SCENES,
                             **RESULTS_SCENES,
+                            **UI_SCENES,
                         }
                     ):
                         every[args.scene](page, server)
