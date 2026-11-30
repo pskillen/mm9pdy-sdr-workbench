@@ -105,7 +105,7 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   settings and keep a snapshot of it. See [writing a project](docs/guide/writing-a-project.md).
 - Look into a project: the **Project** tab shows its frequencies, tags and markers, analysers and tests with their
   rendered notes, decode profiles, timelines as step lists, actions (argv, and which environment names are set) and
-  files. A line under the state band says whether the project was made for this workbench and which firmware it
+  files. A line at the top of the Bench says whether the project was made for this workbench and which firmware it
   expects; the free-run card offers the project's frequencies. See [the Project view](docs/features/projects/project-view.md).
 - Write a project's own analyser: `analysers/<name>.py` and a note, run on every key-up beside the built-ins in
   its own process with time, memory and file limits, and a small SDK that hands it the IQ, the demodulated audio

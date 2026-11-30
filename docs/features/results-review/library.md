@@ -9,24 +9,31 @@ except to count key-ups.
 
 | Column | Source |
 | --- | --- |
+| Run | A link to the run: its `label`, or what it was and when ("Free run · 03:25", "Mic gain A/B: two key-ups · 03:34"). Under it chips: the project (on All projects only; outlined for the selected project, filled for another), the kind ("▤" for a guided run) and the run ID; then the notes line and analysis progress |
 | Started | `started`, in the browser's local time |
-| Label | `label`; click it to rename. Enter or leaving the field saves, Escape backs out. At most 200 characters |
 | Length | `seconds` |
 | Key-ups | The count in the current revision's `summary.json` (read once per revision) |
 | Size | The whole run folder on disk (IQ, analysis revisions, clips, exports), not only `iq.u8` |
 | Results | `rev N` (with **provisional** when it is a mid-run pass), **not analysed**, **recording**, **interrupted**, or **stopped with an error** |
 
-A phone shows one card per run with the same facts and actions. The newest run is first. **Search** matches every
-word you type against the label, the notes, the run ID and the frequency (`433.4`, `433.400 MHz`). The **This
-project** / **All projects** switch sends `?project=`; until projects exist (the default project is the only one)
-both lists are the same.
+The row is the link: a click anywhere on it (not on a control, and not while text is selected) or Enter on the
+focused row opens the run, and a run with no analysis opens too (the viewer says so). **Re-analyse** and a **⋯** menu
+end the row. A phone shows one card per run: the title link, a visible **Open**, **Re-analyse**, **Notes and
+files** and **⋯**, each at least 44 px high. The newest run is first. **Search** matches every word you type against
+the label, the notes, the run ID and the frequency (`433.4`, `433.400 MHz`).
+
+Runs opens on the selected project every time; nothing is remembered. Two links in the bar choose the scope, each
+with its count: the project's name (`#/runs`) and **All projects** (`#/runs?scope=all`), so a bookmark or Back keeps
+it. **← All runs** in the viewer returns to All projects when the run belongs to another project. An empty project
+says "No runs in <project> yet.", says how many All projects has and offers **Show all projects**; a search with no
+match says so.
 
 The gauge under the search box shows the disk used by runs against the cap (`disk_cap_bytes`, 10 GiB by default),
 one colour per project, and how much room the disk itself has left.
 
 ## Actions
 
-- **Open** loads the run's current revision into the same Results and Inspector panels the Bench uses, under the run
+- **Opening** (the title link or the row) loads the run's current revision into the same Results and Inspector panels the Bench uses, under the run
   header, which names the run (`project › kind › label`) and reads "Viewing run ..., not live". The address is `#/runs?open=<project>/<id>`, so it can be bookmarked.
   Nothing here follows the recorder. If a newer revision arrives for the run (a **Re-analyse**), the bar offers
   **Show**; until then the list, the open key-up and a playing clip stay as they are. **All runs** returns to the list.
@@ -36,11 +43,15 @@ one colour per project, and how much room the disk itself has left.
 - **Re-analyse** (**Analyse** for a run never analysed) sends `POST /api/runs/{project}/{id}/analyse`. The row shows
   the phase and percentage from the analysis `job` messages. It is disabled while the run records or an analysis of
   it is waiting.
-- **Notes and files** opens a row under the run with the notes (4000 characters, saved with **Save notes**) and the
+- **Rename…** (in the row's **⋯** menu) turns the title into a field: Enter or leaving it saves, Escape backs out.
+  At most 200 characters. Clicking the title only opens the run.
+- **Notes and files** (⋯ menu on desktop, a button on a phone) opens a row under the run with the notes (4000 characters, saved with **Save notes**) and the
   downloads: `results.json`, `keyups.csv`, `power_snr.csv`, `table.csv`, the IQ capture and `run.json`. The export files
   appear once the run has been analysed, and the IQ capture is hidden while the run records.
-- **Delete** asks first, naming the run and its size. **Clear all...** asks you to type `delete all` and always
-  clears every run in the scope (the project switch), never only those a search shows; its dialog says how many.
+- **Copy unique reference** (⋯ menu) copies the run's reference for an agent.
+- **Delete…** (⋯ menu, disabled while the run records) asks first, naming the run and its size. The bar's **⋯** menu
+  holds **Clear this project's runs…** (**Clear all…** on All projects); the dialog names its scope, asks you to type
+  `delete all`, and always clears every run in that scope, never only those a search shows; it says how many.
 
 ## Deleting
 
@@ -91,7 +102,6 @@ is the Results and Inspector pair both the Bench and Open use. Checks: `tests/te
 ## Known gaps
 
 - Run verdicts are not in the list yet (`verdict` is always null), and neither are timelines.
-- The project switch has one project to choose from.
 - A label edit changes `run.json` but not a `results.json` already written, which keeps the label from the
   last analysis until the next one.
 - Sizes use 1024-byte steps and the labels KB, MB and GB, while the state band prints the cap as GiB.

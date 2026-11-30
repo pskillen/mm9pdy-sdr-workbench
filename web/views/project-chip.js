@@ -112,8 +112,9 @@ function RowMarks({ row }) {
   return html`<small class="project-menu-ok">valid</small>`;
 }
 
-// Desktop: the project name in the header; a click opens the list of registered projects.
-export function ProjectChip() {
+// The project name in the header (desktop beside the brand, phone in its place); a click opens the list of registered
+// projects.
+export function ProjectChip({ phone = false }) {
   const [open, setOpen] = useState(false);
   const { current, list, issue, choose, rescan, locked, pending } = useProjects(open);
   const box = useRef(null);
@@ -130,16 +131,16 @@ export function ProjectChip() {
     };
   }, [open]);
 
-  if (!current) return html`<div class="project-switch"><span class="project-name">Default project</span></div>`;
+  if (!current) return html`<div class=${"project-switch" + (phone ? " phone" : "")}><span class="project-name">Default project</span></div>`;
 
   async function pick(id) {
     if (await choose(id)) setOpen(false);
   }
 
-  return html`<details class="project-switch" ref=${box} open=${open}
+  return html`<details class=${"project-switch" + (phone ? " phone" : "")} ref=${box} open=${open}
     onToggle=${(event) => setOpen(event.currentTarget.open)}>
     <summary class="project-name" title="Switch project">
-      <span class="project-label">${current.name}</span><${Pins} project=${current} />
+      <span class="project-key">Project</span><span class="project-label">${current.name}</span><${Pins} project=${current} />
     </summary>
     ${open && html`<div class="project-menu">
       ${locked && html`<p class="field-hint">Stop the run to switch project.</p>`}

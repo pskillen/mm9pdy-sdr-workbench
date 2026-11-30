@@ -12,7 +12,7 @@ import { ProjectChip, ProjectSelect, switchProject } from "./project-chip.js";
 import { Results } from "./results.js";
 import { RunHeader } from "./run-header.js";
 import { RunColumn } from "./run-column.js";
-import { ResultsToast } from "./toast.js";
+import { ResultsLine } from "./results-line.js";
 
 const html = htm.bind(h);
 
@@ -145,8 +145,9 @@ function Header({ navigation, phone }) {
   }
 
   return html`<header class="app-header">
-    <div class="brand">SDR WORKBENCH${!phone && html`<small>MM9PDY${server?.version ? " · v" + server.version : ""}</small>`}</div>
-    ${!phone && html`<${ProjectChip} />`}
+    ${phone
+      ? html`<${ProjectChip} phone />`
+      : html`<div class="brand">SDR WORKBENCH<small>MM9PDY${server?.version ? " · v" + server.version : ""}</small></div><${ProjectChip} />`}
     ${navigation}
     <${Presence} phone=${phone} />
     ${server?.demo && html`<span class="demo">Demo</span>`}
@@ -191,40 +192,55 @@ export function Panel({ title }) {
   return html`<section class="panel" aria-label=${title}><h2>${title}</h2></section>`;
 }
 
+// The Bench's review layout: once results of the stopped run are on screen they take the desktop's left column and the
+// live column steps aside. The same elements stay mounted, so nothing re-renders when the layout flips.
+export function useReview(phone) {
+  const { active, benchKey } = useCapture();
+  const shown = shownResults.value;
+  return !phone && !active && Boolean(shown && benchKey && shown.run === benchKey);
+}
+
 export function Bench({ route, phone }) {
   const { active, bench, benchKey } = useCapture();
-  const shown = shownResults.value;
-  // Review: once results of the stopped run are on screen they take the desktop's left column and the live
-  // column steps aside. The same elements stay mounted, so nothing re-renders when the layout flips.
-  const review = !phone && !active && Boolean(shown && benchKey && shown.run === benchKey);
+  const review = useReview(phone);
   // The run header names the Bench's run and holds Re-analyse and New run. On a phone it heads the Results tab.
   // The phone's full-width Inspector takes the whole tab, so the header steps aside there.
   const inspecting = Boolean(phone && selectedKeyup.value?.open);
   const header = Boolean(bench && !active && (!phone || (route === "results" && !inspecting)));
   const classes = ["bench-grid", header && "has-header", review && "review"].filter(Boolean).join(" ");
-  return html`<div class=${classes}>
+  return html`<${ResultsLine} />
+  <div class=${classes}>
     ${header && html`<${RunHeader} run=${benchKey} mode="bench" />`}
     ${(!phone || route === "bench") && html`
-      <div class="bench-column" hidden=${review}><${RunColumn} phone=${phone} /><${FreeRun} phone=${phone} />${phone && html`<${DonglePanel} />`}</div>
+      <div class="bench-column" hidden=${review}><${RunColumn} phone=${phone} /><${FreeRun} phone=${phone} />${phone && html`<${Pins} part="line" phone />`}${phone && html`<${DonglePanel} />`}</div>
     `}
     ${(!phone || route === "live") && html`
-      <div class="bench-column" hidden=${review}><${Live} phone=${phone} />${!phone && html`<${DonglePanel} />`}</div>
+      <div class="bench-column" hidden=${review}>${!phone && html`<${Band} variant="strip" />`}<${Live} phone=${phone} />${!phone && html`<${DonglePanel} />`}</div>
     `}
     ${(!phone || route === "results") && html`<${Results} phone=${phone} />`}
   </div>`;
 }
 
+// The recorder state outside the Bench's Live column: the phone's banner, and on the desktop one slim line while a
+// run records (nothing while idle). Inside CaptureControls because it reads the capture context.
+function BandSlot({ phone, route }) {
+  const review = useReview(phone);
+  if (phone) return html`<${Band} variant="phone" />`;
+  if (["bench", "live", "results"].includes(route) && !review) return null;
+  return html`<${Band} variant="slim" />`;
+}
+
 export function Shell({ tabs, active, phone, children }) {
   const navigation = html`<${Navigation} tabs=${tabs} active=${active} phone=${phone} />`;
+  const onBench = ["bench", "live", "results"].includes(active);
   return html`
     <${Header} navigation=${!phone && navigation} phone=${phone} />
     <main>
       <${CaptureControls}>
         <${CertBanner} />
-        <${Band} phone=${phone} />
-        ${["bench", "live", "results"].includes(active) && html`<${SwitchNotice} />`}
-        ${["bench", "live", "results"].includes(active) && html`<${Pins} phone=${phone} />`}
-        <${ResultsToast} />
+        <${BandSlot} phone=${phone} route=${active} />
+        ${onBench && html`<${SwitchNotice} />`}
+        ${onBench && html`<${Pins} phone=${phone} part=${phone ? "banners" : "all"} />`}
         ${children}
       <//>
     </main>

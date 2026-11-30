@@ -3,16 +3,13 @@ import { h } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { clearBench } from "../bench.js";
 import { fetchRuns, send } from "../library.js";
+import { nameParts } from "../run-name.js";
 import { analysisJob, conn, libraryNotice, resultsNotice, serverState } from "../state.js";
 import { switchProject } from "./project-chip.js";
+import { useCapture } from "./freerun.js";
 import { Progress } from "./runs.js";
 
 const html = htm.bind(h);
-
-function clock(started) {
-  const date = new Date(started);
-  return Number.isNaN(date.getTime()) ? null : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-}
 
 function day(started) {
   const date = new Date(started);
@@ -22,14 +19,12 @@ function day(started) {
 // `project › kind › label`. Without a label the start time takes the label's place, and for a free run it joins the
 // kind: "Scratch bench › Free run · 03:34".
 export function RunName({ row }) {
-  const time = clock(row.started);
-  const guided = row.kind === "timeline" || Boolean(row.timeline);
-  const kind = guided ? row.timeline?.name || "Guided run" : "Free run";
+  const { project, kind, label, time, guided } = nameParts(row);
   return html`<span class="run-name">
-    <span class="run-name-project">${row.project_name || row.project}</span>
+    <span class="run-name-project">${project}</span>
     <span class="run-name-sep" aria-hidden="true">›</span>
-    ${row.label
-      ? html`<span>${kind}</span><span class="run-name-sep" aria-hidden="true">›</span><strong>${row.label}</strong>`
+    ${label
+      ? html`<span>${kind}</span><span class="run-name-sep" aria-hidden="true">›</span><strong>${label}</strong>`
       : guided
         ? html`<span>${kind}</span>${time && html`<span class="run-name-sep" aria-hidden="true">›</span><strong>${time}</strong>`}`
         : html`<strong>${kind}${time && ` · ${time}`}</strong>`}
@@ -61,7 +56,16 @@ export function useRunRow(run) {
 // mode "viewer" is a run opened from Runs, framed in amber when it belongs to another project.
 export function RunHeader({ run, mode, row: given, newer, onShowNewer }) {
   const fetched = useRunRow(given ? null : run);
-  const row = given ?? fetched;
+  const { bench } = useCapture();
+  const project = serverState.value.project?.value;
+  // Until the library row of this run arrives (just after Stop) the header names the run from what the recorder
+  // told the page, so it does not blink in and shift the Bench. A row of another run is never shown.
+  const own = fetched && `${fetched.project}/${fetched.id}` === run ? fetched : null;
+  const provisional = mode === "bench" && bench && `${bench.project}/${bench.id}` === run
+    ? { project: bench.project, project_name: project?.id === bench.project ? project.name : "", kind: bench.kind,
+      timeline: bench.timeline, label: bench.label, started: bench.started, current_rev: null, bytes: 0 }
+    : null;
+  const row = given ?? own ?? provisional;
   const connected = conn.value === "open";
   const job = analysisJob.value;
   const recording = serverState.value.recording?.value;
@@ -76,7 +80,7 @@ export function RunHeader({ run, mode, row: given, newer, onShowNewer }) {
   const label = !analysed ? "Analyse" : foreign ? "Re-analyse this run" : "Re-analyse";
   return html`<section class=${"run-header" + (foreign ? " foreign" : "")} aria-label="This run" role="region">
     <div class="run-header-title">
-      ${mode === "viewer" && html`<a class="button-link" href="#/runs">← All runs</a>`}
+      ${mode === "viewer" && html`<a class="button-link" href=${foreign ? "#/runs?scope=all" : "#/runs"}>← All runs</a>`}
       ${mode === "viewer" && html`<span class="run-header-lead">${foreign ? "Viewing a run from another project" : "Viewing run"}, not live</span>`}
       <${RunName} row=${row} />
     </div>

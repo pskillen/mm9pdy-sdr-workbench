@@ -18,6 +18,12 @@ def open_runs(page):
     return page.get_by_role("region", name="Runs", exact=True)
 
 
+def clear_all(runs):
+    """Clear all…, from the bar's menu (the Default project is the one selected, so the scope is this project)."""
+    runs.get_by_label("More for the list").click()
+    runs.get_by_role("button", name="Clear this project's runs…").click()
+
+
 def test_label_edit_persists_and_search_finds_notes(browser, fixture_server):
     voice = fixture_server.record_run(5, "Quiet voice")
     fixture_server.record_run(3, "Second pass")
@@ -31,18 +37,20 @@ def test_label_edit_persists_and_search_finds_notes(browser, fixture_server):
         expect(rows.first).to_contain_text("Second pass")  # newest first
         expect(runs.locator(".gauge-text")).to_contain_text("used of the 10.0 GB cap")
 
-        # Rename: click the label, type, Enter. It survives a reload and is in run.json on disk.
+        # Rename from the row's menu: type, Enter. It survives a reload and is in run.json on disk.
         row = runs.locator(f'tr[data-run="default/{voice["id"]}"]')
-        row.get_by_role("button", name="Rename Quiet voice").click()
+        row.get_by_label("More for Quiet voice").click()
+        row.get_by_role("button", name="Rename…").click()
         row.get_by_label("Label for Quiet voice").fill("Voice, squelch 3")
         page.keyboard.press("Enter")
-        expect(row.get_by_role("button", name="Rename Voice, squelch 3")).to_be_visible()
+        expect(row.get_by_role("link", name="Voice, squelch 3")).to_be_visible()
         page.reload()
         runs = open_runs(page)
-        expect(runs.get_by_role("button", name="Rename Voice, squelch 3")).to_be_visible()
+        expect(runs.get_by_role("link", name="Voice, squelch 3")).to_be_visible()
 
         # Notes live in a row that opens under the run, and the search covers them.
         row = runs.locator(f'tr[data-run="default/{voice["id"]}"]')
+        row.get_by_label("More for Voice, squelch 3").click()
         row.get_by_role("button", name="Notes and files").click()
         notes = runs.get_by_label("Notes")
         notes.fill("UV-5R Mini, antenna on, speaking quietly")
@@ -68,7 +76,7 @@ def test_open_a_past_run_shows_its_results_and_the_inspector(browser, fixture_se
         runs = open_runs(page)
         row = runs.locator(f'tr[data-run="default/{voice["id"]}"]')
         expect(row).to_contain_text("rev 1")
-        row.get_by_role("button", name="Open", exact=True).click()
+        row.get_by_role("link", name="Quiet voice").click()
         expect(page.get_by_text("not live")).to_be_visible()
         expect(page).to_have_url(f"{fixture_server.base_url}/#/runs?open=default/{voice['id']}")
         results = page.get_by_role("region", name="Results", exact=True)
@@ -120,7 +128,8 @@ def test_delete_asks_first_and_the_row_goes_in_a_second_browser_too(browser, fix
         expect(there.locator("tr[data-run]")).to_have_count(2)
 
         row = runs.locator(f'tr[data-run="default/{doomed["id"]}"]')
-        row.get_by_role("button", name="Delete", exact=True).click()
+        row.get_by_label("More for Delete me").click()
+        row.get_by_role("button", name="Delete…").click()
         dialog = page.get_by_role("dialog")
         expect(dialog).to_contain_text("Delete me")
         expect(dialog).to_contain_text("cannot be undone")
@@ -128,7 +137,8 @@ def test_delete_asks_first_and_the_row_goes_in_a_second_browser_too(browser, fix
         expect(dialog).to_be_hidden()
         assert len(fixture_server.runs()) == 2  # nothing happened without the confirmation
 
-        row.get_by_role("button", name="Delete", exact=True).click()
+        row.get_by_label("More for Delete me").click()
+        row.get_by_role("button", name="Delete…").click()
         dialog.get_by_role("button", name="Delete run").click()
         expect(runs.locator("tr[data-run]")).to_have_count(1)
         expect(there.locator("tr[data-run]")).to_have_count(1)  # the other browser heard the library notice
@@ -149,7 +159,7 @@ def test_clear_all_needs_the_typed_phrase(browser, fixture_server):
         open_shell(page, fixture_server)
         runs = open_runs(page)
         expect(runs.locator("tr[data-run]")).to_have_count(2)
-        runs.get_by_role("button", name="Clear all…").click()
+        clear_all(runs)
         dialog = page.get_by_role("dialog")
         go = dialog.get_by_role("button", name="Delete everything")
         expect(go).to_be_disabled()
@@ -158,7 +168,7 @@ def test_clear_all_needs_the_typed_phrase(browser, fixture_server):
         dialog.get_by_label("Type delete all to confirm").fill("delete all")
         expect(go).to_be_enabled()
         go.click()
-        expect(runs.get_by_text("No runs yet.")).to_be_visible()
+        expect(runs.get_by_text("No runs in Default project yet.")).to_be_visible()
         assert fixture_server.runs() == []
         assert not errors, errors
     finally:
@@ -175,8 +185,15 @@ def test_phone_shows_cards_with_the_same_actions(browser, fixture_server):
         card = runs.locator("article.run-card")
         expect(card).to_have_count(1)
         expect(card).to_contain_text("Phone run")
-        for name in ("Open", "Re-analyse", "Notes and files", "Delete"):
+        for name in ("Open", "Re-analyse", "Notes and files"):
             expect(card.get_by_role("button", name=name, exact=True)).to_be_visible()
+        expect(card.get_by_role("link", name="Phone run")).to_be_visible()
+        expect(card.get_by_role("button", name="Delete…")).to_be_hidden()
+        card.get_by_label("More for Phone run").click()
+        for name in ("Rename…", "Copy reference", "Delete…"):
+            expect(card.get_by_role("button", name=name)).to_be_visible()
+        for button in (card.get_by_role("button", name="Open", exact=True), card.get_by_label("More for Phone run")):
+            assert button.bounding_box()["height"] >= 44
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
         assert not errors, errors
     finally:
@@ -193,7 +210,7 @@ def test_clear_all_says_it_clears_every_run_even_with_a_search_showing(browser, 
         runs = open_runs(page)
         runs.get_by_label("Search runs").fill("One")
         expect(runs.locator("tr[data-run]")).to_have_count(1)
-        runs.get_by_role("button", name="Clear all…").click()
+        clear_all(runs)
         dialog = page.get_by_role("dialog")
         expect(dialog).to_contain_text("2 in all")
         expect(dialog).not_to_contain_text("listed")

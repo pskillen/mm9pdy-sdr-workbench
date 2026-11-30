@@ -24,7 +24,7 @@ sdr-workbench projects remove uv5r-mini-messaging       # unregisters; folder an
 sdr-workbench validate ~/work/uv5r-mini-messaging       # every problem, each with a fix
 ```
 
-The header shows the current project (a chip on desktop, the device menu on a phone) with its firmware pin and a list
+The header shows the current project (the **PROJECT** chip, on a phone too; the phone's device menu also has a select) with its firmware pin and a list
 to switch; the Project tab shows everything in it ([Project view](project-view.md)). The choice belongs to the server, so every browser sees it, and it is kept across restarts in
 `<data>/current-project.json`. A project that does not load cannot be picked; its row says why. Switching is refused
 while a run is recording.

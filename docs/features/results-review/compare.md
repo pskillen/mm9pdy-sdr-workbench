@@ -7,7 +7,8 @@ The **Compare** tab on the desktop; on a phone A sits over B and the view is rea
 ## Choosing the two key-ups
 
 - From the Inspector, **Compare with...** puts the open key-up in **A** and opens Compare. Then pick **B**: a run,
-  then one of its key-ups. A run's picker uses its current revision.
+  then one of its key-ups. A run's picker uses its current revision. The run pickers group runs under their project (the selected
+  project's group first, then the others by their newest run); an option reads the label, or the start time, and when.
 - In Compare itself each side has a run list and a key-up list; changing either rewrites the address.
 - **Swap A ↔ B** exchanges them. Only runs that have been analysed are offered.
 

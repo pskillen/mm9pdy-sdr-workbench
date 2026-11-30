@@ -54,7 +54,7 @@ in the header's menu signs every browser out and needs a new link.
 2. Choose **Start**. The band shows **LISTENING** and the capture clock.
 3. Key the radio. The band shows **ON AIR** while the transmission lasts and the **Key-ups this run** list grows.
    Press a numbered marker (or **1** to **9** on the desktop) to stamp what you just did.
-4. Choose **Stop**. The workbench analyses the run and a toast says **Results updated**.
+4. Choose **Stop**. The workbench analyses the run and a line at the top of the Bench says **Results updated**.
 
 If the band turns red and says **NOT RECORDING**, the Run card says why (for example another program has the
 dongle open).
@@ -81,7 +81,7 @@ thumb can run the whole timeline. See [the run column](../features/timelines/ben
 
 ## 4. Read the results
 
-Choose **Show** on the toast. **Results** lists one row per key-up: time, length, level, SNR, offset, peak and RMS
+Choose **Show** on the line at the top. **Results** lists one row per key-up: time, length, level, SNR, offset, peak and RMS
 deviation, the decode and flags.
 
 - **silent** (red): a carrier with no audio. A transmitter that keys up and sends nothing, such as a dead
@@ -107,11 +107,13 @@ time axis, and **Play** for the audio. Scroll to zoom, drag to pan, double-click
 
 ## 6. Find, annotate and clean up runs
 
-**Runs** lists every run with its label, length, key-ups and size, and a gauge for the disk cap. Search by label,
-notes or frequency; click a label to rename it; **Notes and files** holds the notes and the downloads; **Open** shows
-a past run in Results and the Inspector under a header that names it ("Viewing run ..., not live"; amber, with **Switch to ...**, when it is from another project); **Re-analyse** runs the analysis again.
-**Delete** asks first, and **Clear all...** needs you to type `delete all`. A run that is still recording cannot be
-deleted.
+**Runs** lists the selected project's runs (**All projects** shows every project's) with their title, length,
+key-ups and size, and a gauge for the disk cap. Search by label, notes or frequency; click a run's title to open it in
+Results and the Inspector under a header that names it ("Viewing run ..., not live"; amber, with **Switch to ...**,
+when it is from another project); **Re-analyse** runs the analysis again. The row's **⋯** holds **Rename…**,
+**Notes and files** (the notes and the downloads), **Copy unique reference** and **Delete…**, which asks first. The
+**⋯** in the bar holds **Clear this project's runs…** (**Clear all…** on All projects), which needs you to type
+`delete all`. A run that is still recording cannot be deleted.
 
 ## 7. Export
 
@@ -148,7 +150,7 @@ level and SNR. Export `keyups.csv` and check the same two rows there.
 | **NOT RECORDING** | Read the Run card; **Try again** keeps your settings |
 | **CLIP** or `clipped` | Lower the gain or add attenuation |
 | **after gap** / the band lists missing samples | The computer or the dongle dropped samples; close other heavy programs |
-| Results do not change after Re-analyse | Press **Show** on the toast: the screen only changes when you ask |
+| Results do not change after Re-analyse | Press **Show** on the line at the top: the screen only changes when you ask |
 | The Bench is empty after a reload or a project switch | By design: it shows a run only while it records and until **New run** or a switch. **Open results** in "Last run here" opens the last one |
 | "These results were replaced by a newer analysis" | The server keeps the two newest analyses of a run; press **Show** |
 | Recording refuses to start: disk cap | Delete old runs in **Runs**, or raise `disk_cap_bytes` in `~/.config/sdr-workbench/config.json` |

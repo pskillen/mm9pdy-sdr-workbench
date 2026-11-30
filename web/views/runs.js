@@ -5,6 +5,7 @@ import { formatBytes, formatFrequency, formatLength, gaugeShares } from "../form
 import { fetchDisk, fetchRuns, send } from "../library.js";
 import { analysisJob, conn, libraryNotice, resultsNotice, serverState } from "../state.js";
 import { runBlock } from "../id-model.js";
+import { nameParts } from "../run-name.js";
 import { CopyRef } from "./copy-ref.js";
 import { ReviewPanels } from "./results.js";
 import { RunHeader } from "./run-header.js";
@@ -27,8 +28,10 @@ function when(started) {
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 }
 
+// What the row is called, without its project: the label, else what it was and when ("Free run · 03:25").
 function title(row) {
-  return row.label || `Run ${row.id}`;
+  const { kind, label, time } = nameParts(row);
+  return label || (time ? `${kind} · ${time}` : `Run ${row.id}`);
 }
 
 export function runKey(row) {
@@ -77,35 +80,75 @@ function analysing(run) {
   return Boolean(job && job.run === run && ["queued", "running"].includes(job.status));
 }
 
-// The label is text; a click turns it into a field that saves on Enter or when you leave it, and Escape backs out.
-function LabelEdit({ row, onSave }) {
-  const [editing, setEditing] = useState(false);
+// The title as a field, opened from the row's menu: Enter or leaving it saves, Escape backs out.
+function TitleEdit({ row, onSave, onDone }) {
   const [error, setError] = useState("");
   const field = useRef(null);
+  const done = useRef(false);
   useEffect(() => {
-    if (editing) field.current?.select();
-  }, [editing]);
+    field.current?.focus();
+    field.current?.select();
+  }, []);
   const finish = async (save) => {
+    if (done.current) return;
+    done.current = true;
     const text = field.current?.value ?? row.label;
-    setEditing(false);
-    if (!save || text.trim() === row.label) return;
+    if (!save || text.trim() === row.label) return onDone();
     const failure = await onSave({ label: text });
-    setError(failure ?? "");
+    if (failure) {
+      done.current = false;
+      setError(failure);
+    } else onDone();
   };
-  if (editing) {
-    return html`<input ref=${field} class="label-input" type="text" maxlength="200" value=${row.label}
+  return html`<span class="label-edit"><input ref=${field} class="label-input" type="text" maxlength="200" value=${row.label}
       aria-label=${`Label for ${title(row)}`}
       onKeyDown=${(event) => {
         if (event.key === "Enter") finish(true);
-        else if (event.key === "Escape") finish(false);
+        else if (event.key === "Escape") { event.stopPropagation(); finish(false); }
       }}
-      onBlur=${() => finish(true)} />`;
-  }
-  return html`<span class="label-edit">
-    <button type="button" class="link-button run-label" title="Click to rename" aria-label=${`Rename ${title(row)}`}
-      onClick=${() => setEditing(true)}>${row.label || html`<span class="minor-text">Add a label</span>`}</button>
-    ${error && html`<span class="field-error" role="alert">${error}</span>`}
-  </span>`;
+      onBlur=${() => finish(true)} />
+    ${error && html`<span class="field-error" role="alert">${error}</span>`}</span>`;
+}
+
+// A ⋯ menu: a <details> whose list is placed against the window (so a table's scrolling never clips it), and which
+// closes on a choice, on Escape and on a click or scroll elsewhere. `children(close)` draws the items.
+function Menu({ label, className = "", children }) {
+  const node = useRef(null);
+  const list = useRef(null);
+  const close = useCallback(() => { if (node.current) node.current.open = false; }, []);
+  const place = () => {
+    const summary = node.current?.querySelector("summary");
+    const menu = list.current;
+    if (!summary || !menu) return;
+    const box = summary.getBoundingClientRect();
+    const room = window.innerHeight - box.bottom;
+    menu.style.right = `${Math.max(4, window.innerWidth - box.right)}px`;
+    menu.style.top = room < menu.offsetHeight + 8 && box.top > room ? `${Math.max(4, box.top - menu.offsetHeight - 4)}px` : `${box.bottom + 4}px`;
+  };
+  useEffect(() => {
+    const away = (event) => { if (node.current?.open && !node.current.contains(event.target)) close(); };
+    const key = (event) => {
+      if (event.key === "Escape" && node.current?.open) {
+        close();
+        node.current.querySelector("summary")?.focus();
+      }
+    };
+    const leave = (event) => { if (node.current?.open && !list.current?.contains(event.target)) close(); };
+    document.addEventListener("pointerdown", away, true);
+    document.addEventListener("keydown", key);
+    window.addEventListener("scroll", leave, true);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("pointerdown", away, true);
+      document.removeEventListener("keydown", key);
+      window.removeEventListener("scroll", leave, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [close]);
+  return html`<details ref=${node} class=${`row-menu ${className}`} onToggle=${() => node.current?.open && place()}>
+    <summary aria-label=${label} title=${label}>⋯</summary>
+    <div class="row-menu-list" ref=${list}>${children(close)}</div>
+  </details>`;
 }
 
 // Notes and the files of a run, in a row that opens under it.
@@ -135,7 +178,6 @@ function Details({ row, onSave }) {
       <button type="button" disabled=${notes === row.notes} onClick=${save}>Save notes</button>
       ${saved && notes === row.notes && html`<span class="minor-text" role="status">Saved</span>`}
       ${error && html`<span class="field-error" role="alert">${error}</span>`}
-      <${CopyRef} make=${() => runBlock({ project: row.project, id: row.id, label: row.label, rev: row.current_rev, provisional: row.provisional, runsDir: serverState.value.server?.value.runs_dir })} />
     </div>
     <div class="run-files">
       <strong>Downloads</strong>
@@ -145,18 +187,17 @@ function Details({ row, onSave }) {
   </div>`;
 }
 
-function Actions({ row, expanded, onToggle, onOpen, onReanalyse, onDelete }) {
-  const run = runKey(row);
+function RowMenu({ row, phone, expanded, onRename, onToggle, onDelete }) {
   const recording = row.state === "recording";
-  const busy = analysing(run);
-  return html`<div class="run-actions">
-    <button type="button" class="primary" disabled=${row.current_rev == null} onClick=${onOpen}
-      title=${row.current_rev == null ? "Analyse this run first" : "Open it in the Results and Inspector"}>Open</button>
-    <button type="button" disabled=${recording || busy} onClick=${onReanalyse}>${row.current_rev == null ? "Analyse" : "Re-analyse"}</button>
-    <button type="button" aria-expanded=${expanded} onClick=${onToggle}>Notes and files</button>
-    <button type="button" class="danger" disabled=${recording} onClick=${onDelete}
-      title=${recording ? "Stop the recording before deleting it" : ""}>Delete</button>
-  </div>`;
+  const label = `More for ${title(row)}`;
+  return html`<${Menu} label=${label}>${(close) => html`
+    <button type="button" onClick=${() => { close(); onRename(); }}>Rename…</button>
+    ${!phone && html`<button type="button" aria-expanded=${expanded} onClick=${() => { close(); onToggle(); }}>Notes and files</button>`}
+    <div class="row-menu-copy" onClick=${() => setTimeout(close, 900)}>
+      <${CopyRef} make=${() => runBlock({ project: row.project, id: row.id, label: row.label, rev: row.current_rev, provisional: row.provisional, runsDir: serverState.value.server?.value.runs_dir })} />
+    </div>
+    <button type="button" class="danger" disabled=${recording} onClick=${() => { close(); onDelete(); }}
+      title=${recording ? "Stop the recording before deleting it" : ""}>Delete…</button>`}<//>`;
 }
 
 function Gauge({ disk }) {
@@ -209,7 +250,7 @@ function DeleteDialog({ row, onClose, onDone }) {
   <//>`;
 }
 
-function ClearDialog({ open, scope, count, onClose, onDone }) {
+function ClearDialog({ open, scope, name, count, onClose, onDone }) {
   const [phrase, setPhrase] = useState("");
   const [error, setError] = useState("");
   const [working, setWorking] = useState(false);
@@ -225,10 +266,10 @@ function ClearDialog({ open, scope, count, onClose, onDone }) {
       setWorking(false);
     }
   };
-  return html`<${Confirm} open=${open} onClose=${onClose} titleText="Clear all runs?"
+  return html`<${Confirm} open=${open} onClose=${onClose} titleText=${scope ? `Clear all runs of ${name}?` : "Clear all runs?"}
     actions=${html`<button type="button" onClick=${onClose}>Cancel</button>
       <button type="button" class="danger" disabled=${working || phrase.trim() !== CLEAR_PHRASE} onClick=${go}>Delete everything</button>`}>
-    <p>This deletes ${scope ? `every run of the ${scope} project` : "every run"} (${count} in all, whatever the search shows): captures, analyses and exports. It cannot be undone.</p>
+    <p>This deletes ${scope ? `every run of the ${name} project` : "every run"} (${count} in all, whatever the search shows): captures, analyses and exports. It cannot be undone.</p>
     <label class="clear-phrase">Type <strong>${CLEAR_PHRASE}</strong> to confirm
       <input type="text" value=${phrase} autocomplete="off" onInput=${(event) => setPhrase(event.target.value)} />
     </label>
@@ -236,44 +277,74 @@ function ClearDialog({ open, scope, count, onClose, onDone }) {
   <//>`;
 }
 
-function RunRow({ row, phone, expanded, onToggle, onOpen, onSave, onReanalyse, onDelete }) {
+function Chips({ row, showProject, selected }) {
+  const { project, kind, guided } = nameParts(row);
+  return html`<span class="run-chips">
+    ${showProject && html`<span class=${`rchip rchip-project ${row.project === selected ? "is-selected" : "is-other"}`}>${project}</span>`}
+    <span class="rchip rchip-kind">${guided ? "▤ " : ""}${kind}</span>
+    <span class="run-id">${row.id}</span>
+  </span>`;
+}
+
+function RunRow({ row, phone, showProject, selected, expanded, onToggle, onOpen, onSave, onReanalyse, onDelete }) {
   const run = runKey(row);
-  const actions = html`<${Actions} row=${row} expanded=${expanded} onToggle=${onToggle} onOpen=${onOpen}
-    onReanalyse=${onReanalyse} onDelete=${onDelete} />`;
+  const [renaming, setRenaming] = useState(false);
+  const recording = row.state === "recording";
+  const busy = analysing(run);
+  const name = renaming
+    ? html`<${TitleEdit} row=${row} onSave=${onSave} onDone=${() => setRenaming(false)} />`
+    : html`<a class="run-title" href=${`#/runs?open=${run}`}>${title(row)}</a>`;
+  const reanalyse = html`<button type="button" class="reanalyse" disabled=${recording || busy} onClick=${onReanalyse}>${row.current_rev == null ? "Analyse" : "Re-analyse"}</button>`;
+  const menu = html`<${RowMenu} row=${row} phone=${phone} expanded=${expanded} onRename=${() => setRenaming(true)} onToggle=${onToggle} onDelete=${onDelete} />`;
   const details = expanded && html`<${Details} row=${row} onSave=${onSave} />`;
   const frequency = formatFrequency(row.frequency_hz);
   if (phone) {
     return html`<article class="run-card" data-run=${run}>
-      <div class="run-card-head"><${LabelEdit} row=${row} onSave=${onSave} /><${State} row=${row} /><${Verdict} row=${row} /></div>
+      <div class="run-card-head">${name}<${State} row=${row} /><${Verdict} row=${row} /></div>
+      <${Chips} row=${row} showProject=${showProject} selected=${selected} />
       <p class="run-card-meta">${when(row.started)} · ${formatLength(row.seconds)} · ${row.keyups ?? "—"} ${row.keyups === 1 ? "key-up" : "key-ups"} · ${formatBytes(row.disk_bytes)}${frequency && ` · ${frequency}`}</p>
       ${row.notes && !expanded && html`<p class="run-notes">${row.notes}</p>`}
       <${Progress} run=${run} />
-      ${actions}
+      <div class="run-actions">
+        <button type="button" class="primary" onClick=${onOpen}>Open</button>
+        ${reanalyse}
+        <button type="button" aria-expanded=${expanded} onClick=${onToggle}>Notes and files</button>
+        ${menu}
+      </div>
       ${details}
     </article>`;
   }
-  return html`<tr data-run=${run} class=${expanded ? "is-open" : ""}>
-      <td class="when">${when(row.started)}</td>
-      <td class="run-name"><${LabelEdit} row=${row} onSave=${onSave} />
+  const openRow = (event) => {
+    if (event.target.closest("a, button, input, textarea, select, label, details, summary")) return;
+    if (String(getSelection() ?? "")) return;
+    onOpen();
+  };
+  return html`<tr data-run=${run} class=${expanded ? "is-open" : ""} tabindex="0" onClick=${openRow}
+      onKeyDown=${(event) => { if (event.key === "Enter" && event.target === event.currentTarget) onOpen(); }}>
+      <td class="run-cell">${name}
+        <${Chips} row=${row} showProject=${showProject} selected=${selected} />
         ${row.notes && !expanded && html`<span class="run-notes" title=${row.notes}>${row.notes}</span>`}
         <${Progress} run=${run} /></td>
+      <td class="when">${when(row.started)}</td>
       <td class="num">${formatLength(row.seconds)}</td>
       <td class="num">${row.keyups ?? "—"}</td>
       <td class="num">${formatBytes(row.disk_bytes)}</td>
       <td><${State} row=${row} /></td>
       <td><${Verdict} row=${row} /></td>
-      <td>${actions}</td>
+      <td class="run-actions">${reanalyse}</td>
+      <td class="run-menu-cell">${menu}</td>
     </tr>
-    ${expanded && html`<tr class="run-details-row"><td colspan="8">${details}</td></tr>`}`;
+    ${expanded && html`<tr class="run-details-row"><td colspan="9">${details}</td></tr>`}`;
 }
 
-function Library({ phone }) {
-  const projectId = serverState.value.project?.value.id ?? "default";
-  const [scope, setScope] = useState("all");
+function Library({ phone, scope }) {
+  const project = serverState.value.project?.value;
+  const projectId = project?.id ?? "default";
+  const projectName = project?.name || projectId;
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
   const [rows, setRows] = useState(null);
-  const [total, setTotal] = useState(0);
+  const [counts, setCounts] = useState({ this: 0, all: 0 });
   const [disk, setDisk] = useState(null);
   const [failed, setFailed] = useState(false);
   const [expanded, setExpanded] = useState(null);
@@ -295,7 +366,10 @@ function Library({ phone }) {
       (found) => { setRows(found); setFailed(false); },
       () => { if (!request.signal.aborted) setFailed(true); },
     );
-    fetchRuns({ project: scope === "this" ? projectId : null, signal: request.signal }).then((all) => setTotal(all.length), () => {});
+    fetchRuns({ signal: request.signal }).then(
+      (all) => setCounts({ this: all.filter((row) => row.project === projectId).length, all: all.length }),
+      () => {},
+    );
     fetchDisk(request.signal).then(setDisk, () => {});
     return () => request.abort();
   }, [scope, q, refresh, projectId]);
@@ -315,37 +389,45 @@ function Library({ phone }) {
   const removed = useCallback((row) => setRows((now) => now?.filter((item) => runKey(item) !== runKey(row))), []);
 
   const common = (row) => ({
-    row, phone, expanded: expanded === runKey(row),
+    row, phone, showProject: scope === "all", selected: projectId, expanded: expanded === runKey(row),
     onToggle: () => setExpanded((now) => (now === runKey(row) ? null : runKey(row))),
     onOpen: () => open(row), onSave: save(row), onReanalyse: () => reanalyse(row), onDelete: () => setDeleting(row),
   });
   const empty = rows && !rows.length;
+  const scoped = scope === "this";
+  const clearCount = scoped ? counts.this : counts.all;
   return html`<section class="panel runs-panel" aria-label="Runs">
     <h2>Runs</h2>
     <div class="runs-body">
       <div class="runs-bar">
         <input type="search" class="runs-search" placeholder="Search label, notes, frequency" aria-label="Search runs"
           value=${search} onInput=${(event) => setSearch(event.target.value)} />
-        <select aria-label="Which runs" value=${scope} onChange=${(event) => setScope(event.target.value)}>
-          <option value="all">All projects</option>
-          <option value="this">This project</option>
-        </select>
-        <button type="button" class="danger" disabled=${!rows?.length} onClick=${() => setClearing(true)}>Clear all…</button>
+        <nav class="scope-links" aria-label="Which runs">
+          <a href="#/runs" aria-current=${scoped ? "page" : undefined}>${projectName} <span class="scope-count">${counts.this}</span></a>
+          <a href="#/runs?scope=all" aria-current=${scoped ? undefined : "page"}>All projects <span class="scope-count">${counts.all}</span></a>
+        </nav>
+        <${Menu} label="More for the list" className="bar-menu">${(close) => html`
+          <button type="button" class="danger" disabled=${!clearCount}
+            onClick=${() => { close(); setClearing(true); }}>${scoped ? "Clear this project's runs…" : "Clear all…"}</button>`}<//>
       </div>
       <${Gauge} disk=${disk} />
       ${problem && html`<p class="field-error" role="alert">${problem}</p>`}
       ${failed && html`<p class="live-muted" role="alert">Could not load the runs. Check the connection.</p>`}
       ${rows === null && !failed && html`<p class="live-muted">Loading runs…</p>`}
-      ${empty && html`<p class="live-muted">${q ? "No run matches that search." : "No runs yet. Record one from the Bench."}</p>`}
+      ${empty && q && html`<p class="live-muted">No run matches that search.</p>`}
+      ${empty && !q && scoped && html`<p class="live-muted runs-empty">No runs in <b>${projectName}</b> yet.${counts.all > 0 && ` All projects has ${counts.all}.`}
+        ${counts.all > 0 && html` <a class="button-link" href="#/runs?scope=all">Show all projects</a>`}</p>`}
+      ${empty && !q && !scoped && html`<p class="live-muted">No runs yet. Record one from the Bench.</p>`}
       ${rows?.length > 0 && !phone && html`<div class="runs-scroll"><table class="runs-table">
-        <thead><tr><th scope="col">Started</th><th scope="col">Label</th><th scope="col" class="num">Length</th>
-          <th scope="col" class="num">Key-ups</th><th scope="col" class="num">Size</th><th scope="col">Results</th><th scope="col">Verdict</th><th scope="col">Actions</th></tr></thead>
+        <thead><tr><th scope="col">Run</th><th scope="col">Started</th><th scope="col" class="num">Length</th>
+          <th scope="col" class="num">Key-ups</th><th scope="col" class="num">Size</th><th scope="col">Results</th><th scope="col">Verdict</th>
+          <th scope="col"><span class="sr-only">Re-analyse</span></th><th scope="col"><span class="sr-only">More</span></th></tr></thead>
         <tbody>${rows.map((row) => html`<${RunRow} key=${runKey(row)} ...${common(row)} />`)}</tbody>
       </table></div>`}
       ${rows?.length > 0 && phone && html`<div class="run-cards">${rows.map((row) => html`<${RunRow} key=${runKey(row)} ...${common(row)} />`)}</div>`}
     </div>
     <${DeleteDialog} row=${deleting} onClose=${() => setDeleting(null)} onDone=${removed} />
-    <${ClearDialog} open=${clearing} scope=${scope === "this" ? projectId : null} count=${total}
+    <${ClearDialog} open=${clearing} scope=${scoped ? projectId : null} name=${projectName} count=${clearCount}
       onClose=${() => setClearing(false)} onDone=${() => setRows([])} />
   </section>`;
 }
@@ -385,8 +467,9 @@ function Viewer({ run, phone }) {
 }
 
 export function Runs({ phone, query }) {
+  const scope = query.get("scope") === "all" ? "all" : "this";
   const open = query.get("open");
   return open && /^[a-z0-9][a-z0-9_-]*\/[a-z0-9][a-z0-9_-]*$/.test(open)
     ? html`<${Viewer} key=${open} run=${open} phone=${phone} />`
-    : html`<${Library} phone=${phone} />`;
+    : html`<${Library} phone=${phone} scope=${scope} />`;
 }

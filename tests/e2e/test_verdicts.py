@@ -134,7 +134,7 @@ def test_an_override_persists_shows_set_by_you_survives_reanalysis_and_reaches_t
         row_el = library.locator(f'tr[data-run="default/{ref.id}"]')
         expect(row_el.locator(".verdict-pass")).to_be_visible()
         expect(row_el.locator(".rv-you")).to_have_text("you")
-        row_el.get_by_role("button", name="Open", exact=True).click()
+        row_el.locator("a.run-title").click()
         results = page.get_by_role("region", name="Results", exact=True)
         card = results.get_by_label("Run verdict", exact=True)
         card.get_by_role("button", name="Clear override").click()

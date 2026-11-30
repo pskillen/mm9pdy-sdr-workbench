@@ -160,7 +160,7 @@ export function ReviewPanels({ wanted, phone, idle }) {
         ${ready && table && tabId === "steps" && html`<${StepsTable} loadSteps=${loadSteps} rev=${summary.rev} />`}
         ${ready && tabId === "all" && html`<${ResultsList} summary=${summary} run=${wanted.run} selected=${selected?.n ?? null} onSelect=${select} showExport=${tests === false}
           only=${row ? row.keyups : null} filter=${row ? filterText(table, row) : null} onClear=${() => setRowChoice({ run: wanted.run, id: null })} />`}
-        ${failed && html`<p class="live-muted" role="alert">Could not load these results. Try Re-analyse.</p>`}
+        ${failed && html`<p class="live-muted" role="alert">Could not load these results. Use Re-analyse in the run header above.</p>`}
         ${!ready && !failed && html`<p class="live-muted">${idle}</p>`}
       </div>
     </section>

@@ -96,14 +96,16 @@ step.
 
 ## Phone
 
-On a phone the **Steps** tab leads when a timeline runs: the sticky state band with the thin waterfall under it, the
-card with **Skip** and **Redo**, up next and a compact rail. A **dock** above the tab bar holds **Stop** (it asks for a
+On a phone the **Steps** tab leads when a timeline runs: the small sticky banner with the thin waterfall under it, the
+card with **Skip** and **Redo**, the project's markers as one compact row (while recording), up next and a compact rail. A **dock** above the tab bar holds **Stop** (it asks for a
 reason, like Abort) and the primary button (Next, Start or Submit, greyed until it may be pressed). The card has room
-under it so the last up-next row can be scrolled clear of the dock.
+under it so the last up-next row can be scrolled clear of the dock. When a run has ended the card's primary button
+is **Show results** (or **Analysing** while the analysis runs). The pins line ends the tab.
 
 ## Known gaps
 
 - Superseded key-ups are not greyed in the lists and there is no Restore button yet.
 - The action console is described in [actions](../actions/README.md).
+- The recorder strip has not been designed for tablet widths (700 to 1100 px) beyond wrapping inside the Live column.
 - A phone paired to a project with no timeline still opens on **Steps**, because that tab holds the Run card that
   starts a free run.

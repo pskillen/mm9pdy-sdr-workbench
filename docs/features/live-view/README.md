@@ -3,7 +3,8 @@
 **Status:** In progress
 
 The desktop Bench shows Live beside the Run card. On a phone, the **Live** tab has the full controls and
-a thin waterfall stays under the sticky recording band during capture. The FFT trace shows the latest
+a thin waterfall stays under the small sticky recording banner during capture. The project's markers are also on
+the phone's **Steps** tab, as one row of 44 px buttons and **+ note**, while a run records. The FFT trace shows the latest
 normalized spectrum with a dashed, decaying peak. The waterfall covers approximately ±25 kHz around the
 channel and puts the newest row at the top. Older rows move down. Green marks in the left gutter cover
 completed key-ups. While a run is recording, three large readouts sit at the top of the panel: **RX level**

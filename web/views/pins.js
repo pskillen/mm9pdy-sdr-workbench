@@ -9,17 +9,20 @@ const html = htm.bind(h);
 // The pins line: which workbench the project was made for against the one running, and the firmware build it
 // expects. The firmware pin is recorded, and checked only by a project's own check step that uses `{firmware}`: once
 // one has passed in this run (not overridden) the line says which and when; until then it says "shown only". Two
-// banners follow: a project outside its range is read-only with the
+// banners follow (`part` picks the line, the banners, or both): a project outside its range is read-only with the
 // reason, and a project edited on disk says the next run uses the new version.
-export function Pins({ phone = false }) {
+export function Pins({ phone = false, part = "all" }) {
   const project = serverState.value.project?.value;
   const running = serverState.value.server?.value.version;
   const pin = pinState(project, running);
   if (!pin) return null;
   const run = serverState.value.run?.value;
   const checked = run && runSteps.value.run?.id === run.run.id ? firmwareChecked(runSteps.value.steps) : null;
-  return html`<section class="pins-block" aria-label="Project pins">
-    <div class="pins">
+  const line = part !== "banners";
+  const banners = part !== "line";
+  if (!line && !pin.changed && pin.ok) return null;
+  return html`<section class="pins-block" aria-label=${line ? "Project pins" : "Project notices"}>
+    ${line && html`<div class="pins">
       <span class=${"pin " + (pin.ok ? "pin-ok" : "pin-bad")}>
         <span class="pin-key">Workbench</span>
         ${pin.ok
@@ -35,11 +38,11 @@ export function Pins({ phone = false }) {
           : html`<span class="pin-note">shown only</span>`}
       </span>`}
       ${!pin.firmware && !phone && html`<span class="pin pin-quiet"><span class="pin-key">Firmware</span>not pinned</span>`}
-    </div>
-    ${!pin.ok && html`<p class="banner banner-warn" role="alert">
+    </div>`}
+    ${banners && !pin.ok && html`<p class="banner banner-warn" role="alert">
       <b>Read-only:</b> ${pin.reason}. You can look around, but a run will not start until the project or the
       workbench is changed.</p>`}
-    ${pin.changed && html`<p class="banner banner-info" role="status">
+    ${banners && pin.changed && html`<p class="banner banner-info" role="status">
       <b>Project changed on disk:</b> the next run uses the new version. A run already recording keeps the
       version it started with.</p>`}
   </section>`;

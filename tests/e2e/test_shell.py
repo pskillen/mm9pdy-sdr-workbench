@@ -45,10 +45,11 @@ def test_phone_tabs_and_presence(browser, server):
         desktop_peers = desktop.get_by_role("list", name="Other connected browsers")
         expect(desktop_peers.get_by_text(re.compile(r"^Phone, \d+ s ago$"))).to_be_visible()
         header = phone.get_by_role("banner")
-        expect(header.locator(".brand")).to_have_text("SDR WORKBENCH")
+        expect(header.locator(".brand")).to_have_count(0)
         expect(header.get_by_text("Demo", exact=True)).to_be_visible()
         expect(header.get_by_role("button", name="Pair phone")).to_have_count(0)
-        expect(header.locator(".project-name")).to_have_count(0)
+        expect(header.locator(".project-name")).to_have_count(1)
+        expect(header.locator(".project-name")).to_contain_text("Default project")
         bounds = header.bounding_box()
         assert bounds is not None and bounds["height"] <= 48
         menu = header.get_by_label("Device options")
