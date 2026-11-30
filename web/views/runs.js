@@ -162,7 +162,7 @@ function Details({ row, onSave }) {
   }
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
-  const base = `/api/runs/${runKey(row)}/export`;
+  const base = `api/runs/${runKey(row)}/export`;
   const links = DOWNLOADS.filter(([name, , needsResults]) => !(needsResults && row.current_rev == null) && !(name === "iq.u8" && row.state === "recording"));
   const save = async () => {
     setError("");
@@ -233,7 +233,7 @@ function DeleteDialog({ row, onClose, onDone }) {
   useEffect(() => { setError(""); setWorking(false); }, [row]);
   const go = async () => {
     setWorking(true);
-    const result = await send("DELETE", `/api/runs/${runKey(row)}`, { confirm: true });
+    const result = await send("DELETE", `api/runs/${runKey(row)}`, { confirm: true });
     if (result.ok) {
       onDone(row);
       onClose();
@@ -257,7 +257,7 @@ function ClearDialog({ open, scope, name, count, onClose, onDone }) {
   useEffect(() => { setPhrase(""); setError(""); setWorking(false); }, [open]);
   const go = async () => {
     setWorking(true);
-    const result = await send("POST", "/api/runs/clear", { confirm: CLEAR_PHRASE, ...(scope ? { project: scope } : {}) });
+    const result = await send("POST", "api/runs/clear", { confirm: CLEAR_PHRASE, ...(scope ? { project: scope } : {}) });
     if (result.ok) {
       onDone();
       onClose();
@@ -376,13 +376,13 @@ function Library({ phone, scope }) {
 
   const replace = useCallback((updated) => setRows((now) => now?.map((row) => (runKey(row) === runKey(updated) ? updated : row))), []);
   const save = useCallback((row) => async (changes) => {
-    const result = await send("PATCH", `/api/runs/${runKey(row)}`, changes);
+    const result = await send("PATCH", `api/runs/${runKey(row)}`, changes);
     if (result.ok) replace(result.data);
     return result.ok ? null : result.error;
   }, [replace]);
   const reanalyse = useCallback(async (row) => {
     setProblem("");
-    const result = await send("POST", `/api/runs/${runKey(row)}/analyse`, {});
+    const result = await send("POST", `api/runs/${runKey(row)}/analyse`, {});
     if (!result.ok) setProblem(result.error);
   }, []);
   const open = (row) => { location.hash = `#/runs?open=${runKey(row)}`; };

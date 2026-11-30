@@ -76,7 +76,7 @@ export function CaptureControls({ children }) {
   useEffect(() => {
     if (!connected) return;
     const request = new AbortController();
-    read("/api/dongle/defaults", request.signal).then((data) => {
+    read("api/dongle/defaults", request.signal).then((data) => {
       if (request.signal.aborted) return;
       setDefaults(data);
       setLoadFailed(false);
@@ -90,7 +90,7 @@ export function CaptureControls({ children }) {
     if (!connected || !currentKey) return;
     const request = new AbortController();
     setLatest(null);
-    read("/api/runs/current", request.signal).then((run) => {
+    read("api/runs/current", request.signal).then((run) => {
       if (!request.signal.aborted && (!id || (run?.id === id && run.project === project))) {
         setLatest({ key: currentKey, run });
       }
@@ -177,7 +177,7 @@ export function CaptureControls({ children }) {
       body.timeline = timeline;
     }
     setAttempt(body);
-    post("/api/runs", "Could not start the recording. Try again.", body);
+    post("api/runs", "Could not start the recording. Try again.", body);
   }
 
   const capture = {
@@ -185,9 +185,9 @@ export function CaptureControls({ children }) {
     loadFailed, retryLoad: () => { setLoadFailed(false); setReload(reload + 1); },
     edit: (name, value) => setEdits((previous) => ({ ...previous, [name]: value })),
     start, mode, setMode,
-    stop: () => post("/api/runs/current/stop", "Could not stop the recording. Try again."),
+    stop: () => post("api/runs/current/stop", "Could not stop the recording. Try again."),
     analyse: (now, ref = recording?.run ?? bench) => ref &&
-      post(`/api/runs/${ref.project}/${ref.id}/analyse`, "Could not start the analysis. Try again.", { now }),
+      post(`api/runs/${ref.project}/${ref.id}/analyse`, "Could not start the analysis. Try again.", { now }),
     showError: state === "error" && error && editingError !== parts.error.rev,
     editSettings: () => { setEditingError(parts.error.rev); setIssue(""); },
   };

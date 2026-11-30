@@ -36,7 +36,8 @@ portrait; a browser that fell back to a low size is asked again, and a frame sti
 camera").
 
 - **Zoom starts at 2.0×** and is remembered for this browser (`localStorage`, one value per browser family, such as
-  `wb.camera.zoom:chrome`); a page that cannot use storage just starts at 2.0× each time. 2× is the default because
+  `sdr-workbench.camera.zoom:chrome`);
+  a page that cannot use storage just starts at 2.0× each time. 2× is the default because
   on a real phone (Chrome 157 on Android 17, zoom 1 to 7 in steps of 0.1, applied as a constraint) a D890's LCD
   hand-held at 2× fills about two thirds of the frame width, which is the size of the outline.
 - **The camera's own zoom** is used where the track reports a range (Chrome on Android: 1 to 7 in steps of 0.1), set

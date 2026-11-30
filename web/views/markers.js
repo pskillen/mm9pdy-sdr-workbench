@@ -40,7 +40,7 @@ export function Markers({ run, markers, enabled, phone, compact }) {
     const attempt = ++latest.current;
     setNotice(null);
     try {
-      const response = await fetch("/api/runs/current/markers", {
+      const response = await fetch("api/runs/current/markers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),

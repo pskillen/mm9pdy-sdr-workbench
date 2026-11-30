@@ -24,7 +24,7 @@ export function readerLine(reader) {
 }
 
 export function stepShotPath(uid, tail) {
-  return `/api/runs/current/steps/${enc(uid)}/shots${tail}`;
+  return `api/runs/current/steps/${enc(uid)}/shots${tail}`;
 }
 
 /**

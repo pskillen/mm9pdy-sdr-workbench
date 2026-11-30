@@ -21,7 +21,7 @@ const SECTION_NOTES = {
 // The document is generated from the code of this build, so it is read once per page load.
 let pending = null;
 function loadCatalog() {
-  pending ??= fetch("/api/catalog", { cache: "no-store" })
+  pending ??= fetch("api/catalog", { cache: "no-store" })
     .then((response) => (response.ok ? response.json() : Promise.reject(new Error())))
     .catch((error) => { pending = null; throw error; });
   return pending;

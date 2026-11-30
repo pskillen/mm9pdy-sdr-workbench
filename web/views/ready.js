@@ -23,7 +23,7 @@ export function useTimelineSteps(project, timelineId) {
   useEffect(() => {
     if (!connected || !project || !timelineId) return;
     const request = new AbortController();
-    fetch(`/api/projects/${encodeURIComponent(project)}`, { cache: "no-store", signal: request.signal })
+    fetch(`api/projects/${encodeURIComponent(project)}`, { cache: "no-store", signal: request.signal })
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error())))
       .then((detail) => setFound({ key, timeline: detail.timelines?.[timelineId] ?? null }))
       .catch(() => {});

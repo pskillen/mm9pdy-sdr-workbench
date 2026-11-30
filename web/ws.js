@@ -79,7 +79,7 @@ export function connect() {
     keyupRequest = request;
     try {
       const query = new URLSearchParams({ run });
-      const response = await fetch(`/api/runs/current/live-keyups?${query}`, {
+      const response = await fetch(`api/runs/current/live-keyups?${query}`, {
         cache: "no-store", signal: request.signal,
       });
       if (!response.ok) return;
@@ -94,7 +94,7 @@ export function connect() {
 
   function open() {
     conn.value = "connecting";
-    const url = new URL("/api/ws", location.href);
+    const url = new URL("api/ws", location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(url);
     socket.binaryType = "arraybuffer";
@@ -208,7 +208,7 @@ export function connect() {
       delay = Math.min(delay * 2, 8000);
       // A browser disconnected during rotation may miss the 4401 close.
       try {
-        const response = await fetch("/api/health", {
+        const response = await fetch("api/health", {
           cache: "no-store",
           signal: AbortSignal.timeout(2000),
         });

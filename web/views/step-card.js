@@ -280,7 +280,7 @@ function Abort({ busy, run, cancel }) {
 
   async function submit(event) {
     event.preventDefault();
-    const result = await run("/api/runs/current/abort", { reason });
+    const result = await run("api/runs/current/abort", { reason });
     if (!result.ok) setProblem(result.fields?.reason ? "Say why you are stopping." : result.error ?? "");
   }
 

@@ -79,11 +79,11 @@ function PairDialog({ dialog }) {
     setData(null);
     dialog.current.showModal();
     try {
-      const response = await fetch("/api/pair", { cache: "no-store" });
+      const response = await fetch("api/pair", { cache: "no-store" });
       if (!response.ok) throw new Error();
-      const { url } = await response.json();
+      const { url, public: remote } = await response.json();
       const local = ["127.0.0.1", "[::1]", "localhost"].includes(new URL(url).hostname);
-      setData({ url, local });
+      setData({ url, local, remote });
     } catch {
       setData({ error: "Could not load the pairing link. Close this window and try again." });
     }
@@ -94,10 +94,12 @@ function PairDialog({ dialog }) {
     <dialog ref=${dialog} aria-labelledby="pair-title" onClose=${() => setData(null)}>
       <h2 id="pair-title">Pair phone</h2>
       ${data?.url ? html`
-        <p>${data.local
+        <p>${data.remote
+          ? "Scan this code with your phone’s camera, then sign in if the site asks."
+          : data.local
           ? "Start the workbench with --lan and your computer’s local IP address to pair a phone."
           : "On the same Wi-Fi, scan this code with your phone’s camera."}</p>
-        <img class="pair-code" src="/api/pair.svg" alt="Pairing QR code" />
+        <img class="pair-code" src="api/pair.svg" alt="Pairing QR code" />
         <a class="pair-url" href=${data.url} rel="noreferrer">${data.url}</a>
       ` : html`<p role="status">${data?.error ?? "Loading pairing link…"}</p>`}
       <form method="dialog"><button>Close</button></form>
@@ -127,7 +129,7 @@ function Header({ navigation, phone }) {
     setRotating(true);
     setError("");
     try {
-      const response = await fetch("/api/token/rotate", { method: "POST" });
+      const response = await fetch("api/token/rotate", { method: "POST" });
       if (!response.ok) throw new Error();
       forget.current.close();
       conn.value = "signed-out";

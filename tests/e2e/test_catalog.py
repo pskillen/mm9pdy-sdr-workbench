@@ -62,7 +62,7 @@ def test_the_catalog_lists_the_code_not_a_copy(browser, server):
         expect(page.locator("[data-action-kind]")).to_have_count(len(schema.ACTION_KINDS))
         expect(page.locator("[data-results-key]")).to_have_count(len(RESULTS_KEYS))
         expect(page.get_by_role("link", name="Download the full schema")).to_have_attribute(
-            "href", "/api/catalog/results-schema.json"
+            "href", "api/catalog/results-schema.json"
         )
         assert not errors, errors
     finally:

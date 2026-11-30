@@ -562,7 +562,7 @@ def test_undo_clear_and_the_skip_confirm(browser, server):
         steps = server.api("GET", "/api/runs/current/steps")
         copy = next(item for item in steps["steps"] if item["uid"] == "copy-log#1")
         assert copy["status"] == "skipped", copy
-        assert page.request.get(f"{server.base_url}{photo}").status == 200  # the photo stays
+        assert page.request.get(f"{server.base_url}/{photo}").status == 200  # the photo stays
         drafts = run_manifest(server)["screen_drafts"]
         assert [(item["state"], item["reason"], len(item["shots"])) for item in drafts] == [("abandoned", "skipped", 1)]
         assert not errors, errors

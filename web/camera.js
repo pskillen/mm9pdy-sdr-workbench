@@ -21,7 +21,7 @@ export function browserName(ua) {
   return "other";
 }
 
-export const zoomKey = (browser) => `wb.camera.zoom:${PLAIN_BROWSERS.includes(browser) ? browser : "other"}`;
+export const zoomKey = (browser) => `sdr-workbench.camera.zoom:${PLAIN_BROWSERS.includes(browser) ? browser : "other"}`;
 
 /** The zoom this browser last used, or the default, kept inside the camera's range. */
 export function startingZoom(range, saved, fallback = DEFAULT_ZOOM) {

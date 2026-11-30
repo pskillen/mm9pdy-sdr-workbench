@@ -8,7 +8,7 @@ import { Clock, useNow } from "./clock.js";
 
 const html = htm.bind(h);
 
-export const stepPath = (uid, verb) => `/api/runs/current/steps/${encodeURIComponent(uid)}/${verb}`;
+export const stepPath = (uid, verb) => `api/runs/current/steps/${encodeURIComponent(uid)}/${verb}`;
 
 // What the command has printed, as `{lines, done, exit}`. The `job` messages fill `actionOutput`; a card that opens late
 // (a reload, a second browser) or that missed a batch reads the tail from the server once.
