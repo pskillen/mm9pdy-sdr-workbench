@@ -13,6 +13,7 @@ import { captureTime } from "./keyup-strip.js";
 import { captureNotice } from "./capture-sheet.js";
 import { flushShots } from "./capture-sheet.js";
 import { hasScreenText, ScreenLogField, settleScreenSaves } from "./screen-log.js";
+import { useShowResults } from "./show-results.js";
 
 const html = htm.bind(h);
 const FORM = "rstep-input";
@@ -522,7 +523,7 @@ function Active({ run: state, current, phone, groupPos }) {
   </div>`;
 }
 
-function Analysis({ run }) {
+export function Analysis({ run }) {
   const job = analysisJob.value;
   const mine = job && job.run === `${run.run.project}/${run.run.id}`;
   if (!mine || !["queued", "running", "error"].includes(job.status)) return null;
@@ -530,8 +531,23 @@ function Analysis({ run }) {
     : job.status === "queued" ? "Analysis queued…" : "Analysing" + (job.frac ? " " + Math.round(job.frac * 100) + " %" : "…")}</p>`;
 }
 
-function Ended({ state }) {
-  const { analyse, bench, connected, pending } = useCapture();
+// The primary button of a stopped run's card: it follows where the analysis stands, so the real next step (Show
+// results) is on the card and not in a corner.
+export function NextButton({ phone, analysable }) {
+  const { analyse, connected, pending } = useCapture();
+  const offer = useShowResults();
+  if (offer.state === "analysing") return html`<button class="primary" disabled>Analysing</button>`;
+  if (offer.state === "ready") return html`<button class="primary" onClick=${() => offer.show(phone)}>Show results</button>`;
+  if (offer.state === "shown") {
+    return phone
+      ? html`<a class="button-link" href="#/results">Results are on the Results tab</a>`
+      : html`<span class="rstep-hint">Results are on screen.</span>`;
+  }
+  return analysable && html`<button class="primary" disabled=${!connected || pending} onClick=${() => analyse(false)}>Analyse</button>`;
+}
+
+function Ended({ state, phone }) {
+  const { bench } = useCapture();
   const { ended } = state;
   const hasSamples = bench?.bytes > 0 && bench.id === state.run.id;
   const words = {
@@ -545,7 +561,7 @@ function Ended({ state }) {
     ${ended.reason && html`<p class="rstep-reason">Reason: ${ended.reason}</p>`}
     <${Analysis} run=${state} />
     <div class="rstep-actions">
-      ${hasSamples && html`<button class="primary" disabled=${!connected || pending} onClick=${() => analyse(false)}>Analyse</button>`}
+      <${NextButton} phone=${phone} analysable=${hasSamples} />
     </div>
   </div>`;
 }
@@ -567,6 +583,6 @@ export function StepCard({ state, phone, groupPos }) {
       phone=${phone} groupPos=${groupPos} />`}
     ${finishing && html`<div class="rstep-body"><p class="rstep-text" role="status">All steps done. Finishing the recording…</p>
       <${Analysis} run=${state} /></div>`}
-    ${state.state === "ended" && html`<${Ended} state=${state} />`}
+    ${state.state === "ended" && html`<${Ended} state=${state} phone=${phone} />`}
   </section>`;
 }

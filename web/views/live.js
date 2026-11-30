@@ -7,7 +7,7 @@ import { waterfall } from "../plots/waterfall.js";
 import { liveKeyups, liveRun, serverState, waterfallFrames } from "../state.js";
 import { useCapture } from "./freerun.js";
 import { KeyupStrip } from "./keyup-strip.js";
-import { Markers } from "./markers.js";
+import { Markers, useCanMark } from "./markers.js";
 
 const html = htm.bind(h);
 const EMPTY_MARKERS = [];
@@ -49,7 +49,7 @@ function usePlot(makePlot, interval) {
 
 export function WaterfallStrip() {
   const ref = usePlot(waterfall, 0.04);
-  return html`<canvas class="band-waterfall" ref=${ref} width="143" height="42" role="img"
+  return html`<canvas class="band-waterfall" ref=${ref} width="143" height="64" role="img"
     aria-label="Live RF waterfall preview, newest at top"></canvas>`;
 }
 
@@ -112,7 +112,7 @@ function SnrMeter({ live }) {
 }
 
 export function Live({ phone }) {
-  const { active, bench, connected, recorder, recording, state } = useCapture();
+  const { active, bench, recorder, recording } = useCapture();
   const parts = serverState.value;
   const run = liveRun.value;
   const shownRun = recording?.run ?? bench;
@@ -121,7 +121,7 @@ export function Live({ phone }) {
   const stopped = !active && bench?.state === "stopped";
   const settings = stopped ? bench.dongle : recorder;
   const clip = stopped ? bench.rec?.clip_frac_1s : recorder?.clip_frac_1s;
-  const canMark = Boolean(matchesRun && connected && state === "recording" && recording.bytes > 0);
+  const canMark = useCanMark();
 
   return html`<section class="panel live-panel" aria-label="Live">
     <h2>Live</h2>

@@ -136,3 +136,17 @@ export function factsLine(facts) {
   if (facts.questions) parts.push(plural(facts.questions, "question", "questions"));
   return parts.join(" · ");
 }
+
+// Where the Bench's run stands on its results, for the "what next" cards: `analysing` while its analysis is queued or
+// running; `ready` when a revision newer than the one on screen was announced; `shown` when the newest known revision
+// is on screen; else `none`. `job` is the analysis job, `notice` the last "results updated", `shown` what Results
+// shows, `key` the run as "project/id".
+export function resultsOffer({ job, notice, shown, key }) {
+  if (!key) return { state: "none", rev: null };
+  if (job && job.run === key && ["queued", "running"].includes(job.status)) return { state: "analysing", rev: null };
+  if (notice && notice.run === key && !(shown && shown.run === key && shown.rev === notice.rev)) {
+    return { state: "ready", rev: notice.rev };
+  }
+  if (shown && shown.run === key) return { state: "shown", rev: shown.rev };
+  return { state: "none", rev: null };
+}

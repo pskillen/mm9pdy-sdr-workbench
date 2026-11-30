@@ -4,6 +4,7 @@ import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import { formatFrequency } from "../format.js";
 import { benchRun, conn, serverState } from "../state.js";
 import { RecorderError } from "./errors.js";
+import { FreeRunCard } from "./free-card.js";
 import { LastRun } from "./last-run.js";
 import { Ready } from "./ready.js";
 
@@ -250,14 +251,22 @@ export function CaptureFields({ form, edit, defaults, recording, state, children
 }
 
 export function FreeRun({ phone }) {
-  const { active, connected, defaults, edit, editSettings, error, form, loadFailed, mode, pending,
-    readOnly, recording, retryLoad, setMode, showError, start, state, benchKey } = useCapture();
-  const frequencyInput = useRef(null);
-  const frequencies = serverState.value.project?.value.frequencies ?? [];
-  const timelines = serverState.value.project?.value.timelines ?? [];
+  const { active, bench, showError, benchKey } = useCapture();
   const run = benchState(serverState.value.run?.value, benchKey);
   // While a timeline run is going, the step card has the Run column.
   if (run && run.state !== "ended" && !showError) return null;
+  // A free run has a card instead of the form while it records; once it has stopped the card stays above the form.
+  const free = benchKey && !showError && (bench ? bench.kind === "free" : active && !run);
+  if (free && active) return html`<${FreeRunCard} phone=${phone} recording />`;
+  return html`${free && html`<${FreeRunCard} phone=${phone} />`}<${RunForm} phone=${phone} />`;
+}
+
+function RunForm({ phone }) {
+  const { active, connected, defaults, edit, editSettings, error, form, loadFailed, mode, pending,
+    readOnly, recording, retryLoad, setMode, showError, start, state } = useCapture();
+  const frequencyInput = useRef(null);
+  const frequencies = serverState.value.project?.value.frequencies ?? [];
+  const timelines = serverState.value.project?.value.timelines ?? [];
   // A project with a timeline offers it first; the form below is for a free run.
   const guided = timelines.length > 0 && mode === "guided" && !showError && !active && Boolean(form);
   if (guided) return html`<${Ready} phone=${phone} />`;

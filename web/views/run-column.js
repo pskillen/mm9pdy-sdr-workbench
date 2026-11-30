@@ -3,6 +3,7 @@ import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { benchState, useCapture } from "./freerun.js";
 import { conn, runSteps, serverState } from "../state.js";
+import { StepsMarkers } from "./markers.js";
 import { Rail } from "./rail.js";
 import { useTimelineSteps } from "./ready.js";
 import { StepCard } from "./step-card.js";
@@ -76,6 +77,7 @@ function Column({ state, phone }) {
   return html`<div class="run-column">
     ${live && html`<${TagsBar} tags=${state.tags} />`}
     <${StepCard} state=${state} phone=${phone} groupPos=${groupPosition(steps, state.current)} />
+    ${phone && live && html`<${StepsMarkers} />`}
     ${state.state === "running" && html`<${UpNext} run=${state} />`}
     ${live && html`<${Rail} steps=${steps} instances=${mine.steps} inputs=${mine.inputs} tags=${state.tags} phone=${phone} />`}
   </div>`;
