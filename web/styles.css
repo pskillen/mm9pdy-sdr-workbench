@@ -1875,3 +1875,6 @@ dialog.cap-sheet[open] { display: flex; flex-direction: column; }
   .inspector-panel .lane-af canvas { height: 58px; }
   .inspector-panel .lane-snr canvas { height: 40px; }
 }
+
+.timeline-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
+.timeline-head h3 { margin: 0; }

@@ -6,6 +6,8 @@ import {
   appliesText, argvSegments, blockIcon, formatBandwidth, groupSteps, pickSection, recordingWindow, stepFacts,
 } from "../project-model.js";
 import { conn, serverState } from "../state.js";
+import { rememberTimeline } from "../timeline-choice.js";
+import { useCapture } from "./freerun.js";
 import { projectBlock } from "../id-model.js";
 import { CopyRef } from "./copy-ref.js";
 import { Pins } from "./pins.js";
@@ -245,7 +247,18 @@ function Step({ step }) {
   </li>`;
 }
 
-function Timelines({ detail }) {
+// Open the Bench on this timeline. Nothing starts until Start is pressed there.
+function RunOnBench({ project, id }) {
+  const { edit } = useCapture();
+  const state = serverState.value.recording?.value.state;
+  const busy = ["starting", "recording", "stopping"].includes(state);
+  const readOnly = Boolean(project?.read_only);
+  return html`<button type="button" class="timeline-run" disabled=${busy || readOnly}
+    title=${busy ? "Stop the run first" : readOnly ? "This project is read-only" : undefined}
+    onClick=${() => { rememberTimeline(project.id, id); edit("timeline", id); location.hash = "#/bench"; }}>Run on the Bench</button>`;
+}
+
+function Timelines({ detail, project }) {
   const ids = Object.keys(detail.timelines);
   if (!ids.length) return html`<p class="muted">No timelines: this project is for free runs.</p>`;
   return html`${ids.map((id) => {
@@ -254,7 +267,10 @@ function Timelines({ detail }) {
     const frequency = detail.manifest.frequencies.find((item) => item.id === timeline.frequency);
     let opened = false;
     return html`<section key=${id} class="timeline">
-      <h3>${timeline.name} <span class="muted small"><code>${id}</code></span></h3>
+      <div class="timeline-head">
+        <h3>${timeline.name} <span class="muted small"><code>${id}</code></span></h3>
+        <${RunOnBench} project=${project} id=${id} />
+      </div>
       <p class="muted">${frequency ? `${frequency.label}, ${formatFrequency(frequency.hz)}` : timeline.frequency} ·
         recording ${recordingWindow(timeline.recording)} · ${timeline.steps.length} steps</p>
       <ol class="steps">${groups.map((entry, index) => {
@@ -305,13 +321,13 @@ const BODIES = {
   decode: Decode, timelines: Timelines, actions: Actions, files: Files,
 };
 
-function Body({ id, detail }) {
+function Body({ id, detail, project }) {
   const Section = BODIES[id];
   if (!detail.manifest) {
     return html`<p class="banner banner-warn">This project does not load, so there is nothing to show.</p>
       <${Problems} errors=${detail.errors} warnings=${detail.warnings} />`;
   }
-  return html`<${Section} detail=${detail} />`;
+  return html`<${Section} detail=${detail} project=${project} />`;
 }
 
 // The Project view. Desktop: a section list at the left, the section at the right. Phone: an accordion with one
@@ -327,7 +343,7 @@ export function ProjectView({ phone, query }) {
     <p class="panel-note" role="status">Waiting for the server…</p></section>`;
 
   const content = detail
-    ? html`<${Body} id=${open} detail=${detail} />`
+    ? html`<${Body} id=${open} detail=${detail} project=${project} />`
     : html`<p class="muted" role="status">${failed ? "Could not load the project. Reload the page to try again." : "Loading the project…"}</p>`;
 
   return html`<div class="project-view" role="region" aria-label="Project">
