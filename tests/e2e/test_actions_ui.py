@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 
-from scripts.demo_shot import open_shell, start_server, watch_errors
+from scripts.demo_shot import open_shell, start_server, start_timeline, watch_errors
 
 DM32 = Path(__file__).resolve().parents[1] / "fixtures" / "projects" / "dm32-m17-rx"
 
@@ -33,9 +33,7 @@ def _card(page):
 
 def _start(pair_pages, radio):
     desktop, phone = pair_pages
-    run = desktop.get_by_role("region", name="Run", exact=True)
-    run.get_by_label("Timeline").select_option("demo-actions")
-    run.get_by_role("button", name="Start", exact=True).click()
+    start_timeline(desktop, "demo-actions")
     for page in (desktop, phone):
         expect(_card(page).get_by_text("Which radio is on the bench?", exact=True)).to_be_visible(timeout=10_000)
     _card(desktop).get_by_role("button", name=radio, exact=True).click()
@@ -159,9 +157,7 @@ def test_the_firmware_pin_is_shown_only_until_a_check_that_uses_it_has_passed(br
             pins = page.get_by_label("Project pins")
             expect(pins).to_contain_text("7c4f06c")
             expect(pins).to_contain_text("shown only")
-            run = page.get_by_role("region", name="Run", exact=True)
-            run.get_by_label("Timeline").select_option("rxa")
-            run.get_by_role("button", name="Start", exact=True).click()
+            start_timeline(page, "rxa")
             card = _card(page)
             card.get_by_role("button", name="A3-RF", exact=True).click()
             expect(card.locator(".act-exit")).to_have_text("exit 1", timeout=10_000)  # the reflector is not running

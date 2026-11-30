@@ -112,7 +112,7 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   and the built-ins' values. Its values, series, tables, images and verdict are checked, stored in the revision and
   marked stale when the file or `VERSION` changes; a crash in it never hides another result. `sdr-workbench selftest
   <folder>` runs every analyser's own test on synthetic IQ. See [writing an analyser](docs/guide/writing-an-analyser.md).
-- Run a project's timeline: pick it in the Run card's **Run** select and walk its steps (prompts, timers, typed
+- Run a project's timeline: press **Start guided run** on the Bench's Ready card and walk its steps (prompts, timers, typed
   answers, tags, analyse) from any paired browser. Recording follows the timeline's window, each key-up carries the
   tags in force when it started, and Skip, Redo and Abort (with a reason) work from any browser without
   double-advancing. The Bench becomes a run column: the tags in force, the current step large with its

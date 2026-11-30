@@ -112,6 +112,7 @@ def test_switching_project_changes_the_pins_the_markers_and_the_free_run_frequen
             header.get_by_role("button", name="DM32 M17 RX").click()
             expect(pins).to_contain_text("dm32-mod 7c4f06c")
             expect(pins).to_contain_text("shown only")
+            page.get_by_role("button", name="Free run instead").click()  # a project with a timeline offers it first
             expect(frequency).to_have_value("438.8M")
             channel = page.get_by_label("Channel")
             expect(channel).to_contain_text("Hotspot TX (DIG 438.8) · 438.800 MHz")
@@ -125,6 +126,7 @@ def test_switching_project_changes_the_pins_the_markers_and_the_free_run_frequen
             header.locator(".project-switch summary").click()
             header.get_by_role("button", name="UV-5R Mini FSK messaging").click()
             expect(pins).to_contain_text("uv5rmini-mod 0.9.2-rc.1")
+            page.get_by_role("button", name="Free run instead").click()  # a new project starts on its guided run
             expect(frequency).to_have_value("433.4M")
             expect(page.get_by_role("region", name="Markers")).to_contain_text("Armed send")
             assert not errors, errors
@@ -144,7 +146,7 @@ def test_a_project_outside_its_range_shows_the_mismatch_banner_and_the_reason(br
             pins = page.get_by_role("region", name="Project pins")
             expect(pins).to_contain_text("Read-only: made for workbench >=9,<10", timeout=10_000)
             expect(pins.locator(".pin-bad")).to_be_visible()
-            expect(page.get_by_role("button", name="Start", exact=True)).to_be_disabled()
+            expect(page.get_by_role("button", name="Start guided run")).to_be_disabled()
             assert not errors, errors
         finally:
             page.close()

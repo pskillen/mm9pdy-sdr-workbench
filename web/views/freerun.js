@@ -1,9 +1,10 @@
 import htm from "htm";
-import { createContext, h } from "preact";
+import { Fragment, createContext, h } from "preact";
 import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import { formatFrequency } from "../format.js";
 import { conn, serverState } from "../state.js";
 import { RecorderError } from "./errors.js";
+import { Ready } from "./ready.js";
 
 const html = htm.bind(h);
 const Capture = createContext(null);
@@ -48,6 +49,8 @@ export function CaptureControls({ children }) {
   const [stopPending, setStopPending] = useState(false);
   const [issue, setIssue] = useState("");
   const [editingError, setEditingError] = useState(null);
+  // "guided" offers the project's timeline (when it has one); "free" shows the free-run form.
+  const [mode, setMode] = useState("guided");
 
   // A run starts with the current project's frequency and dongle settings, so a new project means new defaults
   // and drops what was typed for the old one.
@@ -55,7 +58,12 @@ export function CaptureControls({ children }) {
   const readOnly = parts.project?.value.read_only ? parts.project.value.reason : null;
   useEffect(() => {
     setEdits({});
+    setMode("guided");
   }, [projectId]);
+
+  useEffect(() => {
+    if (active) setMode("guided");
+  }, [active]);
 
   useEffect(() => {
     if (!connected) return;
@@ -132,9 +140,13 @@ export function CaptureControls({ children }) {
     }
   }
 
-  function start() {
+  // `start({timeline})` begins that timeline as a guided run. Anything else (a click event from Try again) starts
+  // what the form says, which keeps a guided run guided.
+  function start(choice) {
     if (!form || !connected || pending || active) return;
-    const { gain_mode, timeline, ...settings } = form;
+    const chosen = choice && choice.constructor === Object && typeof choice.timeline === "string";
+    if (chosen) setEdits((old) => ({ ...old, timeline: choice.timeline }));
+    const { gain_mode, timeline, ...settings } = chosen ? { ...form, timeline: choice.timeline } : form;
     const body = {
       ...settings,
       frequency: settings.frequency.trim(),
@@ -155,7 +167,7 @@ export function CaptureControls({ children }) {
     connected, recording, recorder, error, state, active, current, defaults, attempt, form, issue, pending, stopPending, readOnly,
     loadFailed, retryLoad: () => { setLoadFailed(false); setReload(reload + 1); },
     edit: (name, value) => setEdits((previous) => ({ ...previous, [name]: value })),
-    start,
+    start, mode, setMode,
     stop: () => post("/api/runs/current/stop", "Could not stop the recording. Try again."),
     analyse: (now) => post("/api/runs/current/analyse", "Could not start the analysis. Try again.", { now }),
     showError: state === "error" && error && editingError !== parts.error.rev,
@@ -188,25 +200,50 @@ function Channel({ frequencies, form, edit, input }) {
   </select></label>`;
 }
 
-// Free run, or one of the current project's timelines.
-function TimelineChoice({ timelines, form, edit }) {
-  return html`<label class="run-timeline">Run <select aria-label="Timeline" value=${form.timeline}
-    onChange=${(event) => edit("timeline", event.currentTarget.value)}>
-    <option value="">Free run</option>
-    ${timelines.map((item) => html`<option key=${item.id} value=${item.id}>${item.name}</option>`)}
-  </select></label>`;
+// The dongle settings both the free-run form and the guided run's "Change settings…" offer. `children` land
+// between the sample rate and the label.
+export function CaptureFields({ form, edit, defaults, recording, state, children }) {
+  return html`<${Fragment}>
+    <label>Gain <select aria-label="Gain" value=${form.gain_mode}
+      onChange=${(event) => edit("gain_mode", event.currentTarget.value)}>
+      <option value="auto">Auto</option><option value="manual">Manual</option>
+    </select></label>
+    ${form.gain_mode === "manual" && html`<label>Gain (dB)
+      <input type="number" min="0" max="50" step="any" required value=${form.gain}
+        onInput=${(event) => edit("gain", event.currentTarget.value)} /></label>`}
+    <label class="check-control"><input type="checkbox" checked=${form.digital_agc}
+      onChange=${(event) => edit("digital_agc", event.currentTarget.checked)} />Digital AGC</label>
+    ${(form.gain_mode === "auto" || form.gain === "0") && html`<p class="field-hint">
+      Auto gain can clip strong signals. Gain 0 also selects Auto. Bench captures on Auto clipped 21–27% of I/Q bytes.
+    </p>`}
+    <label>PPM correction <input type="number" min="-200" max="200" required value=${form.ppm}
+      onInput=${(event) => edit("ppm", event.currentTarget.value)} /></label>
+    <label>Sample rate <select aria-label="Sample rate" value=${form.sample_rate}
+      onChange=${(event) => edit("sample_rate", Number(event.currentTarget.value))}>
+      ${[...new Set([240000, 1024000, defaults.sample_rate])].map((rate) =>
+        html`<option key=${rate} value=${rate}>${sampleRate(rate)}</option>`)}
+    </select></label>
+    ${state === "idle" && recording && html`<p class="field-hint">
+      ≈ ${Math.round(recording.seconds_left * defaults.sample_rate / form.sample_rate / 60)} minutes fit under the cap
+    </p>`}
+    ${children}
+    <label>Label (optional) <input type="text" maxLength="80" value=${form.label}
+      onInput=${(event) => edit("label", event.currentTarget.value)} /></label>
+  <//>`;
 }
 
-export function FreeRun() {
-  const { active, connected, defaults, edit, editSettings, error, form, loadFailed, pending,
-    readOnly, recording, retryLoad, showError, start, state } = useCapture();
+export function FreeRun({ phone }) {
+  const { active, connected, defaults, edit, editSettings, error, form, loadFailed, mode, pending,
+    readOnly, recording, retryLoad, setMode, showError, start, state } = useCapture();
   const frequencyInput = useRef(null);
   const frequencies = serverState.value.project?.value.frequencies ?? [];
   const timelines = serverState.value.project?.value.timelines ?? [];
   const run = serverState.value.run?.value;
   // While a timeline run is going, the step card has the Run column.
   if (run && run.state !== "ended" && !showError) return null;
-  const chosen = timelines.find((item) => item.id === form?.timeline);
+  // A project with a timeline offers it first; the form below is for a free run.
+  const guided = timelines.length > 0 && mode === "guided" && !showError && !active && Boolean(form);
+  if (guided) return html`<${Ready} phone=${phone} />`;
 
   return html`<section class="panel run-panel" aria-label="Run">
     <h2>Run</h2>
@@ -217,40 +254,17 @@ export function FreeRun() {
       ${loadFailed && html`<button type="button" disabled=${!connected} onClick=${retryLoad}>Reload settings</button>`}
     </div>`}
     ${!showError && form && html`<div class="run-content">
-      <h3>${chosen ? chosen.name : "Free run"}</h3>
-      <form onSubmit=${(event) => { event.preventDefault(); start(); }}>
+      <h3>Free run</h3>
+      ${timelines.length > 0 && html`<button type="button" class="link-button run-back" onClick=${() => setMode("guided")}>Back to the guided run</button>`}
+      <form onSubmit=${(event) => { event.preventDefault(); start({ timeline: "" }); }}>
         <fieldset disabled=${active || pending}>
-          ${timelines.length > 0 && html`<${TimelineChoice} timelines=${timelines} form=${form} edit=${edit} />`}
-          ${!chosen && frequencies.length > 0 && html`<${Channel} frequencies=${frequencies} form=${form} edit=${edit} input=${frequencyInput} />`}
-          ${!chosen && html`<label>Frequency <input ref=${frequencyInput} type="text" spellcheck="false" required value=${form.frequency}
-            onInput=${(event) => edit("frequency", event.currentTarget.value)} /></label>`}
-          ${chosen && html`<p class="field-hint">The timeline sets the frequency and how long it records.</p>`}
-          <label>Gain <select aria-label="Gain" value=${form.gain_mode}
-            onChange=${(event) => edit("gain_mode", event.currentTarget.value)}>
-            <option value="auto">Auto</option><option value="manual">Manual</option>
-          </select></label>
-          ${form.gain_mode === "manual" && html`<label>Gain (dB)
-            <input type="number" min="0" max="50" step="any" required value=${form.gain}
-              onInput=${(event) => edit("gain", event.currentTarget.value)} /></label>`}
-          <label class="check-control"><input type="checkbox" checked=${form.digital_agc}
-            onChange=${(event) => edit("digital_agc", event.currentTarget.checked)} />Digital AGC</label>
-          ${(form.gain_mode === "auto" || form.gain === "0") && html`<p class="field-hint">
-            Auto gain can clip strong signals. Gain 0 also selects Auto. Bench captures on Auto clipped 21–27% of I/Q bytes.
-          </p>`}
-          <label>PPM correction <input type="number" min="-200" max="200" required value=${form.ppm}
-            onInput=${(event) => edit("ppm", event.currentTarget.value)} /></label>
-          <label>Sample rate <select aria-label="Sample rate" value=${form.sample_rate}
-            onChange=${(event) => edit("sample_rate", Number(event.currentTarget.value))}>
-            ${[...new Set([240000, 1024000, defaults.sample_rate])].map((rate) =>
-              html`<option key=${rate} value=${rate}>${sampleRate(rate)}</option>`)}
-          </select></label>
-          ${state === "idle" && recording && html`<p class="field-hint">
-            ≈ ${Math.round(recording.seconds_left * defaults.sample_rate / form.sample_rate / 60)} minutes fit under the cap
-          </p>`}
-          <label>Max length (seconds) <input type="number" min="1" max="3600" required value=${form.max_s}
-            onInput=${(event) => edit("max_s", event.currentTarget.value)} /></label>
-          <label>Label (optional) <input type="text" maxLength="80" value=${form.label}
-            onInput=${(event) => edit("label", event.currentTarget.value)} /></label>
+          ${frequencies.length > 0 && html`<${Channel} frequencies=${frequencies} form=${form} edit=${edit} input=${frequencyInput} />`}
+          <label>Frequency <input ref=${frequencyInput} type="text" spellcheck="false" required value=${form.frequency}
+            onInput=${(event) => edit("frequency", event.currentTarget.value)} /></label>
+          <${CaptureFields} form=${form} edit=${edit} defaults=${defaults} recording=${recording} state=${state}>
+            <label>Max length (seconds) <input type="number" min="1" max="3600" required value=${form.max_s}
+              onInput=${(event) => edit("max_s", event.currentTarget.value)} /></label>
+          <//>
         </fieldset>
         ${readOnly && html`<p class="field-hint" role="status">This project is read-only: it was ${readOnly}.</p>`}
         <button class="primary" disabled=${!connected || pending || active || Boolean(readOnly)}>Start</button>

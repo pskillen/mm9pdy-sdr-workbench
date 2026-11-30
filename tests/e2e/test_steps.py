@@ -1,7 +1,7 @@
 import pytest
 from playwright.sync_api import expect
 
-from scripts.demo_shot import open_shell, start_server, watch_errors
+from scripts.demo_shot import open_shell, start_server, start_timeline, watch_errors
 
 pytestmark = pytest.mark.e2e
 
@@ -37,9 +37,7 @@ def pair(browser, server):
 
 
 def _start(page):
-    run = page.get_by_role("region", name="Run", exact=True)
-    run.get_by_label("Timeline").select_option("demo")
-    run.get_by_role("button", name="Start", exact=True).click()
+    start_timeline(page, "demo")
 
 
 def _card(page):
@@ -128,9 +126,7 @@ def test_a_busy_dongle_shows_the_error_card_and_no_step_card(browser):
         try:
             open_shell(page, server)
             server.api("POST", "/api/projects/current", {"id": "demo"})
-            run = page.get_by_role("region", name="Run", exact=True)
-            run.get_by_label("Timeline").select_option("demo")
-            run.get_by_role("button", name="Start", exact=True).click()
+            start_timeline(page, "demo")
             expect(page.get_by_text("Dongle busy", exact=False).first).to_be_visible(timeout=10_000)
             expect(page.get_by_role("region", name="Run steps")).to_have_count(0)
         finally:

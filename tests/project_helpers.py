@@ -8,6 +8,7 @@ PROJECTS = Path(__file__).parent / "fixtures" / "projects"
 UV5R = PROJECTS / "uv5r-mini-messaging"
 DM32 = PROJECTS / "dm32-m17-rx"
 BROKEN = PROJECTS / "broken"
+MIC_GAIN = PROJECTS / "mic-gain-ab"
 
 
 def copy_project(source: Path, target: Path) -> Path:

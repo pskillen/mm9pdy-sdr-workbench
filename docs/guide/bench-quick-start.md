@@ -61,8 +61,8 @@ dongle open).
 
 ## Running a timeline
 
-A project can carry a timeline: a script of steps for a bench session. Switch to the project, choose its timeline in
-the Run card's **Run** select and press **Start**. The Bench then shows the current step large at the top left, with
+A project can carry a timeline: a script of steps for a bench session. Switch to the project: the Bench shows its
+guided run with every step listed. Press **Start guided run** (**Free run instead** is for a plain recording). The Bench then shows the current step large at the top left, with
 what to do under it, and everything you press is on screen without scrolling.
 
 1. Read the step. A **prompt** wants you to do something, such as key up; **Next** when done (press **Enter**).

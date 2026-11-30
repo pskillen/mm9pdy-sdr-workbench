@@ -3,6 +3,7 @@ import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { conn, runSteps, serverState } from "../state.js";
 import { Rail } from "./rail.js";
+import { useTimelineSteps } from "./ready.js";
 import { StepCard } from "./step-card.js";
 import { UpNext } from "./up-next.js";
 
@@ -33,19 +34,7 @@ function TagsBar({ tags }) {
 // The run's timeline (steps with their text and group) and its step instances, read again whenever the step moves.
 function useRunData(state) {
   const connected = conn.value === "open";
-  const [timeline, setTimeline] = useState({ key: "", steps: NONE });
-  const project = state.run.project;
-  const key = `${project}/${state.timeline.id}`;
-
-  useEffect(() => {
-    if (!connected) return;
-    const request = new AbortController();
-    fetch(`/api/projects/${encodeURIComponent(project)}`, { cache: "no-store", signal: request.signal })
-      .then((response) => (response.ok ? response.json() : Promise.reject(new Error())))
-      .then((detail) => setTimeline({ key, steps: detail.timelines?.[state.timeline.id]?.steps ?? NONE }))
-      .catch(() => {});
-    return () => request.abort();
-  }, [connected, key]);
+  const { steps, loaded } = useTimelineSteps(state.run.project, state.timeline.id);
 
   // Read again when the step moves, and when its command fails or times out (the rail shows that).
   const moved = `${state.run.id}/${state.state}/${state.current?.uid}/${state.index}/${state.current?.status}`;
@@ -61,7 +50,7 @@ function useRunData(state) {
     return () => request.abort();
   }, [connected, moved]);
 
-  return timeline.key === key ? timeline.steps : NONE;
+  return loaded ? steps : NONE;
 }
 
 function groupPosition(steps, current) {

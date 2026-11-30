@@ -332,7 +332,7 @@ only on a timeline run that sets that tag.
 
 Free runs under the project (its frequency, dongle settings and markers), its decode profiles in the analysis of
 every run, and the options for the built-in `levels` analyser. Your own analysers run on every key-up. Timelines of
-prompts, timers, inputs, set-tags and analyse steps run (see [timelines](../features/timelines/README.md));
+prompts, timers, inputs, set-tags and analyse steps run, and the Bench offers each one as the guided run (see [timelines](../features/timelines/README.md));
 `check` and `action` steps are read and validated but do not run yet, so a project can be written ahead of them.
 Project tests run after every analysis, and the Results list, the Inspector, the Runs list and the export show their
 verdicts.

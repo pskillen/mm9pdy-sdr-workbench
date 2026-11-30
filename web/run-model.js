@@ -113,3 +113,26 @@ export function railEntries(steps, instances) {
     };
   });
 }
+
+// --- the Ready card ---
+
+// What a timeline holds, for the line above its steps: the step count, the key-ups its prompts expect, its questions.
+export function timelineFacts(steps) {
+  const list = steps ?? [];
+  let keyups = 0;
+  let questions = 0;
+  for (const step of list) {
+    if (step.block === "prompt" && step.expect) keyups += Number(step.expect.keyups) || 0;
+    if (step.block === "input") questions += 1;
+  }
+  return { steps: list.length, keyups, questions };
+}
+
+// "7 steps · 2 key-ups · 1 question": a part is left out at 0, the steps are always said.
+export function factsLine(facts) {
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const parts = [plural(facts.steps, "step", "steps")];
+  if (facts.keyups) parts.push(plural(facts.keyups, "key-up", "key-ups"));
+  if (facts.questions) parts.push(plural(facts.questions, "question", "questions"));
+  return parts.join(" · ");
+}

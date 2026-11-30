@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "id": "mic-gain-ab",
+  "name": "Mic gain A/B",
+  "description": "Two key-ups with a setting change between them, for the two-keyups test source.",
+  "workbench": ">=1.0,<2",
+  "frequencies": [{"id": "dig", "label": "DIG 438.8", "hz": 438800000, "bandwidth_hz": 12500}],
+  "dongle": {"gain_db": 20, "ppm": 0, "sample_rate": 240000, "offset_hz": 50000},
+  "tags": {
+    "mic_gain": {"values": ["low", "high"]},
+    "kind": {"values": ["voice"]}
+  },
+  "markers": [
+    {"key": "1", "label": "Voice", "tags": {"kind": "voice"}},
+    {"key": "2", "label": "Setting changed"},
+    {"key": "3", "label": "Other"}
+  ],
+  "tests": [
+    {
+      "id": "voice-has-audio",
+      "kind": "threshold",
+      "applies": {"tags": {"kind": "voice"}},
+      "pass": "levels.rms_dev_audio_hz >= 20 and levels.peak_dev_hz >= 100",
+      "warn": "levels.rms_dev_audio_hz >= 10",
+      "why": "Under 10 Hz RMS in 300 Hz to 3 kHz is a dead carrier"
+    }
+  ],
+  "timelines": {"ab": "timelines/ab.json"}
+}
