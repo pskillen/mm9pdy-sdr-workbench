@@ -13,7 +13,7 @@ from workbench.config import Config, ConfigError, load_config, resolve_tls
 from workbench.paths import default_config_path
 from workbench.project import Problem, builtin_projects, read_project, registry, validate_project
 from workbench.secret import SecretError, TokenSource, rotate_token
-from workbench.server.runtime import ServerError, live_address, live_tls, pairing_url
+from workbench.server.runtime import ServerError, live_address, live_public_url, live_tls, pairing_url
 from workbench.store.runs import write_json
 
 
@@ -67,14 +67,15 @@ def _pair(args: argparse.Namespace, cfg: Config) -> int:
     host, port = _paired_address(cfg)
     token = TokenSource(cfg.data_dir).current()
     secure = _paired_tls(cfg, host)
-    url = pairing_url(host, port, token, tls=secure)
+    public = live_public_url(cfg.data_dir, cfg.public_url)
+    url = pairing_url(host, port, token, tls=secure, public_url=public)
     if args.json:
         print(json.dumps({"url": url, "host": host, "port": port, "token": token}))
     else:
         print(url)
         if not args.no_qr:
             segno.make_qr(url).terminal(compact=True)
-    if ipaddress.ip_address(host).is_loopback:
+    if not public and ipaddress.ip_address(host).is_loopback:
         print("LAN is off: start with `--lan <address>` to pair a phone", file=sys.stderr)
     return 0
 

@@ -6,6 +6,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
 from workbench.config import Config
+from workbench.public_url import parse_public_url
 from workbench.server import (
     routes_catalog,
     routes_library,
@@ -45,9 +46,11 @@ def create_app(
                 await run_in_threadpool(wb.recording.shutdown)
                 await run_in_threadpool(wb.analysis.shutdown)
 
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    # No slash redirects: Starlette builds them without the base path a reverse proxy has stripped.
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False, lifespan=lifespan)
     app.state.wb = wb
-    app.add_middleware(AuthMiddleware, bind=cfg.bind, tokens=wb.tokens)
+    public = parse_public_url(cfg.public_url) if cfg.public_url else None
+    app.add_middleware(AuthMiddleware, bind=cfg.bind, tokens=wb.tokens, public=public)
     app.include_router(routes_system.router)
     app.include_router(routes_shots.router)  # before routes_steps: see its docstring
     app.include_router(routes_steps.router)
