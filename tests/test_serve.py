@@ -115,7 +115,8 @@ def test_live_server_writes_and_removes_server_json(tmp_path):
                     pytest.fail("Timed out waiting for server.json")
                 time.sleep(0.025)
             state = json.loads(path.read_text(encoding="utf-8"))
-            assert set(state) == {"host", "port", "pid", "started", "tls"}
+            assert set(state) == {"host", "port", "pid", "started", "tls", "public_url"}
+            assert state["public_url"] is None
             assert state["tls"] is False
             assert state["pid"] == server.pid
             assert state["host"] == "127.0.0.1"
