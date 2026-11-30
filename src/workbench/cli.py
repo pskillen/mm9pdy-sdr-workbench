@@ -343,7 +343,7 @@ def _frames_of(target: Path) -> Path:
 def _decoder_test(setting: dict, args: argparse.Namespace) -> int:
     from workbench.dsp import voice as voice_levels
 
-    frames = _frames_of(args.target)
+    frames = _frames_of(args.target).resolve()
     try:
         done = decoders.run_dmr(setting, frames)
     except decoders.DecoderError as error:
@@ -360,6 +360,11 @@ def _decoder_test(setting: dict, args: argparse.Namespace) -> int:
     print(f"WAV:         {len(done.pcm) / decoders.WAV_RATE:.2f} s, mono 16-bit {decoders.WAV_RATE} Hz")
     level = "no speech above -55 dBFS" if rms is None else f"{rms:.1f} dBFS RMS"
     print(f"Level:       {level}, peak {'none' if peak is None else f'{peak:.1f} dBFS'}")
+    if done.note:
+        print(f"Note:        {done.note}")
+    if done.stdout:
+        print("Decoder stdout (last lines):")
+        print("\n".join(f"  {line}" for line in done.stdout.splitlines()[-10:]))
     if done.stderr:
         print("Decoder stderr (last lines):")
         print("\n".join(f"  {line}" for line in done.stderr.splitlines()[-10:]))

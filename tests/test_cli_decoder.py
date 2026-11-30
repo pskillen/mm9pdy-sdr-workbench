@@ -97,3 +97,27 @@ def test_test_fails_with_the_reason_and_the_stderr_tail(tmp_path, capsys, mode):
 def test_test_without_a_decoder_says_how_to_set_one(tmp_path, capsys):
     assert run(tmp_path, "test", str(frames_file(tmp_path / "1.frames", "."))) == 2
     assert "decoder set dmr --" in capsys.readouterr().err
+
+
+def test_test_aligns_audio_of_another_length_instead_of_crashing(tmp_path, capsys):
+    run(tmp_path, "set", "dmr", "--", str(fake_decoder(tmp_path, "short")), "{frames}", "{wav}")
+    capsys.readouterr()
+    assert run(tmp_path, "test", str(frames_file(tmp_path / "1.frames", "......."))) == 0
+    out = capsys.readouterr().out
+    assert "padded with silence" in out and "Frames:      7" in out
+
+
+def test_test_takes_a_relative_path(tmp_path, capsys, monkeypatch):
+    run(tmp_path, "set", "dmr", "--", str(fake_decoder(tmp_path)), "{frames}", "{wav}")
+    frames_file(tmp_path / "rel.frames", "....")
+    capsys.readouterr()
+    monkeypatch.chdir(tmp_path)
+    assert run(tmp_path, "test", "rel.frames", "--out", "heard.wav") == 0
+    assert (tmp_path / "heard.wav").is_file() and "Frames:      4" in capsys.readouterr().out
+
+
+def test_test_prints_the_decoders_stdout_tail(tmp_path, capsys):
+    run(tmp_path, "set", "dmr", "--", str(fake_decoder(tmp_path, "flood")), "{frames}", "{wav}")
+    capsys.readouterr()
+    assert run(tmp_path, "test", str(frames_file(tmp_path / "1.frames", ".."))) == 0
+    assert "OUT-END" in capsys.readouterr().out

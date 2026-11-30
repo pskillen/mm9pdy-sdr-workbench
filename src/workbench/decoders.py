@@ -12,8 +12,10 @@ from __future__ import annotations
 import functools
 import hashlib
 import os
+import signal
 import subprocess
 import tempfile
+import threading
 import wave
 from dataclasses import dataclass
 from pathlib import Path
@@ -46,6 +48,8 @@ class Decoded:
     slots: list[bytes | None]  # one per frame of the frames file: its 9 payload bytes, None for an erasure
     wav: bytes  # the decoder's own WAV file
     stderr: str  # the last 4 KB of what it printed on stderr
+    stdout: str = ""  # the last 4 KB of what it printed on stdout
+    note: str | None = None  # set when the audio was cut or padded to line up with the frames
 
 
 def validate_dmr(value) -> dict:
@@ -117,10 +121,23 @@ def read_frames(path: Path) -> list[bytes | None]:
     return slots
 
 
-def _tail(file) -> str:
-    size = file.seek(0, os.SEEK_END)
-    file.seek(max(0, size - TAIL_BYTES))
-    return file.read().decode("utf-8", errors="replace").strip()
+class _Tail(threading.Thread):
+    """Reads a pipe to its end and keeps only the last `TAIL_BYTES` of it: nothing a decoder prints piles up."""
+
+    def __init__(self, pipe):
+        super().__init__(daemon=True)
+        self.pipe = pipe
+        self.kept = b""
+
+    def run(self) -> None:
+        try:
+            while block := self.pipe.read(65536):
+                self.kept = (self.kept + block)[-TAIL_BYTES:]
+        except (OSError, ValueError):
+            pass
+
+    def text(self) -> str:
+        return self.kept.decode("utf-8", errors="replace").strip()
 
 
 def _describe(channels: int, width: int, rate: int) -> str:
@@ -153,36 +170,61 @@ def _read_wav(path: Path, who: str, stderr: str) -> tuple[np.ndarray, bytes]:
     return np.frombuffer(body, "<i2").astype(np.int16), raw
 
 
+def _stop(process: subprocess.Popen) -> None:
+    """Kill the decoder and anything it started (it runs in its own session)."""
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        process.kill()
+    process.wait()
+
+
 def run_dmr(setting: dict, frames: Path) -> Decoded:
-    """Run the decoder on one frames file. Raises `DecoderError` with a plain reason for every way it can go wrong."""
+    """Run the decoder on one frames file. Raises `DecoderError` with a plain reason for every way it can go wrong.
+    The frames path is made absolute first: the decoder's working directory is a temporary folder. The audio comes back
+    cut or padded to one 20 ms block per frame (`note` says so)."""
     argv = setting["argv"]
     who = f"The DMR voice decoder ({program_name(setting)})"
+    frames = Path(frames).resolve()
     slots = read_frames(frames)
     timeout = setting.get("timeout_s", DEFAULT_TIMEOUT_S)
     with tempfile.TemporaryDirectory(prefix="sdr-workbench-decoder-") as directory:
-        wav = Path(directory) / "voice.wav"
+        wav = Path(directory).resolve() / "voice.wav"
         command = [argv[0], *(item.replace(FRAMES, str(frames)).replace(WAV, str(wav)) for item in argv[1:])]
-        with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-            try:
-                done = subprocess.run(
-                    command,
-                    shell=False,
-                    stdin=subprocess.DEVNULL,
-                    stdout=out,
-                    stderr=err,
-                    cwd=directory,
-                    timeout=timeout,
-                    check=False,
-                )
-            except subprocess.TimeoutExpired:
-                raise DecoderError(f"{who} did not finish within {timeout:g} s and was stopped.", _tail(err)) from None
-            except OSError as error:
-                raise DecoderError(f"{who} could not be started: {error.strerror or error}.") from None
-            stderr = _tail(err)
-        if done.returncode != 0:
-            raise DecoderError(f"{who} exited with code {done.returncode}.", stderr)
+        try:
+            process = subprocess.Popen(
+                command,
+                shell=False,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                cwd=directory,
+                start_new_session=True,
+            )
+        except OSError as error:
+            raise DecoderError(f"{who} could not be started: {error.strerror or error}.") from None
+        out, err = _Tail(process.stdout), _Tail(process.stderr)
+        out.start()
+        err.start()
+        timed_out = False
+        try:
+            process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+        finally:
+            _stop(process)  # also ends anything the decoder left running, so the pipes close
+            out.join(2)
+            err.join(2)
+            process.stdout.close()
+            process.stderr.close()
+        stderr = err.text()
+        if timed_out:
+            raise DecoderError(f"{who} did not finish within {timeout:g} s and was stopped.", stderr)
+        if process.returncode != 0:
+            raise DecoderError(f"{who} exited with code {process.returncode}.", stderr)
         pcm, raw = _read_wav(wav, who, stderr)
-    return Decoded(pcm=pcm, slots=slots, wav=raw, stderr=stderr)
+    pcm, note = align(pcm, len(slots))
+    return Decoded(pcm=pcm, slots=slots, wav=raw, stderr=stderr, stdout=out.text(), note=note)
 
 
 def align(pcm: np.ndarray, frames: int) -> tuple[np.ndarray, str | None]:

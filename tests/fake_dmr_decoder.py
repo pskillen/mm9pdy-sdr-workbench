@@ -4,7 +4,8 @@ audio belongs to which frame. It decodes nothing: it only honours the contract i
 
 Run as `fake_dmr_decoder.py MODE FRAMES WAV`. MODE is one of `ok`, `exit` (exit code 3 and a line on stderr),
 `hang` (never finishes), `wrong-rate` (a 16 kHz WAV), `stereo`, `no-output` (exits 0, writes nothing), `garbage` (a file
-that is not a WAV), `short` (half the audio) and `loud` (a tone near full scale, for level checks).
+that is not a WAV), `flood` (3 MB on stdout and on stderr, then a good WAV; bounded, never gigabytes),
+`hang-child` (starts a `sleep` of its own, writes its pid to $FAKE_DECODER_PIDFILE, then hangs), `short` (half the audio) and `loud` (a tone near full scale, for level checks).
 """
 
 import math
@@ -44,6 +45,15 @@ def main(argv: list[str]) -> int:
     if mode == "hang":
         time.sleep(600)
         return 0
+    if mode == "hang-child":
+        import os
+        import subprocess
+
+        child = subprocess.Popen(["sleep", "600"])
+        with open(os.environ["FAKE_DECODER_PIDFILE"], "w") as file:
+            file.write(str(child.pid))
+        time.sleep(600)
+        return 0
     if mode == "no-output":
         return 0
     if mode == "garbage":
@@ -51,6 +61,14 @@ def main(argv: list[str]) -> int:
             file.write(b"this is not a wav file")
         return 0
     status = frames(source)
+    if mode == "flood":
+        for _ in range(48):
+            sys.stdout.write("o" * 65535 + "\n")
+            sys.stderr.write("e" * 65535 + "\n")
+        sys.stdout.write("OUT-END\n")
+        sys.stderr.write("ERR-END\n")
+        sys.stdout.flush()
+        sys.stderr.flush()
     if mode == "wrong-rate":
         write(target, [x for i, _ in enumerate(status) for x in tone(i, rate=16000)], rate=16000)
         return 0

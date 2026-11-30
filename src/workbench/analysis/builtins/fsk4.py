@@ -482,7 +482,7 @@ def _dmr_voice(
     }
     try:
         decoded = decoders.run_dmr(setting, frames_file)
-        pcm, aligned = decoders.align(decoded.pcm, len(decoded.slots))
+        pcm, aligned = decoded.pcm, decoded.note
         slots = decoded.slots
         missing = sum(slot is None for slot in slots)
         values, notes = _voiced(pcm, slots, AMBE_RATE, (len(slots) - missing, missing, 0), n, voice_dir, capped)

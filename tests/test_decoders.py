@@ -4,7 +4,9 @@ alignment of the audio with the frames file."""
 import hashlib
 import io
 import json
+import os
 import re
+import time
 import wave
 
 import numpy as np
@@ -100,7 +102,7 @@ def test_the_placeholders_are_filled_inside_any_argument(tmp_path):
     given = json.loads(marker.read_text())
     assert given[0] == f"--in={frames}" and given[2] == f"tag-{frames}-end" and given[3] == "plain"
     assert given[1].startswith("--out=") and given[1].endswith("voice.wav") and str(frames) not in given[1]
-    assert len(decoded.pcm) == 160
+    assert len(decoded.pcm) == 320 and decoded.pcm.any() == 0
 
 
 def test_a_good_decoder_gives_one_tone_per_frame_and_silence_for_an_erasure(tmp_path):
@@ -168,3 +170,40 @@ def test_the_program_hash_is_the_files_sha256(tmp_path):
     run = decoders.validate_dmr(setting(script))
     assert decoders.program_sha256(run) == hashlib.sha256(script.read_bytes()).hexdigest()
     assert decoders.program_name(run) == "fake-dmr-ok"
+
+
+def test_a_flood_of_output_is_cut_to_the_last_4_kb_of_each_stream(tmp_path):
+    run = decoders.validate_dmr(setting(fake_decoder(tmp_path, "flood"), 30))
+    decoded = decoders.run_dmr(run, frames_file(tmp_path / "1.frames", ".."))
+    assert len(decoded.stderr) <= 4096 and "ERR-END" in decoded.stderr.splitlines()[-2:]
+    assert len(decoded.stdout) <= 4096 and decoded.stdout.endswith("OUT-END")
+
+
+def test_a_relative_frames_path_reaches_the_decoder_as_an_absolute_one(tmp_path, monkeypatch):
+    frames_file(tmp_path / "rel.frames", "..")
+    run = decoders.validate_dmr(setting(fake_decoder(tmp_path), 30))
+    monkeypatch.chdir(tmp_path)
+    assert len(decoders.run_dmr(run, __import__("pathlib").Path("rel.frames")).pcm) == 320
+
+
+def test_audio_of_another_length_comes_back_aligned_with_a_note(tmp_path):
+    run = decoders.validate_dmr(setting(fake_decoder(tmp_path, "short"), 30))
+    decoded = decoders.run_dmr(run, frames_file(tmp_path / "1.frames", "......."))
+    assert len(decoded.pcm) == 7 * 160 and "padded" in decoded.note
+
+
+def test_a_timeout_also_stops_what_the_decoder_started(tmp_path, monkeypatch):
+    marker = tmp_path / "child.pid"
+    monkeypatch.setenv("FAKE_DECODER_PIDFILE", str(marker))
+    run = decoders.validate_dmr(setting(fake_decoder(tmp_path, "hang-child"), 1))
+    with pytest.raises(DecoderError, match="did not finish"):
+        decoders.run_dmr(run, frames_file(tmp_path / "1.frames", "."))
+    pid = int(marker.read_text())
+    for _ in range(50):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.1)
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
