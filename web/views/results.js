@@ -16,29 +16,16 @@ import { ResultsTabs, RowTiles, StepsTable, TagTable } from "./results-table.js"
 import { RunVerdict } from "./run-verdict.js";
 
 const html = htm.bind(h);
-// Runs this page saw recording: their results arrive by toast. Other runs show their current revision on load.
-const recordedHere = new Set();
-const autoloaded = new Set();
-
 export function Results({ phone }) {
-  const { current, recording } = useCapture();
-  const run = recording?.run ?? current;
+  const { bench, recording } = useCapture();
+  // Results arrive by toast and Show; the Bench never loads an older run's results by itself.
+  const run = recording?.run ?? bench;
   const seen = useRef(null);
   // The run is briefly unknown while the page re-reads it after Stop; keep showing the last one.
   if (run) seen.current = `${run.project}/${run.id}`;
   const key = seen.current;
   const shown = shownResults.value;
   const job = analysisJob.value;
-
-  if (recording?.run) recordedHere.add(`${recording.run.project}/${recording.run.id}`);
-
-  useEffect(() => {
-    const rev = current?.analysis?.current_rev;
-    if (!shownResults.peek() && key && rev && !recordedHere.has(key) && !autoloaded.has(key) && current.id === run.id) {
-      autoloaded.add(key);
-      shownResults.value = { run: key, rev };
-    }
-  }, [key, current]);
 
   const wanted = shown && shown.run === key ? shown : null;
   const busy = job && job.run === key && ["queued", "running"].includes(job.status);

@@ -1,6 +1,6 @@
 import { batch } from "@preact/signals";
 import {
-  browserId, conn, libraryNotice, liveKeyups, liveRun, noteActionJob, onAir, resultsNotice, serverState,
+  benchRun, browserId, conn, libraryNotice, liveKeyups, liveRun, noteActionJob, onAir, resultsNotice, serverState,
   waterfallFrames,
 } from "./state.js";
 
@@ -33,6 +33,12 @@ function restoreWaterfall(encoded) {
   waterfallFrames.value = [...frames.values()].sort((a, b) => a.seq - b.seq).slice(-HISTORY_ROWS);
 }
 
+let clearLiveNow = () => {};
+// Drops the live waterfall, key-ups and on-air flag: the Bench is cleared (New run, a project switch).
+export function clearLive() {
+  clearLiveNow();
+}
+
 export function connect() {
   let delay = 250;
   let seq = null;
@@ -49,6 +55,7 @@ export function connect() {
     onAir.value = false;
     liveRun.value = run;
   }
+  clearLiveNow = () => selectRun(null);
 
   function mergeKeyups(rows) {
     const existing = liveKeyups.peek();
@@ -134,8 +141,13 @@ export function connect() {
           if ((seq.wf_reset ?? 0) >= resetSeq) {
             if (message.live_run !== liveRun.peek()) sawOnAirEvent = false;
             resetSeq = seq.wf_reset ?? 0;
-            selectRun(message.live_run ?? null);
-            restoreWaterfall(message.wf ?? []);
+            // The server keeps `live_run` after a run stops. A page adopts it only while a run records or when it
+            // is the run this Bench already follows, so a reload never brings back an older run.
+            const benchKey = benchRun.peek() && `${benchRun.peek().project}/${benchRun.peek().id}`;
+            const recordingNow = ["starting", "recording", "stopping"].includes(message.state.recording?.value.state);
+            const adopt = message.live_run && (recordingNow || message.live_run === benchKey);
+            selectRun(adopt ? message.live_run : null);
+            if (adopt) restoreWaterfall(message.wf ?? []);
             if (!sawOnAirEvent || (seq.onair ?? 0) > onAirSeq) {
               onAirSeq = seq.onair ?? 0;
               onAir.value = message.state.onair?.value.on ?? false;

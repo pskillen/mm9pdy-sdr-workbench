@@ -531,9 +531,9 @@ function Analysis({ run }) {
 }
 
 function Ended({ state }) {
-  const { analyse, connected, current, pending } = useCapture();
+  const { analyse, bench, connected, pending } = useCapture();
   const { ended } = state;
-  const hasSamples = current?.bytes > 0 && current.id === state.run.id;
+  const hasSamples = bench?.bytes > 0 && bench.id === state.run.id;
   const words = {
     completed: "Run complete",
     aborted: "Run aborted",

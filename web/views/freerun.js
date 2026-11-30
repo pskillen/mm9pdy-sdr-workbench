@@ -2,13 +2,19 @@ import htm from "htm";
 import { Fragment, createContext, h } from "preact";
 import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import { formatFrequency } from "../format.js";
-import { conn, serverState } from "../state.js";
+import { benchRun, conn, serverState } from "../state.js";
 import { RecorderError } from "./errors.js";
 import { Ready } from "./ready.js";
 
 const html = htm.bind(h);
 const Capture = createContext(null);
 export const useCapture = () => useContext(Capture);
+
+// The engine keeps an ended timeline run until the next one starts, so after a project switch it still publishes the
+// other project's card. The Bench only shows the run it follows.
+export function benchState(state, benchKey) {
+  return state && benchKey && `${state.run.project}/${state.run.id}` === benchKey ? state : null;
+}
 
 export function sampleRate(rate) {
   return rate >= 1e6 ? `${rate / 1e6} MS/s` : `${rate / 1e3} kS/s`;
@@ -97,6 +103,15 @@ export function CaptureControls({ children }) {
   }, [state]);
 
   const current = latest?.key === currentKey ? latest.run : null;
+
+  // The Bench follows the run it saw recorded (see `benchRun`). `current` is the newest run of any project, so only
+  // `bench` (that run's metadata, when `current` is it) may drive the Bench.
+  useEffect(() => {
+    if (active && id) benchRun.value = { project, id };
+  }, [active, project, id]);
+  const followed = benchRun.value;
+  const benchKey = followed ? `${followed.project}/${followed.id}` : active && id ? `${project}/${id}` : null;
+  const bench = current && benchKey && `${current.project}/${current.id}` === benchKey ? current : null;
   const form = defaults && {
     frequency: `${defaults.frequency_hz / 1e6}M`,
     gain_mode: defaults.gain === "auto" ? "auto" : "manual",
@@ -164,12 +179,13 @@ export function CaptureControls({ children }) {
   }
 
   const capture = {
-    connected, recording, recorder, error, state, active, current, defaults, attempt, form, issue, pending, stopPending, readOnly,
+    connected, recording, recorder, error, state, active, current, bench, benchKey, defaults, attempt, form, issue, pending, stopPending, readOnly,
     loadFailed, retryLoad: () => { setLoadFailed(false); setReload(reload + 1); },
     edit: (name, value) => setEdits((previous) => ({ ...previous, [name]: value })),
     start, mode, setMode,
     stop: () => post("/api/runs/current/stop", "Could not stop the recording. Try again."),
-    analyse: (now) => post("/api/runs/current/analyse", "Could not start the analysis. Try again.", { now }),
+    analyse: (now, ref = recording?.run ?? bench) => ref &&
+      post(`/api/runs/${ref.project}/${ref.id}/analyse`, "Could not start the analysis. Try again.", { now }),
     showError: state === "error" && error && editingError !== parts.error.rev,
     editSettings: () => { setEditingError(parts.error.rev); setIssue(""); },
   };
@@ -234,11 +250,11 @@ export function CaptureFields({ form, edit, defaults, recording, state, children
 
 export function FreeRun({ phone }) {
   const { active, connected, defaults, edit, editSettings, error, form, loadFailed, mode, pending,
-    readOnly, recording, retryLoad, setMode, showError, start, state } = useCapture();
+    readOnly, recording, retryLoad, setMode, showError, start, state, benchKey } = useCapture();
   const frequencyInput = useRef(null);
   const frequencies = serverState.value.project?.value.frequencies ?? [];
   const timelines = serverState.value.project?.value.timelines ?? [];
-  const run = serverState.value.run?.value;
+  const run = benchState(serverState.value.run?.value, benchKey);
   // While a timeline run is going, the step card has the Run column.
   if (run && run.state !== "ended" && !showError) return null;
   // A project with a timeline offers it first; the form below is for a free run.

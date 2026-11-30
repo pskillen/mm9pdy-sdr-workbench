@@ -1,6 +1,7 @@
 import htm from "htm";
 import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { benchState, useCapture } from "./freerun.js";
 import { conn, runSteps, serverState } from "../state.js";
 import { Rail } from "./rail.js";
 import { useTimelineSteps } from "./ready.js";
@@ -62,7 +63,8 @@ function groupPosition(steps, current) {
 
 // The Run column for a timeline run, top to bottom: tags bar, the current step, up next, all steps.
 export function RunColumn({ phone }) {
-  const state = serverState.value.run?.value;
+  const { benchKey } = useCapture();
+  const state = benchState(serverState.value.run?.value, benchKey);
   if (!state) return null;
   return html`<${Column} state=${state} phone=${phone} />`;
 }

@@ -112,15 +112,15 @@ function SnrMeter({ live }) {
 }
 
 export function Live({ phone }) {
-  const { active, connected, current, recorder, recording, state } = useCapture();
+  const { active, bench, connected, recorder, recording, state } = useCapture();
   const parts = serverState.value;
   const run = liveRun.value;
-  const shownRun = recording?.run ?? current;
+  const shownRun = recording?.run ?? bench;
   const matchesRun = shownRun && run === `${shownRun.project}/${shownRun.id}`;
   const live = matchesRun ? parts.live?.value : null;
-  const stopped = !active && current?.state === "stopped";
-  const settings = stopped ? current.dongle : recorder;
-  const clip = stopped ? current.rec?.clip_frac_1s : recorder?.clip_frac_1s;
+  const stopped = !active && bench?.state === "stopped";
+  const settings = stopped ? bench.dongle : recorder;
+  const clip = stopped ? bench.rec?.clip_frac_1s : recorder?.clip_frac_1s;
   const canMark = Boolean(matchesRun && connected && state === "recording" && recording.bytes > 0);
 
   return html`<section class="panel live-panel" aria-label="Live">

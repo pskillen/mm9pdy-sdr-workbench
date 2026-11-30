@@ -176,11 +176,11 @@ export function Panel({ title }) {
 }
 
 export function Bench({ route, phone }) {
-  const { active, current } = useCapture();
+  const { active, benchKey } = useCapture();
   const shown = shownResults.value;
   // Review: once results of the stopped run are on screen they take the desktop's left column and the live
   // column steps aside. The same elements stay mounted, so nothing re-renders when the layout flips.
-  const review = !phone && !active && Boolean(shown && current && shown.run === `${current.project}/${current.id}`);
+  const review = !phone && !active && Boolean(shown && benchKey && shown.run === benchKey);
   return html`<div class=${review ? "bench-grid review" : "bench-grid"}>
     ${(!phone || route === "bench") && html`
       <div class="bench-column" hidden=${review}><${RunColumn} phone=${phone} /><${FreeRun} phone=${phone} />${phone && html`<${DonglePanel} />`}</div>
