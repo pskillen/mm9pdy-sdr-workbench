@@ -40,7 +40,6 @@ always renders to the same bytes. `description` and any other top-level key is i
 Examples in `scenarios/`:
 
 - `two-keyups.json`: noise, a 2 s FM key-up, noise, a second key-up 10 dB down. Needs nothing else.
-- `carrier-and-fm.json`: a dead carrier, then an FM key-up 6 dB down.
 - `captures-mixed.json`: needs real captures. Link a folder of them as `scenarios/captures` (it is git-ignored),
   for example `ln -s <folder holding the capture folders> scenarios/captures`. The captures must be at the run's
   sample rate (240 kHz for the owner's).

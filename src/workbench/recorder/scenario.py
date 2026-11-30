@@ -1,6 +1,6 @@
 """A test source's timeline: a JSON scenario rendered to unsigned IQ bytes, and capture playback checks.
 
-Format: see docs/reference/test-scenario.md. Segments run in order, then the scene loops.
+Format: see docs/guide/test-source.md. Segments run in order, then the scene loops.
 """
 
 import json
