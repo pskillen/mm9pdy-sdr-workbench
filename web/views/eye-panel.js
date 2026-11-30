@@ -2,7 +2,7 @@ import htm from "htm";
 import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
-  BER_TITLE, RAW_WIDER, UNITS_HELP, VIEWS, carrierText, caveat, eyeCaption, eyeLabel, figureRows, fittedLevels,
+  BER_TITLE, DMR_BER_TITLE, DMR_EYES_LINE, DMR_UNITS_HELP, RAW_WIDER, UNITS_HELP, VIEWS, dmrLines, isDmr, protocolText, carrierText, caveat, eyeCaption, eyeLabel, figureRows, fittedLevels,
   REPLACED, fixed, headline, m17Lines, modeText, skipText, nominalLevels, otherNotes, responseText, t5Text, unreliable, unreliableReason, voiceBadges, voiceRow, vsNominalText,
 } from "../eye-model.js";
 import { drawDensity } from "../plots/density.js";
@@ -84,6 +84,17 @@ function M17Block({ values }) {
     ${lines.map((line, i) => html`<p key=${i} class=${i === 0 ? "eye-m17-head" : ""}>${line}</p>`)}
     ${ber && html`<p class="eye-ber" title=${BER_TITLE}>${ber}</p>`}
     ${found && !ber && html`<p class="eye-ber">No bit error estimate: no frame was decoded.</p>`}
+  </div>`;
+}
+
+// The DMR block, in the M17 block's styling: the call, the bursts, the embedded LC, the FEC BER and the voice line.
+function DmrBlock({ values }) {
+  const { found, lines, ber, voice } = dmrLines(values);
+  return html`<div class="eye-m17 eye-dmr" data-block="dmr">
+    ${lines.map((line, i) => html`<p key=${i} class=${i === 0 ? "eye-m17-head" : ""}>${line}</p>`)}
+    ${ber && html`<p class="eye-ber" title=${DMR_BER_TITLE}>${ber}</p>`}
+    ${found && !ber && html`<p class="eye-ber">No bit error estimate: no burst was decoded.</p>`}
+    ${voice && html`<p class="eye-ber">${voice}</p>`}
   </div>`;
 }
 
@@ -174,11 +185,14 @@ export function EyePanel({ result, run, rev, n, onRerun }) {
   const voice = voiceRow(v, result.notes);
   const hasResponse = Boolean(named(result.series, "response"));
   const hasHistogram = Boolean(named(result.series, "histogram"));
-  const rawWider = !preamble && v.eye_open_raw > v.eye_open;
-  return card(html`<span class="eye-mode">${preamble ? "Preamble" : modeText(v)}${v.protocol ? ` · ${String(v.protocol).toUpperCase()}` : ""}</span>
+  const dmr = isDmr(v);
+  const dmrBlock = dmr || v.protocol === "dmr"; // protocol dmr with no SYNC says "No DMR sync." rather than "No M17 sync."
+  const rawWider =!preamble && v.eye_open_raw > v.eye_open;
+  return card(html`<span class="eye-mode">${preamble ? "Preamble" : modeText(v)}${v.protocol ? ` · ${protocolText(v)}` : ""}</span>
     ${voiceBadges(v).map((badge) => html`<span key=${badge.key} class="badge badge-warn" data-badge=${badge.key} title=${badge.title}>${badge.text}</span>`)}`, html`
     ${result.status && result.status !== "ok" && html`<p class="live-muted" role="alert">This analyser reported: ${result.status}.</p>`}
     ${!preamble && html`<p class=${"eye-headline" + (closed ? " is-unreliable" : "")}>${headline(v)}</p>`}
+    ${dmr && !preamble && html`<p class="eye-help eye-dmr-eyes">${DMR_EYES_LINE}</p>`}
     ${closed && html`<p class="eye-unreliable" role="note"><strong>Unreliable.</strong> ${unreliableReason(result)}</p>`}
     ${preamble && html`<div class="eye-preamble">
       <dl class="eye-preamble-figures">
@@ -210,7 +224,7 @@ export function EyePanel({ result, run, rev, n, onRerun }) {
     </table>`}
     ${!preamble && vs && html`<p class="eye-vs">${vs}</p>`}
     ${!preamble && !vs && html`<p class="eye-vs live-muted">No protocol, so no nominal levels to compare with.</p>`}
-    ${figures && html`<p class="eye-help">${UNITS_HELP}</p>`}
+    ${figures && html`<p class="eye-help">${dmr ? DMR_UNITS_HELP : UNITS_HELP}</p>`}
     ${rawWider && html`<p class="eye-help">${RAW_WIDER}</p>`}
     <p class="eye-carrier">${carrierText(v)}</p>
     ${(hasHistogram || hasResponse) && html`<div class="eye-plots">
@@ -219,7 +233,7 @@ export function EyePanel({ result, run, rev, n, onRerun }) {
     </div>`}
     ${hasResponse && html`<p class="eye-response">${responseText(v)}</p>`}
     ${hasResponse && caveat(result) && html`<p class="eye-help">${caveat(result)}</p>`}
-    <${M17Block} values=${v} />
+    ${dmrBlock ? html`<${DmrBlock} values=${v} />` : html`<${M17Block} values=${v} />`}
     ${voice && html`<${VoiceRow} key=${`${rev}/${n}`} row=${voice} run=${run} rev=${rev} n=${n} />`}
     ${notes.length > 0 && html`<ul class="eye-notes">${notes.map((note) => html`<${Note} key=${note} text=${note} />`)}</ul>`}
   `);
