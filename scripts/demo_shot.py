@@ -1922,11 +1922,13 @@ def viewer_other_scene(page: Page, server: DemoServer) -> None:
 def _two_project_runs(page: Page, server: DemoServer) -> None:
     """A run in Default and two in Mic gain A/B (selected), then the page on its Bench."""
     reset_run(server)
-    server.api("POST", "/api/projects/current", {"id": "default"})
-    server.record_run(3, "Squelch check")
+    if not server.runs():  # once per server: a later layout finds the library as the first one left it
+        server.api("POST", "/api/projects/current", {"id": "default"})
+        server.record_run(3, "Squelch check")
     server.api("POST", "/api/projects/current", {"id": "mic-gain-ab"})
-    server.record_run(3, "Mic gain LOW")
-    server.record_run(3, "Mic gain HIGH")
+    if len(server.runs()) < 3:
+        server.record_run(3, "Mic gain LOW")
+        server.record_run(3, "Mic gain HIGH")
     page.reload()
     expect(page.get_by_role("navigation", name="Views")).to_be_visible(timeout=10_000)
 
@@ -2035,9 +2037,52 @@ def phone_recording_scene(page: Page, server: DemoServer) -> None:
     _settled(page)
 
 
+def pair_phone_scene(page: Page, server: DemoServer) -> None:
+    """The Pair phone dialog. The scratch server listens on 127.0.0.1, so the dialog shows its "start with --lan"
+    wording. The one-off token in the link text is hidden."""
+    _default_project(page, server)
+    if page.viewport_size["width"] <= 700:  # a phone has no Pair phone button; its device menu holds the rest
+        page.get_by_label("Device options").click()
+        return
+    page.get_by_role("button", name="Pair phone").click()
+    dialog = page.get_by_role("dialog", name="Pair phone")
+    expect(dialog.locator("a.pair-url")).to_be_visible(timeout=10_000)
+    dialog.locator("a.pair-url").evaluate("link => { link.textContent = link.textContent.replace(/t=.*/, 't=...'); }")
+    _settled(page)
+
+
+def project_menu_scene(page: Page, server: DemoServer) -> None:
+    """The project list open. A project's folder is shown as a short example path, not the machine's own."""
+    _default_project(page, server)
+    page.get_by_role("banner").locator(".project-switch summary").click()
+    menu = page.get_by_role("banner").locator(".project-menu")
+    expect(menu.get_by_role("button", name="Mic gain A/B")).to_be_visible(timeout=10_000)
+    menu.locator("small").evaluate_all(
+        "items => items.forEach(item => { if (item.textContent.startsWith('/')) item.textContent = '~/projects/mic-gain-ab'; })"
+    )
+    _settled(page)
+
+
+def runs_open_own_scene(page: Page, server: DemoServer) -> None:
+    """A run of the selected project opened from Runs: results on the left, the run header with Re-analyse."""
+    _two_project_runs(page, server)
+    _runs_page(page, "#/runs")
+    runs = page.get_by_role("region", name="Runs", exact=True)
+    runs.get_by_role("link", name="Mic gain HIGH").first.click()
+    expect(page.get_by_role("region", name="Results", exact=True).locator("tbody tr").first).to_be_visible(
+        timeout=15_000
+    )
+    expect(page.get_by_text("not live")).to_be_visible()
+    dismiss_toast(page)
+    _settled(page)
+
+
 # Scenes for the interface review: run on the two-key-ups test source with the mic-gain project, in four layouts.
 UI_SCENES = {
     "guided-ready": guided_ready_scene,
+    "pair-phone": pair_phone_scene,
+    "project-menu": project_menu_scene,
+    "runs-open-own": runs_open_own_scene,
     "project-switch": project_switch_scene,
     "bench-results": bench_results_scene,
     "viewer-other": viewer_other_scene,
