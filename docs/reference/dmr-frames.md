@@ -8,9 +8,11 @@ frames, **undecoded**, into the analysis revision:
 | `analysis/rev-N/dmr/{n}.frames` | The frames, in time order. `n` is the key-up number; the path from the run folder is `analysis/rev-N/dmr/{n}.frames`. |
 | `analysis/rev-N/dmr/{n}.json` | A description of the frames file. |
 
-**The workbench does not decode these frames.** It has no AMBE+2 decoder and applies no vocoder error correction or
-de-interleave; the voice line on the Eye card stays "Voice not decoded". The files exist for a decoder the owner
-supplies, and the revision folder is where it finds them. Nothing in the repository names, ships or links a decoder.
+**The workbench does not decode these frames itself.** It has no AMBE+2 decoder and applies no vocoder error correction
+or de-interleave. The files exist for a decoder the owner supplies. When the owner names one in the workbench config
+(`decoders.dmr`, see [Voice decoder](../guide/voice-decoder.md)), the workbench runs it on each key-up's `{n}.frames`
+and reads back its WAV like M17 voice; with none set, the voice line on the Eye card stays "Voice not decoded".
+Nothing in the repository names, ships or links a decoder.
 
 ## `{n}.frames`
 

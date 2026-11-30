@@ -91,8 +91,8 @@ side (`eye_open_raw`, `eye_open`, `eye_open_rrc02`) ; `fsk4` does not classify t
   never the vocoder bits: see the sidecar for the table. It tracks the true raw bit error rate on a synthetic over
   (0.11 % against 0.11 % at 3 dB below the noise floor) and reads low on a bad link.
 - **Voice frames.** The 216 vocoder bits of each voice burst are written, in three 72-bit frames, to
-  `dmr/{n}.frames` with a `dmr/{n}.json` description: see the [DMR frames file](../../reference/dmr-frames.md). They are
-  not decoded.
+  `dmr/{n}.frames` with a `dmr/{n}.json` description: see the [DMR frames file](../../reference/dmr-frames.md). The
+  workbench does not decode them; it can hand them to the owner's own decoder (see [Decoded voice](#decoded-voice)).
 - **Not measured.** H(f) on a bursty key-up (a 27.5 ms burst is shorter than one 85 ms segment).
 
 ## Reliability on a closed eye
@@ -176,6 +176,16 @@ median in its front end but centres on the mean of its four fitted levels afterw
 
 ## Decoded voice
 
+**DMR, with the owner's decoder.** When `decoders.dmr` is set in the workbench config, the voice of a DMR key-up that
+has a frames file is decoded by that program: `fsk4` runs it (one argv list; `{frames}` and `{wav}` replaced; no
+shell, no stdin, a temporary working folder, a 60 s timeout, the last 4 KB of its output kept) and reads back its mono
+16-bit 8000 Hz WAV. From there it is M17's voice: the same readings, flags, WAV and MP3, with `voice_codec` 2450 and
+the Codec 2-only `c2_*` readings null. Frames that were erasures are silent and never counted. `voice_decoder` and
+`voice_decoder_sha256` say which program decoded it. Any failure is `voice_decoded` false with a plain reason and a
+note and never costs the key-up its other results. The server reads the setting once at start. The guide page is
+[Voice decoder](../../guide/voice-decoder.md); the repository ships, names and links no decoder.
+
+**M17.**
 For a key-up where the M17 decoder found a sync, `fsk4` also decodes the **voice** to audio with the system
 `libcodec2` (loaded through ctypes; nothing else runs) and writes it as an 8 kHz mono WAV, `fsk4/k{nn}-voice.wav`, in
 the revision. `voice_file` names it and `GET /api/runs/.../revs/{rev}/voice/{n}.wav` serves it (`?download=1` saves it
