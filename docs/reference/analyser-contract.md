@@ -68,7 +68,7 @@ you.
   sum (`np.cumsum` of a float32 array) over millions of samples silently loses its low digits and a moving average
   built on it drifts. `np.cumsum(x, dtype=np.float64)` is the safe form.
 - `synthetic`: the synthetic IQ builders (`noise`, `tone_burst`, `dead_carrier`, `fsk_burst`, `fsk_frame(profile, length,
-  seq, bitrate, ...)` from a decode profile, `fsk4_burst`, `m17_lab_capture`) and `make_keyup(iq, ...)`, which gives
+  seq, bitrate, ...)` from a decode profile, `fsk4_burst`, `m17_lab_capture`, `dmr_bursts` and `dmr_voice` for spec-correct DMR overs) and `make_keyup(iq, ...)`, which gives
   `(keyup, ctx)` for the first key-up the workbench detects in them, exactly as a run would. Used by self-tests.
   `make_keyup(iq, n=1, options=None, references=None, builtins=("levels", "fsk2"), builtin_options=None, ...)`:
   `builtins` names the built-in analysers whose values fill `keyup.values` (`levels`, `spectra`, `audio`, `fsk2`,
