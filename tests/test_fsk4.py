@@ -37,7 +37,7 @@ def test_ideal_take_3_gives_one_4fsk_result_and_one_preamble_result(ideal):
     _, results, skipped = ideal
     assert skipped == {} and sorted(results) == ["1", "2"]
     assert results["1"]["values"]["mode"] == "4fsk" and results["2"]["values"]["mode"] == "preamble"
-    assert all(r["status"] == "ok" and r["name"] == "fsk4" and r["version"] == "1.3.0" for r in results.values())
+    assert all(r["status"] == "ok" and r["name"] == "fsk4" and r["version"] == "1.4.0" for r in results.values())
 
 
 def test_ideal_burst_levels_and_eyes(ideal):
@@ -182,7 +182,8 @@ def test_generic_4fsk_inner_ratio_and_a_project_protocol(tmp_path_factory):
     v = whole(folder)[0]["1"]["values"]
     assert v["ratio"] == pytest.approx(0.40, abs=0.01)
     assert v["protocol"] == "dmr" and v["nominal_outer_hz"] == 1944.0
-    assert abs(v["outer_vs_nominal_pct"]) <= 1.5
+    assert v["matched_view"] == "rrc0.2"  # a DMR protocol reads its headline through DMR's own alpha 0.2 filter
+    assert abs(v["outer_vs_nominal_pct"]) <= 2.5
 
 
 def test_the_eye_closes_as_the_signal_gets_noisier(tmp_path_factory):

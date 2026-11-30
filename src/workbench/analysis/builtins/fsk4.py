@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import math
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,14 +14,14 @@ from scipy import signal
 from workbench.analysis.declare import option, units, value
 from workbench.analysis.keyup_audio import KeyAudio
 from workbench.analysis.result import make_result, source_sha256
-from workbench.dsp import codec2, m17
+from workbench.dsp import codec2, dmr, m17
 from workbench.dsp import fsk4 as dsp
 from workbench.dsp import voice as voice_levels
 from workbench.store import mp3
 from workbench.store.wav import write_wav
 
 NAME = "fsk4"
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 
@@ -35,15 +37,16 @@ VIEWS = (("raw", None), ("rrc0.5", 0.5), ("rrc0.2", 0.2))
 H_BAND = (5.0, 4000.0)
 H_MIN_S = 0.4
 SUMMARY = (
-    "Measures a 4-level FSK key-up at 4800 symbols/s (M17, DMR, NXDN96): eyes, levels, M17 decode, decoded voice "
-    "and H(f)."
+    "Measures a 4-level FSK key-up at 4800 symbols/s (M17, DMR, NXDN96): eyes, levels, M17 and DMR decode, decoded "
+    "M17 voice and H(f)."
 )
 OPTIONS = (
     option(
         "protocol",
         "choice",
         "auto",
-        "Which protocol's nominal levels to compare with. auto picks m17 when the decode finds an M17 sync, else none.",
+        "Which protocol's nominal levels to compare with. auto picks dmr when the decode finds DMR syncs, else m17 "
+        "when it finds an M17 sync, else none. With dmr the M17 decode is skipped; with m17 or nxdn96 the DMR decode is.",
         choices=PROTOCOLS,
     ),
 )
@@ -51,6 +54,7 @@ _PREAMBLE = "preamble mode (the key-up is a 2400 Hz tone)"
 _FSK = "4fsk mode"
 _M17 = "an M17 sync was found"
 _VOICE = "the M17 voice was decoded"
+_DMR = "a DMR sync was found"
 _TRUSTED = "4fsk mode, and the eye is open enough to trust the decisions"
 VALUES = {
     "mode": value(None, "preamble (a 2400 Hz tone) or 4fsk (symbols)."),
@@ -70,6 +74,13 @@ VALUES = {
     "eye_open": value("fraction", "Matched eye opening: 1 is fully open, 0 or below is closed.", _FSK),
     "eye_open_raw": value("fraction", "Eye opening of the raw discriminator view.", _FSK),
     "eye_open_rrc02": value("fraction", "Eye opening of the alpha 0.2 root-raised-cosine view.", _FSK),
+    "eye_open_rrc05": value("fraction", "Eye opening of the alpha 0.5 root-raised-cosine view.", _FSK),
+    "matched_view": value(
+        None,
+        "The eye view the headline numbers (outer, inner, ratio, eye SNR, eye opening) come from: rrc0.5, or rrc0.2 "
+        "(DMR's own receive filter) when the protocol is DMR.",
+        _FSK,
+    ),
     "decisions_reliable": value(
         None, "False when the matched eye SNR is under 6 dB: the fitted levels are not measurements.", _FSK
     ),
@@ -145,11 +156,57 @@ VALUES = {
         "libmp3lame is not installed or the encoder failed (a note says which); the WAV is always written.",
         _VOICE,
     ),
-    "ber_est": value("fraction", "Lower-bound bit error rate over the decoded frames (null when none)."),
+    "dmr_sync_found": value(None, "True when the DMR decoder found two or more SYNC patterns on one 30 ms slot grid."),
+    "dmr_sync": value(None, "The SYNC family: MS sourced, BS sourced, TDMA direct slot 1 or slot 2.", _DMR),
+    "dmr_colour_code": value(None, "The most common colour code over the slot types and EMBs (0-15).", _DMR),
+    "dmr_colour_codes_seen": value(None, "How many different colour codes were read: 1 on a healthy over.", _DMR),
+    "dmr_bursts": value("bursts", "DMR bursts decoded.", _DMR),
+    "dmr_bursts_expected": value("bursts", "Bursts the burst period would give over the analysed time.", _DMR),
+    "dmr_burst_share": value(
+        "fraction", "Bursts decoded over bursts expected (under 0.95 is lost speech at a receiver).", _DMR
+    ),
+    "dmr_superframes": value("superframes", "Voice superframes (burst A, the voice SYNC) found.", _DMR),
+    "dmr_voice_bursts": value("bursts", "Voice bursts A to F decoded.", _DMR),
+    "dmr_lc_headers": value("bursts", "Voice LC header bursts decoded.", _DMR),
+    "dmr_terminators": value("bursts", "Terminator-with-LC bursts decoded.", _DMR),
+    "dmr_csbk": value("bursts", "CSBK bursts decoded.", _DMR),
+    "dmr_idle": value("bursts", "Idle bursts decoded.", _DMR),
+    "dmr_pi_headers": value("bursts", "PI header bursts decoded.", _DMR),
+    "dmr_data_other": value("bursts", "Data bursts of any other Data Type.", _DMR),
+    "dmr_burst_period_ms": value("ms", "Median spacing of the decoded bursts: 60 in direct mode, 30 continuous.", _DMR),
+    "dmr_continuous": value(None, "True when the bursts come every 30 ms (the carrier stays up between them).", _DMR),
+    "dmr_on_air_share": value(
+        "fraction", "Share of the key-up with the carrier above the burst power threshold.", _DMR
+    ),
+    "dmr_call": value(None, "group or private, from the LC; null when no LC was read or it is another kind.", _DMR),
+    "dmr_src": value(None, "The source ID (24 bits) from the LC, or null.", _DMR),
+    "dmr_dst": value(None, "The destination ID (talkgroup or private ID) from the LC, or null.", _DMR),
+    "dmr_lc_from": value(
+        None, "Where the LC came from: header, terminator or embedded; null when none was read.", _DMR
+    ),
+    "dmr_lc_ok": value(
+        None, "True when a header or terminator passed its Reed-Solomon check; null with no such burst.", _DMR
+    ),
+    "dmr_embedded_lc_ok": value("blocks", "Embedded LCs (bursts B to E of a superframe) whose checksum passed.", _DMR),
+    "dmr_embedded_lc_blocks": value("blocks", "Embedded LCs that were complete (B to E all decoded).", _DMR),
+    "dmr_service_options": value(None, "The LC's service options octet as an integer, or null.", _DMR),
+    "dmr_privacy": value(None, "True when the LC's privacy bit is set, or null with no LC.", _DMR),
+    "dmr_voice_frames": value(
+        "frames",
+        "72-bit AMBE+2 frames in the key-up's frames file (three per voice burst), erasures included. The workbench "
+        "does not decode them.",
+        _DMR,
+    ),
+    "ber_est": value(
+        "fraction",
+        "Lower-bound bit error rate over the decoded frames (null when none). On DMR it counts only the bits the "
+        "public spec protects: SYNC, slot type, BPTC, EMB, embedded LC and a Null burst F, never the vocoder bits.",
+    ),
     "ber_bits": value("bits", "Coded bits the BER estimate covers."),
-    "ber_frames": value("frames", "Frames the BER estimate covers."),
+    "ber_frames": value("frames", "Frames the BER estimate covers (bursts on DMR)."),
     "protocol": value(
-        None, "The protocol compared with: the project's option, or m17 when auto found a sync; else null."
+        None,
+        "The protocol compared with: the project's option, or dmr or m17 when auto found a sync of that kind; else null.",
     ),
     "nominal_outer_hz": value("Hz", "That protocol's nominal outer deviation.", "a protocol is set or found"),
     "nominal_inner_hz": value("Hz", "That protocol's nominal inner deviation.", "a protocol is set or found"),
@@ -261,8 +318,12 @@ def reliability(eye_snr_db: float | None) -> tuple[bool, str | None]:
     )
 
 
-def _decode(full: np.ndarray, analysed_s: float) -> tuple[dict, dict]:
-    result = m17.inspect(signal.resample_poly(full, 1, 4).astype(np.float32), dsp.IN_RATE)
+def _decode(full: np.ndarray, analysed_s: float, search: bool = True) -> tuple[dict, dict]:
+    """The M17 decode's values. With `search` False (a DMR key-up, or protocol dmr) nothing is searched for."""
+    if search:
+        result = m17.inspect(signal.resample_poly(full, 1, 4).astype(np.float32), dsp.IN_RATE)
+    else:
+        result = {"profile": "M17", "inferred": True, "sync_found": False, "frames": []}
     frames = result["frames"]
     kinds = [frame["kind"] for frame in frames]
     first = next((frame for frame in frames if frame["kind"] == "LSF"), None)
@@ -368,8 +429,8 @@ def _voice(result: dict, n: int | None, voice_dir: Path | None, capped: bool) ->
     return values, notes
 
 
-def _response(full: np.ndarray, reliable: bool = True) -> tuple[dict, list[dict]]:
-    fr, h, coh, ref = dsp.dd_response(full)
+def _response(full: np.ndarray, reliable: bool = True, alpha: float = 0.5) -> tuple[dict, list[dict]]:
+    fr, h, coh, ref = dsp.dd_response(full, alpha)
     db = 20 * np.log10(np.maximum(h, 1e-6))
     band = (fr > H_BAND[0]) & (fr <= H_BAND[1])
     x = [round(float(v), 2) for v in fr[band]]
@@ -400,6 +461,126 @@ def _response(full: np.ndarray, reliable: bool = True) -> tuple[dict, list[dict]
     return values, series
 
 
+CLOCK_REASONS = ("no 4800 Bd symbol clock", "4800 Bd clock line too weak")
+BURST_RAMP_S = 0.0015  # the PA ramp (ETSI TS 102 361-1 10.2.3.1.1) is not part of a burst's symbols
+HF_BURST_NOTE = "H(f) is not measured on TDMA bursts: it needs a continuous signal."
+DMR_VIEW_NOTE = (
+    "Eyes and levels are measured over the 132 symbols of each burst; the gaps between bursts are left out. The "
+    "headline view is RRC alpha 0.2 (DMR's receive filter)."
+)
+NO_SYNC_BURSTS_NOTE = (
+    "The key-up comes in bursts but no DMR SYNC was found, so its eyes are measured over the power envelope (the "
+    "burst ramps trimmed) rather than over decoded symbols."
+)
+FRAMES_LAYOUT = (
+    "10-byte records, one per 20 ms AMBE+2 frame: a status byte (0 received, 1 erasure: the burst was missing and "
+    "the payload is zero) then the frame's 72 bits, MSB first, in burst order (bits 0-107 then 156-263 of each voice "
+    "burst, cut into three frames); no vocoder FEC or de-interleave is applied."
+)
+ERASURE = b"\x01" + bytes(9)
+
+
+def voice_frames(found: dict) -> dict | None:
+    """The key-up's AMBE+2 frames file: `{"data": bytes, "frames", "erasures", "t0", "slot"}`, or None without voice
+    bursts. Every voice burst gives three 72-bit frames; a burst missing from its superframe, or a whole superframe
+    missing between two found ones, is erasures, so the time stays right. No vocoder FEC or de-interleave is done."""
+    superframes: dict[int, dict[str, dict]] = {}
+    for burst in found["bursts"]:
+        if burst["kind"] == "voice":
+            superframes.setdefault(burst["sf"], {})[burst["letter"]] = burst
+    if not superframes:
+        return None
+    superframe_s = 6 * found["period_symbols"] / dsp.BAUD
+    out = bytearray()
+    previous = None
+    for sf in sorted(superframes):
+        got = superframes[sf]
+        start = got["A"]["start"]
+        if previous is not None:  # whole superframes whose A was not found
+            missing = max(round((start - previous) / dsp.F4 / superframe_s) - 1, 0)
+            out += ERASURE * 18 * missing
+        previous = start
+        for letter in "ABCDEF":
+            burst = got.get(letter)
+            if burst is None:
+                out += ERASURE * 3
+                continue
+            packed = np.packbits(burst["vocoder"]).tobytes()  # 216 bits, MSB first: 27 bytes
+            for i in range(3):
+                out += b"\x00" + packed[9 * i : 9 * i + 9]
+    first = superframes[min(superframes)]["A"]
+    sync = first["sync"] or ""
+    return {
+        "data": bytes(out),
+        "frames": len(out) // 10,
+        "erasures": sum(1 for i in range(0, len(out), 10) if out[i] == 1),
+        "t0": first["start"] / dsp.F4,
+        "slot": 1 if sync.startswith("dm1") else 2 if sync.startswith("dm2") else None,
+    }
+
+
+def write_frames(voice: dict, n: int, folder: Path) -> None:
+    """Write `{n}.frames` and `{n}.json` (format `dmr-ambe72-v1`) from `voice_frames`' result."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{n}.frames").write_bytes(voice["data"])
+    description = {
+        "format": "dmr-ambe72-v1",
+        "frame_ms": 20,
+        "frames": voice["frames"],
+        "erasures": voice["erasures"],
+        "t0": round(voice["t0"], 4),
+        "slot": voice["slot"],
+        "layout": FRAMES_LAYOUT,
+    }
+    (folder / f"{n}.json").write_text(json.dumps(description, indent=2) + "\n", encoding="utf-8")
+
+
+def _dmr_values(found: dict, analysed_s: float, on_air: float, frames: dict | None) -> tuple[dict, list[str]]:
+    """The `dmr_*` values from a decode with SYNCs, and the notes."""
+    bursts = found["bursts"]
+    by_type = [b["data_type"] for b in bursts if b["kind"] == "data"]
+    period_s = found["period_symbols"] / dsp.BAUD
+    expected = max(int(analysed_s / period_s), len(bursts))  # never fewer than were found
+    gaps = np.diff(np.array([b["start"] for b in bursts], float)) / dsp.F4
+    gaps = gaps[(gaps > 0) & (gaps < 1.5 * period_s)]
+    lc = found["lc"]
+    family = Counter(dmr.SYNC_LABEL[b["sync"]] for b in bursts if b["sync"])
+    values = {
+        "dmr_sync_found": True,
+        "dmr_sync": family.most_common(1)[0][0],
+        "dmr_colour_code": found["cc"],
+        "dmr_colour_codes_seen": found["ccs_seen"],
+        "dmr_bursts": len(bursts),
+        "dmr_bursts_expected": expected,
+        "dmr_burst_share": _clean(len(bursts) / expected, 3) if expected else None,
+        "dmr_superframes": sum(1 for b in bursts if b["kind"] == "voice" and b["letter"] == "A"),
+        "dmr_voice_bursts": sum(1 for b in bursts if b["kind"] == "voice"),
+        "dmr_lc_headers": by_type.count(1),
+        "dmr_terminators": by_type.count(2),
+        "dmr_csbk": by_type.count(3),
+        "dmr_idle": by_type.count(9),
+        "dmr_pi_headers": by_type.count(0),
+        "dmr_data_other": sum(1 for t in by_type if t not in (0, 1, 2, 3, 9)),
+        "dmr_burst_period_ms": _clean(float(np.median(gaps)) * 1000, 1) if len(gaps) else None,
+        "dmr_continuous": found["period_symbols"] == dmr.SLOT_SYMBOLS,
+        "dmr_on_air_share": _clean(on_air, 3),
+        "dmr_call": lc["call"] if lc else None,
+        "dmr_src": lc["src"] if lc else None,
+        "dmr_dst": lc["dst"] if lc else None,
+        "dmr_lc_from": found["lc_from"],
+        "dmr_lc_ok": found["lc_ok"],
+        "dmr_embedded_lc_ok": found["embedded_ok"],
+        "dmr_embedded_lc_blocks": found["embedded_blocks"],
+        "dmr_service_options": lc["options"] if lc else None,
+        "dmr_privacy": lc["privacy"] if lc else None,
+        "dmr_voice_frames": frames["frames"] if frames else 0,
+    }
+    notes = list(found["notes"])
+    if found["ccs_seen"] > 1:
+        notes.append(f"{found['ccs_seen']} different colour codes were read in this key-up.")
+    return values, notes
+
+
 def run(
     audio: KeyAudio,
     *,
@@ -408,33 +589,67 @@ def run(
     progress=None,
     n: int | None = None,
     voice_dir: Path | None = None,
+    dmr_dir: Path | None = None,
 ) -> dict | Skipped:
-    """Gate the key-up, then measure it. Returns `Skipped` (no result) or the result."""
+    """Gate the key-up, then measure it. Returns `Skipped` (no result) or the result.
+
+    `dmr_dir` is where a DMR key-up's frames file goes (`{n}.frames` and `{n}.json`); None writes nothing."""
     say = progress or (lambda frac: None)
     skipped, rate, line, n_cap = gate(audio)
-    if skipped is not None:
+    wants_dmr = protocol in ("auto", "dmr")
+    if skipped is not None and not (
+        wants_dmr and n_cap >= MIN_S * audio.rate and skipped.reason.startswith(CLOCK_REASONS)
+    ):
         return skipped
     capped = n_cap < len(audio.core_freq) or audio.truncated_s is not None
     bb = audio.bb[audio.a0 : audio.a0 + min(n_cap + 1, audio.a1 - audio.a0)]
     analysed_s = len(bb) / audio.rate
+    mask, on_air, bursty = dsp.burst_mask(bb)
+    if skipped is not None and not bursty:
+        return skipped  # the DMR pass is for bursts: a continuous key-up that fails the clock test is not 4FSK
     say(0.0)
     offset, full = dsp.front_end(bb)
+    found = None
+    if wants_dmr:
+        tried = dmr.inspect(full)
+        if sum(1 for b in tried["bursts"] if b["sync"]) >= 2:
+            found = tried
+    if skipped is not None:
+        if found is None:
+            return skipped
+        line = dsp.sym_rate(np.where(mask[:n_cap], audio.core_freq[:n_cap], 0.0), audio.rate)[1]  # the gaps zeroed
+    dmr_mode = protocol == "dmr" or (protocol == "auto" and found is not None)
     core = full[dsp.TRIM : -dsp.TRIM]
     say(0.1)
+    keep = None
+    if dmr_mode and found is None and bursty:
+        up = np.repeat(dsp.erode(mask, round(BURST_RAMP_S * dsp.IN_RATE)), dsp.F4 // dsp.IN_RATE)
+        keep = np.zeros(len(full), bool)
+        keep[: len(up)] = up[: len(full)]
+        keep = keep[dsp.TRIM : -dsp.TRIM]
     made = {}
-    slope = None  # the matched view is measured first: it finds the clock drift and the other views follow it
-    for step, (name, alpha) in enumerate(sorted(VIEWS, key=lambda view: view[1] != 0.5)):
-        made[name] = dsp.eye(core, alpha, slope)
-        slope = made[name][0]["slope"] if slope is None else slope
+    slope = None  # the headline view is measured first: it finds the clock drift and the other views follow it
+    order = sorted(VIEWS, key=lambda view: view[1] != (0.2 if dmr_mode else 0.5))
+    for step, (name, alpha) in enumerate(order):
+        if found is not None:
+            made[name] = dsp.eye(full, alpha, instants=found["instants"], search=0 if alpha == 0.2 else 4)
+        else:
+            made[name] = dsp.eye(core, alpha, slope, keep=keep)
+            slope = made[name][0]["slope"] if slope is None else slope
         say(0.1 + 0.15 * (step + 1))
     views = {name: made[name] for name, _ in VIEWS}
-    matched, _, symbols = views["rrc0.5"]
+    headline = "rrc0.2" if dmr_mode else "rrc0.5"
+    matched, _, symbols = views[headline]
     share = dsp.inner_share(symbols)
-    tone = _is_tone(core)
-    preamble = tone or share < PREAMBLE_SHARE  # a clean tone is a preamble even when a closed eye fooled inner_share
+    tone = False if found is not None else _is_tone(core)
+    preamble = tone or (
+        share < PREAMBLE_SHARE and found is None
+    )  # a clean tone is a preamble even if the eye is closed
+    if found is not None and found["rate_hz"]:
+        rate = found["rate_hz"]  # from the SYNC train: exact to a few millihertz, and found where the clock line fails
     values: dict = {
         "mode": "preamble" if preamble else "4fsk",
-        "symbol_rate_hz": _clean(rate, 2),
+        "symbol_rate_hz": _clean(rate, 3 if found is not None else 2),
         "symbol_line": _clean(line, 1),
         "carrier_offset_hz": _clean(offset, 1),
         "inner_share": _clean(share, 3),
@@ -472,6 +687,8 @@ def run(
             eye_open=_clean(matched["eye_open"], 3),
             eye_open_raw=_clean(views["raw"][0]["eye_open"], 3),
             eye_open_rrc02=_clean(views["rrc0.2"][0]["eye_open"], 3),
+            eye_open_rrc05=_clean(views["rrc0.5"][0]["eye_open"], 3),
+            matched_view=headline,
         )
         view_radius = dsp.view_radius(views["raw"][0]["levels_hz"])
         reliable, reason = reliability(matched["eye_snr_db"])
@@ -521,22 +738,47 @@ def run(
             ],
             "rows": rows,
         }
+        if found is not None:
+            notes.append(DMR_VIEW_NOTE)
+        elif keep is not None:
+            notes.append(NO_SYNC_BURSTS_NOTE)
     say(0.6)
-    decoded, found = _decode(full, analysed_s)
+    decoded, m17_found = _decode(full, analysed_s, search=not dmr_mode)
     values.update(decoded)
+    if wants_dmr:
+        values["dmr_sync_found"] = found is not None
+    if found is not None:
+        frames = voice_frames(found)
+        dmr_values, dmr_notes = _dmr_values(found, analysed_s, on_air, frames)
+        values.update(dmr_values)
+        notes.extend(dmr_notes)
+        errors, bits, counted = found["ber"]
+        values.update(ber_est=_clean(errors / bits, 5) if bits else None, ber_bits=bits, ber_frames=counted)
+        if frames is not None and dmr_dir is not None and n:
+            write_frames(frames, n, dmr_dir)
     say(0.7)
     if values["m17_sync_found"]:
-        voice_values, voice_notes = _voice(found, n, voice_dir, capped)
+        voice_values, voice_notes = _voice(m17_found, n, voice_dir, capped)
         values.update(voice_values)
         notes.extend(voice_notes)
     say(0.8)
-    if values["ber_est"] is not None and (
+    if found is not None:
+        share_found = values["dmr_burst_share"]
+        if values["ber_est"] is not None and (share_found is None or share_found < 0.8 or values["ber_bits"] < 2000):
+            notes.append(
+                f"BER covers {values['ber_frames']} of about {values['dmr_bursts_expected']} bursts; the true rate "
+                "is higher."
+            )
+    elif values["ber_est"] is not None and (
         values["m17_frames"] < 0.8 * values["m17_frames_expected"] or values["ber_bits"] < 2000
     ):
         notes.append(
             f"BER covers {values['ber_frames']} of {values['m17_frames_expected']} frames; the true rate is higher."
         )
-    resolved = protocol if protocol in NOMINAL else ("m17" if values["m17_sync_found"] else None)
+    if protocol in NOMINAL:
+        resolved = protocol
+    else:
+        resolved = "dmr" if found is not None else ("m17" if values["m17_sync_found"] else None)
     values["protocol"] = resolved
     if resolved is None:
         notes.append(PREAMBLE_NO_PROTOCOL_NOTE if preamble else NO_PROTOCOL_NOTE)
@@ -552,10 +794,13 @@ def run(
     centres, counts = dsp.histogram(symbols, view_radius)
     series.append({"name": "histogram", "unit": "symbols", "x_unit": "Hz", "x": centres, "y": counts})
     if not preamble and len(core) >= H_MIN_S * dsp.F4:
-        response_values, response_series = _response(full, values["decisions_reliable"])
-        values.update(response_values)
-        series = [*response_series, *series]
-        notes.append(HF_NOTE)
+        if bursty and dmr_mode:
+            notes.append(HF_BURST_NOTE)
+        else:
+            response_values, response_series = _response(full, values["decisions_reliable"], 0.2 if dmr_mode else 0.5)
+            values.update(response_values)
+            series = [*response_series, *series]
+            notes.append(HF_NOTE)
     say(1.0)
     return make_result(
         NAME,
