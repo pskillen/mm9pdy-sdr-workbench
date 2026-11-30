@@ -148,19 +148,60 @@ def symbol_instants(g: np.ndarray, lv: np.ndarray, slope: float = 0.0) -> np.nda
     return best
 
 
-def eye(f: np.ndarray, alpha: float | None, slope: float | None = None) -> tuple[dict, np.ndarray, np.ndarray]:
+def eye(
+    f: np.ndarray,
+    alpha: float | None,
+    slope: float | None = None,
+    instants: np.ndarray | None = None,
+    search: int = 0,
+    keep: np.ndarray | None = None,
+) -> tuple[dict, np.ndarray, np.ndarray]:
     """One eye view of a trimmed discriminator signal: `alpha` None is the raw discriminator, else a matched RRC.
 
     `slope` is the clock drift in samples per symbol (see `clock_drift`); None measures it on this view.
 
+    `instants` (sample indices into `f`, from a decoder that knows where the symbols are) skips the clock search and
+    measures the eye on those samples only: a TDMA key-up's gaps then leave no trace. `search` lets them move up to
+    that many samples to the best fit (the raw and alpha 0.5 views are zero-phase like the one the decoder used, so
+    they sit within a sample or two). `keep` (a boolean mask over `f`) is for a bursty key-up with no decoder: the
+    levels are fitted, and the symbol instants kept, only where it is true.
+
     Returns (measurements, the filtered signal with its level mean removed, the symbol-instant samples)."""
     g = f if alpha is None else signal.fftconvolve(f, rrc_taps(alpha), "same")
-    g = g[16 * SPS : -16 * SPS]
-    lv = fit_levels(g, _FIT_STRIDE)
-    g, lv = g - lv.mean(), lv - lv.mean()
-    if slope is None:
-        slope = clock_drift(g, lv)
-    instants = symbol_instants(g, lv, slope)
+    if instants is not None:
+        inside = (instants >= 16 * SPS) & (instants < len(g) - 16 * SPS)
+        instants = np.asarray(instants)[inside]
+        if len(instants) < 8:
+            raise ValueError("too short for an eye")
+        lv = fit_levels(g[instants])
+        if search:
+            lv = lv - lv.mean()
+            best = None
+            for shift in range(-search, search + 1):
+                at = instants + shift
+                gg = g[at] - fit_levels(g[at]).mean()
+                cost = float(np.mean(np.min((gg[:, None] - lv[None, :]) ** 2, axis=1)))
+                if best is None or cost < best[0]:
+                    best = (cost, at)
+            instants = best[1]
+        lv = fit_levels(g[instants])
+        g, lv = g - lv.mean(), lv - lv.mean()
+        slope = 0.0
+    else:
+        g = g[16 * SPS : -16 * SPS]
+        if keep is not None:
+            keep = keep[16 * SPS : -16 * SPS]
+            lv = fit_levels(g[keep][::_FIT_STRIDE])
+        else:
+            lv = fit_levels(g, _FIT_STRIDE)
+        g, lv = g - lv.mean(), lv - lv.mean()
+        if slope is None:
+            slope = clock_drift(g, lv)
+        instants = symbol_instants(g, lv, slope)
+        if keep is not None:
+            instants = instants[keep[instants]]
+            if len(instants) < 8:
+                raise ValueError("too short for an eye")
     pv = g[instants]
     lv = fit_levels(pv)
     pv, lv = pv - lv.mean(), lv - lv.mean()
@@ -242,13 +283,14 @@ def preamble_levels(core: np.ndarray) -> dict:
     }
 
 
-def dd_response(f: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
+def dd_response(f: np.ndarray, alpha: float = 0.5) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
     """Decision-directed H(f) of the FM path, reference-free: decide the symbols from the matched view, rebuild the
-    ideal M17 signal from them, and compare. `f` is the untrimmed 192 kS/s discriminator, median removed.
+    ideal signal (M17's alpha 0.5, or DMR's 0.2) from them, and compare. `f` is the untrimmed 192 kS/s discriminator,
+    median removed.
 
     Returns (frequencies, |H| relative to 1 kHz, coherence, Hz of deviation per outer symbol at 1 kHz)."""
-    tx = rrc_taps(0.5) * SPS
-    mf = signal.fftconvolve(f, rrc_taps(0.5), "same")
+    tx = rrc_taps(alpha) * SPS
+    mf = signal.fftconvolve(f, rrc_taps(alpha), "same")
     core = mf[640:-640]
     lv = fit_levels(core, _FIT_STRIDE)
     idx = symbol_instants(core, lv, clock_drift(core, lv)) + 640
@@ -264,6 +306,33 @@ def dd_response(f: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, floa
     h = np.abs(pxy / pxx)
     ref = float(h[np.argmin(np.abs(fr - 1000))])
     return fr, h / ref, coh, ref
+
+
+def burst_mask(bb: np.ndarray, rate: int = IN_RATE) -> tuple[np.ndarray, float, bool]:
+    """Which samples of a key-up's 48 kHz baseband are on air, from its power envelope: a 0.5 ms moving mean of
+    |bb|^2, threshold halfway in dB between its 5th and 95th percentiles. A key-up whose percentiles are not more than
+    10 dB apart is continuous (every sample on). Returns (mask, share on air, bursty)."""
+    power = bb.real**2 + bb.imag**2
+    k = max(1, int(0.0005 * rate))
+    smooth = np.convolve(power, np.ones(k) / k, "same")
+    db = 10 * np.log10(np.maximum(smooth, 1e-12))
+    low, high = np.percentile(db, [5, 95])
+    bursty = bool(high - low > 10)
+    mask = db > (low + high) / 2 if bursty else np.ones(len(bb), bool)
+    return mask, float(mask.mean()), bursty
+
+
+def erode(mask: np.ndarray, samples: int) -> np.ndarray:
+    """`mask` with every run of True shortened by `samples` at each end (a PA ramp is not the signal)."""
+    if samples <= 0 or not mask.any():
+        return mask
+    padded = np.r_[False, mask, False].astype(np.int8)
+    edges = np.flatnonzero(np.diff(padded))
+    out = np.zeros(len(mask), bool)
+    for a, b in zip(edges[0::2], edges[1::2], strict=True):
+        if b - a > 2 * samples:
+            out[a + samples : b - samples] = True
+    return out
 
 
 def ber_estimate(frames: list[dict]) -> tuple[float | None, int, int]:
