@@ -253,8 +253,9 @@ export function CaptureFields({ form, edit, defaults, recording, state, children
 export function FreeRun({ phone }) {
   const { active, bench, showError, benchKey } = useCapture();
   const run = benchState(serverState.value.run?.value, benchKey);
-  // While a timeline run is going, the step card has the Run column.
-  if (run && run.state !== "ended" && !showError) return null;
+  // A timeline run owns the column, going or ended: the step card (or the ended card with its actions) is the one
+  // card, and New run brings the Ready card back.
+  if (run && !showError) return null;
   // A free run has a card instead of the form while it records; once it has stopped the card stays above the form.
   const free = benchKey && !showError && (bench ? bench.kind === "free" : active && !run);
   if (free && active) return html`<${FreeRunCard} phone=${phone} recording />`;
