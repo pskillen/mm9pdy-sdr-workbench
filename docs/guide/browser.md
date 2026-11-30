@@ -1,5 +1,7 @@
 # Open the workbench in a browser
 
+> For a walk-through with pictures, start with the [user guide](README.md). This page is the reference.
+
 Start the workbench with `sdr-workbench serve`. Open the pairing link printed in the terminal, or run
 `sdr-workbench open` from a second terminal for a server running on loopback. The header shows
 **Connected: this browser** when the page is ready. The page follows your system's light or dark appearance.

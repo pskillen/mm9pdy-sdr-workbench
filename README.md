@@ -12,7 +12,7 @@ does the audio come through, does the data burst decode, and is the second key-u
 
 > **Status:** early, but complete enough for the bench. The CLI, authenticated browser, free-run recorder, live view,
 > analysis, inspector, runs library and compare are available. Start with the
-> [bench quick start](docs/guide/bench-quick-start.md).
+> [user guide](docs/guide/README.md), or the [bench quick start](docs/guide/bench-quick-start.md) for real hardware.
 
 ## Principles
 

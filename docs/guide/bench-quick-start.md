@@ -1,5 +1,8 @@
 # Bench quick start
 
+> The task-by-task [user guide](README.md) has a page and pictures for each job below. This page keeps the
+> hardware set-up and the bench checks.
+
 From a fresh checkout to "is the second key-up the same as the first?", on the bench with a handheld and an
 RTL-SDR dongle. Every step names what you should see. The workbench only listens; it cannot key a radio.
 
