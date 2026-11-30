@@ -1,7 +1,7 @@
 import htm from "htm";
 import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { browserId, conn, presence, serverState, shownResults, switchNotice } from "../state.js";
+import { browserId, conn, presence, selectedKeyup, serverState, shownResults, switchNotice } from "../state.js";
 import { Band, DonglePanel } from "./band.js";
 import { CertBanner } from "./cert-banner.js";
 import { FigureModal } from "./figure-modal.js";
@@ -198,7 +198,9 @@ export function Bench({ route, phone }) {
   // column steps aside. The same elements stay mounted, so nothing re-renders when the layout flips.
   const review = !phone && !active && Boolean(shown && benchKey && shown.run === benchKey);
   // The run header names the Bench's run and holds Re-analyse and New run. On a phone it heads the Results tab.
-  const header = Boolean(bench && !active && (!phone || route === "results"));
+  // The phone's full-width Inspector takes the whole tab, so the header steps aside there.
+  const inspecting = Boolean(phone && selectedKeyup.value?.open);
+  const header = Boolean(bench && !active && (!phone || (route === "results" && !inspecting)));
   const classes = ["bench-grid", header && "has-header", review && "review"].filter(Boolean).join(" ");
   return html`<div class=${classes}>
     ${header && html`<${RunHeader} run=${benchKey} mode="bench" />`}
