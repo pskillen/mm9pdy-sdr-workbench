@@ -1,9 +1,9 @@
-# fsk4: 4-level FSK eyes, levels and M17 decode
+# fsk4: 4-level FSK eyes, levels, and M17 and DMR decode
 
 The built-in `fsk4` analyser (key-up scope) measures a transmission that looks like **4-level FSK at 4800 symbols/s**:
 M17, DMR and NXDN96. It reports the carrier offset and symbol clock, three **eyes** (raw discriminator, matched RRC
 alpha 0.5, RRC alpha 0.2) stored as 2-D density data, the outer and inner deviation and their ratio, a symbol
-histogram, eye SNR and opening, an **M17 decode** with the decoder's own bit error estimate, the M17
+histogram, eye SNR and opening, an **M17 decode** or a **DMR decode** with the decoder's own bit error estimate, the M17
 **decoded voice** (an 8 kHz WAV and four voice-quality readings) and the
 decision-directed frequency response H(f) of the FM path. The values reach
 `summary.json` (`eye`), `results.json` and `keyups.csv` (see [export](../../reference/export.md)), and
@@ -22,10 +22,15 @@ decided). A table-based BER belongs in a project's own analyser once project ana
    be about 0.3 s or longer. Otherwise the key-up gets **no fsk4 result**: `fsk4.json` lists it under `skipped` with
    the reason ("no 4800 Bd symbol clock (strongest line 5295 Hz)"). Voice, 2-FSK, a dead carrier and noise fail the gate;
    measured lines are 28 to 555 for M17 bursts and 6 to 19 for voice. A 4 s key-up is turned away in about 5 ms.
+   **A DMR key-up gets a second chance.** Its carrier is off between bursts, and the noise in the gaps buries the clock
+   line (the owner's DM-32UV run reads 4635 and 3259 Hz). With `protocol` `auto` or `dmr`, a key-up that fails the
+   clock test but comes in bursts is run through the DMR decode (step 6) and let in when two or more SYNC patterns sit
+   on one 30 ms slot grid; its clock line is then recomputed with the gaps zeroed.
 2. **Front end.** The carrier is found by its spectral centroid within +-6 kHz, mixed to zero, brought to 192 kS/s
    (40 samples per symbol), low-passed at 9 kHz and discriminated, with the median removed. The untrimmed signal feeds
    the M17 decode (the link setup frame sits 40 to 80 ms in); 50 ms is trimmed off each end for every eye statistic.
-3. **Three views.** The **raw** discriminator, a **matched** unit-energy root-raised-cosine filter (alpha 0.5, the M17
+3. **Three views.** (On a DMR key-up they are measured over the decoded bursts' symbols only, with the alpha 0.2 view the
+   headline: see [DMR](#dmr).) The **raw** discriminator, a **matched** unit-energy root-raised-cosine filter (alpha 0.5, the M17
    pulse) and an alpha 0.2 filter. Each gets four levels (1-D k-means), the symbol phase that fits them best (followed through the key-up by a straight line through the best phase of each half second, measured on the matched view, so a clock tens of ppm off 4800 Bd keeps the eye open; a note appears when the rate reads more than 0.1 Hz off), the outer
    and inner deviation, the ratio, the eye SNR and the worst eye opening.
 4. **Mode.** If at least 80 % of the key-up's power sits within 150 Hz of 2400 Hz (the tone test) it is the
@@ -36,9 +41,10 @@ decided). A table-based BER belongs in a project's own analyser once project ana
 5. **Can the decisions be trusted?** (4fsk mode) The fitted outer and inner levels, the ratio and H(f) are
    decision-directed. The matched eye SNR decides: under 6 dB the result carries `decisions_reliable: false` and a
    plain reason (see [Reliability](#reliability-on-a-closed-eye)).
-6. **M17 decode.** `dsp/m17.py` on the untrimmed signal: link setup frame sync, callsigns, CRC, frame counts, and
-   `ber_est`.
-7. **H(f)** (4fsk mode, 0.4 s or more; no figures when the decisions are unreliable). The matched view decides the symbols, the ideal M17 baseband is rebuilt from
+6. **DMR decode** (`protocol` `auto` or `dmr`). `dsp/dmr.py` on the untrimmed signal: see [DMR](#dmr).
+   **M17 decode.** `dsp/m17.py` on the untrimmed signal, unless the key-up is DMR (a DMR SYNC under `auto`, or
+   `protocol: dmr`): link setup frame sync, callsigns, CRC, frame counts, and `ber_est`.
+7. **H(f)** (4fsk mode, 0.4 s or more; no figures when the decisions are unreliable; not on a bursty DMR key-up). The matched view decides the symbols, the ideal M17 baseband is rebuilt from
    them, and the transfer function is estimated at 48 kHz (4096-point segments), normalised at 1 kHz.
 8. **Density.** One 96 by 80 histogram per view of every trace of 2 symbols (symbol instant at x = 0), from -R to +R
    hertz, with R at least 3600 and 1.5 times the raw view's outer level, rounded up to 100. Counted in blocks, so the
@@ -51,6 +57,43 @@ outer and +-800 Hz inner**. The raw discriminator reads about +-2576 / +-865 on 
 pulse overshoots between symbols. A transmitter that shapes for a plain discriminator shows a raw eye that opens wider
 than the matched one (the M17 capture `m17-155000` does). The alpha 0.2 view and the three openings are kept side by
 side (`eye_open_raw`, `eye_open`, `eye_open_rrc02`) ; `fsk4` does not classify transmit shaping.
+
+## DMR
+
+`dsp/dmr.py` decodes direct-mode and continuous DMR from ETSI TS 102 361-1 and -2 only (no other decoder was read):
+
+- **SYNC search.** The 24-symbol pattern of each of the nine SYNCs of Table 9.2 is correlated, normalised, with the
+  symbol stream of an RRC alpha 0.2 filter (DMR's receive filter) at every one of the 40 sample phases. The strongest
+  hit anchors a 30 ms slot grid (144 symbols); a line through every hit's position against its slot number follows a
+  clock that is not exactly 4800 Bd, and a hit more than 2 symbols off the grid is dropped, so a SYNC-like run inside
+  vocoder bits cannot make a burst. A voice SYNC is burst A; B to F follow at the burst period (60 ms direct, 30 ms
+  continuous) and are kept when their EMB is within distance 2 of a QR(16,7,6) codeword and carries the over's colour code.
+- **Each burst.** A phase fit of plus or minus 3 samples, levels (gain and DC) from the burst's own SYNC (or the
+  nearest one for B to F), decisions at 0 and plus or minus 2/3 of the outer level. A data burst's slot type is read by
+  Golay(20,8) (colour code, Data Type); its BPTC(196,96) payload is iterated over its Hamming rows and columns, then
+  a voice LC header or terminator is checked by RS(12,9) under its Table B.21 mask, and a CSBK, PI header or data
+  header by CRC-CCITT under its mask. The embedded LC of B to E is Hamming(16,11,4) rows, a column parity and the
+  five-bit checksum.
+- **Identity.** The LC of the over comes from the first Reed-Solomon-good voice LC header, else a good terminator,
+  else the most common checksum-good embedded group or private call; `dmr_lc_from` says which, and a note appears when
+  an embedded LC and the header disagree. FLCO 0 is a group call (the destination is the talkgroup), FLCO 3 a private
+  call. Talker alias and GPS blocks are counted, not read.
+- **Symbol rate.** A straight line through every SYNC burst's position against its slot number gives
+  `symbol_rate_hz` (4799.96 to 4799.97 on the committed 1.5 s slices, 4799.99 to 4800.00 on whole real overs): the clock line cannot find 4800 on a bursty
+  key-up with speech.
+- **Eyes and levels over the bursts only.** The headline eye, deviations and `eye_open` come from the **alpha 0.2**
+  view, read at the decoded bursts' 132 symbol instants each: the nominal is defined through that filter (a synthetic
+  over reads 1946 / 650 Hz through alpha 0.2 against 1912 / 641 through alpha 0.5). `matched_view` names the view
+  and `eye_open_rrc05` keeps the other. The raw and alpha 0.5 views use the same instants, each moved up to 4 samples
+  to its best fit. A bursty key-up with no SYNC falls back to the power envelope with 1.5 ms trimmed from each burst
+  edge (the PA ramp), and a note says so.
+- **`ber_est`** counts the SYNC, slot type, BPTC payload (when its check passed), EMB, embedded LC and a Null burst F,
+  never the vocoder bits: see the sidecar for the table. It tracks the true raw bit error rate on a synthetic over
+  (0.11 % against 0.11 % at 3 dB below the noise floor) and reads low on a bad link.
+- **Voice frames.** The 216 vocoder bits of each voice burst are written, in three 72-bit frames, to
+  `dmr/{n}.frames` with a `dmr/{n}.json` description: see the [DMR frames file](../../reference/dmr-frames.md). They are
+  not decoded.
+- **Not measured.** H(f) on a bursty key-up (a 27.5 ms burst is shorter than one 85 ms segment).
 
 ## Reliability on a closed eye
 
@@ -108,14 +151,14 @@ On the synthetic preamble at +-2400 Hz the analyser reads raw peak 3490 Hz, raw 
 
 See the sidecar for the list. Summary: always `mode`, `symbol_rate_hz`, `symbol_line`, `carrier_offset_hz`,
 `inner_share`, `symbols`, `analysed_s`, `outer_hz`; in 4fsk mode `inner_hz`, `ratio`, `eye_snr_db`, `eye_open`,
-`eye_open_raw`, `eye_open_rrc02`; in preamble mode `preamble_raw_peak_hz`, `preamble_raw_rms_hz`,
+`eye_open_raw`, `eye_open_rrc02`, `eye_open_rrc05`, `matched_view`; in preamble mode `preamble_raw_peak_hz`, `preamble_raw_rms_hz`,
 `preamble_matched_hz`; `protocol` with `nominal_outer_hz`, `nominal_inner_hz` and the signed percentage differences;
-`decisions_reliable` and `decisions_reason` (4fsk mode); `m17_*` for the decode with `ber_est`, `ber_bits` and `ber_frames`; `voice_*` and `c2_*` for the decoded voice (see [Decoded voice](#decoded-voice)); `h_*` for H(f) (left out when the decisions are unreliable). Series: `histogram`, `response`, `coherence`
+`decisions_reliable` and `decisions_reason` (4fsk mode); `dmr_*` for the DMR decode and its voice frames count; `m17_*` for the decode with `ber_est`, `ber_bits` and `ber_frames`; `voice_*` and `c2_*` for the decoded voice (see [Decoded voice](#decoded-voice)); `h_*` for H(f) (left out when the decisions are unreliable). Series: `histogram`, `response`, `coherence`
 (x-y). `table`: one row per view. `density`: `raw`, `rrc0.5`, `rrc0.2`. Values are scalars or short strings.
 
 **The protocol** is the project's `analysers.fsk4.options.protocol` (`auto`, `m17`, `dmr`, `nxdn96`; see the
-[project format](../../reference/project-format.md)); `auto` resolves to `m17` when the decode found a sync and to
-none otherwise, and with none the nominal comparison is left out and a note says so.
+[project format](../../reference/project-format.md)); `auto` resolves to `dmr` when the DMR decode found SYNCs, to `m17` when the
+M17 decode found one, and to none otherwise, and with none the nominal comparison is left out and a note says so.
 
 **`ber_est` is a lower bound**: the sum of the decoder's Viterbi path errors (the fewest errors that explain each frame) over the coded bits of the link setup, stream and packet frames it found, before error correction. Frames the decoder drops (stream frames with 15 or more corrected bits, a link setup frame whose CRC fails, frames it cannot sync) leave no trace, so a poor link under-reads. `ber_frames` is how many frames it covers and `ber_bits` how many bits; a result note says when that is under 80 % of `m17_frames_expected` or under 2000 bits ("BER covers N of M frames; the true rate is higher"). A 0.0 over one frame is not a perfect link.
 
@@ -222,8 +265,12 @@ a second check). All through the worker's own path.
 | Real `m17-154528` (clipped, overloaded dongle) | matched 2105 / 532 Hz, ratio 0.253, eye open 0.31, SNR 7.2 dB, 77 frames, `ber_est` 0.0041, H(f) -19.3 dB at 3 kHz |
 | Real `m17-155000` (clean, MM9PDY to ECHO) | matched 2065 / 731 Hz, ratio 0.354, raw eye 0.55 wider than matched 0.38, 79 frames, `ber_est` 0 |
 | Generic `fsk4_burst` at `outer_hz` 1944 | matched 1944 / 648 Hz, ratio 0.333 |
+| Synthetic DMR over (`dmr_voice(8)`, 4 s) | 50 bursts, colour code 1, group call 2357910 to 9 from the header, `ber_est` 0 of 2,832 bits, eye open 0.94 through alpha 0.2 (0.86 through alpha 0.5), outer 1946 / inner 650 Hz, `symbol_rate_hz` 4800.00 |
+| Real DM-32UV DMR slices `dmr-silent-short` and `dmr-speech-short` (1.5 s of an over each) | 25 bursts (3 LC headers, 4 superframes), colour code 1, group call 2357910 to talkgroup 9; silent: eye open 0.14, `ber_est` 1.2 %; speech: eye open 0.08, `ber_est` 2.1 %; the radio's embedded LC rotation (talker alias, GPS) and non-Null burst F are in them |
 | Voice of `m17-154528` and `m17-155000` (healthy) | 74 frames with 4 missing and 78 with none; RMS -19.2 dBFS, 12 to 14 % under 300 Hz, energy median 23, first LSP pinned in 0 % of frames, no flag |
 | Voice of `dm32-fault-short` (the faulty DM-32UV) | RMS -40.4 dBFS, 96 % under 300 Hz, energy median 2, first LSP pinned in 95 % of frames, `voice_quiet` and `voice_bass_heavy` set; eye and BER perfect |
+
+The two DMR slices are 0.5 s of leading noise and the first 1.5 s of a silent and a speaking over of the owner's DM-32UV run `dmr-voice/20261129-205703-free` (gzipped, about 0.3 MB each, cut read-only by `make_dmr_fixtures.py`). That run is a trial build with a poor DMR signal, and the slices pin what it reads, not what a healthy radio reads.
 
 `m17-154528` is a regression fixture, not a reference radio: about 20 % of the whole capture's samples are clipped. The
 real fixtures are `tests/fixtures/iq/m17-154528.*` and `m17-155000.*`, cut by `make_fixtures.py`, `dm32-fault-short` (0.48 s of noise and the first 1.1 s of the burst of the owner's faulty DM-32UV run, gzipped, 0.28 MB, cut by `make_dm32_fault_fixture.py`), and two gzipped slices of the D890 take-3 run (`d890-take3-t5`, `d890-take3-burst`, together about 0.56 MB), cut by `make_take3_fixtures.py`. Each trim keeps more
@@ -253,7 +300,17 @@ The Inspector draws the eyes, levels, M17 decode and H(f): see [the eye card](..
 ## Known gaps
 
 - 4800 Bd only; NXDN48 (2400 Bd) is not measured.
-- DMR bursts are not split in time, so a DMR eye is smeared by the gaps between bursts.
+- A DMR key-up under 0.29 s stays skipped (a lone CSBK pair is 0.23 s).
+- The DMR decode is direct-mode and continuous Tier I/II only as far as the committed captures go: MS-sourced SYNCs
+  from real radios, all four SYNC families and continuous mode on synthetic overs. No real capture has a private call, a
+  colour code other than 1 or TDMA direct slot SYNCs, so those paths are checked against the spec and synthetic overs
+  only. (The CRC-CCITT check of a CSBK passed on five real CSBK bursts of a D890 capture, which is too big to
+  commit.)
+- H(f) is not measured on a bursty key-up. The DMR BER excludes the vocoder bits and reads low on a bad link.
+- Talker alias and GPS in the embedded LC are counted, not read.
+- A superframe whose voice SYNC (burst A) is not found is 18 erasure records in the frames file even when its bursts B to F would decode: B to F are only looked for after a found A.
+- A continuous DMR key-up (a burst every 30 ms) gets no frames file: two logical channels can interleave there, and a note says so.
+- The DMR voice frames are not decoded: an AMBE+2 decoder is outside the workbench.
 - No classification of transmit shaping, and no occupied bandwidth.
 - The gate is one number (eye SNR 6 dB), chosen from synthetic channels and two real captures; a path that closes the eye
   in a way not tried (heavy noise, multipath) is not covered. Compare and the results list mark the figures

@@ -1,0 +1,9 @@
+{
+  "source": "dmr-voice/20261129-205703-free/iq.u8",
+  "what": "key-up 1, silent",
+  "trim_start_s": 1.21,
+  "trim_end_s": 3.21,
+  "sample_rate": 240000,
+  "offset_hz": 60000,
+  "frequency_hz": 438612500.0
+}

@@ -102,6 +102,13 @@ EYE_VALUES = (
     "m17_src",
     "m17_dst",
     "m17_lsf_crc_ok",
+    "dmr_sync_found",
+    "dmr_call",
+    "dmr_src",
+    "dmr_dst",
+    "dmr_colour_code",
+    "dmr_lc_ok",
+    "matched_view",
     "ber_est",
     "ber_frames",
     "preamble_raw_peak_hz",
@@ -210,6 +217,7 @@ def _measure_keyup(
                 near_gap=keyup.near_gap,
                 n=keyup.n,
                 voice_dir=staging.path / "fsk4",
+                dmr_dir=staging.path / "dmr",
                 progress=lambda frac: step("fsk4", 0.7 + 0.3 * frac),
                 **(fsk4_options or {}),
             ),
@@ -313,6 +321,8 @@ def analyse_run(
                 files[f"{name}.json"] = kept
                 if name in _FOLDERS:
                     _carry_folder(run_dir, staging.path, _FOLDERS[name])
+                for extra in _EXTRA_FOLDERS.get(name, ()):
+                    _carry_folder(run_dir, staging.path, extra)
         by_name = {name: files.get(f"{name}.json", {}).get("keyups", {}) for name in PER_KEYUP}
         for keyup in det.keyups:
             n = str(keyup.n)
@@ -575,6 +585,7 @@ def retest_run(
 
 
 _FOLDERS = {"audio": "clips", "spectra": "spectra", "fsk4": "fsk4"}  # analyser file -> the revision folder it fills
+_EXTRA_FOLDERS = {"fsk4": ("dmr",)}  # more revision folders an analyser fills: fsk4's DMR frames files
 _OFFLOAD = {"spectra": "spectra", "fsk4": "fsk4"}  # analysers whose whole result goes to `<folder>/k{n:02d}.json`
 
 

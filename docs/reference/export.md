@@ -58,8 +58,10 @@ name, then an `input_<name>` column for each typed field bound to a key-up. A ma
 spreadsheet does not run it as a formula (`results.json` keeps the real text; a destination such as `@ALL` is
 written `'@ALL`; numbers are never quoted, so `-0.1` stays numeric).
 
-When any key-up has an `fsk4` result, twenty-three more columns follow, before any tag columns: `fsk4_mode,
+When any key-up has an `fsk4` result, thirty-four more columns follow, before any tag columns: `fsk4_mode,
 fsk4_outer_hz,fsk4_inner_hz,fsk4_ratio,fsk4_eye_open,fsk4_eye_snr_db,fsk4_m17_src,fsk4_m17_dst,fsk4_ber_est,fsk4_ber_frames,
+fsk4_dmr_sync,fsk4_dmr_colour_code,fsk4_dmr_call,fsk4_dmr_src,fsk4_dmr_dst,fsk4_dmr_bursts,fsk4_dmr_bursts_expected,
+fsk4_dmr_superframes,fsk4_dmr_terminators,fsk4_dmr_lc_ok,fsk4_matched_view,
 fsk4_preamble_raw_peak_hz,fsk4_preamble_raw_rms_hz,fsk4_preamble_matched_hz,fsk4_decisions_reliable,
 fsk4_voice_decoded,fsk4_voice_rms_dbfs,fsk4_voice_low_share,fsk4_c2_energy_median,fsk4_c2_lsp1_min_share,
 fsk4_voice_active_share,fsk4_voice_silent,fsk4_voice_quiet,fsk4_voice_bass_heavy`. A run with no 4FSK key-up keeps the
@@ -89,7 +91,11 @@ a tag's column. The renaming depends only on the data, so the same run exports t
 | `fsk4_outer_hz`, `fsk4_inner_hz`, `fsk4_ratio` | Outer and inner deviation read through the matched RRC filter, and inner over outer (0.333 for an ideal M17 signal). In `preamble` mode `fsk4_outer_hz` is the matched level and the other two are empty |
 | `fsk4_eye_open`, `fsk4_eye_snr_db` | How open the matched eye is (1 is fully open, 0 or below closed) and its SNR |
 | `fsk4_m17_src`, `fsk4_m17_dst` | Callsigns from the M17 link setup frame, when the decoder found one |
-| `fsk4_ber_est`, `fsk4_ber_frames` | The M17 decoder's own pre-error-correction bit error estimate and the number of frames it covers. It is a **lower bound**: the decoder drops frames it cannot decode (15 or more corrected bits, a failed link setup CRC, no sync) and those leave no trace, so a poor link under-reads, and 0.0 over a few frames is not a perfect link. Compare the frame count with `m17_frames_expected` in `results.json` |
+| `fsk4_dmr_sync`, `fsk4_dmr_colour_code` | DMR key-ups: the SYNC family (`MS sourced`, `BS sourced`, `TDMA direct, slot 1` or `slot 2`) and the colour code (0-15). Empty for any other key-up |
+| `fsk4_dmr_call`, `fsk4_dmr_src`, `fsk4_dmr_dst`, `fsk4_dmr_lc_ok` | The call from the DMR LC: `group` or `private`, the 24-bit source and destination IDs (a destination is a talkgroup for a group call), and `true` when an LC header or terminator passed its Reed-Solomon check (`false` when the LC came only from the embedded LC) |
+| `fsk4_dmr_bursts`, `fsk4_dmr_bursts_expected`, `fsk4_dmr_superframes`, `fsk4_dmr_terminators` | Bursts decoded, bursts the analysed time would hold, voice superframes found and terminator bursts found |
+| `fsk4_matched_view` | The eye view the `fsk4_outer_hz`, `fsk4_inner_hz`, `fsk4_ratio`, `fsk4_eye_open` and `fsk4_eye_snr_db` columns read: `rrc0.5`, or `rrc0.2` (DMR's own receive filter) on a DMR key-up |
+| `fsk4_ber_est`, `fsk4_ber_frames` | The decoder's own pre-error-correction bit error estimate and the number of frames it covers. On a DMR key-up it counts only the bits the public spec protects (SYNC, slot type, BPTC, EMB, embedded LC, a Null burst F; never the vocoder bits) and `fsk4_ber_frames` counts bursts. It is a **lower bound**: the decoder drops frames it cannot decode (15 or more corrected bits, a failed link setup CRC, no sync) and those leave no trace, so a poor link under-reads, and 0.0 over a few frames is not a perfect link. Compare the frame count with `m17_frames_expected` in `results.json` |
 | `fsk4_decisions_reliable` | `true` when the symbol decisions can be trusted, `false` on a closed eye (the matched eye SNR is under 6 dB). When `false`, `fsk4_outer_hz`, `fsk4_inner_hz` and `fsk4_ratio` are **not measurements** (they are fitted to symbols that were decided wrongly) and `results.json` has no `h_*` values. Empty for a preamble key-up |
 | `fsk4_preamble_raw_peak_hz`, `fsk4_preamble_raw_rms_hz`, `fsk4_preamble_matched_hz` | Preamble mode only. Read the outer level from the RMS or matched figure, not the raw peak (see [fsk4](../features/analysis/fsk4.md#reading-the-preamble-t5)) |
 | `fsk4_voice_decoded` | `true` when the key-up's M17 voice was decoded to audio, `false` when it was not (encrypted, packet or data only, no link setup frame, no libcodec2: `results.json` has `voice_reason`), empty with no M17 sync |

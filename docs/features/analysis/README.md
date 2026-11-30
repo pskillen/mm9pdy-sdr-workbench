@@ -56,12 +56,13 @@ pointed at. Revisions are immutable.
 | `fsk4/k02.json`, ... | A key-up's whole `fsk4` result: `values`, `table`, the `histogram`, `response` and `coherence` series and the three `density` eyes (about 120 KB); `GET .../keyups/{n}` puts it back |
 | `fsk4/k02-voice.wav`, ... | The decoded M17 voice of a key-up that had one: 8 kHz mono WAV, written by `fsk4` and served by `GET .../revs/{rev}/voice/{n}.wav` |
 | `fsk4/k02-voice.mp3`, ... | The same voice as MP3 (mono, 16 kHz, 24 kbit/s), only when the system libmp3lame is installed; served by `GET .../revs/{rev}/voice/{n}.mp3` |
+| `dmr/2.frames`, `dmr/2.json` | A DMR key-up's AMBE+2 voice frames, **not decoded** (the workbench has no AMBE+2 decoder), and the file's description. Layout: [DMR frames file](../../reference/dmr-frames.md) |
 | `clips/k01.wav`, ... | One WAV per key-up, written by `audio` and named by its `clip` value |
 | `meta.json` | Revision number, provisional flag and byte limit |
 
 An analyser that raises gets `status: "error"` and the end of its traceback; the others still run. The clips live
 inside the revision, so a re-analysis writes the new revision's clips beside the old ones and a clip that is playing
-is never cut off; `--only` copies the previous clips over when it keeps the previous `audio.json`, and the previous `spectra/` and `fsk4/` folders over with their files (for `fsk4`, when its `keyups` and `skipped` together cover every key-up).
+is never cut off; `--only` copies the previous clips over when it keeps the previous `audio.json`, and the previous `spectra/`, `fsk4/` and `dmr/` folders over with their files (for `fsk4`, when its `keyups` and `skipped` together cover every key-up).
 
 ## Built-in analysers
 
@@ -72,7 +73,7 @@ is never cut off; `--only` copies the previous clips over when it keeps the prev
 | `spectra` | key-up | 1.0.0 | packed RF and audio spectrograms (series kind `spectrogram`) |
 | `audio` | key-up | 1.0.0 | a 48 kHz WAV clip (`clip`, `duration_s`) |
 | `fsk2` | key-up | 1.0.0 | a generic 2-FSK decode under a [decode profile](../../reference/decode-profile.md): sync, CRC, bit rate, tones, `fields` |
-| `fsk4` | key-up | 1.3.0 | 4FSK eyes, levels, M17 decode, BER estimate, decoded M17 voice (WAV and level readings), H(f), with a flag for a closed eye; [details](fsk4.md) |
+| `fsk4` | key-up | 1.4.0 | 4FSK eyes, levels, M17 and DMR decode, BER estimate, decoded M17 voice (WAV and level readings), the DMR voice frames (undecoded), H(f), with a flag for a closed eye; [details](fsk4.md) |
 
 Definitions are in [levels.md](levels.md), [fsk4.md](fsk4.md) and next to each analyser (`analysis/builtins/*.md`). `levels`,
 `fsk2` and `fsk4` cast no verdict: a pass or fail is a project's threshold test. `fsk2` is generic: the UV-5R messaging frame
