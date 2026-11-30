@@ -64,10 +64,12 @@ All routes need the pairing token (cookie, or `Authorization: Bearer`) like ever
 | `POST /api/runs/clear` | See above. `{removed: N}` |
 | `GET /api/disk` | `{cap, used, free, volume_free, by_project}`. `free` is the room left under the cap; `volume_free` is what the disk has |
 
-A summary is `{project, id, kind, label, notes, state, error, started, stopped, seconds, bytes, disk_bytes,
+A summary is `{project, id, kind, project_name, timeline, label, notes, state, error, started, stopped, seconds, bytes, disk_bytes,
 frequency_hz, keyups, current_rev, provisional, verdict}`. `bytes` is the IQ capture, `disk_bytes` the whole
 folder, `keyups` and `current_rev` are null before the first analysis, and `verdict` is null until run verdicts
-exist. Every ID is checked as a slug and every folder through `workbench.store.paths.inside()`; a link in the runs
+exist. `project_name` is the project's name as the run recorded it (its id when the run has no
+snapshot); `timeline` is `{id, name}` for a guided run (both null for a run from before the field existed) and null for
+a free run. Every ID is checked as a slug and every folder through `workbench.store.paths.inside()`; a link in the runs
 folder is never listed, followed or deleted.
 
 ## Other browsers

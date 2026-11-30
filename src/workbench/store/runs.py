@@ -295,6 +295,8 @@ class RunStore:
             "project": ref.project,
             "id": ref.id,
             "kind": record.get("kind"),
+            "project_name": _project_name(record, ref),
+            "timeline": _timeline_summary(record),
             "label": record.get("label") or "",
             "notes": record.get("notes") or "",
             "state": record.get("state"),
@@ -433,6 +435,22 @@ def folder_bytes(folder: Path) -> int:
             if stat.S_ISREG(info.st_mode):
                 total += info.st_size
     return total
+
+
+def _project_name(record: dict, ref: RunRef) -> str:
+    """The project's name as the run recorded it, or its id when the run has no snapshot."""
+    snapshot = record.get("project_snapshot")
+    manifest = snapshot.get("manifest") if isinstance(snapshot, dict) else None
+    name = manifest.get("name") if isinstance(manifest, dict) else None
+    return name if isinstance(name, str) and name else ref.project
+
+
+def _timeline_summary(record: dict) -> dict | None:
+    """`{id, name}` of the timeline a guided run followed; None for a free run."""
+    timeline = record.get("timeline")
+    if isinstance(timeline, dict) and isinstance(timeline.get("id"), str) and isinstance(timeline.get("name"), str):
+        return {"id": timeline["id"], "name": timeline["name"]}
+    return {"id": None, "name": None} if record.get("kind") == "timeline" else None
 
 
 def _verdict_summary(record: dict) -> dict | None:
