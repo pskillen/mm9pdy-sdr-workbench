@@ -439,6 +439,7 @@ def runs_library_scene(page: Page, server: DemoServer) -> None:
     first = runs.locator(f'[data-run="default/{rows["Quiet voice, squelch 3"]["id"]}"]')
     dismiss_toast(page)
     if not phone:  # a phone card with its notes open is a screen long: the card list is the picture
+        first.get_by_label("More for Quiet voice, squelch 3").click()
         first.get_by_role("button", name="Notes and files").click()
         expect(runs.get_by_label("Notes")).to_have_value(LIBRARY_RUNS[0][2])
     expect(runs.locator(".gauge-text")).to_contain_text("used of the")
@@ -452,7 +453,7 @@ def runs_open_scene(page: Page, server: DemoServer) -> None:
     open_runs_view(page)
     runs = page.get_by_role("region", name="Runs", exact=True)
     runs.locator(f'[data-run="default/{rows["Quiet voice, squelch 3"]["id"]}"]').get_by_role(
-        "button", name="Open", exact=True
+        "link", name="Quiet voice, squelch 3"
     ).click()
     expect(page.get_by_text("not live")).to_be_visible()
     results = page.get_by_role("region", name="Results", exact=True)
@@ -467,7 +468,7 @@ def copy_ref_scene(page: Page, server: DemoServer) -> None:
     open_runs_view(page)
     runs = page.get_by_role("region", name="Runs", exact=True)
     runs.locator(f'[data-run="default/{rows["Quiet voice, squelch 3"]["id"]}"]').get_by_role(
-        "button", name="Open", exact=True
+        "link", name="Quiet voice, squelch 3"
     ).click()
     results = page.get_by_role("region", name="Results", exact=True)
     expect(results.locator("tbody tr")).to_have_count(2)
@@ -1918,12 +1919,61 @@ def viewer_other_scene(page: Page, server: DemoServer) -> None:
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "the page scrolls sideways"
 
 
+def _two_project_runs(page: Page, server: DemoServer) -> None:
+    """A run in Default and two in Mic gain A/B (selected), then the page on its Bench."""
+    reset_run(server)
+    server.api("POST", "/api/projects/current", {"id": "default"})
+    server.record_run(3, "Squelch check")
+    server.api("POST", "/api/projects/current", {"id": "mic-gain-ab"})
+    server.record_run(3, "Mic gain LOW")
+    server.record_run(3, "Mic gain HIGH")
+    page.reload()
+    expect(page.get_by_role("navigation", name="Views")).to_be_visible(timeout=10_000)
+
+
+def _runs_page(page: Page, address: str) -> None:
+    page.evaluate("hash => { location.hash = hash; }", address)
+    runs = page.get_by_role("region", name="Runs", exact=True)
+    expect(runs.locator("tr[data-run], article.run-card").first).to_be_visible(timeout=10_000)
+    dismiss_toast(page)
+    page.evaluate("document.fonts.ready.then(() => true)")
+
+
+def runs_this_project_scene(page: Page, server: DemoServer) -> None:
+    """Runs on the selected project: the title links, the kind chips, the scope links with their counts."""
+    _two_project_runs(page, server)
+    _runs_page(page, "#/runs")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "the page scrolls sideways"
+
+
+def runs_all_projects_scene(page: Page, server: DemoServer) -> None:
+    """Runs on All projects with a row's ⋯ menu open: project chips outlined (selected) and filled (other)."""
+    _two_project_runs(page, server)
+    _runs_page(page, "#/runs?scope=all")
+    runs = page.get_by_role("region", name="Runs", exact=True)
+    runs.locator("tr[data-run], article.run-card").first.get_by_label(re.compile("^More for")).click()
+    expect(runs.get_by_role("button", name="Rename…")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "the page scrolls sideways"
+
+
+def phone_header_scene(page: Page, server: DemoServer) -> None:
+    """The phone header showing the project, its menu open to switch."""
+    _default_project(page, server)
+    header = page.get_by_role("banner")
+    header.locator(".project-name").click()
+    expect(header.locator(".project-menu")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "the page scrolls sideways"
+
+
 # Scenes for the interface review: run on the two-key-ups test source with the mic-gain project, in four layouts.
 UI_SCENES = {
     "guided-ready": guided_ready_scene,
     "project-switch": project_switch_scene,
     "bench-results": bench_results_scene,
     "viewer-other": viewer_other_scene,
+    "runs-this-project": runs_this_project_scene,
+    "runs-all-projects": runs_all_projects_scene,
+    "phone-header": phone_header_scene,
 }
 _UI_SCENARIO = _ROOT / "scenarios" / "two-keyups.json"
 _MIC_GAIN = _ROOT / "tests" / "fixtures" / "projects" / "mic-gain-ab"
