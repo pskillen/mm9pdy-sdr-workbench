@@ -13,11 +13,12 @@ pairing and signing out devices. See the [browser guide](../../guide/browser.md)
   The Project view shows the current project and takes `#/project?section=<name>`
   (see [the Project view](../projects/project-view.md)). The pins line (workbench range and firmware pin, with the
   read-only and changed-on-disk banners) sits under the state band on the Bench.
-- The desktop header carries the **project chip** (`web/views/project-chip.js`): the current project's name, a
-  read-only or "changed on disk" badge and the firmware pin, and a menu of registered projects with their valid,
-  warning or read-only marks and the `projects add` hint. The phone header
-  fits on one row: app name, connection status, Demo chip in demo mode and device menu. The project name, its
-  pins and a **Switch project** select are at the top of that menu. Pair phone is available in the desktop header.
+- The header carries the **project chip** (`web/views/project-chip.js`), labelled **PROJECT** on desktop: the current
+  project's name, a read-only or "changed on disk" badge and the firmware pin, and a menu of registered projects with
+  their valid, warning or read-only marks and the `projects add` hint. The phone header fits on one row: the same chip
+  in place of the app name (its menu opens as a full-width sheet under the header, rows 44 px high), connection status,
+  Demo chip in demo mode and device menu. The device menu keeps a **Switch project** select. Pair phone is available
+  in the desktop header.
   See [projects](../projects/README.md).
 - The Bench shows the status band above two rows. Run and Live share the upper row in a 60/40 split,
   with Results and Inspector below (in review the live columns step aside and the two share the width, about
@@ -116,8 +117,6 @@ Resize the browser to 390 px and check that the state band and bottom tabs fit. 
 run `.venv/bin/python scripts/demo_shot.py shell --out <directory>`.
 
 ## Known gaps
-
-- The phone header does not show the project: it sits in the device menu.
 
 Results, the Inspector, Runs and Compare are described in [results review](../results-review/README.md); the Project
 view in [projects](../projects/project-view.md).

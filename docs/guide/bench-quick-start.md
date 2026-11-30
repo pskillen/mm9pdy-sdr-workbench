@@ -107,11 +107,13 @@ time axis, and **Play** for the audio. Scroll to zoom, drag to pan, double-click
 
 ## 6. Find, annotate and clean up runs
 
-**Runs** lists every run with its label, length, key-ups and size, and a gauge for the disk cap. Search by label,
-notes or frequency; click a label to rename it; **Notes and files** holds the notes and the downloads; **Open** shows
-a past run in Results and the Inspector under a header that names it ("Viewing run ..., not live"; amber, with **Switch to ...**, when it is from another project); **Re-analyse** runs the analysis again.
-**Delete** asks first, and **Clear all...** needs you to type `delete all`. A run that is still recording cannot be
-deleted.
+**Runs** lists the selected project's runs (**All projects** shows every project's) with their title, length,
+key-ups and size, and a gauge for the disk cap. Search by label, notes or frequency; click a run's title to open it in
+Results and the Inspector under a header that names it ("Viewing run ..., not live"; amber, with **Switch to ...**,
+when it is from another project); **Re-analyse** runs the analysis again. The row's **⋯** holds **Rename…**,
+**Notes and files** (the notes and the downloads), **Copy unique reference** and **Delete…**, which asks first. The
+**⋯** in the bar holds **Clear this project's runs…** (**Clear all…** on All projects), which needs you to type
+`delete all`. A run that is still recording cannot be deleted.
 
 ## 7. Export
 

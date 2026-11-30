@@ -126,10 +126,12 @@ folder for scripts and agents to read (see [reading results without a browser](a
 
 ## Find a past run
 
-**Runs** lists every run, newest first, with a gauge of the disk used against the cap. Type in the search box to
-match a label, notes, run ID or frequency. Click a label to rename it. **Notes and files** opens the notes and the
-downloads (`results.json`, `keyups.csv`, `power_snr.csv`, `table.csv`, the IQ capture and `run.json`). **Open** shows the run
-in Results and the Inspector under a header that names the run ("Viewing run ..., not live"); **All runs** goes back.
+**Runs** opens on the project you have selected, newest first, with a gauge of the disk used against the cap;
+**All projects** (one click, kept in the address) lists every project's runs. Type in the search box to match a
+label, notes, run ID or frequency. Click a run's title (or its row) to open it in Results and the Inspector under a
+header that names the run ("Viewing run ..., not live"); **All runs** goes back. The **⋯** on a row holds **Rename…**,
+**Notes and files** (the notes and the downloads: `results.json`, `keyups.csv`, `power_snr.csv`, `table.csv`, the IQ
+capture and `run.json`), **Copy unique reference** and **Delete…**; **Re-analyse** stays on the row.
 A run from another project has an amber header with **Switch to ...**; **Re-analyse this run** acts on that run.
 **Re-analyse** repeats the analysis and shows its progress in the row. **Delete** asks first, and **Clear all...**
 asks you to type `delete all`. A run that is recording, or being analysed, cannot be deleted.
