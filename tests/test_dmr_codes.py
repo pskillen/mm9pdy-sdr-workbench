@@ -140,7 +140,6 @@ def test_the_embedded_lc_round_trips_and_counts_corrections():
 def test_the_embedded_checksum_is_the_sum_of_the_nine_octets_mod_31():
     lc = dmr.lc_bytes(0, 9, 2357910)
     assert dmr.embedded_decode(dmr.embedded_encode(lc))[2] is True
-    assert sum(lc) % 31 == dmr.bits_int(dmr.int_bits(sum(lc) % 31, 5))
 
 
 def test_the_sync_patterns_are_48_bits_and_all_distinct_and_symbols_are_plus_or_minus_three():

@@ -85,7 +85,7 @@ DMR voice frames: the key-up's AMBE+2 voice is written, **undecoded**, as `dmr/{
 revision (`n` is the key-up number), and `dmr_voice_frames` counts the 72-bit frames in it (three per voice burst,
 erasures included). **The workbench does not decode them:** it applies no vocoder deinterleave or error correction and
 names no decoder; the files are for a decoder the owner supplies. The exact layout is in `docs/reference/dmr-frames.md`.
-The card's voice line stays "Voice not decoded".
+The card's voice line stays "Voice not decoded". A continuous key-up (`dmr_continuous`, a burst every 30 ms) gets no frames file, with a note, because two logical channels can interleave there.
 
 Decoded voice (when `m17_sync_found`): the M17 voice rebuilt with the system `libcodec2` and written as `fsk4/kNN-voice.wav` (8 kHz mono), named by `voice_file`, and, when the system `libmp3lame` is installed, as `fsk4/kNN-voice.mp3` (mono, 16 kHz, 24 kbit/s) named by `voice_mp3_file` (null otherwise, with a note saying why; the WAV is always written). `voice_decoded` is false, with `voice_reason` in plain words, for an encrypted or scrambled stream, packet or data-only mode, no link setup frame, no voice frames, or no libcodec2. Otherwise: `voice_codec` (3200 or 1600), `voice_s`, `voice_frames`, `voice_frames_missing` (absent frame numbers, filled with silence), `voice_frames_skipped` (a signed stream's authentication and signature frames) and the quality readings, all over the 20 ms blocks above **-55 dBFS** ("not silence"; made-up silence is never counted): `voice_active_share`, `voice_rms_dbfs` (about -20 healthy), `voice_peak_dbfs`, `voice_low_share` (energy under 300 Hz, about 0.15 healthy), `c2_energy_median` (Codec 2 energy index 0-31, about 22 healthy) and `c2_lsp1_min_share` (share of frames whose first LSP is at its minimum, near 0 healthy; near 1 is a DC offset or rumble on the encoder's input). The `c2_*` values are read from the bits of 3200 frames by the c2fx spec's layout and are null at 1600. Flags `voice_silent` (active share under 0.05), `voice_quiet` (RMS under -36 dBFS) and `voice_bass_heavy` (low share over 0.7) are **warnings, not verdicts**; a note says what a flagged reading usually points at. Every value's catalog text names its warn line.
 
@@ -102,7 +102,7 @@ instant at 0), for the page to draw as an eye.
 ## Caveats
 
 - 4800 Bd only. A DMR key-up's eyes are measured over its decoded bursts, not the gaps; with no SYNC found they fall back to the power envelope.
-- A DMR key-up under 0.29 s stays skipped (a lone CSBK pair is 0.23 s). H(f) is not measured on bursty DMR. The DMR BER excludes the vocoder bits and reads low on a bad link. Talker alias is not read.
+- A DMR key-up under 0.29 s stays skipped (a lone CSBK pair is 0.23 s). H(f) is not measured on bursty DMR. The DMR BER excludes the vocoder bits and reads low on a bad link. Talker alias is not read. A superframe whose burst A is not found is all erasures in the frames file, even if its B to F would decode. No frames file on a continuous key-up.
 - Only the first 10 s of a longer key-up is analysed (the decoded voice too), and a note says so.
 - Codec 2 adds a random phase that runs on across decodes in one process, so the same frames decoded twice in one process differ in unvoiced samples: the peak and the WAV samples move by about 1 to 2 dB, the other level readings by about 0.1 dB; a fresh process reproduces them exactly. A key-up near a recorder gap may be smeared
   (a note says so).

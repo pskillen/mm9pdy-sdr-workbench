@@ -478,12 +478,19 @@ FRAMES_LAYOUT = (
     "burst, cut into three frames); no vocoder FEC or de-interleave is applied."
 )
 ERASURE = b"\x01" + bytes(9)
+CONTINUOUS_NOTE = (
+    "No DMR voice frames file was written: on a continuous key-up (a burst every 30 ms) the bursts of two logical "
+    "channels can interleave, so one voice stream cannot be told from the other."
+)
 
 
 def voice_frames(found: dict) -> dict | None:
     """The key-up's AMBE+2 frames file: `{"data": bytes, "frames", "erasures", "t0", "slot"}`, or None without voice
     bursts. Every voice burst gives three 72-bit frames; a burst missing from its superframe, or a whole superframe
-    missing between two found ones, is erasures, so the time stays right. No vocoder FEC or de-interleave is done."""
+    missing between two found ones, is erasures, so the time stays right. No vocoder FEC or de-interleave is done.
+    A continuous key-up (30 ms bursts) gets none: see `CONTINUOUS_NOTE`."""
+    if found["period_symbols"] == dmr.SLOT_SYMBOLS:
+        return None
     superframes: dict[int, dict[str, dict]] = {}
     for burst in found["bursts"]:
         if burst["kind"] == "voice":
@@ -752,6 +759,8 @@ def run(
         dmr_values, dmr_notes = _dmr_values(found, analysed_s, on_air, frames)
         values.update(dmr_values)
         notes.extend(dmr_notes)
+        if frames is None and found["period_symbols"] == dmr.SLOT_SYMBOLS and values["dmr_voice_bursts"]:
+            notes.append(CONTINUOUS_NOTE)
         errors, bits, counted = found["ber"]
         values.update(ber_est=_clean(errors / bits, 5) if bits else None, ber_bits=bits, ber_frames=counted)
         if frames is not None and dmr_dir is not None and n:
@@ -764,11 +773,14 @@ def run(
     say(0.8)
     if found is not None:
         share_found = values["dmr_burst_share"]
-        if values["ber_est"] is not None and (share_found is None or share_found < 0.8 or values["ber_bits"] < 2000):
-            notes.append(
-                f"BER covers {values['ber_frames']} of about {values['dmr_bursts_expected']} bursts; the true rate "
-                "is higher."
-            )
+        if values["ber_est"] is not None:
+            if share_found is None or share_found < 0.8:
+                notes.append(
+                    f"BER covers {values['ber_frames']} of about {values['dmr_bursts_expected']} bursts; the true "
+                    "rate is higher."
+                )
+            elif values["ber_bits"] < 2000:
+                notes.append(f"BER covers only {values['ber_bits']} bits, so the rate is coarse.")
     elif values["ber_est"] is not None and (
         values["m17_frames"] < 0.8 * values["m17_frames_expected"] or values["ber_bits"] < 2000
     ):

@@ -305,3 +305,48 @@ def test_keyups_csv_has_the_dmr_columns_blank_on_a_key_up_that_is_not_dmr(tmp_pa
     assert int(dmr_row["fsk4_dmr_bursts"]) == 20 and int(dmr_row["fsk4_dmr_superframes"]) == 3
     others = [row for row in rows if row is not dmr_row and row["fsk4_mode"]]
     assert others and all(row["fsk4_dmr_sync"] == "" and row["fsk4_dmr_src"] == "" for row in others)
+
+
+# --- the frames file: time base, real slices, continuous mode, the SDK path ---
+
+
+def test_t0_is_the_first_symbol_of_the_first_a_burst_and_frames_are_20_ms_apart():
+    voice = fsk4.voice_frames(decode(synthetic.dmr_voice(3, seed=2)))
+    # The header is burst 0; A is burst 1, centred at pad + 1 burst period + half a slot, its first symbol 65.5 symbols earlier.
+    assert voice["t0"] == pytest.approx(0.5 + 0.060 + 0.015 - 65.5 / 4800, abs=0.001)
+    assert voice["frames"] * 0.020 == pytest.approx(3 * 0.360)  # three superframes of 360 ms
+
+
+def test_the_real_slices_have_a_frames_file_with_the_unfinished_superframe_padded():
+    voice = fsk4.voice_frames(decode_slice("dmr-silent-short"))
+    assert voice["frames"] == 72 and voice["erasures"] == 6  # 22 voice bursts found, E and F of the fourth are padded
+    records = records_of(voice)
+    assert all(status == 1 for status, _ in records[-6:]) and all(status == 0 for status, _ in records[:-6])
+    assert voice["slot"] is None and 0.65 < voice["t0"] < 0.72  # 0.5 s of lead-in, three headers
+
+
+def decode_slice(name: str) -> dict:
+    from tests.dmr_helpers import discriminator
+    from workbench.dsp import dmr
+
+    return dmr.inspect(discriminator(slice_iq(name), rf_hz=60_000.0))
+
+
+def test_a_continuous_key_up_gets_no_frames_file_and_says_why(tmp_path):
+    folder = analyse_to(tmp_path, over(6, period="continuous"))
+    assert not (rev_dir(folder) / "dmr").exists()
+    result = whole(folder)[0]["1"]
+    assert result["values"]["dmr_continuous"] is True and result["values"]["dmr_voice_frames"] == 0
+    assert any("No DMR voice frames file" in note for note in result["notes"])
+
+
+def test_a_dmr_over_works_through_make_keyup():
+    keyup, _ctx = synthetic.make_keyup(over(4, src=2357910, dst=9), builtins=("levels", "fsk4"))
+    values = keyup.values["fsk4"]
+    assert values["dmr_src"] == 2357910 and values["protocol"] == "dmr"
+
+
+def test_the_ber_note_says_coarse_when_coverage_is_full_but_the_bits_are_few(silent_slice):
+    notes = silent_slice["notes"]
+    assert any("only 1656 bits" in note and "coarse" in note for note in notes)
+    assert not any("true rate is higher" in note for note in notes)

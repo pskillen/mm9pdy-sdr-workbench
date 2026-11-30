@@ -79,7 +79,7 @@ side (`eye_open_raw`, `eye_open`, `eye_open_rrc02`) ; `fsk4` does not classify t
   an embedded LC and the header disagree. FLCO 0 is a group call (the destination is the talkgroup), FLCO 3 a private
   call. Talker alias and GPS blocks are counted, not read.
 - **Symbol rate.** A straight line through every SYNC burst's position against its slot number gives
-  `symbol_rate_hz` (4799.99 to 4800.00 on the committed slices' real radio): the clock line cannot find 4800 on a bursty
+  `symbol_rate_hz` (4799.96 to 4799.97 on the committed 1.5 s slices, 4799.99 to 4800.00 on whole real overs): the clock line cannot find 4800 on a bursty
   key-up with speech.
 - **Eyes and levels over the bursts only.** The headline eye, deviations and `eye_open` come from the **alpha 0.2**
   view, read at the decoded bursts' 132 symbol instants each: the nominal is defined through that filter (a synthetic
@@ -308,6 +308,8 @@ The Inspector draws the eyes, levels, M17 decode and H(f): see [the eye card](..
   commit.)
 - H(f) is not measured on a bursty key-up. The DMR BER excludes the vocoder bits and reads low on a bad link.
 - Talker alias and GPS in the embedded LC are counted, not read.
+- A superframe whose voice SYNC (burst A) is not found is 18 erasure records in the frames file even when its bursts B to F would decode: B to F are only looked for after a found A.
+- A continuous DMR key-up (a burst every 30 ms) gets no frames file: two logical channels can interleave there, and a note says so.
 - The DMR voice frames are not decoded: an AMBE+2 decoder is outside the workbench.
 - No classification of transmit shaping, and no occupied bandwidth.
 - The gate is one number (eye SNR 6 dB), chosen from synthetic channels and two real captures; a path that closes the eye
