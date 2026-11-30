@@ -55,6 +55,17 @@ def test_start_begins_the_guided_run_not_a_free_run(browser):
         assert not errors
 
 
+def test_enter_starts_the_guided_run(browser):
+    with mic_gain(browser) as (server, page, errors):
+        ready(page)
+        with page.expect_request(lambda r: r.url.endswith("/api/runs") and r.method == "POST") as sent:
+            page.keyboard.press("Enter")
+        assert sent.value.post_data_json["timeline"] == "ab"
+        expect(page.get_by_role("region", name="Run steps")).to_be_visible(timeout=10_000)
+        assert len(server.runs()) == 1
+        assert not errors
+
+
 def test_free_run_instead_shows_the_form_and_records_a_free_run(browser):
     with mic_gain(browser) as (server, page, errors):
         ready(page).get_by_role("button", name="Free run instead").click()
@@ -119,7 +130,6 @@ def test_several_timelines_use_a_select_and_the_choice_is_remembered(browser, se
         card = ready(page)
         choice = card.get_by_label("Timeline")
         expect(choice.locator("option")).to_have_count(4)
-        before = card.get_by_role("heading", level=2).inner_text()
         steps = page.get_by_role("region", name="Steps", exact=True)
         first_steps = steps.inner_text()
         choice.select_option("demo-actions")
@@ -129,7 +139,6 @@ def test_several_timelines_use_a_select_and_the_choice_is_remembered(browser, se
         server.api("POST", "/api/runs/current/abort", {"reason": "test"})
         page.reload()
         expect(ready(page).get_by_label("Timeline")).to_have_value("demo-actions", timeout=10_000)
-        assert before
         assert not errors
     finally:
         page.close()
@@ -163,4 +172,5 @@ def test_try_again_after_a_busy_dongle_starts_the_guided_run_again(browser):
         with page.expect_request(lambda r: r.url.endswith("/api/runs") and r.method == "POST") as sent:
             page.get_by_role("button", name="Try again").click()
         assert sent.value.post_data_json["timeline"] == "ab"
-        assert errors is not None
+        # The only failures are the 409s the busy dongle was set up to cause.
+        assert errors and all("409" in e for e in errors)
