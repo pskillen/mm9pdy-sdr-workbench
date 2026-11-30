@@ -173,4 +173,5 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
 
 ## Licence
 
-TBD.
+MIT: see [LICENSE](LICENSE). The bundled browser libraries in `web/vendor/` keep their own licences,
+next to each file.
