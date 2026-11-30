@@ -665,7 +665,8 @@ dialog form { margin: 0; }
 }
 
 .bench-column[hidden] { display: none; }
-.bench-grid.review { grid-template-rows: minmax(140px, 1fr); }
+.bench-grid.has-header { grid-template-rows: auto auto minmax(140px, 1fr); }
+.bench-grid.review { grid-template-rows: auto minmax(140px, 1fr); }
 .panel[hidden] { display: none; }
 
 /* Results list: selection, overview strip, keyboard focus. */
@@ -991,10 +992,21 @@ dialog form { margin: 0; }
 .clear-phrase { display: grid; gap: 4px; margin: 10px 0; }
 dialog .dialog-actions { margin-top: 12px; }
 .viewer { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.viewer-bar {
+.run-header {
+  grid-column: 1 / -1;
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px;
   padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel);
 }
+.run-header.foreign { border-color: var(--warn-line); background: var(--warn-bg); }
+.run-header.foreign .run-header-lead { color: var(--warn); font-weight: 700; }
+.run-header-title, .run-header-meta, .run-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
+.run-header-title { flex: 1 1 320px; }
+.run-header-meta { color: var(--muted); font-size: 12.5px; }
+.run-header-actions { margin-left: auto; }
+.run-name { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 7px; min-width: 0; overflow-wrap: anywhere; }
+.run-name-project { padding: 0 7px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; }
+.run-name-sep { color: var(--muted); }
+.run-badge { padding: 0 6px; border: 1px dashed var(--line); border-radius: 5px; font-size: 11px; }
 .viewer-newer { display: inline-flex; align-items: center; gap: 8px; font-weight: 650; }
 .button-link {
   display: inline-flex; align-items: center; min-height: 30px; padding: 4px 10px;
@@ -1016,7 +1028,9 @@ dialog .dialog-actions { margin-top: 12px; }
   .run-details { grid-template-columns: minmax(0, 1fr); }
   .run-details-actions, .run-files { grid-column: 1; grid-row: auto; }
   .run-details textarea, .label-input { font-size: 16px; }
-  .viewer-bar { padding: 6px 8px; }
+  .run-header { padding: 6px 8px; }
+  .run-header-actions { margin-left: 0; }
+  .run-header-actions button { min-height: 44px; }
 }
 
 /* Compare. */

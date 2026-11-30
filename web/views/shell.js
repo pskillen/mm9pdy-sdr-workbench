@@ -10,6 +10,7 @@ import { Live } from "./live.js";
 import { Pins } from "./pins.js";
 import { ProjectChip, ProjectSelect } from "./project-chip.js";
 import { Results } from "./results.js";
+import { RunHeader } from "./run-header.js";
 import { RunColumn } from "./run-column.js";
 import { ResultsToast } from "./toast.js";
 
@@ -176,12 +177,16 @@ export function Panel({ title }) {
 }
 
 export function Bench({ route, phone }) {
-  const { active, benchKey } = useCapture();
+  const { active, bench, benchKey } = useCapture();
   const shown = shownResults.value;
   // Review: once results of the stopped run are on screen they take the desktop's left column and the live
   // column steps aside. The same elements stay mounted, so nothing re-renders when the layout flips.
   const review = !phone && !active && Boolean(shown && benchKey && shown.run === benchKey);
-  return html`<div class=${review ? "bench-grid review" : "bench-grid"}>
+  // The run header names the Bench's run and holds Re-analyse and New run. On a phone it heads the Results tab.
+  const header = Boolean(bench && !active && (!phone || route === "results"));
+  const classes = ["bench-grid", header && "has-header", review && "review"].filter(Boolean).join(" ");
+  return html`<div class=${classes}>
+    ${header && html`<${RunHeader} run=${benchKey} mode="bench" />`}
     ${(!phone || route === "bench") && html`
       <div class="bench-column" hidden=${review}><${RunColumn} phone=${phone} /><${FreeRun} phone=${phone} />${phone && html`<${DonglePanel} />`}</div>
     `}
