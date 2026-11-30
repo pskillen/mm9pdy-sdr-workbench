@@ -325,7 +325,9 @@ is empty without bursts, which leaves the test `unrated`. The ones a bench test 
 ```
 
 On a key-up with no DMR the `dmr_*` values other than `dmr_sync_found` are absent, so those tests are `unrated`, not
-failed. The Eye card and the results list read the same values: the call, colour code and BER you test are the ones on
+failed. `dmr_sync_found` itself is written when `protocol` is `auto` or `dmr` (false on a key-up with no SYNC, so
+`dmr_sync_found == true` fails there); under `protocol: m17` it is absent and that test is `unrated`. On a closed eye
+`outer_vs_nominal_pct` is absent too, so the deviation test is `unrated`. The Eye card and the results list read the same values: the call, colour code and BER you test are the ones on
 screen.
 
 A **python test** is for a check that needs another key-up: `tests/<name>.py` with a sidecar `.md`, and a `check`
