@@ -1,7 +1,8 @@
 """4-level FSK measurements at 4800 symbols/s: symbol clock, channel front end, eyes, levels, density and H(f).
 
 Pure numpy and scipy, no I/O. Everything works on a frequency-discriminator signal `f` in hertz at `F4` (192 kS/s,
-40 samples per symbol). The matched view is a unit-energy root-raised-cosine filter (alpha 0.5), scaled so an ideal
+40 samples per symbol). The clock, eye and density functions take `sps` for another symbol rate (80 for 2400
+symbols/s) and `eye` takes `taps` for a receive filter that is not a root-raised cosine (P25, NXDN). The matched view is a unit-energy root-raised-cosine filter (alpha 0.5), scaled so an ideal
 M17 signal reads outer +-2400 Hz and inner +-800 Hz; the raw discriminator reads about 7 % higher on an ideal signal
 because the RRC pulse overshoots between symbols. See docs/features/analysis/fsk4.md.
 """
@@ -98,26 +99,26 @@ def front_end(bb: np.ndarray) -> tuple[float, np.ndarray]:
     return f0, full
 
 
-def clock_drift(g: np.ndarray, lv: np.ndarray) -> float:
+def clock_drift(g: np.ndarray, lv: np.ndarray, sps: int = SPS) -> float:
     """How far the symbol instants walk, in samples per symbol (0.0 when under one sample over the whole signal).
 
     The best phase is found for every block of about 0.5 s and a robust line (the median of the pairwise slopes, a
     refit on the blocks that agree) is fitted through them, so a clock a few tens of ppm off 4800 Bd is followed over
     a long key-up. Measured on the matched view, whose eye is the widest."""
-    block = BLOCK_SYMBOLS * SPS
+    block = BLOCK_SYMBOLS * sps
     phases, centres = [], []
     for start in range(0, len(g), block):
         part = g[start : start + block]
-        n = len(part) // SPS
+        n = len(part) // sps
         if n < 8:
             break
-        grid = part[: n * SPS].reshape(n, SPS)  # grid[:, k] is phase k
+        grid = part[: n * sps].reshape(n, sps)  # grid[:, k] is phase k
         phases.append(int(np.argmin(np.min((grid[:, :, None] - lv[None, None, :]) ** 2, axis=2).mean(axis=0))))
-        centres.append((start + n * SPS / 2) / SPS)
+        centres.append((start + n * sps / 2) / sps)
     if len(phases) < 3:
         return 0.0
     phases, centres = np.array(phases, float), np.array(centres)
-    phases = np.unwrap(phases, period=SPS)  # a clock off by tens of ppm walks through more than one symbol
+    phases = np.unwrap(phases, period=sps)  # a clock off by tens of ppm walks through more than one symbol
     pairs = [
         (phases[k] - phases[i]) / (centres[k] - centres[i])
         for i in range(len(phases))
@@ -128,17 +129,17 @@ def clock_drift(g: np.ndarray, lv: np.ndarray) -> float:
     good = np.abs(offsets - np.median(offsets)) <= 2.0
     if good.sum() >= 3:
         slope = float(np.polyfit(centres[good], phases[good], 1)[0])
-    return slope if abs(slope) * (len(g) // SPS) >= 1.0 else 0.0
+    return slope if abs(slope) * (len(g) // sps) >= 1.0 else 0.0
 
 
-def symbol_instants(g: np.ndarray, lv: np.ndarray, slope: float = 0.0) -> np.ndarray:
+def symbol_instants(g: np.ndarray, lv: np.ndarray, slope: float = 0.0, sps: int = SPS) -> np.ndarray:
     """Sample indices of the symbol instants: the phase that fits the levels best over the whole signal, moving by
     `slope` samples per symbol."""
-    n = len(g) // SPS
+    n = len(g) // sps
     j = np.arange(n)
     best, best_cost = None, np.inf
-    for k in range(SPS):
-        at = np.rint(SPS * j + k + slope * j).astype(np.int64)
+    for k in range(sps):
+        at = np.rint(sps * j + k + slope * j).astype(np.int64)
         at = at[(at >= 0) & (at < len(g))]
         cost = float(np.mean(np.min((g[at][:, None] - lv[None, :]) ** 2, axis=1)))
         if cost < best_cost:
@@ -155,6 +156,9 @@ def eye(
     instants: np.ndarray | None = None,
     search: int = 0,
     keep: np.ndarray | None = None,
+    *,
+    taps: np.ndarray | None = None,
+    sps: int = SPS,
 ) -> tuple[dict, np.ndarray, np.ndarray]:
     """One eye view of a trimmed discriminator signal: `alpha` None is the raw discriminator, else a matched RRC.
 
@@ -164,12 +168,17 @@ def eye(
     measures the eye on those samples only: a TDMA key-up's gaps then leave no trace. `search` lets them move up to
     that many samples to the best fit (the raw and alpha 0.5 views are zero-phase like the one the decoder used, so
     they sit within a sample or two). `keep` (a boolean mask over `f`) is for a bursty key-up with no decoder: the
-    levels are fitted, and the symbol instants kept, only where it is true.
+    levels are fitted, and the symbol instants kept, only where it is true. `taps` is a receive filter to use
+    instead of the RRC (`alpha` is then ignored) and `sps` the samples per symbol.
 
     Returns (measurements, the filtered signal with its level mean removed, the symbol-instant samples)."""
-    g = f if alpha is None else signal.fftconvolve(f, rrc_taps(alpha), "same")
+    if taps is not None:
+        g = signal.fftconvolve(f, taps, "same")
+    else:
+        g = f if alpha is None else signal.fftconvolve(f, rrc_taps(alpha, sps), "same")
+    edge = 16 * sps
     if instants is not None:
-        inside = (instants >= 16 * SPS) & (instants < len(g) - 16 * SPS)
+        inside = (instants >= edge) & (instants < len(g) - edge)
         instants = np.asarray(instants)[inside]
         if len(instants) < 8:
             raise ValueError("too short for an eye")
@@ -188,16 +197,16 @@ def eye(
         g, lv = g - lv.mean(), lv - lv.mean()
         slope = 0.0
     else:
-        g = g[16 * SPS : -16 * SPS]
+        g = g[edge:-edge]
         if keep is not None:
-            keep = keep[16 * SPS : -16 * SPS]
+            keep = keep[edge:-edge]
             lv = fit_levels(g[keep][::_FIT_STRIDE])
         else:
             lv = fit_levels(g, _FIT_STRIDE)
         g, lv = g - lv.mean(), lv - lv.mean()
         if slope is None:
-            slope = clock_drift(g, lv)
-        instants = symbol_instants(g, lv, slope)
+            slope = clock_drift(g, lv, sps)
+        instants = symbol_instants(g, lv, slope, sps)
         if keep is not None:
             instants = instants[keep[instants]]
             if len(instants) < 8:
@@ -234,13 +243,14 @@ def eye(
     )
 
 
-def eye_density(g: np.ndarray, instants: np.ndarray, radius: float) -> list[list[int]]:
+def eye_density(g: np.ndarray, instants: np.ndarray, radius: float, sps: int = SPS) -> list[list[int]]:
     """A 2-D histogram of every eye trace: 96 rows (hertz, from -radius up) by 80 columns (-1 to +1 symbol, the
-    symbol instant at column 40). Counted in blocks of symbols, so the traces are never all in memory at once."""
+    symbol instant at column 40). Counted in blocks of symbols, so the traces are never all in memory at once. With
+    more than 40 samples per symbol (`sps` 80) every second sample is counted, so the grid stays 80 columns."""
     counts = np.zeros(DENSITY_ROWS * DENSITY_COLS, np.int64)
-    instants = instants[(instants >= SPS) & (instants + SPS <= len(g))]
+    instants = instants[(instants >= sps) & (instants + sps <= len(g))]
     step = 2 * radius / DENSITY_ROWS
-    columns = np.arange(-SPS, SPS)
+    columns = np.arange(-SPS, SPS) * (sps // SPS)
     for start in range(0, len(instants), _BLOCK):
         block = instants[start : start + _BLOCK]
         traces = g[block[:, None] + columns[None, :]]
@@ -349,3 +359,16 @@ def ber_estimate(frames: list[dict]) -> tuple[float | None, int, int]:
         total += size
         counted += 1
     return (errors / total if total else None), total, counted
+
+
+def slice_symbols(
+    full: np.ndarray, taps: np.ndarray, slope: float = 0.0, sps: int = SPS
+) -> tuple[np.ndarray, np.ndarray]:
+    """Every symbol of an untrimmed discriminator signal, decided through the receive filter `taps`: (the level index
+    of each, 0 the lowest of the four, and its sample index). A frame decoder reads these; the eyes are measured
+    separately, on the trimmed signal. `slope` is the clock drift the eye found."""
+    g = signal.fftconvolve(full, taps, "same")
+    inner = g[TRIM:-TRIM] if len(g) > 4 * TRIM else g
+    lv = fit_levels(inner, _FIT_STRIDE)
+    at = symbol_instants(g, lv, slope, sps)
+    return np.argmin(np.abs(g[at][:, None] - lv[None, :]), axis=1), at
