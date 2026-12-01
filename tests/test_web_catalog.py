@@ -1,7 +1,6 @@
 """The Catalog page's pure helpers (web/catalog-model.js) run under Node, on the real catalog the server builds."""
 
 import json
-import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -17,16 +16,17 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is no
 def narrowed(query: str) -> dict:
     script = (
         f'import {{ narrow }} from "{WEB / "catalog-model.js"}";\n'
-        "const catalog = JSON.parse(process.env.CATALOG);\n"
+        'import { readFileSync } from "node:fs";\n'
+        "const catalog = JSON.parse(readFileSync(0, 'utf8'));\n"
         f"console.log(JSON.stringify(narrow(catalog, {json.dumps(query)})));"
     )
     out = subprocess.run(
         ["node", "--input-type=module", "-e", script],
+        input=json.dumps(catalog.build()),
         capture_output=True,
         text=True,
         timeout=60,
         check=False,
-        env={**os.environ, "CATALOG": json.dumps(catalog.build())},
     )
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
