@@ -7,6 +7,9 @@ import { mergeOutput } from "./run-model.js";
 export const conn = signal("connecting");
 export const serverState = signal({});
 export const browserId = signal(null);
+// How this page's address signs in, from the socket hello: {auth: "token" | "cloudflare" | "off", public}.
+// On the public address in cloudflare or off mode the gateway signs the page in, so it offers no pairing.
+export const access = signal({ auth: "token", public: false });
 export const presence = computed(() => serverState.value.presence?.value.devices ?? []);
 export const liveRun = signal(null);
 export const onAir = signal(false);
