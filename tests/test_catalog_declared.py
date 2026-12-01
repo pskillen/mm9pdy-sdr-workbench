@@ -19,7 +19,7 @@ from tests.fsk4_helpers import lab_capture
 from tests.test_fsk4_trust import CLOSED, capture
 from workbench import decoders
 from workbench.analysis import builtins, keyup_audio
-from workbench.analysis.builtins import audio, detector, fm, fsk2, fsk4, levels, p25, spectra
+from workbench.analysis.builtins import audio, detector, fm, fsk2, fsk4, levels, nxdn, p25, spectra
 from workbench.analysis.declare import OPTION_TYPES
 from workbench.analysis.result import SCOPES
 from workbench.analysis.stream import detect
@@ -36,6 +36,7 @@ MODULES = {
     "fsk2": fsk2,
     "fsk4": fsk4,
     "levels": levels,
+    "nxdn": nxdn,
     "p25": p25,
     "spectra": spectra,
 }
@@ -57,7 +58,8 @@ def _scenes(tmp_path: Path) -> list[Path]:
     """Captures that between them make every analyser's every value appear: voice, a dead carrier and a CTCSS-only
     carrier, a clean 2-FSK frame and a noise burst, the lab M17 burst and preamble (ideal, lossy, closed eye), a
     synthetic DMR voice over (also with a fake DMR voice decoder), FM voice with a CTCSS tone and a DCS code, and a
-    clear and an encrypted P25 call (with a fake P25 voice decoder)."""
+    clear and an encrypted P25 call (with a fake P25 voice decoder), and an NXDN48 and an NXDN96 call (with a fake
+    NXDN voice decoder)."""
     profile = resolve_profile("bk4819-2fsk@1")
     voice = synthetic.tone_burst(1.0, 0.5, 300.0, 2500.0, 1000.0, amp=50, seed=3)
     dead = synthetic.dead_carrier(1.0, 0.5, 300.0, amp=50, seed=4)
@@ -81,6 +83,7 @@ def _scenes(tmp_path: Path) -> list[Path]:
                 ]
             ),
         ),
+        _write(tmp_path, "nxdn", np.concatenate([synthetic.nxdn_voice(2), synthetic.nxdn_voice(1, rate=96, cipher=3)])),
     ]
 
 
@@ -109,6 +112,12 @@ def _emitted(tmp_path: Path) -> dict[str, set[str]]:
                 result = p25.run(heard, n=keyup.n, frames_dir=folder, voice_dir=folder, decoder=decoder)
                 if not isinstance(result, fsk4.Skipped):
                     seen["p25"] |= set(result["values"])
+            if path.stem == "nxdn":  # with the owner's NXDN decoder (a fake one here): the voice values
+                decoder = decoders.validate("nxdn", setting(fake_decoder(tmp_path, name="fake-nxdn"), 30))
+                folder = tmp_path / "nxdn"
+                result = nxdn.run(heard, n=keyup.n, frames_dir=folder, voice_dir=folder, decoder=decoder)
+                if not isinstance(result, fsk4.Skipped):
+                    seen["nxdn"] |= set(result["values"])
             if path.stem == "dmr":  # the owner's decoder (a fake one here) adds the DMR voice values
                 decoder = decoders.validate_dmr(setting(fake_decoder(tmp_path), 30))
                 result = fsk4.run(

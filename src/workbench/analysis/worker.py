@@ -1,7 +1,7 @@
 """Analysis worker: `python -I -m workbench.analysis.worker <run_dir> --rev N [--only NAME] [--upto-bytes B]`.
 
 Prints one JSON progress object per line (`{"phase", "frac"}`), then a last `{"phase": "done", ...}` line. Writes
-`analysis/rev-N/{detector,levels,spectra,audio,fsk2,fsk4,fm,p25,tests,table,summary}.json` and `clips/` through `revs.write_rev`, then
+`analysis/rev-N/{detector,levels,spectra,audio,fsk2,fsk4,fm,p25,nxdn,tests,table,summary}.json` and `clips/` through `revs.write_rev`, then
 rewrites the run's `export/` folder. An analyser that raises gets
 `status: error` with the end of its traceback and never stops the others.
 """
@@ -18,17 +18,22 @@ import traceback
 from pathlib import Path
 
 from workbench.analysis import bind, external, keyup_audio, plugins, revs, table, tests_eval
-from workbench.analysis.builtins import audio, detector, fm, fsk2, fsk4, levels, p25, spectra
+from workbench.analysis.builtins import audio, detector, fm, fsk2, fsk4, levels, nxdn, p25, spectra
 from workbench.analysis.result import make_result
 from workbench.analysis.stream import detect
 from workbench.profiles import ProfileError, resolve_profile
 from workbench.project.loader import discover_analysers
 from workbench.store.export import nearest_marker, write_export
 
-PER_KEYUP = ("levels", "spectra", "audio", "fsk2", "fsk4", "fm", "p25")
-GATED = ("fsk4", "fm", "p25")  # analysers whose gate can turn a key-up away: their file lists those under `skipped`
+PER_KEYUP = ("levels", "spectra", "audio", "fsk2", "fsk4", "fm", "p25", "nxdn")
+GATED = (
+    "fsk4",
+    "fm",
+    "p25",
+    "nxdn",
+)  # analysers whose gate can turn a key-up away: their file lists those under `skipped`
 ANALYSERS = ("detector", *PER_KEYUP)
-_AUDIO_BASED = ("spectra", "audio", "fsk2", "fsk4", "fm", "p25")
+_AUDIO_BASED = ("spectra", "audio", "fsk2", "fsk4", "fm", "p25", "nxdn")
 MODULES = {
     "detector": detector,
     "levels": levels,
@@ -38,6 +43,7 @@ MODULES = {
     "fsk4": fsk4,
     "fm": fm,
     "p25": p25,
+    "nxdn": nxdn,
 }
 DEFAULT_PROFILES = ("bk4819-2fsk@1",)
 SUMMARY_VALUES = ("level_db", "snr_db", "offset_hz", "peak_dev_hz", "rms_dev_audio_hz", "silent", "clip_frac")
@@ -267,6 +273,18 @@ def _measure_keyup(
                 frames_dir=staging.path / "p25",
                 voice_dir=staging.path / "p25",
                 decoder=voice_decoders.get("p25"),
+            ),
+        )
+    if "nxdn" in wanted:
+        attempt(
+            "nxdn",
+            lambda: nxdn.run(
+                loaded,
+                near_gap=keyup.near_gap,
+                n=keyup.n,
+                frames_dir=staging.path / "nxdn",
+                voice_dir=staging.path / "nxdn",
+                decoder=voice_decoders.get("nxdn"),
             ),
         )
     return made
@@ -649,10 +667,10 @@ def retest_run(
 
 
 # analyser file -> the revision folder it fills
-_FOLDERS = {"audio": "clips", "spectra": "spectra", "fsk4": "fsk4", "p25": "p25"}
+_FOLDERS = {"audio": "clips", "spectra": "spectra", "fsk4": "fsk4", "p25": "p25", "nxdn": "nxdn"}
 _EXTRA_FOLDERS = {"fsk4": ("dmr",)}  # more revision folders an analyser fills: fsk4's DMR frames files
 # analysers whose whole result goes to `<folder>/k{n:02d}.json`
-_OFFLOAD = {"spectra": "spectra", "fsk4": "fsk4", "p25": "p25"}
+_OFFLOAD = {"spectra": "spectra", "fsk4": "fsk4", "p25": "p25", "nxdn": "nxdn"}
 
 
 def _carry_folder(run_dir: Path, staging: Path, folder: str) -> None:

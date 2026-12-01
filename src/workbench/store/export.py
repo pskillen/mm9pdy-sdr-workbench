@@ -110,7 +110,8 @@ def _keyup_files(directory: Path) -> dict[str, dict]:
     found = {}
     # Built-ins in their usual order, then any other analyser's file by name.
     order = {
-        f"{name}.json": index for index, name in enumerate(("levels", "spectra", "audio", "fsk2", "fsk4", "fm", "p25"))
+        f"{name}.json": index
+        for index, name in enumerate(("levels", "spectra", "audio", "fsk2", "fsk4", "fm", "p25", "nxdn"))
     }
     for path in sorted(directory.glob("*.json"), key=lambda p: (order.get(p.name, len(order)), p.name)):
         body = _load(directory, path.name)

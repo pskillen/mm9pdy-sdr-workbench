@@ -8,7 +8,7 @@ from __future__ import annotations
 import importlib
 from pathlib import Path
 
-NAMES = ("audio", "detector", "fm", "fsk2", "fsk4", "levels", "p25", "spectra")
+NAMES = ("audio", "detector", "fm", "fsk2", "fsk4", "levels", "nxdn", "p25", "spectra")
 FOLDER = Path(__file__).resolve().parent
 SCOPE_WORDS = {"keyup": "key-up", "capture": "capture"}
 
