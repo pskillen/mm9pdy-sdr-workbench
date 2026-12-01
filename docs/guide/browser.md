@@ -176,5 +176,6 @@ See the [LAN access guide](../features/lan-access/README.md) for bind options an
 ## Use it from outside the LAN
 
 If you run an HTTPS reverse proxy with its own sign-in, you can publish the workbench through it: set `public_url`,
-and **Pair phone** then shows a link to that address. Pair each device at the public address once. See
-[public address](../features/public-url/README.md).
+and **Pair phone** then shows a link to that address. Pair each device at the public address once (the cookie lasts a
+year). Behind Cloudflare Access you can set `auth` to `cloudflare` instead, and the public address needs no pairing
+at all. See [public address](../features/public-url/README.md).

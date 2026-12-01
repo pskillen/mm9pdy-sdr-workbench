@@ -13,7 +13,8 @@ computer to pair a phone on the LAN. Keep the listener off the internet; to reac
 - A pairing link carries the token in `?t=`. A valid link returns a pairing confirmation page with `Cache-Control: no-store`
   and sets the `wb` cookie. The page refreshes to the same path without `t` and provides a **Paired. Continue** link
   to that address. The cookie holds an HMAC derived from the token and is issued with `HttpOnly`, `SameSite=Strict`
-  and `Path=/`, and with `Secure` when the pairing request arrived over HTTPS.
+  and `Path=/`, with `Max-Age` of `cookie_days` days (default 365), and with `Secure` when the pairing request
+  arrived over HTTPS.
 - Scripts can send `Authorization: Bearer <token>`. Every device needs authentication, including localhost.
 - Rotation replaces the secret. Existing cookies and Bearer tokens stop working on the next request. Pair again
   with the new link.
@@ -59,14 +60,17 @@ browser).
 | --- | --- |
 | Bind | Defaults to `127.0.0.1:8766`. `--lan ADDRESS` or config `bind` selects one numeric private or loopback address. Wildcards and public addresses are refused. The OS bind must succeed on the selected address. |
 | Host | Must match the bind address, `localhost` or `127.0.0.1`, optionally with a port, or the host of a configured [`public_url`](../public-url/README.md). Invalid hosts get 400. |
-| Token | A pairing GET needs the current query token. Other requests need the Bearer token or the derived cookie. Missing or invalid credentials get 401. |
+| Token | A pairing GET needs the current query token. Other requests need the Bearer token or the derived cookie. Missing or invalid credentials get 401. On the public address with `auth` `cloudflare` or `off` the [sign-in mode](../public-url/README.md#sign-in-modes) applies instead. |
 | Origin | Cookie-authenticated POST, PUT, PATCH, DELETE and WebSocket upgrades require an Origin whose host and port match Host (for the public host, exactly the public origin). Missing or foreign origins get 403. Bearer authentication uses Host and token checks. |
-| WebSocket rotation | The workbench checks the token every second and closes sockets using a revoked token with code 4401. |
+| WebSocket rotation | The workbench checks the token every second and closes sockets using a revoked token with code 4401 (not sockets the gateway signed in on the public address). |
 | CORS | Preflights get 403. The server offers no cross-origin access. |
 | Response headers | Responses include `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and a Content Security Policy for same-origin resources. |
 
-`GET /api/health` returns the package version and source commit when available. `GET /api/pair` returns the pairing
-URL (the public address when `public_url` is set, else `https://` when the page was served over HTTPS) and `GET /api/pair.svg` renders its QR code.
+`GET /api/health` returns the package version and source commit when available. `GET /api/pair` returns `{"url", "auth"}` and
+`"public": true` when the link is at the public address: the pairing URL (the public address when `public_url` is set
+and `auth` is `token`, else `https://` when the page was served over HTTPS), and `auth`, the
+[sign-in mode](../public-url/README.md#sign-in-modes) of the public address. `GET /api/pair.svg` renders its QR code.
+Both are refused (403) on a public address that signs in through the gateway.
 `POST /api/token/rotate` rotates the token and returns 204.
 
 ## CLI
@@ -75,7 +79,7 @@ URL (the public address when `public_url` is set, else `https://` when the page 
   `--port 0` for a free port. `--tls` / `--no-tls` chooses HTTPS or plain HTTP for the run (default: HTTPS on a LAN
   address, HTTP on loopback).
 - `sdr-workbench pair` prints the URL and terminal QR code. Use `--no-qr` for just the URL on stdout or
-  `--json` for the URL, host, port and token. The CLI uses the running server's address if available and
+  `--json` for the URL, host, port, token and `auth`. The CLI uses the running server's address if available and
   writes address and LAN status notes to stderr. The link is `https://` when the running server serves HTTPS (or,
   with no server running, when the config would).
 - `sdr-workbench open` opens the running server's loopback pairing URL in the default browser. Start the server
