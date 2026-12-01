@@ -332,13 +332,31 @@ def _decoder_config(args: argparse.Namespace) -> tuple[Path, dict]:
     return path, read_raw_config(path)
 
 
-def _stored_setting(values: dict) -> dict | None:
+def _stored_setting(values: dict, mode: str) -> dict | None:
     found = values.get("decoders")
-    return found.get("dmr") if isinstance(found, dict) else None
+    return found.get(mode) if isinstance(found, dict) else None
 
 
-def _frames_of(target: Path) -> Path:
-    """A frames file as given, or a run folder's first DMR key-up of its newest revision that has any."""
+def _mode_of(frames: Path, given: str | None) -> str:
+    """The decoder mode of a frames file: `--mode`, else the `format` in its `.json` description, else DMR."""
+    if given:
+        return given
+    try:
+        described = json.loads(frames.with_suffix(".json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "dmr"
+    name = described.get("format") if isinstance(described, dict) else None
+    if name is None:
+        return "dmr"
+    mode = decoders.mode_of_format(name)
+    if mode is None:
+        raise ServerError(f"{frames.with_suffix('.json')} says the format is {name}, which no voice decoder reads")
+    return mode
+
+
+def _frames_of(target: Path, mode: str | None) -> Path:
+    """A frames file as given, or a run folder's first key-up of its newest revision that has any (of `mode`, or of
+    any mode, DMR first)."""
     if target.is_file():
         return target
     if not target.is_dir():
@@ -346,19 +364,32 @@ def _frames_of(target: Path) -> Path:
     revisions = sorted(
         (int(p.name[4:]), p) for p in (target / "analysis").glob("rev-*") if p.name[4:].isdecimal() and p.is_dir()
     )
+    modes = [mode] if mode else list(decoders.MODES)
     for _, folder in reversed(revisions):
-        found = sorted((p for p in (folder / "dmr").glob("*.frames") if p.stem.isdecimal()), key=lambda p: int(p.stem))
-        if found:
-            return found[0]
-    raise ServerError(f"{target} has no DMR frames file in any analysis revision")
+        for each in modes:
+            frames = folder / decoders.MODES[each]["folder"]
+            found = sorted((p for p in frames.glob("*.frames") if p.stem.isdecimal()), key=lambda p: int(p.stem))
+            if found:
+                return found[0]
+    label = decoders.MODES[mode]["label"] + " " if mode else ""
+    raise ServerError(f"{target} has no {label}frames file in any analysis revision")
 
 
-def _decoder_test(setting: dict, args: argparse.Namespace) -> int:
+def _decoder_test(path: Path, values: dict, args: argparse.Namespace) -> int:
     from workbench.dsp import voice as voice_levels
 
-    frames = _frames_of(args.target).resolve()
+    frames = _frames_of(args.target, args.mode).resolve()
+    mode = _mode_of(frames, args.mode)
+    label = decoders.MODES[mode]["label"]
+    stored = _stored_setting(values, mode)
+    if stored is None:
+        raise ServerError(f"No {label} voice decoder is set. Set one with: {decoders.setup_hint(mode)}")
     try:
-        done = decoders.run_dmr(setting, frames)
+        setting = decoders.validate(mode, stored)
+    except ValueError as error:
+        raise ServerError(f"The {label} voice decoder in {path} is not usable: {error}") from None
+    try:
+        done = decoders.run(setting, frames, mode)
     except decoders.DecoderError as error:
         print(f"FAILED: {error}", file=sys.stderr)
         if error.stderr:
@@ -368,6 +399,7 @@ def _decoder_test(setting: dict, args: argparse.Namespace) -> int:
     erasures = sum(slot is None for slot in done.slots)
     read = voice_levels.measure(done.pcm, done.slots, decoders.WAV_RATE)
     rms, peak = read["voice_rms_dbfs"], read["voice_peak_dbfs"]
+    print(f"Mode:        {label}")
     print(f"Frames file: {frames}")
     print(f"Frames:      {len(done.slots)} ({erasures} erasures)")
     print(f"WAV:         {len(done.pcm) / decoders.WAV_RATE:.2f} s, mono 16-bit {decoders.WAV_RATE} Hz")
@@ -388,10 +420,11 @@ def _decoder_test(setting: dict, args: argparse.Namespace) -> int:
 
 
 def _decoder(args: argparse.Namespace) -> int:
-    """`decoder set|show|clear|test`: the DMR voice decoder in the workbench config (never a project file)."""
+    """`decoder set|show|clear|test`: the owner's voice decoders in the workbench config (never a project file)."""
     path, values = _decoder_config(args)
-    stored = _stored_setting(values)
     if args.action == "set":
+        mode = args.kind
+        label = decoders.MODES[mode]["label"]
         argv = [item for item in args.argv]
         if not argv:
             raise ServerError("decoder set needs the program and its arguments after `--`")
@@ -399,45 +432,50 @@ def _decoder(args: argparse.Namespace) -> int:
         if args.timeout is not None:
             setting["timeout_s"] = args.timeout
         try:
-            setting = decoders.validate_dmr(setting)
+            setting = decoders.validate(mode, setting)
         except ValueError as error:
             raise ServerError(f"Not set: {error}") from None
         block = values.get("decoders")
-        values["decoders"] = {**(block if isinstance(block, dict) else {}), "dmr": setting}
+        values["decoders"] = {**(block if isinstance(block, dict) else {}), mode: setting}
         write_raw_config(path, values)
-        print(f"DMR voice decoder set ({decoders.program_name(setting)}), timeout {setting['timeout_s']:g} s")
+        print(f"{label} voice decoder set ({decoders.program_name(setting)}), timeout {setting['timeout_s']:g} s")
         print("Try it with `sdr-workbench decoder test <frames file or run folder>`.")
         print("A running workbench uses it after it is restarted.")
         return 0
     if args.action == "clear":
+        mode = args.kind
+        label = decoders.MODES[mode]["label"]
         block = values.get("decoders")
-        if isinstance(block, dict) and "dmr" in block:
-            block.pop("dmr")
+        if isinstance(block, dict) and mode in block:
+            block.pop(mode)
             if not block:
                 values.pop("decoders")
             write_raw_config(path, values)
-            print("DMR voice decoder cleared. A running workbench stops using it after it is restarted.")
+            print(f"{label} voice decoder cleared. A running workbench stops using it after it is restarted.")
         else:
-            print("DMR voice decoder was not set.")
+            print(f"{label} voice decoder was not set.")
         return 0
-    if stored is None:
-        if args.action == "show":
-            print("DMR voice decoder: not set")
-            return 0
-        raise ServerError(
-            f"No DMR voice decoder is set. Set one with: sdr-workbench decoder set dmr -- {decoders.SETUP_HINT}"
-        )
-    try:
-        setting = decoders.validate_dmr(stored)
-    except ValueError as error:
-        raise ServerError(f"The DMR voice decoder in {path} is not usable: {error}") from None
     if args.action == "show":
-        print(f"DMR voice decoder: set ({decoders.program_name(setting)})")
-        print(f"  argv:    {json.dumps(setting['argv'])}")
-        print(f"  timeout: {setting['timeout_s']:g} s")
-        print(f"  config:  {path}")
+        shown = []
+        for mode, info in decoders.MODES.items():
+            stored = _stored_setting(values, mode)
+            if stored is None:
+                shown.append((f"{info['label']} voice decoder: not set", None))
+                continue
+            try:
+                setting = decoders.validate(mode, stored)
+            except ValueError as error:
+                raise ServerError(f"The {info['label']} voice decoder in {path} is not usable: {error}") from None
+            shown.append((f"{info['label']} voice decoder: set ({decoders.program_name(setting)})", setting))
+        for line, setting in shown:
+            print(line)
+            if setting:
+                print(f"  argv:    {json.dumps(setting['argv'])}")
+                print(f"  timeout: {setting['timeout_s']:g} s")
+        if any(setting for _, setting in shown):
+            print(f"  config:  {path}")
         return 0
-    return _decoder_test(setting, args)
+    return _decoder_test(path, values, args)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -494,17 +532,21 @@ def build_parser() -> argparse.ArgumentParser:
     certificates.add_argument("--yes", action="store_true", help="rotate-ca: confirm")
     certificates.set_defaults(handler=_tls)
 
-    decoder = commands.add_parser("decoder", help="set up, show, clear or test your own DMR voice decoder")
+    modes = tuple(decoders.MODES)
+    decoder = commands.add_parser(
+        "decoder", help="set up, show, clear or test your own voice decoders (dmr, p25, nxdn)"
+    )
     actions = decoder.add_subparsers(dest="action", required=True)
-    put = actions.add_parser("set", help="name the decoder: set dmr [--timeout S] -- /abs/path/prog {frames} {wav}")
-    put.add_argument("kind", choices=("dmr",))
+    put = actions.add_parser("set", help="name a decoder: set dmr [--timeout S] -- /abs/path/prog {frames} {wav}")
+    put.add_argument("kind", choices=modes, metavar="mode", help="dmr, p25 or nxdn")
     put.add_argument("--timeout", type=float, metavar="S", help="seconds before it is stopped (default 60)")
     put.add_argument("argv", nargs="*", help="after `--`: the program (an absolute path) and its arguments")
-    actions.add_parser("show", help="print the setting")
-    drop = actions.add_parser("clear", help="remove the setting")
-    drop.add_argument("kind", choices=("dmr",))
-    check = actions.add_parser("test", help="run the decoder on one frames file or a run folder")
-    check.add_argument("target", type=Path, help="a frames file, or a run folder (its first DMR key-up)")
+    actions.add_parser("show", help="print every mode's setting")
+    drop = actions.add_parser("clear", help="remove one mode's setting")
+    drop.add_argument("kind", choices=modes, metavar="mode", help="dmr, p25 or nxdn")
+    check = actions.add_parser("test", help="run a decoder on one frames file or a run folder")
+    check.add_argument("target", type=Path, help="a frames file, or a run folder (its first key-up with frames)")
+    check.add_argument("--mode", choices=modes, help="the decoder to use (default: the frames file's .json format)")
     check.add_argument("--out", type=Path, metavar="WAV", help="keep the decoder's WAV here")
     decoder.set_defaults(handler=_decoder)
 

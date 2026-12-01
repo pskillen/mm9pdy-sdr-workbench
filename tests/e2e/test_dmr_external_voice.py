@@ -12,9 +12,9 @@ pytestmark = pytest.mark.e2e
 DESKTOP = {"width": 1440, "height": 900}
 
 
-def status(page):
+def status(page, mode="dmr"):
     page.locator("summary[aria-label='Device options']").click()
-    return page.locator("[data-decoder-status]")
+    return page.locator(f"[data-decoder-mode={mode}]")
 
 
 def test_with_a_decoder_the_dmr_card_has_the_voice_row_and_the_menu_says_set(browser, tmp_path):
@@ -24,7 +24,7 @@ def test_with_a_decoder_the_dmr_card_has_the_voice_row_and_the_menu_says_set(bro
         try:
             errors = watch_errors(page)
             open_shell(page, server)
-            expect(status(page)).to_have_text("DMR voice decoder: set (fake-dmr-ok)", timeout=10_000)
+            expect(status(page)).to_have_text("DMR voice: fake-dmr-ok", timeout=10_000)
             results = record_and_show(page, server, 1.8)
             rows = results.locator("tbody tr")
             expect(rows.first).to_be_visible(timeout=10_000)
@@ -45,7 +45,9 @@ def test_without_a_decoder_the_menu_says_not_set_and_the_card_points_at_the_guid
         page = browser.new_page(viewport=DESKTOP)
         try:
             open_shell(page, server)
-            expect(status(page)).to_have_text("DMR voice decoder: not set", timeout=10_000)
+            expect(status(page)).to_have_text("DMR voice: not set", timeout=10_000)
+            expect(status(page, "p25")).to_have_text("P25 voice: not set")
+            expect(status(page, "nxdn")).to_have_text("NXDN voice: not set")
             results = record_and_show(page, server, 1.8)
             rows = results.locator("tbody tr")
             expect(rows.first).to_be_visible(timeout=10_000)

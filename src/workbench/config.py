@@ -49,7 +49,7 @@ class Config:
     )  # {"engine": "off" | "fake" | "anthropic", "delay_s"?}; empty: off, fake in --demo
     decoders: dict = field(
         default_factory=dict
-    )  # {"dmr": {"argv": [...], "timeout_s"?}}: the owner's own voice decoders (docs/guide/voice-decoder.md)
+    )  # {"dmr"|"p25"|"nxdn": {"argv": [...], "timeout_s"?}}: the owner's own voice decoders (docs/guide/voice-decoder.md)
     config_path: Path | None = None  # where this was read from (not a config key); a running server re-reads it
 
 
@@ -176,12 +176,13 @@ def load_config(path: Path | None = None, *, data: Path | None = None) -> Config
 
     if not isinstance(cfg.decoders, dict):
         raise ConfigError("decoders must be a JSON object")
-    _object(cfg.decoders, "decoders", {"dmr": None})
-    if "dmr" in cfg.decoders:
-        try:
-            cfg.decoders = {**cfg.decoders, "dmr": decoders.validate_dmr(cfg.decoders["dmr"])}
-        except ValueError as exc:
-            raise ConfigError(f"decoders.dmr: {exc}") from None
+    _object(cfg.decoders, "decoders", dict.fromkeys(decoders.MODES))
+    for mode in decoders.MODES:
+        if mode in cfg.decoders:
+            try:
+                cfg.decoders = {**cfg.decoders, mode: decoders.validate(mode, cfg.decoders[mode])}
+            except ValueError as exc:
+                raise ConfigError(f"decoders.{mode}: {exc}") from None
 
     dongle = DongleDefaults(**_object(values.get("dongle", {}), "dongle", DongleDefaults.__dataclass_fields__))
     if dongle.gain_db != "auto" and (type(dongle.gain_db) not in (int, float) or not math.isfinite(dongle.gain_db)):

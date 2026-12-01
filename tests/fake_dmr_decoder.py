@@ -18,10 +18,10 @@ RATE = 8000
 BLOCK = 160
 
 
-def frames(path: str) -> list[int]:
+def frames(path: str, record: int = 10) -> list[int]:
     with open(path, "rb") as file:
         data = file.read()
-    return [data[i] for i in range(0, len(data), 10)]
+    return [data[i] for i in range(0, len(data), record)]
 
 
 def tone(index: int, amplitude: int = 8000, rate: int = RATE) -> list[int]:
@@ -37,7 +37,7 @@ def write(path: str, samples: list[int], rate: int = RATE, channels: int = 1) ->
         out.writeframes(struct.pack(f"<{len(samples)}h", *samples))
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str], record: int = 10) -> int:
     mode, source, target = argv[1:4]
     if mode == "exit":
         print("decoder says: no good", file=sys.stderr)
@@ -60,7 +60,7 @@ def main(argv: list[str]) -> int:
         with open(target, "wb") as file:
             file.write(b"this is not a wav file")
         return 0
-    status = frames(source)
+    status = frames(source, record)
     if mode == "flood":
         for _ in range(48):
             sys.stdout.write("o" * 65535 + "\n")
@@ -74,8 +74,8 @@ def main(argv: list[str]) -> int:
         return 0
     amplitude = 30000 if mode == "loud" else 8000
     samples: list[int] = []
-    for index, record in enumerate(status):
-        samples += [0] * BLOCK if record == 1 else tone(index, amplitude)
+    for index, kind in enumerate(status):
+        samples += [0] * BLOCK if kind == 1 else tone(index, amplitude)
     if mode == "short":
         samples = samples[: len(samples) // 2]
     if mode == "stereo":

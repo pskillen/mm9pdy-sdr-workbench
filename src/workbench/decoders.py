@@ -1,8 +1,9 @@
-"""The owner's own DMR voice decoder: one argv list in the workbench config, run once per key-up.
+"""The owner's own voice decoders: one argv list per mode in the workbench config, run once per key-up.
 
-The workbench ships no decoder. `decoders.dmr` in `config.json` names a program (an absolute path) and its arguments;
-`{frames}` and `{wav}` inside any argument are replaced by the key-up's frames file (docs/reference/dmr-frames.md) and
-the WAV the program must write (mono, 16-bit, 8000 Hz). The program runs with `shell=False`, no stdin, its output
+The workbench ships no decoder. `decoders.<mode>` in `config.json` (`MODES`: dmr, p25, nxdn) names a program (an
+absolute path) and its arguments; `{frames}` and `{wav}` inside any argument are replaced by the key-up's frames file
+(docs/reference/dmr-frames.md, p25-frames.md, nxdn-frames.md) and the WAV the program must write (mono, 16-bit,
+8000 Hz). The program runs with `shell=False`, no stdin, its output
 kept to the last 4 KB of each stream, a timeout and a temporary directory as its working directory. Every failure is a
 `DecoderError` with a plain reason; the caller turns it into `voice_decoded: false` and never fails the analysis.
 """
@@ -32,6 +33,22 @@ MAX_WAV_BYTES = 64 * 2**20
 RECORD = 10  # the frames file's record size: a status byte and 72 bits
 FRAME_SAMPLES = 160  # 20 ms at 8 kHz
 SETUP_HINT = "sdr-workbench decoder set dmr -- /path/to/program {frames} {wav}"
+# Each mode: its name on the page, its frames file's record size (a status byte and the frame's bits), the frames
+# `format` its description carries and the revision folder its frames and voice files are in.
+MODES = {
+    "dmr": {"label": "DMR", "record": RECORD, "format": "dmr-ambe72-v1", "folder": "dmr"},
+    "p25": {"label": "P25", "record": 19, "format": "p25-imbe144-v1", "folder": "p25"},
+    "nxdn": {"label": "NXDN", "record": 10, "format": "nxdn-ambe72-v1", "folder": "nxdn"},
+}
+
+
+def mode_of_format(name) -> str | None:
+    """The mode whose frames file has this `format` name, or None."""
+    return next((mode for mode, info in MODES.items() if info["format"] == name), None)
+
+
+def setup_hint(mode: str) -> str:
+    return f"sdr-workbench decoder set {mode} -- /path/to/program {{frames}} {{wav}}"
 
 
 class DecoderError(Exception):
@@ -45,15 +62,18 @@ class DecoderError(Exception):
 @dataclass
 class Decoded:
     pcm: np.ndarray  # int16 at 8 kHz, exactly as the decoder wrote it
-    slots: list[bytes | None]  # one per frame of the frames file: its 9 payload bytes, None for an erasure
+    slots: list[bytes | None]  # one per frame of the frames file: its payload bytes, None for an erasure
     wav: bytes  # the decoder's own WAV file
     stderr: str  # the last 4 KB of what it printed on stderr
     stdout: str = ""  # the last 4 KB of what it printed on stdout
     note: str | None = None  # set when the audio was cut or padded to line up with the frames
 
 
-def validate_dmr(value) -> dict:
-    """The normalised `decoders.dmr` setting `{"argv": [...], "timeout_s": n}`. Raises ValueError, in plain words."""
+def validate(mode: str, value) -> dict:
+    """The normalised `decoders.<mode>` setting `{"argv": [...], "timeout_s": n}`; every mode has the same shape.
+    Raises ValueError, in plain words (an unknown mode too)."""
+    if mode not in MODES:
+        raise ValueError(f"unknown mode {mode}: the modes are {', '.join(MODES)}")
     if not isinstance(value, dict):
         raise ValueError('must be a JSON object like {"argv": ["/path/to/program", "{frames}", "{wav}"]}')  # noqa: TRY004 - every problem is a ValueError to the caller
     for name in value:
@@ -81,6 +101,10 @@ def validate_dmr(value) -> dict:
     return {"argv": list(argv), "timeout_s": timeout}
 
 
+def validate_dmr(value) -> dict:
+    return validate("dmr", value)
+
+
 def program_name(setting: dict) -> str:
     return os.path.basename(setting["argv"][0])
 
@@ -104,20 +128,21 @@ def program_sha256(setting: dict) -> str | None:
         return None
 
 
-def read_frames(path: Path) -> list[bytes | None]:
-    """The frames file as one entry per 20 ms frame: its 9 payload bytes, or None for an erasure record."""
+def read_frames(path: Path, record: int = RECORD) -> list[bytes | None]:
+    """The frames file as one entry per 20 ms frame: its payload bytes (`record` less the status byte), or None for
+    an erasure record. `record` is the mode's `MODES[mode]["record"]`."""
     try:
         data = Path(path).read_bytes()
     except OSError as error:
         raise DecoderError(f"The frames file cannot be read: {error.strerror or error}") from None
-    if not data or len(data) % RECORD:
-        raise DecoderError("The frames file is empty or not a whole number of 10-byte records.")
+    if not data or len(data) % record:
+        raise DecoderError(f"The frames file is empty or not a whole number of {record}-byte records.")
     slots: list[bytes | None] = []
-    for start in range(0, len(data), RECORD):
+    for start in range(0, len(data), record):
         status = data[start]
         if status not in (0, 1):
             raise DecoderError("The frames file has a record with an unknown status byte.")
-        slots.append(None if status == 1 else data[start + 1 : start + RECORD])
+        slots.append(None if status == 1 else data[start + 1 : start + record])
     return slots
 
 
@@ -180,13 +205,20 @@ def _stop(process: subprocess.Popen) -> None:
 
 
 def run_dmr(setting: dict, frames: Path) -> Decoded:
-    """Run the decoder on one frames file. Raises `DecoderError` with a plain reason for every way it can go wrong.
+    """`run` for a DMR frames file."""
+    return run(setting, frames, "dmr")
+
+
+def run(setting: dict, frames: Path, mode: str = "dmr") -> Decoded:
+    """Run a mode's decoder on one frames file. Raises `DecoderError` with a plain reason for every way it can go wrong.
     The frames path is made absolute first: the decoder's working directory is a temporary folder. The audio comes back
     cut or padded to one 20 ms block per frame (`note` says so)."""
     argv = setting["argv"]
-    who = f"The DMR voice decoder ({program_name(setting)})"
+    if mode not in MODES:
+        raise DecoderError(f"There is no voice decoder mode {mode}.")
+    who = f"The {MODES[mode]['label']} voice decoder ({program_name(setting)})"
     frames = Path(frames).resolve()
-    slots = read_frames(frames)
+    slots = read_frames(frames, MODES[mode]["record"])
     timeout = setting.get("timeout_s", DEFAULT_TIMEOUT_S)
     with tempfile.TemporaryDirectory(prefix="sdr-workbench-decoder-") as directory:
         wav = Path(directory).resolve() / "voice.wav"

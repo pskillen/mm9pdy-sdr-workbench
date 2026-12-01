@@ -355,15 +355,22 @@ def clip(
     return FileResponse(path, media_type="audio/wav", headers=_headers(project))
 
 
+VOICE_FOLDERS = ("fsk4", "p25", "nxdn")
+
+
 def _voice_file(request: Request, rev: str, n: int, project: str, run: str | None, download: int, ext: str):
     ref = _resolve(request, project, run)
     if isinstance(ref, JSONResponse):
         return ref
-    try:
-        path = inside(revs.rev_dir(ref.dir, rev), Path("fsk4") / f"k{n:02d}-voice.{ext}")
-    except PathError:
-        return _error("That voice file is not available", 404)
-    if not path.is_file():
+    # The M17 voice is in fsk4/ with DMR's; P25 and NXDN write theirs beside their own frames files.
+    for folder in VOICE_FOLDERS:
+        try:
+            path = inside(revs.rev_dir(ref.dir, rev), Path(folder) / f"k{n:02d}-voice.{ext}")
+        except PathError:
+            return _error("That voice file is not available", 404)
+        if path.is_file():
+            break
+    else:
         return _error("That voice file is not available", 404)
     name = f"{ref.id}-k{n:02d}-voice.{ext}" if download else None
     media = "audio/wav" if ext == "wav" else "audio/mpeg"

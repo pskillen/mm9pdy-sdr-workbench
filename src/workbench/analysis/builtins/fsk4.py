@@ -11,7 +11,6 @@ from pathlib import Path
 import numpy as np
 from scipy import signal
 
-from workbench import decoders
 from workbench.analysis.declare import option, units, value
 from workbench.analysis.keyup_audio import KeyAudio
 from workbench.analysis.result import make_result, source_sha256
@@ -468,34 +467,15 @@ def _voice(result: dict, n: int | None, voice_dir: Path | None, capped: bool) ->
         return {"voice_decoded": False, "voice_reason": f"The voice could not be decoded: {_one_line(error)}"}, []
 
 
-AMBE_RATE = 2450  # bit/s: AMBE+2 half rate, voice_codec on DMR (not 3200, so the Codec 2-only readings are null)
-
-
 def _dmr_voice(
     setting: dict, frames_file: Path, n: int, voice_dir: Path | None, capped: bool
 ) -> tuple[dict, list[str]]:
-    """Hand a DMR key-up's frames file to the owner's decoder and read what it wrote like M17's voice. Every failure
-    is `voice_decoded` false with a plain reason and a note, and never costs the key-up its other results."""
-    who = {
-        "voice_decoder": decoders.program_name(setting),
-        "voice_decoder_sha256": decoders.program_sha256(setting),
-    }
-    try:
-        decoded = decoders.run_dmr(setting, frames_file)
-        pcm, aligned = decoded.pcm, decoded.note
-        slots = decoded.slots
-        missing = sum(slot is None for slot in slots)
-        values, notes = _voiced(pcm, slots, AMBE_RATE, (len(slots) - missing, missing, 0), n, voice_dir, capped)
-    except decoders.DecoderError as error:
-        # The card's row already says why: the note adds what the decoder printed, or says it again when it printed nothing.
-        note = f"The decoder's last error output: {_last_line(error.stderr)}" if error.stderr else str(error)
-        return {"voice_decoded": False, "voice_reason": str(error), **who}, [note]
-    except Exception as error:  # noqa: BLE001
-        reason = f"The DMR voice could not be read back: {_one_line(error)}"
-        return {"voice_decoded": False, "voice_reason": reason, **who}, [reason]
-    if aligned:
-        notes.append(aligned)
-    return {**values, **who}, notes
+    """Hand a DMR key-up's frames file to the owner's decoder and read what it wrote like M17's voice (the shared
+    hook, `analysis/voice_hook.py`). Every failure is `voice_decoded` false with a plain reason and a note, and never
+    costs the key-up its other results."""
+    from workbench.analysis import voice_hook
+
+    return voice_hook.decode("dmr", setting, frames_file, n, voice_dir, capped)
 
 
 def _last_line(text: str) -> str:

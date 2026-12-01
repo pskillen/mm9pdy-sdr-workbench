@@ -21,7 +21,7 @@ See [First look](first-look.md).
 Other pages: [the browser reference](browser.md), [the phone camera](phone-camera.md),
 [the 4FSK, M17 and DMR eye](m17-eye.md), [writing a project](writing-a-project.md),
 [writing an analyser](writing-an-analyser.md), [reading results without a browser](agents-reading-results.md),
-[the test source](test-source.md) and [hearing DMR voice with your own decoder](voice-decoder.md). [The old bench quick start](bench-quick-start.md) has the set-up for real
+[the test source](test-source.md) and [hearing DMR, P25 and NXDN voice with your own decoder](voice-decoder.md). [The old bench quick start](bench-quick-start.md) has the set-up for real
 hardware and the bench checks.
 
 ## Three things that trip people up
