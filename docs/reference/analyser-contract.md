@@ -25,7 +25,7 @@ def analyse(keyup, ctx):  # SCOPE = "capture": analyse(capture, ctx)
 
 The file needs a sidecar `analysers/<name>.md` (what it measures and what it returns). The name is the file name:
 lowercase letters, digits and `_`, starting with a letter, and never a built-in name (`detector`, `levels`, `spectra`,
-`audio`, `fsk2`, `fsk4`, `fm`, `p25`). Files starting with `_` and `*_test.py` are not analysers. Nothing in `analysers/` is imported
+`audio`, `fsk2`, `fsk4`, `fm`, `p25`, `nxdn`). Files starting with `_` and `*_test.py` are not analysers. Nothing in `analysers/` is imported
 by anything but the analyser's own process: **import only the standard library, numpy, scipy and `workbench.sdk`**.
 Anything else is "missing module x". An analyser that needs its own environment is a results-writing action, not an
 analyser.
@@ -68,7 +68,7 @@ you.
   sum (`np.cumsum` of a float32 array) over millions of samples silently loses its low digits and a moving average
   built on it drifts. `np.cumsum(x, dtype=np.float64)` is the safe form.
 - `synthetic`: the synthetic IQ builders (`noise`, `tone_burst`, `dead_carrier`, `fsk_burst`, `fsk_frame(profile, length,
-  seq, bitrate, ...)` from a decode profile, `fsk4_burst`, `fm_voice`, `p25_frames` and `p25_voice` for spec-built P25 calls, `m17_lab_capture`, `dmr_bursts` and `dmr_voice` for spec-correct DMR overs) and `make_keyup(iq, ...)`, which gives
+  seq, bitrate, ...)` from a decode profile, `fsk4_burst`, `fm_voice`, `p25_frames` and `p25_voice` for spec-built P25 calls, `nxdn_frames` and `nxdn_voice` for spec-built NXDN48 and NXDN96 calls, `m17_lab_capture`, `dmr_bursts` and `dmr_voice` for spec-correct DMR overs) and `make_keyup(iq, ...)`, which gives
   `(keyup, ctx)` for the first key-up the workbench detects in them, exactly as a run would. Used by self-tests.
   `make_keyup(iq, n=1, options=None, references=None, builtins=("levels", "fsk2"), builtin_options=None, ...)`:
   `builtins` names the built-in analysers whose values fill `keyup.values` (`levels`, `spectra`, `audio`, `fsk2`,
