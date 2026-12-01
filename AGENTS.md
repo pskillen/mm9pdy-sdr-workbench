@@ -12,6 +12,7 @@ It runs on the owner's computer and serves a desktop browser or a phone on the l
 | `tests/` | Automated checks |
 | `docs/` | Feature, reference and user documentation |
 | `scripts/` | Developer checks and demo tooling |
+| `tools/ci_watch/` | Read-only page showing each worktree's gate run (not part of the package) |
 
 ## Setup and checks
 
@@ -20,6 +21,9 @@ uv venv --python 3.14 .venv && uv pip install --python .venv/bin/python -e '.[de
 scripts/check.sh
 scripts/check.sh --e2e
 ```
+
+`scripts/check.sh` also writes `tmp/gate/` in the checkout it runs in (gitignored): `run.json`, the previous run as
+`last.json`, and one log per step. `tools/ci_watch/` reads them to show every worktree's gate on one page.
 
 Playwright uses system Google Chrome for browser checks. For a browser change, run
 `.venv/bin/python scripts/demo_shot.py <scene> --out <phase screenshot directory>`. Open the two desktop
