@@ -235,6 +235,14 @@ def test_download_and_clip_routes(tmp_path):
         assert voice.content[:4] == b"RIFF" and "content-disposition" not in voice.headers
         assert voice.headers["cache-control"] == "private, max-age=31536000, immutable"
         assert client.get("/api/runs/current/revs/1/voice/2.wav").headers["cache-control"] == "no-store"
+        # P25 and NXDN write their voice beside their own frames files: the same route finds it.
+        for mode, number in (("p25", 5), ("nxdn", 6)):
+            (folder.parent / mode).mkdir(exist_ok=True)
+            write_wav(folder.parent / mode / f"k{number:02d}-voice.wav", np.zeros(800, "<i2"), 8000)
+            found = client.get(f"{base}/revs/1/voice/{number}.wav")
+            assert found.status_code == 200 and found.content[:4] == b"RIFF", mode
+            assert client.get(f"{base}/revs/1/voice/{number}.mp3").status_code == 404
+        assert client.get(f"{base}/revs/1/voice/7.wav").status_code == 404
         saved = client.get(f"{base}/revs/1/voice/2.wav?download=1")
         assert saved.headers["content-disposition"] == f'attachment; filename="{ref["id"]}-k02-voice.wav"'
         assert client.get(f"{base}/revs/9/voice/2.wav").status_code == 404

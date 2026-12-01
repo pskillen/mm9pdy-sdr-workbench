@@ -43,14 +43,20 @@ class Workbench:
         self.demo_iq = demo_iq
         self.demo_scenario = demo_scenario
         # `runs_dir` is where the runs live (it follows `--data`), so a page can write a run's folder for an agent.
-        dmr = cfg.decoders.get("dmr")
         self.hub = Hub(
             self.tokens,
             {
                 **version.describe(),
                 "runs_dir": str(runs_root(cfg.data_dir)),
-                # Whether the owner's DMR voice decoder is set, and its program name: the page's one status line.
-                "dmr_decoder": {"set": bool(dmr), "program": decoders.program_name(dmr) if dmr else None},
+                # Each mode's voice decoder: whether the owner set it, and its program name (the page's status lines).
+                "decoders": {
+                    mode: {
+                        "label": info["label"],
+                        "set": bool(cfg.decoders.get(mode)),
+                        "program": decoders.program_name(cfg.decoders[mode]) if cfg.decoders.get(mode) else None,
+                    }
+                    for mode, info in decoders.MODES.items()
+                },
             },
             demo=demo,
             auth=cfg.auth,

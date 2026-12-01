@@ -64,7 +64,8 @@ def test_the_config_loads_and_validates_the_setting(tmp_path):
     ("value", "message"),
     [
         ("dmr", "decoders must be a JSON object"),
-        ({"nxdn": {}}, "Unknown decoders key: nxdn"),
+        ({"gsm": {}}, "Unknown decoders key: gsm"),
+        ({"nxdn": {}}, "decoders.nxdn: argv must be a list"),
         ({"dmr": {"argv": ["/nonexistent/prog", "{frames}", "{wav}"]}}, "decoders.dmr: argv"),
     ],
 )
