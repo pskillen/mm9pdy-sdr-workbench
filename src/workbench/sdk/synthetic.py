@@ -485,10 +485,63 @@ def p25_voice(
     )
 
 
+def nxdn_frames(superframes: int = 2, *, seed: int = 1, **call) -> list[tuple[str, np.ndarray]]:
+    """The frames of one NXDN conventional voice call as `(label, 192 dibits)`, built from the NXDN common air
+    interface: a header frame (H: VCALL in both FACCH1 halves), `superframes` of four voice frames (V) and a release
+    frame (R). `call` is `workbench.dsp.nxdn.build_call`'s options: `ran`, `src`, `dst`, `individual`, `cipher`,
+    `key`, `header` and `release`."""
+    from workbench.dsp import nxdn
+
+    return nxdn.build_call(superframes, rng=np.random.default_rng(seed), **call)
+
+
+def nxdn_voice(
+    superframes: int = 2,
+    *,
+    rate: int = 48,
+    frames: list[tuple[str, np.ndarray]] | None = None,
+    drop: tuple[int, ...] = (),
+    outer_hz: float | None = None,
+    pad: float = 0.5,
+    offset_hz: float = 0.0,
+    snr_db: float = 30.0,
+    fs: int = 240_000,
+    rf_hz: float = 50_000.0,
+    seed: int = 3,
+    **call,
+) -> np.ndarray:
+    """An NXDN voice call as uint8 IQ: noise, the frames, noise. `rate` is 48 (2400 symbols/s) or 96 (4800).
+    `frames` replaces the built frames and `drop` lists frame indexes sent as random symbols instead. Symbols go
+    through the NXDN transmit pulse, scaled so an outer symbol reads `outer_hz` at the receive filter (the rate's
+    nominal by default: 1050 Hz for NXDN48, 2400 Hz for NXDN96)."""
+    from workbench.dsp import nxdn
+
+    if frames is None:
+        frames = nxdn_frames(superframes, **{"seed": seed, **call})
+    elif call:
+        raise ValueError("pass either frames or the options that build them")
+    rng = np.random.default_rng(seed)
+    sps = SPS * 4800 // nxdn.SYMBOL_RATE[rate]
+    parts = [rng.integers(0, 4, len(d)) if k in drop else d for k, (_, d) in enumerate(frames)]
+    dibits = np.concatenate([rng.integers(0, 4, 24), *parts, rng.integers(0, 4, 24)])
+    return _symbols_iq(
+        nxdn.DIBIT_SYMBOL[dibits],
+        nxdn.tx_taps(sps),
+        nxdn.NOMINAL_HZ[rate][0] if outer_hz is None else outer_hz,
+        sps=sps,
+        pad=pad,
+        offset_hz=offset_hz,
+        snr_db=snr_db,
+        fs=fs,
+        rf_hz=rf_hz,
+        seed=seed,
+    )
+
+
 # JSON `{"project_dir", "references": {name: path}, "options": {...}, "builtin_options": {name: {...}}}`, set by
 # `sdr-workbench selftest` from the project's own `analysers` settings.
 SELFTEST_ENV = "WORKBENCH_SELFTEST"
-BUILTINS = ("levels", "spectra", "audio", "fsk2", "fsk4", "fm", "p25")
+BUILTINS = ("levels", "spectra", "audio", "fsk2", "fsk4", "fm", "p25", "nxdn")
 
 
 def _selftest_context() -> dict:
@@ -528,7 +581,7 @@ def make_keyup(
         result = analyse(keyup, ctx)
 
     `builtins` names the built-in analysers whose values fill `keyup.values`, each as `keyup.values["<name>"]` the way
-    a run has it: any of "levels", "spectra", "audio", "fsk2", "fsk4", "fm" and "p25" (default `("levels", "fsk2")`). An analyser
+    a run has it: any of "levels", "spectra", "audio", "fsk2", "fsk4", "fm", "p25" and "nxdn" (default `("levels", "fsk2")`). An analyser
     that reads `keyup.values["fsk4"]` passes `builtins=("levels", "fsk4")`. A built-in that gives no result for the
     key-up (the fsk4 gate turned it away, or it raised) is left out, as in a run. The list is the full set that runs,
     not an addition to the default; `builtins="all"` runs every one. `builtin_options` gives a built-in its options,
@@ -546,7 +599,7 @@ def make_keyup(
     import tempfile
 
     from workbench.analysis import keyup_audio
-    from workbench.analysis.builtins import audio, fm, fsk2, fsk4, levels, p25, spectra
+    from workbench.analysis.builtins import audio, fm, fsk2, fsk4, levels, nxdn, p25, spectra
     from workbench.analysis.stream import detect
     from workbench.profiles import resolve_profile
     from workbench.sdk import harness
@@ -591,6 +644,8 @@ def make_keyup(
                     result = fm.run(loaded, near_gap=found.near_gap, **extra.get("fm", {}))
                 elif name == "p25":
                     result = p25.run(loaded, near_gap=found.near_gap)
+                elif name == "nxdn":
+                    result = nxdn.run(loaded, near_gap=found.near_gap)
                 else:
                     result = fsk4.run(loaded, near_gap=found.near_gap, **extra.get("fsk4", {}))
         except Exception as error:  # noqa: BLE001 - as in a run, a built-in that raises gives no values
