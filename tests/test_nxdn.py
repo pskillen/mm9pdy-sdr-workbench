@@ -164,6 +164,9 @@ def test_the_frames_file_holds_the_descrambled_voice_bits(tmp_path):
     assert [r[0] for r in records[4:8]] == [1, 1, 0, 0] and records[6][1:] == sent[2]  # the FACCH1 half is erasures
     assert all(r == b"\x01" + bytes(9) for r in records[8:12])  # the frame that was lost
     assert [r[1:] for r in records[12:]] == sent
+    described = json.loads((tmp_path / "nxdn" / "1.json").read_text())
+    assert (described["frames"], described["erasures"], described["rate"], described["frame_ms"]) == (16, 6, 48, 20)
+    assert 0 < described["t0"] < 0.6  # the first frame's sync word, after the noise lead-in
 
 
 def test_low_deviation_shows_against_the_nominal(tmp_path):
@@ -240,7 +243,7 @@ def test_the_owners_decoder_decodes_the_voice(tmp_path):
     assert v["voice_file"] == "nxdn/k01-voice.wav" and (tmp_path / "nxdn" / "k01-voice.wav").is_file()
 
 
-def test_a_failing_decoder_and_an_encrypted_call_leave_the_rest(tmp_path):
+def test_a_failing_decoder_leaves_the_rest_of_the_result(tmp_path):
     decoder = decoders.validate("nxdn", setting(fake_decoder(tmp_path, "exit"), 30))
     v = measure(tmp_path, synthetic.nxdn_voice(2), n=1, frames_dir=tmp_path / "nxdn", decoder=decoder)["values"]
     assert v["voice_decoded"] is False and "NXDN voice decoder" in v["voice_reason"] and v["nxdn_src"] == 1234
@@ -248,7 +251,14 @@ def test_a_failing_decoder_and_an_encrypted_call_leave_the_rest(tmp_path):
 
 def test_a_ciphered_call_is_held_back_and_one_whose_cipher_was_not_read_is_decoded(tmp_path):
     decoder = decoders.validate("nxdn", setting(fake_decoder(tmp_path, name="fake-nxdn"), 30))
-    secret = measure(tmp_path, synthetic.nxdn_voice(2, cipher=2), n=1, frames_dir=tmp_path / "secret", decoder=decoder)
+    secret = measure(
+        tmp_path,
+        synthetic.nxdn_voice(2, cipher=2),
+        n=1,
+        frames_dir=tmp_path / "secret",
+        voice_dir=tmp_path / "secret",
+        decoder=decoder,
+    )
     v = secret["values"]
     assert v["nxdn_cipher"] == "des" and v["voice_decoded"] is False and "encrypted" in v["voice_reason"]
     assert (tmp_path / "secret" / "1.frames").is_file() and not (tmp_path / "secret" / "k01-voice.wav").exists()
@@ -268,6 +278,18 @@ def test_a_ciphered_call_is_held_back_and_one_whose_cipher_was_not_read_is_decod
     u = unread["values"]
     assert u["nxdn_cipher"] is None and u["nxdn_call_from"] == "facch1" and u["nxdn_src"] == 1234
     assert u["voice_decoded"] is True and (tmp_path / "unread" / "k01-voice.wav").is_file()
+
+
+def test_nxdn96_voice_gets_no_frames_file_and_no_decoder_run(tmp_path):
+    decoder = decoders.validate("nxdn", setting(fake_decoder(tmp_path, name="fake-nxdn"), 30))
+    folder = tmp_path / "nxdn"
+    result = measure(
+        tmp_path, synthetic.nxdn_voice(2, rate=96), n=1, frames_dir=folder, voice_dir=folder, decoder=decoder
+    )
+    v = result["values"]
+    assert v["nxdn_rate"] == 96 and "nxdn_voice_frames" not in v and "voice_decoded" not in v
+    assert not folder.exists() or not any(folder.iterdir())
+    assert any("NXDN96" in note for note in result["notes"])
 
 
 def test_a_run_writes_nxdn_json_the_whole_result_and_the_frames(tmp_path):
