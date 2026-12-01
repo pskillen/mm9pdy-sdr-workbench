@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>SDR Workbench CI</title>
+<style>
+:root{--bg:#fff;--fg:#1b1f23;--mut:#6a737d;--line:#d8dee4;--ok:#1a7f37;--bad:#cf222e;--run:#0969da;--warn:#9a6700;--bar:#eaeef2;--card:#f6f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1117;--fg:#e6edf3;--mut:#8b949e;--line:#30363d;--ok:#3fb950;--bad:#f85149;--run:#58a6ff;--warn:#d29922;--bar:#21262d;--card:#161b22}}
+*{box-sizing:border-box}
+body{margin:0 auto;padding:16px;background:var(--bg);color:var(--fg);font:15px/1.4 system-ui,sans-serif;max-width:780px}
+h1{font-size:20px;margin:0 0 2px}h2{font-size:16px;margin:20px 0 6px}
+a{color:var(--run)}
+.mut{color:var(--mut)}.ok{color:var(--ok)}.bad{color:var(--bad)}.run{color:var(--run)}.warn{color:var(--warn)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0}
+.track{background:var(--bar);border-radius:6px;height:18px;overflow:hidden;margin:8px 0}
+.fill{height:100%;background:var(--run);transition:width .5s}.fill.ok{background:var(--ok)}.fill.bad{background:var(--bad)}
+table{border-collapse:collapse;width:100%}td,th{padding:3px 6px;border-bottom:1px solid var(--line);text-align:left;font-size:14px;vertical-align:top}
+th{font-weight:600;color:var(--mut)}td.n,th.n{text-align:right;white-space:nowrap}
+.wrap{overflow-x:auto}code,pre{font-size:12px}pre{white-space:pre-wrap;word-break:break-word;margin:4px 0}
+details{margin:6px 0}summary{cursor:pointer}
+.sub{overflow-wrap:anywhere}.head{font-size:13px}
+.room{display:flex;flex-wrap:wrap;gap:4px 16px;margin:8px 0}
+</style></head><body>
+<h1>SDR Workbench CI</h1>
+<div class="mut">The local gate, <code>scripts/check.sh</code>, per checkout and worktree.</div>
+<div id="room" class="room"></div>
+<div id="errs"></div>
+<div id="cards"></div>
+<h2>Recent runs</h2><div id="recent" class="wrap"></div>
+<p class="mut" id="upd">loading</p>
+<script>
+const $=id=>document.getElementById(id);
+const e=x=>String(x==null?'':x).replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
+const d=s=>{if(s==null)return'-';s=Math.round(s);return s>=3600?Math.floor(s/3600)+'h '+String(Math.floor(s%3600/60)).padStart(2,'0')+'m':s>=60?Math.floor(s/60)+'m '+String(s%60).padStart(2,'0')+'s':s+'s'};
+const hm=t=>t?new Date(t*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):'-';
+const when=t=>{if(!t)return'-';const x=new Date(t*1000),n=new Date();return x.toDateString()==n.toDateString()?hm(t):x.toLocaleDateString([], {day:'numeric',month:'short'})+' '+hm(t)};
+const stcl=s=>s=='passed'?'ok':s=='failed'||s=='stopped'?'bad':s=='running'?'run':'mut';
+function room(h){
+  const f=h.mem_available_mb,t=h.mem_total_mb,low=f!=null&&t&&f/t<0.15;
+  return '<span class="'+(low?'bad':'')+'">Memory free <b>'+(f==null?'-':(f/1024).toFixed(1))+' GB</b> of '+(t==null?'-':(t/1024).toFixed(0))+'</span>'+
+    '<span class="'+(h.cpus&&h.load[0]>h.cpus?'warn':'')+'">Load <b>'+h.load.map(x=>x.toFixed(1)).join(' ')+'</b> on '+h.cpus+' cpus</span>'+
+    (h.swap_used_mb?'<span class="warn">Swap used '+(h.swap_used_mb/1024).toFixed(1)+' GB</span>':'');
+}
+function steps(g){
+  return '<div class="wrap"><table><tr><th>Step</th><th>State</th><th class=n>Time</th><th class=n>Tests</th></tr>'+g.steps.map(r=>{
+    const c=r.counts;let t='';
+    if(c&&(r.state!='pending')){t=(r.state=='running'&&r.pct!=null?r.pct+'% ':'')+c.passed+' ok';if(c.failed)t+=' <span class=bad>'+c.failed+' failed</span>';if(c.errors)t+=' <span class=bad>'+c.errors+' errors</span>';if(c.skipped)t+=' '+c.skipped+' skipped'}
+    const tm=r.seconds!=null?d(r.seconds):(r.ref_s!=null&&r.state=='pending'?'<span class=mut>~'+d(r.ref_s)+'</span>':'-');
+    return '<tr><td>'+e(r.name)+'</td><td class="'+stcl(r.state)+'">'+e(r.state)+'</td><td class=n>'+tm+'</td><td class=n>'+t+'</td></tr>'}).join('')+'</table></div>';
+}
+function fails(g){
+  let h='';
+  if(g.failures.length)h+='<div class="bad"><b>Failing tests</b></div>'+g.failures.map(f=>'<pre class="bad">'+e(f.test)+(f.why?'\n  '+e(f.why):'')+'</pre>').join('');
+  if(g.tail&&g.tail.length)h+='<pre class="bad">'+e(g.tail.join('\n'))+'</pre>';
+  return h;
+}
+function procs(ps,ind){
+  return ps.map(p=>'<div style="margin-left:'+ind+'px"><span class=run>running</span> <b>'+e(p.kind)+'</b> <span class=mut>pid '+p.pid+'</span> '+d(p.elapsed)+
+    (p.markers?' &middot; marker set <code>'+e(p.markers)+'</code>':'')+(p.args?' &middot; <code>'+e(p.args)+'</code>':'')+procs(p.children,ind+16)+'</div>').join('');
+}
+function gate(r){
+  const g=r.gate,fc=g.state=='passed'?'ok':g.state=='failed'||g.state=='stopped'?'bad':'';
+  if(g.state=='never')return '<div class="mut">Gate never run here.</div>';
+  const same=!g.run_head||g.run_head==r.head;
+  let h='<div class="track"><div class="fill '+fc+'" style="width:'+(g.state=='running'?g.pct:100)+'%"></div></div>';
+  if(g.state=='running'){
+    h+='<div><b>'+g.pct+' %</b> &middot; now <b>'+e(g.current||'-')+'</b> &middot; elapsed '+d(g.elapsed)+' &middot; ETA <b>'+d(g.eta_s)+'</b>, done ~<b>'+hm(g.finish_at)+'</b>'+(g.eta_partial?' <span class=mut>(partial estimate)</span>':'')+'</div>';
+  }else{
+    const w=g.state=='passed'?'PASSED':g.state=='stopped'?'STOPPED (the script died)':'FAILED (exit '+e(g.exit)+')';
+    h+='<div class="'+fc+'"><b>'+w+'</b> <span class=mut>&middot; '+d(g.elapsed)+' &middot; finished '+when(g.finished)+'</span></div>';
+  }
+  const c=g.counts;
+  h+='<div class="mut">'+c.passed+' passed &middot; '+c.failed+' failed &middot; '+c.skipped+' skipped'+(c.errors?' &middot; '+c.errors+' errors':'')+(g.args?' &middot; <code>'+e(g.args)+'</code>':'')+'</div>';
+  if(!same)h+='<div class="warn">This run was on <code>'+e(g.run_head)+'</code>; the checkout has moved on.</div>';
+  return h+fails(g)+'<details '+(g.state=='running'?'open':'')+'><summary>Steps</summary>'+steps(g)+'</details>';
+}
+function card(r){
+  const pr=r.pr?' &middot; <a href="'+e(r.pr.url)+'">PR #'+r.pr.number+'</a>':'';
+  let h='<div class="card"><div><b>'+e(r.name)+'</b> <span class=mut>&middot; '+e(r.branch)+pr+'</span></div>'+
+    '<div class="mut head sub"><code>'+e(r.head)+'</code> '+e(r.subject)+'</div>'+gate(r);
+  if(r.procs.length)h+='<div style="margin-top:6px"><div class=mut>Not instrumented (no progress, started before the gate logged itself)</div>'+procs(r.procs,0)+'</div>';
+  return h+'</div>';
+}
+async function go(){
+  let s;try{s=await (await fetch('status.json',{cache:'no-store'})).json()}catch(x){$('upd').textContent='fetch failed: '+x;return}
+  $('room').innerHTML=room(s.headroom);
+  $('errs').innerHTML=(s.errors||[]).map(x=>'<pre class=bad>'+e(x)+'</pre>').join('');
+  $('cards').innerHTML=s.checkouts.map(card).join('');
+  $('recent').innerHTML=s.recent.length?'<table><tr><th>Checkout</th><th>Result</th><th class=n>Took</th><th class=n>Finished</th></tr>'+s.recent.map(h=>
+    '<tr><td>'+e(h.checkout)+'<br><span class="mut sub">'+e(h.branch)+' &middot; <code>'+e(h.head)+'</code>'+(h.args?' &middot; '+e(h.args):'')+'</span></td><td class="'+(h.exit==0?'ok':'bad')+'">'+(h.exit==0?'ok':'exit '+e(h.exit))+'</td><td class=n>'+d(h.seconds)+'</td><td class=n>'+when(h.finished)+'</td></tr>').join('')+'</table>':'<div class=mut>No finished instrumented runs yet.</div>';
+  $('upd').textContent='Updated '+hm(s.now)+'. Read-only: this page never starts or stops a gate.';
+}
+go();setInterval(go,10000);
+</script></body></html>
