@@ -31,7 +31,7 @@ const clock = (seconds) => (Number.isFinite(seconds) ? seconds.toFixed(2) : "0.0
 
 // The Decoded voice row: Play, the time, the level line, warning badges, the sentence on what a reading points at,
 // and the WAV and MP3 downloads. Plays the 8 kHz WAV the analysis wrote; pauses the clip player and is paused by it.
-function VoiceRow({ row, run, rev, n }) {
+export function VoiceRow({ row, run, rev, n }) {
   const audio = useRef(null);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);

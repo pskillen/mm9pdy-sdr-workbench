@@ -371,6 +371,14 @@ export function voiceNoteKind(note) {
 
 const NO_MP3 = "No MP3 was made for this voice.";
 
+// The codec the voice line names, from `voice_codec` (bit/s): 2450 is AMBE+2 (DMR, NXDN), 7200 IMBE (P25), the rest
+// Codec 2 (M17).
+export function codecName(rate) {
+  if (rate === 2450) return "AMBE+2";
+  if (rate === 7200) return "IMBE";
+  return `Codec 2 ${rate}`;
+}
+
 // The Decoded voice row as plain data, or null when the result has no voice values (an older fsk4, or a key-up with no
 // M17 sync). `decoded` false carries only `reason`. Otherwise `line` is the level line, `hint` and `missing` the
 // sentences under it, `wav` and `mp3` say which files exist, and `mp3Why` is the reason the MP3 button is disabled.
@@ -378,7 +386,7 @@ export function voiceRow(values, notes = []) {
   if (!values || values.voice_decoded === undefined) return null;
   if (values.voice_decoded !== true) return { decoded: false, reason: values.voice_reason ?? "The voice was not decoded." };
   const byKind = (kind) => notes.find((note) => voiceNoteKind(note) === kind) ?? null;
-  const parts = [values.voice_codec === 2450 ? "AMBE+2" : `Codec 2 ${values.voice_codec}`];
+  const parts = [codecName(values.voice_codec)];
   if (values.voice_silent === true || !num(values.voice_rms_dbfs)) parts.push("no speech above −55 dBFS");
   else parts.push(`${fixed(values.voice_rms_dbfs, 1)} dBFS`);
   if (num(values.voice_low_share) && values.voice_silent !== true) parts.push(`${fixed(values.voice_low_share * 100)} % under 300 Hz`);

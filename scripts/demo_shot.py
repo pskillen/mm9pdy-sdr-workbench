@@ -846,6 +846,21 @@ def inspector_fm_scene(page: Page, server: DemoServer) -> None:
     card.scroll_into_view_if_needed()
 
 
+def inspector_p25_scene(page: Page, server: DemoServer) -> None:
+    """A synthetic P25 group call with a stand-in P25 voice decoder set: the P25 card's call, frames, eye and BER lines,
+    and the Decoded voice row naming IMBE."""
+    results = record_and_show(page, server, 3)
+    rows = results.locator("tbody tr")
+    expect(rows.first).to_be_visible(timeout=10_000)
+    inspect_keyup(page, results, rows.first)
+    card = page.get_by_role("region", name="P25", exact=True)
+    expect(card.locator("[data-block=p25]")).to_contain_text("group call TG 1001 from 1234567", timeout=15_000)
+    expect(card.locator(".eye-voice-line")).to_contain_text("IMBE")
+    card.evaluate("element => element.scrollIntoView({ block: 'start' })")
+    page.wait_for_timeout(200)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 # For each canvas of the open eye card that is on screen: whether real data has been drawn on it. Eyes sit on the
 # deep-navy floor, so a drawn one has many distinct colours in its middle third; the histogram and H(f) sit on the
 # card, so a drawn one has marks (non-transparent pixels) beyond its frame.
@@ -1718,6 +1733,7 @@ DEMO_SCENES = {
     "decoded": decoded_scene,
     "inspector-fsk": inspector_fsk_scene,
     "inspector-fm": inspector_fm_scene,
+    "inspector-p25": inspector_p25_scene,
     "step-prompt": step_prompt_scene,
     "step-aborted": step_aborted_scene,
     "run-prompt": run_prompt_scene,
@@ -1780,11 +1796,29 @@ def dmr_iq(path: Path, name: str = "dmr-speech-short") -> Path:
     return path
 
 
+def p25_iq(path: Path) -> Path:
+    """A synthetic P25 Phase 1 group call (TG 1001 from 1234567, NAC 0x293) at the demo's +50 kHz, built from the spec."""
+    from workbench.sdk import synthetic
+
+    synthetic.p25_voice(6, offset_hz=150, snr_db=25, pad=0.6).tofile(path)
+    return path
+
+
+def p25_decoder_config(scratch: Path) -> dict:
+    """A config whose `decoders.p25` is the tests' stand-in decoder (one tone per frame): it decodes nothing."""
+    sys.path.insert(0, str(_ROOT))
+    from tests.decoder_helpers import fake_decoder, setting
+
+    return {"decoders": {"p25": setting(fake_decoder(scratch, name="stand-in-p25", record=19), 30)}}
+
+
 def _scene_iq(scene: str, scratch: Path) -> Path | None:
     if scene in FIXTURE_SCENES or scene in VERDICT_SCENES:
         return _FIXTURE_IQ
     if scene == "eye-dmr":
         return dmr_iq(scratch / "dmr.u8")
+    if scene == "inspector-p25":
+        return p25_iq(scratch / "p25.u8")
     if scene in ("eye-real", "eye-voice"):
         return _ECHO_IQ
     if scene == "eye-voice-fault":
@@ -2156,7 +2190,7 @@ def main() -> None:
             demo_scenario=_UI_SCENARIO if args.scene in UI_SCENES else None,
             projects=(_MIC_GAIN,) if args.scene in UI_SCENES else _scene_projects(args.scene, Path(scratch)),
             tls=args.scene in TLS_SCENES,
-            config=SCENE_CONFIG.get(args.scene),
+            config=p25_decoder_config(Path(scratch)) if args.scene == "inspector-p25" else SCENE_CONFIG.get(args.scene),
         ) as server,
         sync_playwright() as playwright,
     ):
