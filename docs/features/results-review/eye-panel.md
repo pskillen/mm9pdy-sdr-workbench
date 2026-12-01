@@ -63,7 +63,8 @@ It is an [analyser card](../plugins/cards.md): the common header (`fsk4`, a **BU
     decoder](../../guide/voice-decoder.md)) that line gives way to the **Decoded voice** row, as on M17: play, the time,
     the level line starting "AMBE+2" (no Codec 2 readings), warning badges and WAV and MP3 downloads. When the
     decoder fails the row says why in plain words and a note carries the last line it printed.
-  - The header's **⋯** menu says "DMR voice decoder: set (program name)" or "not set".
+  - The header's **⋯** menu has one line per voice mode: "DMR voice: <program name>" or "DMR voice: not set", and
+    the same for P25 and NXDN.
 
   Without SYNC (protocol `dmr` set on a key-up that is not DMR) it says "No DMR sync." The rest of the card reads DMR
   too: the mode chip says "4FSK 4800 Bd · DMR bursts", a line above the eyes says they are measured over each burst's

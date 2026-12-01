@@ -42,7 +42,8 @@ Stage each build checkpoint by file and run its focused checks before committing
 - **Receive only.** Nothing opens a transmitter. The only external commands are the recorder, the fixed argv
   `git rev-parse --short HEAD` in `version.py` to read the build SHA, from the actions phase on a project's
   allow-listed argv lists, and the owner's voice decoders: one argv list per mode (dmr, p25, nxdn) from the
-  workbench config, never a project file or HTTP. `version.py` ignores failures. Never `shell=True`, never a command string from HTTP.
+  workbench config, never a project file or HTTP. `version.py` ignores failures. Never `shell=True`, never a command
+  string from HTTP.
 - **Token everywhere.** In `auth` `token` (the default), every HTTP and WebSocket request needs the token cookie or
   `Authorization: Bearer <token>`, localhost included. `cloudflare` and `off` are the owner's explicit choice and
   change only how a request to `public_url` proves itself (a Cloudflare Access JWT, or nothing); loopback and LAN
