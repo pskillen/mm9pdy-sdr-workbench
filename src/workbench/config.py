@@ -8,7 +8,7 @@ from typing import Literal
 
 from workbench import decoders
 from workbench.paths import default_config_path, default_data_dir
-from workbench.public_url import parse_public_url
+from workbench.public_url import parse_cloudflare_team, parse_public_url
 from workbench.reader import ENGINES
 
 ALLOWED_CLAUDE_MODELS = frozenset({"claude-sonnet-5-5", "claude-opus-5-5"})
@@ -34,6 +34,9 @@ class Config:
     port: int = 8766
     tls: Literal["auto", "on", "off"] = "auto"  # auto: HTTPS on a LAN bind, plain HTTP on loopback
     public_url: str | None = None  # the https address a reverse proxy serves this at, base path included
+    auth: Literal["token", "cloudflare", "off"] = "token"  # how a request to public_url proves who it is
+    cloudflare: dict = field(default_factory=dict)  # {"team", "aud"}: the Cloudflare Access app, for auth cloudflare
+    cookie_days: int = 365  # lifetime of the pairing cookie
     data_dir: Path = field(default_factory=default_data_dir)
     disk_cap_bytes: int = 10 * 2**30
     recorder: Literal["librtlsdr", "rtl_sdr"] = "librtlsdr"
@@ -99,6 +102,31 @@ def _validate_anthropic_block(anthropic: object, *, engine: str | None) -> dict:
     return filled
 
 
+def _validate_auth(cfg: Config) -> None:
+    if cfg.auth not in ("token", "cloudflare", "off"):
+        raise ConfigError("auth must be token, cloudflare or off")
+    if type(cfg.cookie_days) is not int or not 1 <= cfg.cookie_days <= 3650:
+        raise ConfigError("cookie_days must be an integer from 1 to 3650")
+    _object(cfg.cloudflare, "cloudflare", {"team": None, "aud": None})
+    if cfg.auth != "token" and cfg.public_url is None:
+        raise ConfigError(f"auth {cfg.auth} applies to the public address: set public_url, or set auth to token")
+    if cfg.auth != "cloudflare":
+        return
+    team, aud = cfg.cloudflare.get("team"), cfg.cloudflare.get("aud")
+    if not team or not aud:
+        raise ConfigError(
+            "auth cloudflare needs cloudflare.team (your <team>.cloudflareaccess.com name) and cloudflare.aud "
+            "(the Access application's AUD tag)"
+        )
+    try:
+        team = parse_cloudflare_team(team)
+    except ValueError as exc:
+        raise ConfigError(str(exc)) from None
+    if not isinstance(aud, str) or not re.fullmatch(r"[A-Za-z0-9._:/-]{1,256}", aud):
+        raise ConfigError("cloudflare.aud must be the Access application's AUD tag")
+    cfg.cloudflare = {"team": team, "aud": aud}
+
+
 def load_config(path: Path | None = None, *, data: Path | None = None) -> Config:
     path = (path if path is not None else default_config_path()).expanduser()
     try:
@@ -122,6 +150,7 @@ def load_config(path: Path | None = None, *, data: Path | None = None) -> Config
             cfg.public_url = parse_public_url(cfg.public_url).url
         except ValueError as exc:
             raise ConfigError(str(exc)) from None
+    _validate_auth(cfg)
     if type(cfg.disk_cap_bytes) is not int or cfg.disk_cap_bytes <= 0:
         raise ConfigError("disk_cap_bytes must be a positive integer")
     if type(cfg.plugin_memory_bytes) is not int or not 64 * 2**20 <= cfg.plugin_memory_bytes <= 64 * 2**30:

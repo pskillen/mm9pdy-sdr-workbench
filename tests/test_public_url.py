@@ -175,6 +175,7 @@ def test_the_pairing_link_and_code_use_the_public_url(tmp_path):
         headers = {"Host": host, "Authorization": f"Bearer {_token(client)}"}
         assert client.get("/api/pair", headers=headers).json() == {
             "url": f"{PUBLIC}?t={_token(client)}",
+            "auth": "token",
             "public": True,
         }
         assert "<svg " in client.get("/api/pair.svg", headers=headers).text

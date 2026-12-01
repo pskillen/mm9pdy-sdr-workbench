@@ -29,7 +29,8 @@ Frame = dict | bytes
 
 @dataclass(eq=False)
 class _Client:
-    token: str
+    token: str | None  # None: signed in by the gateway on the public address, not by the token
+    public: bool = False
     id: str = field(default_factory=lambda: uuid4().hex)
     label: str = "Browser"
     since: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
@@ -81,8 +82,9 @@ class _Client:
 
 
 class Hub:
-    def __init__(self, tokens: TokenSource, server: dict, *, demo: bool):
+    def __init__(self, tokens: TokenSource, server: dict, *, demo: bool, auth: str = "token"):
         self._tokens = tokens
+        self._auth = auth
         self._server = server
         self._state = StateStore(server={**server, "demo": demo}, presence={"devices": []})
         self._clients: set[_Client] = set()
@@ -171,6 +173,8 @@ class Hub:
             "seq": self._seq.copy(),
             "state": self._state.snapshot(),
             "client_id": client.id,
+            # How this page's address signs in: the page offers pairing only where the token is the proof.
+            "access": {"auth": self._auth, "public": client.public},
             "live_run": self._live_run,
             "wf": [b64encode(row).decode("ascii") for row in rows],
         }
@@ -296,7 +300,7 @@ class Hub:
             except (SecretError, OSError):
                 token = None
             for client in self._clients:
-                if client.token != token:
+                if client.token is not None and client.token != token:
                     client.revoked.set()
             if loop.time() >= next_presence:
                 now = datetime.now(UTC).isoformat()
@@ -332,7 +336,7 @@ class Hub:
                 self._offer(client, self._hello(client))
 
     async def serve(self, ws: WebSocket) -> None:
-        client = _Client(ws.state.workbench_token)
+        client = _Client(ws.state.workbench_token, public=ws.state.public)
         await ws.accept()
         self._clients.add(client)
         self._presence()
