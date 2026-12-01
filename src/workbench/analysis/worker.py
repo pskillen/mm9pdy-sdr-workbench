@@ -1,7 +1,7 @@
 """Analysis worker: `python -I -m workbench.analysis.worker <run_dir> --rev N [--only NAME] [--upto-bytes B]`.
 
 Prints one JSON progress object per line (`{"phase", "frac"}`), then a last `{"phase": "done", ...}` line. Writes
-`analysis/rev-N/{detector,levels,spectra,audio,fsk2,fsk4,fm,tests,table,summary}.json` and `clips/` through `revs.write_rev`, then
+`analysis/rev-N/{detector,levels,spectra,audio,fsk2,fsk4,fm,p25,tests,table,summary}.json` and `clips/` through `revs.write_rev`, then
 rewrites the run's `export/` folder. An analyser that raises gets
 `status: error` with the end of its traceback and never stops the others.
 """
@@ -18,17 +18,17 @@ import traceback
 from pathlib import Path
 
 from workbench.analysis import bind, external, keyup_audio, plugins, revs, table, tests_eval
-from workbench.analysis.builtins import audio, detector, fm, fsk2, fsk4, levels, spectra
+from workbench.analysis.builtins import audio, detector, fm, fsk2, fsk4, levels, p25, spectra
 from workbench.analysis.result import make_result
 from workbench.analysis.stream import detect
 from workbench.profiles import ProfileError, resolve_profile
 from workbench.project.loader import discover_analysers
 from workbench.store.export import nearest_marker, write_export
 
-PER_KEYUP = ("levels", "spectra", "audio", "fsk2", "fsk4", "fm")
-GATED = ("fsk4", "fm")  # analysers whose gate can turn a key-up away: their file lists those under `skipped`
+PER_KEYUP = ("levels", "spectra", "audio", "fsk2", "fsk4", "fm", "p25")
+GATED = ("fsk4", "fm", "p25")  # analysers whose gate can turn a key-up away: their file lists those under `skipped`
 ANALYSERS = ("detector", *PER_KEYUP)
-_AUDIO_BASED = ("spectra", "audio", "fsk2", "fsk4", "fm")
+_AUDIO_BASED = ("spectra", "audio", "fsk2", "fsk4", "fm", "p25")
 MODULES = {
     "detector": detector,
     "levels": levels,
@@ -37,6 +37,7 @@ MODULES = {
     "fsk2": fsk2,
     "fsk4": fsk4,
     "fm": fm,
+    "p25": p25,
 }
 DEFAULT_PROFILES = ("bk4819-2fsk@1",)
 SUMMARY_VALUES = ("level_db", "snr_db", "offset_hz", "peak_dev_hz", "rms_dev_audio_hz", "silent", "clip_frac")
@@ -201,10 +202,12 @@ def _measure_keyup(
     step,
     levels_options=None,
     fsk4_options=None,
-    dmr_decoder=None,
+    voice_decoders=None,
     more_options=None,
 ) -> dict[str, dict | fsk4.Skipped]:
-    """Run the chosen per-key-up analysers on one key-up. An analyser that raises gets an error result."""
+    """Run the chosen per-key-up analysers on one key-up. An analyser that raises gets an error result.
+    `voice_decoders` is the config's `decoders` block: `{mode: setting}`, each mode's own voice decoder."""
+    voice_decoders = voice_decoders or {}
     made: dict[str, dict | fsk4.Skipped] = {}
 
     def attempt(name: str, call) -> None:
@@ -247,13 +250,25 @@ def _measure_keyup(
                 n=keyup.n,
                 voice_dir=staging.path / "fsk4",
                 dmr_dir=staging.path / "dmr",
-                dmr_decoder=dmr_decoder,
+                dmr_decoder=voice_decoders.get("dmr"),
                 progress=lambda frac: step("fsk4", 0.7 + 0.3 * frac),
                 **(fsk4_options or {}),
             ),
         )
     if "fm" in wanted:
         attempt("fm", lambda: fm.run(loaded, near_gap=keyup.near_gap, **(more_options or {}).get("fm", {})))
+    if "p25" in wanted:
+        attempt(
+            "p25",
+            lambda: p25.run(
+                loaded,
+                near_gap=keyup.near_gap,
+                n=keyup.n,
+                frames_dir=staging.path / "p25",
+                voice_dir=staging.path / "p25",
+                decoder=voice_decoders.get("p25"),
+            ),
+        )
     return made
 
 
@@ -271,7 +286,10 @@ def analyse_run(
     export: bool = True,
     plugin_memory_bytes: int | None = None,
     dmr_decoder: dict | None = None,
+    voice_decoders: dict | None = None,
 ) -> dict:
+    """`voice_decoders` is the config's `decoders` block (`{mode: setting}`); `dmr_decoder` sets its `dmr` alone."""
+    voice_decoders = {**(voice_decoders or {}), **({"dmr": dmr_decoder} if dmr_decoder else {})}
     record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
     project_profiles, project_folder, levels_options = _project_settings(record)
     fsk4_options = _fsk4_options(record)
@@ -343,7 +361,7 @@ def analyse_run(
                 step,
                 options,
                 fsk4_options,
-                dmr_decoder,
+                voice_decoders,
                 more_options,
             )
             for name, result in made.items():
@@ -630,9 +648,11 @@ def retest_run(
     return block
 
 
-_FOLDERS = {"audio": "clips", "spectra": "spectra", "fsk4": "fsk4"}  # analyser file -> the revision folder it fills
+# analyser file -> the revision folder it fills
+_FOLDERS = {"audio": "clips", "spectra": "spectra", "fsk4": "fsk4", "p25": "p25"}
 _EXTRA_FOLDERS = {"fsk4": ("dmr",)}  # more revision folders an analyser fills: fsk4's DMR frames files
-_OFFLOAD = {"spectra": "spectra", "fsk4": "fsk4"}  # analysers whose whole result goes to `<folder>/k{n:02d}.json`
+# analysers whose whole result goes to `<folder>/k{n:02d}.json`
+_OFFLOAD = {"spectra": "spectra", "fsk4": "fsk4", "p25": "p25"}
 
 
 def _carry_folder(run_dir: Path, staging: Path, folder: str) -> None:
@@ -823,7 +843,23 @@ def _decoder_setting(text: str | None) -> dict | None:
         found = json.loads(text) if text else None
     except ValueError:
         return None
+    return _one_setting(found)
+
+
+def _one_setting(found) -> dict | None:
     return found if isinstance(found, dict) and isinstance(found.get("argv"), list) else None
+
+
+def _decoder_settings(text: str | None) -> dict:
+    """The `--decoders` JSON (`{mode: setting}`, the config's `decoders` block) as settings. Unreadable ones are
+    ignored, as with `--dmr-decoder`."""
+    try:
+        found = json.loads(text) if text else {}
+    except ValueError:
+        return {}
+    if not isinstance(found, dict):
+        return {}
+    return {mode: setting for mode, setting in found.items() if _one_setting(setting) is not None}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -840,6 +876,11 @@ def main(argv: list[str] | None = None) -> int:
         "--dmr-decoder",
         metavar="JSON",
         help="the config's decoders.dmr setting ({argv, timeout_s}), read once by the server that starts the worker",
+    )
+    parser.add_argument(
+        "--decoders",
+        metavar="JSON",
+        help="the config's decoders block ({mode: {argv, timeout_s}}), read once by the server that starts the worker",
     )
     parser.add_argument(
         "--profile",
@@ -885,6 +926,7 @@ def main(argv: list[str] | None = None) -> int:
             export=not args.no_export,
             plugin_memory_bytes=args.plugin_memory_bytes,
             dmr_decoder=_decoder_setting(args.dmr_decoder),
+            voice_decoders=_decoder_settings(args.decoders),
         )
     except Exception as error:  # noqa: BLE001
         print(f"Analysis failed: {type(error).__name__}: {error}", file=sys.stderr)
