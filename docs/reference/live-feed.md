@@ -25,6 +25,12 @@ first. `hello.seq.wf` counts publications across runs. `hello.live_run` identifi
 as `project/id` and is null until the first live run. An ordered `wf_reset` event carries the new `run`
 before the first frame or live event of that run.
 
+## Access
+
+`hello.access` is `{"auth", "public"}`: `auth` is the [sign-in mode](../features/public-url/README.md#sign-in-modes)
+of the public address (`token`, `cloudflare` or `off`) and `public` is whether this socket came in on the public
+address. The page offers pairing only where the token is the proof (`auth` `token`, or not `public`).
+
 ## State and events
 
 - `state.project.value` provides the project ID, name and marker definitions.

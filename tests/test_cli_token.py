@@ -53,6 +53,7 @@ def test_pair_json_uses_live_address(tmp_path, capsys, monkeypatch):
         "port": 9023,
         "token": token,
         "url": f"http://192.168.1.20:9023/?t={token}",
+        "auth": "token",
     }
     assert captured.err == ""
 

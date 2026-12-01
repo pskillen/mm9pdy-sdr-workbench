@@ -1,6 +1,6 @@
 import { batch } from "@preact/signals";
 import {
-  benchRun, browserId, conn, libraryNotice, liveKeyups, liveRun, noteActionJob, onAir, resultsNotice, serverState,
+  access, benchRun, browserId, conn, libraryNotice, liveKeyups, liveRun, noteActionJob, onAir, resultsNotice, serverState,
   waterfallFrames,
 } from "./state.js";
 import { holdOnAir } from "./onair-model.js";
@@ -138,6 +138,7 @@ export function connect() {
         ready = true;
         batch(() => {
           browserId.value = message.client_id;
+          if (message.access) access.value = message.access;
           if ((seq.state ?? 0) >= stateSeq) {
             stateSeq = seq.state ?? 0;
             serverState.value = message.state;

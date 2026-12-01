@@ -56,3 +56,16 @@ def parse_public_url(text: str) -> PublicUrl:
     if not _BASE.fullmatch(base):
         raise ValueError(_RULE)
     return PublicUrl(name if port in (None, 443) else f"{name}:{port}", base)
+
+
+_TEAM_RULE = "cloudflare.team must be your team name, or its host <team>.cloudflareaccess.com"
+
+
+def parse_cloudflare_team(text: str) -> str:
+    """The bare team name from `team`, `team.cloudflareaccess.com` or `https://team.cloudflareaccess.com/`."""
+    if not isinstance(text, str) or not text.isascii():
+        raise ValueError(_TEAM_RULE)
+    team = text.strip().lower().removeprefix("https://").rstrip("/").removesuffix(".cloudflareaccess.com")
+    if not re.fullmatch(_LABEL, team, re.ASCII):
+        raise ValueError(_TEAM_RULE)
+    return team

@@ -7,7 +7,7 @@ from starlette.responses import JSONResponse, Response
 
 from workbench import tls, version
 from workbench.secret import SecretError, rotate_token
-from workbench.server.runtime import pairing_url
+from workbench.server.runtime import pairing_public_url, pairing_url
 from workbench.store.paths import PathError, inside
 
 router = APIRouter()
@@ -27,6 +27,9 @@ def rotate(request: Request) -> Response:
     return Response(status_code=204)
 
 
+_NO_PAIRING_HERE = {"error": "Pairing is only offered on the local address: the public address needs none"}
+
+
 def _pairing_url(request: Request) -> str:
     wb = request.app.state.wb
     return pairing_url(
@@ -34,18 +37,28 @@ def _pairing_url(request: Request) -> str:
         wb.cfg.port,
         request.state.workbench_token,
         tls=request.url.scheme == "https",
-        public_url=wb.cfg.public_url,
+        public_url=pairing_public_url(wb.cfg.public_url, wb.cfg.auth),
     )
 
 
+def _pairing_refused(request: Request) -> bool:
+    """A page the gateway signed in (auth cloudflare or off) is never handed the token."""
+    return request.state.workbench_token is None
+
+
 @router.get("/api/pair")
-def pair(request: Request) -> dict:
-    public = {"public": True} if request.app.state.wb.cfg.public_url else {}
-    return {"url": _pairing_url(request), **public}
+def pair(request: Request) -> Response:
+    if _pairing_refused(request):
+        return JSONResponse(_NO_PAIRING_HERE, 403)
+    cfg = request.app.state.wb.cfg
+    public = {"public": True} if pairing_public_url(cfg.public_url, cfg.auth) else {}
+    return JSONResponse({"url": _pairing_url(request), "auth": cfg.auth, **public})
 
 
 @router.get("/api/pair.svg")
 def pair_svg(request: Request) -> Response:
+    if _pairing_refused(request):
+        return JSONResponse(_NO_PAIRING_HERE, 403)
     output = BytesIO()
     segno.make_qr(_pairing_url(request)).save(output, kind="svg")
     return Response(output.getvalue(), media_type="image/svg+xml")

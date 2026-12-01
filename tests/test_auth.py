@@ -156,7 +156,7 @@ def test_pair_url_and_svg(client, token):
     assert client.get("/api/pair").status_code == 401
     assert client.get("/api/pair.svg").status_code == 401
     pair = client.get("/api/pair", headers=_bearer(token))
-    assert pair.json() == {"url": f"http://127.0.0.1:8766/?t={token}"}
+    assert pair.json() == {"url": f"http://127.0.0.1:8766/?t={token}", "auth": "token"}
     svg = client.get("/api/pair.svg", headers=_bearer(token))
     assert svg.status_code == 200
     assert svg.headers["Content-Type"] == "image/svg+xml"

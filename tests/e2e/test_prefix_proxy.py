@@ -36,12 +36,12 @@ def browser():
 
 
 @contextmanager
-def published(tmp_path):
+def published(tmp_path, **config):
     """A demo workbench behind the prefix-stripping proxy: yields (proxy, the server as the browser sees it)."""
     files = tls.ensure(tmp_path / "proxy", "127.0.0.1")
     with prefix_proxy("/sdr/", files.cert, files.key) as proxy:
         public = f"https://{NAME}:{proxy.port}/sdr"
-        with start_server(config={"public_url": f"{public}/"}) as server:
+        with start_server(config={"public_url": f"{public}/", **config}) as server:
             proxy.upstream = urlsplit(server.base_url).port
             # `server` keeps talking to the workbench directly; the browser gets the public address.
             seen = DemoServer(public, server.cli, server.data)
@@ -97,6 +97,33 @@ def test_the_page_works_under_a_stripped_base_path(browser, tmp_path):
 
             keys = page.evaluate("Object.keys(localStorage)")
             assert all(key.startswith("sdr-workbench.") for key in keys), keys
+            assert proxy.outside == []
+            assert errors == []
+        finally:
+            context.close()
+
+
+def test_with_auth_off_the_public_page_needs_no_pairing(browser, tmp_path):
+    """The gateway's sign-in is the only one: the page opens without a token and offers no pairing there."""
+    with published(tmp_path, auth="off") as (proxy, _server, seen):
+        context = browser.new_context(ignore_https_errors=True, viewport={"width": 1400, "height": 900})
+        try:
+            page = context.new_page()
+            errors = watch_errors(page)
+            page.goto(f"{seen.base_url}/")
+            expect(page.get_by_role("status").filter(has_text="Connected: this browser")).to_be_visible(timeout=10_000)
+            assert context.cookies() == []
+            expect(page.get_by_role("button", name="Pair phone")).to_have_count(0)
+            shot(page, "auth-off")
+
+            page.get_by_label("Device options").click()
+            page.get_by_role("button", name="Forget all devices").click()
+            confirmation = page.get_by_role("dialog", name="Forget all devices")
+            expect(confirmation.get_by_text("only affects local browsers and scripts")).to_be_visible()
+            confirmation.get_by_role("button", name="Forget all devices").click()
+            expect(confirmation).to_be_hidden()
+            page.wait_for_timeout(1500)  # the hub checks the token every second
+            expect(page.get_by_role("status").filter(has_text="Connected: this browser")).to_be_visible()
             assert proxy.outside == []
             assert errors == []
         finally:

@@ -53,6 +53,7 @@ class Workbench:
                 "dmr_decoder": {"set": bool(dmr), "program": decoders.program_name(dmr) if dmr else None},
             },
             demo=demo,
+            auth=cfg.auth,
         )
         self.projects = ProjectManager(cfg, self.hub, demo=demo)
         self.recording = RecordingController(
@@ -116,12 +117,14 @@ def write_server_json(
     started: str | None = None,
     tls: bool = False,
     public_url: str | None = None,
+    auth: str = "token",
 ) -> None:
     state = {
         "host": host,
         "port": port,
         "tls": tls,
         "public_url": public_url,
+        "auth": auth,
         "pid": os.getpid(),
         "started": started if started is not None else datetime.now(UTC).isoformat(),
     }
@@ -172,6 +175,29 @@ def live_public_url(data_dir: Path, configured: str | None) -> str | None:
     return configured if state is None else state.get("public_url")
 
 
+def live_auth(data_dir: Path, configured: str) -> str:
+    """How the live server's public address signs in; with no server live, the config's setting."""
+    state = _live_state(data_dir)
+    auth = configured if state is None else state.get("auth", "token")
+    return auth if auth in ("token", "cloudflare", "off") else "token"
+
+
+def pairing_public_url(public_url: str | None, auth: str) -> str | None:
+    """The public address a pairing link may use: only in token mode, where the public address takes the token."""
+    return public_url if auth == "token" else None
+
+
+PUBLIC_NEEDS_NO_PAIRING = {
+    "cloudflare": "The public address needs no pairing: it signs in through Cloudflare Access",
+    "off": "The public address needs no pairing (auth is off)",
+}
+_AUTH_OFF_WARNING = (
+    "WARNING: auth is off for the public address {url}: the workbench asks nothing of a request there. "
+    "Anything that reaches the proxy without passing Cloudflare (or whatever signs in in front of it) gets in."
+)
+_AUTH_CLOUDFLARE = "The public address {url} signs in through Cloudflare Access (team {team})"
+
+
 def authority_host(host: str) -> str:
     return f"[{host}]" if ":" in host else host
 
@@ -193,10 +219,17 @@ class _Server(uvicorn.Server):
             return
         cfg = self.wb.cfg
         write_server_json(
-            cfg.data_dir, cfg.bind, cfg.port, started=self.wb.started, tls=self.wb.tls, public_url=cfg.public_url
+            cfg.data_dir,
+            cfg.bind,
+            cfg.port,
+            started=self.wb.started,
+            tls=self.wb.tls,
+            public_url=cfg.public_url,
+            auth=cfg.auth,
         )
         token = self.wb.tokens.current()
-        print(pairing_url(cfg.bind, cfg.port, token, tls=self.wb.tls, public_url=cfg.public_url), flush=True)
+        public = pairing_public_url(cfg.public_url, cfg.auth)
+        print(pairing_url(cfg.bind, cfg.port, token, tls=self.wb.tls, public_url=public), flush=True)
 
     async def shutdown(self, sockets=None) -> None:
         try:
@@ -234,6 +267,10 @@ def serve(
         files = tls_files.ensure(cfg.data_dir, host) if tls else None
         if tls:
             print(_HTTPS_ON_STDERR, file=sys.stderr, flush=True)
+        if cfg.auth == "off":
+            print(_AUTH_OFF_WARNING.format(url=cfg.public_url), file=sys.stderr, flush=True)
+        elif cfg.auth == "cloudflare":
+            print(_AUTH_CLOUDFLARE.format(url=cfg.public_url, team=cfg.cloudflare["team"]), file=sys.stderr, flush=True)
         app = create_app(cfg, demo=demo, demo_iq=demo_iq, demo_scenario=demo_scenario)
         wb = app.state.wb
         wb.tls = tls

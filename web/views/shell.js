@@ -1,7 +1,7 @@
 import htm from "htm";
 import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { browserId, conn, presence, selectedKeyup, serverState, shownResults, switchNotice } from "../state.js";
+import { access, browserId, conn, presence, selectedKeyup, serverState, shownResults, switchNotice } from "../state.js";
 import { Band, DonglePanel } from "./band.js";
 import { CertBanner } from "./cert-banner.js";
 import { FigureModal } from "./figure-modal.js";
@@ -38,6 +38,17 @@ function Navigation({ tabs, active, phone }) {
   </nav>`;
 }
 
+// The public address signs this page in through the gateway (auth cloudflare or off), not with the token.
+function signedInByGateway() {
+  const { auth, public: remote } = access.value;
+  return remote && auth !== "token";
+}
+
+const NO_PAIRING = {
+  cloudflare: "The public address needs no pairing: it signs in through Cloudflare Access.",
+  off: "The public address needs no pairing.",
+};
+
 function Presence({ phone }) {
   const status = conn.value;
   const peers = presence.value.filter(({ id }) => id !== browserId.value);
@@ -54,7 +65,7 @@ function Presence({ phone }) {
     connecting: "Connecting…",
     open: "Connected: this browser",
     closed: "Connection lost",
-    "signed-out": "Signed out: pair again",
+    "signed-out": signedInByGateway() ? "Signed out: reload the page to sign in" : "Signed out: pair again",
   };
 
   return html`<div class="presence">
@@ -81,9 +92,9 @@ function PairDialog({ dialog }) {
     try {
       const response = await fetch("api/pair", { cache: "no-store" });
       if (!response.ok) throw new Error();
-      const { url, public: remote } = await response.json();
+      const { url, public: remote, auth } = await response.json();
       const local = ["127.0.0.1", "[::1]", "localhost"].includes(new URL(url).hostname);
-      setData({ url, local, remote });
+      setData({ url, local, remote, note: NO_PAIRING[auth] });
     } catch {
       setData({ error: "Could not load the pairing link. Close this window and try again." });
     }
@@ -101,6 +112,7 @@ function PairDialog({ dialog }) {
           : "On the same Wi-Fi, scan this code with your phone’s camera."}</p>
         <img class="pair-code" src="api/pair.svg" alt="Pairing QR code" />
         <a class="pair-url" href=${data.url} rel="noreferrer">${data.url}</a>
+        ${data.note && html`<p data-public-note>${data.note}</p>`}
       ` : html`<p role="status">${data?.error ?? "Loading pairing link…"}</p>`}
       <form method="dialog"><button>Close</button></form>
     </dialog>
@@ -111,6 +123,8 @@ function Header({ navigation, phone }) {
   const status = conn.value;
   const server = serverState.value.server?.value;
   const signedOut = status === "signed-out";
+  const gateway = signedInByGateway();
+  const tokenOnlyLocal = access.value.auth !== "token";
   const [error, setError] = useState("");
   const [rotating, setRotating] = useState(false);
   const menu = useRef(null);
@@ -132,7 +146,8 @@ function Header({ navigation, phone }) {
       const response = await fetch("api/token/rotate", { method: "POST" });
       if (!response.ok) throw new Error();
       forget.current.close();
-      conn.value = "signed-out";
+      // A page the gateway signed in keeps going: the token only signs in local browsers and scripts.
+      if (!gateway) conn.value = "signed-out";
     } catch {
       setError("Could not forget paired devices. Try again.");
     } finally {
@@ -154,7 +169,7 @@ function Header({ navigation, phone }) {
     <${Presence} phone=${phone} />
     ${server?.demo && html`<span class="demo">Demo</span>`}
     ${(phone || !signedOut) && html`<div class="header-actions">
-      ${!phone && html`<${PairDialog} dialog=${pair} />`}
+      ${!phone && !gateway && html`<${PairDialog} dialog=${pair} />`}
       <details ref=${menu} class="device-menu">
         <summary aria-label="Device options">⋯</summary>
         <div class="options">
@@ -166,7 +181,9 @@ function Header({ navigation, phone }) {
     </div>`}
     <dialog ref=${forget} aria-labelledby="forget-title">
       <h2 id="forget-title">Forget all devices</h2>
-      <p>Every paired browser, including this one, will need a new pairing link.</p>
+      <p>${tokenOnlyLocal
+        ? "Every browser paired on the local address, and every script using the token, will need a new pairing link. This only affects local browsers and scripts: the public address does not use the token."
+        : "Every paired browser, including this one, will need a new pairing link."}</p>
       ${error && html`<p role="alert">${error}</p>`}
       <div class="dialog-actions">
         <form method="dialog"><button disabled=${rotating}>Cancel</button></form>
