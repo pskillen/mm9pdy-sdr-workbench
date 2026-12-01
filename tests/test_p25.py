@@ -51,7 +51,7 @@ def test_the_bch_golay_and_hamming_codes_have_their_distances():
 
 
 def test_reed_solomon_parity_matches_the_published_generator_matrices():
-    # The first rows of the three systematic generator matrices, as a second implementation (MMDVMHost) has them.
+    # The first rows of the three systematic generator matrices, as a second, independent implementation has them.
     assert p25.rs_parity([1, *[0] * 11], 12) == [0o62, 0o44, 0o03, 0o25, 0o14, 0o16, 0o27, 0o03, 0o53, 0o04, 0o36, 0o47]
     assert p25.rs_parity([0, 1, *[0] * 10], 12) == [
         0o11,
@@ -184,6 +184,18 @@ def test_a_private_encrypted_call_with_a_trunking_block_is_not_handed_to_the_dec
     assert v["voice_decoded"] is False and "encrypted" in v["voice_reason"]
     assert any("0x84" in note for note in result["notes"])
     assert (folder / "1.frames").is_file() and not (folder / "k01-voice.wav").exists()
+
+
+def test_a_call_whose_encryption_was_not_read_is_still_handed_to_the_decoder(tmp_path):
+    # An encrypted call with no header and its LDU2 lost: nothing says it is encrypted, so (amateur P25 being clear)
+    # the call is decoded. Only a call read as encrypted is held back.
+    iq = synthetic.p25_voice(1, algid=0x84, kid=5, header=False, drop=(1,))
+    folder = tmp_path / "p25"
+    result = measure(tmp_path, iq, n=1, frames_dir=folder, voice_dir=folder, decoder=p25_decoder(tmp_path))
+    v = result["values"]
+    assert v["p25_duid_counts"].get("HDU", 0) == 0 and v["p25_duid_counts"].get("LDU2", 0) == 0
+    assert "p25_encrypted" not in v
+    assert v["voice_decoded"] is True and (folder / "k01-voice.wav").is_file()
 
 
 def test_low_deviation_and_a_lost_frame_show_in_the_values(tmp_path):
