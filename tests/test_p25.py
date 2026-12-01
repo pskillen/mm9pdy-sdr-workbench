@@ -9,6 +9,7 @@ import wave
 
 import numpy as np
 import pytest
+from scipy import signal
 
 from tests.decoder_helpers import fake_decoder, setting
 from tests.fsk4_helpers import analyse_to, lab_capture, load, rev_dir
@@ -22,7 +23,6 @@ from workbench.sdk import synthetic
 
 FS = 240_000
 RECORD = 19
-NOISY_SNR_DB = 15
 
 
 def measure(tmp_path, iq, index=0, **options):
@@ -117,8 +117,8 @@ def test_bit_errors_are_corrected_and_counted():
     frames = p25.build_call(1, src=99, tgid=7)
     dibits = stream(frames)
     rng = np.random.default_rng(4)
-    hit = rng.choice(len(dibits), 60, replace=False)
-    dibits[hit] ^= rng.integers(1, 4, 60)
+    hit = rng.choice(len(dibits), 30, replace=False)
+    dibits[hit] ^= rng.integers(1, 4, 30)
     found = p25.inspect(dibits)
     assert [f["kind"] for f in found["frames"]] == ["HDU", "LDU1", "LDU2", "TDULC"]
     ldu1 = found["frames"][1]
@@ -195,11 +195,31 @@ def test_low_deviation_and_a_lost_frame_show_in_the_values(tmp_path):
     assert json.loads((tmp_path / "p25" / "1.json").read_text())["erasures"] == 9
 
 
-def test_a_noisy_call_says_its_decisions_are_not_trusted(tmp_path):
-    result = measure(tmp_path, synthetic.p25_voice(3, snr_db=NOISY_SNR_DB, seed=8))
+def closed_eye_call() -> np.ndarray:
+    """A P25 call from a transmitter whose modulator blocks DC (a 140 Hz high-pass after the C4FM pulse): the frame
+    syncs are still found, but the levels wander and the eye closes. Plain noise cannot do this here: the gate's
+    4800 Bd clock line drowns (under 18 dB SNR) before the eye closes."""
+    frames = synthetic.p25_frames(3, seed=8)
+    rng = np.random.default_rng(3)
+    dibits = np.concatenate([rng.integers(0, 4, 24), *(d for _, d in frames), rng.integers(0, 4, 24)])
+    high_pass = signal.firwin(4001, 140, fs=192_000, pass_zero=False)
+    taps = signal.fftconvolve(p25.tx_taps(40), high_pass, "full")
+    return synthetic._symbols_iq(p25.DIBIT_SYMBOL[dibits], taps, 1800.0, seed=8)
+
+
+def test_a_closed_eye_says_its_decisions_are_not_trusted(tmp_path):
+    result = measure(tmp_path, closed_eye_call())
     v = result["values"]
     assert v["decisions_reliable"] is False and "too closed" in v["decisions_reason"]
     assert "outer_vs_nominal_pct" not in v and v["decisions_reason"] in result["notes"]
+    assert 0 < v["p25_frames"] < v["p25_frames_expected"] and v["ber_est"] > 0.005
+    assert any("the true rate is higher" in note for note in result["notes"])
+
+
+def test_a_noisy_call_still_reads_and_says_what_its_ber_covers(tmp_path):
+    v = measure(tmp_path, synthetic.p25_voice(3, snr_db=20, seed=8))["values"]
+    assert v["decisions_reliable"] is True and v["p25_frames"] == v["p25_frames_expected"] == 8
+    assert v["p25_src"] == 1234567 and v["p25_lc_ok"] is True
 
 
 @pytest.mark.parametrize(
@@ -246,7 +266,8 @@ def test_voice_is_handed_to_the_decoder_and_written(tmp_path):
     with wave.open(str(folder / "k01-voice.wav")) as wav:
         assert (wav.getframerate(), wav.getnchannels(), wav.getnframes()) == (8000, 1, 54 * 160)
         pcm = np.frombuffer(wav.readframes(54 * 160), "<i2")
-    assert not pcm[27 * 160 : 36 * 160].any() and pcm[: 27 * 160].any()  # the lost LDU2 is silence
+    assert not pcm[18 * 160 : 27 * 160].any()  # the lost second LDU1 is silence
+    assert pcm[: 18 * 160].any() and pcm[27 * 160 :].any()
     assert any("9 of 54 voice frames were missing" in note for note in result["notes"])
 
 

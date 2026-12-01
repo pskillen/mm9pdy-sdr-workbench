@@ -57,7 +57,7 @@ def test_a_clean_group_call_reads_its_nac_ids_frames_and_ber():
     assert out["lines"][0] == "P25 · NAC 0x293 · group call TG 1001 from 1234567 · LC ok · clear"
     assert out["lines"][1] == "Frames 6 (HDU 1, LDU1 2, LDU2 2, TDULC 1)"
     assert out["lines"][2].startswith("C4FM eye: outer ±1802 Hz, inner ±601 Hz")
-    assert out["ber"].startswith("FEC BER ≈ 0.00 % (0 of 2562 bits, 6 frames")
+    assert out["ber"].startswith("FEC BER ≈ 0.00 % (0 of 2,562 bits, 6 frames")
     assert out["voice"] == run("p25.P25_VOICE")  # voice frames and no decoder set: point at the guide
 
 
