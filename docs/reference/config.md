@@ -19,13 +19,15 @@ error. The commands that write it (`projects add`, `decoder set`) keep every oth
 | `projects` | `[]` | Registered project folders (`sdr-workbench projects add`) |
 | `plugin_memory_bytes` | 2 GiB | Address-space limit of each project analyser |
 | `screen_reader` | off | The screen-log reader: `engine`, `delay_s`, `anthropic` (see [readers](../features/screen-logs/readers.md)) |
-| `decoders` | `{}` | The owner's own voice decoders. Only `dmr` exists |
+| `decoders` | `{}` | The owner's own voice decoders, one per mode: `dmr`, `p25`, `nxdn`. Any other key is an error |
 
-## `decoders.dmr`
+## `decoders.dmr`, `decoders.p25`, `decoders.nxdn`
 
 ```json
 {"decoders": {"dmr": {"argv": ["/abs/path/to/program", "{frames}", "{wav}"], "timeout_s": 60}}}
 ```
+
+Every mode has the same shape. Each is optional; a mode with none set leaves its key-ups at "Voice not decoded".
 
 | Field | Meaning |
 | --- | --- |
@@ -34,5 +36,5 @@ error. The commands that write it (`projects add`, `decoder set`) keep every oth
 
 It is checked when the config loads, so a program that has been moved stops the server with a plain message; repair it
 with `sdr-workbench decoder set` or `decoder clear` (they work on a config that no longer loads). Set it with
-`sdr-workbench decoder set dmr -- <argv>`; the contract is in [Voice decoder](../guide/voice-decoder.md). It is read
+`sdr-workbench decoder set <mode> -- <argv>`; the contract is in [Voice decoder](../guide/voice-decoder.md). It is read
 only from this file, never from a project, and the analysis worker uses the setting the server started with.

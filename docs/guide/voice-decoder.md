@@ -1,11 +1,26 @@
-# Voice decoder: hear DMR voice with your own decoder
+# Voice decoder: hear DMR, P25 and NXDN voice with your own decoder
 
-The workbench decodes M17 voice itself. It does **not** decode DMR voice: that needs an AMBE+2 decoder, and the
-workbench ships none, names none and links none. If you have one, you can plug it in. The workbench then hands it each
-DMR key-up's voice frames and treats the WAV it writes exactly like M17 voice: the **Decoded voice** row with a player
-and downloads, the level readings and warning badges, and the Results list.
+The workbench decodes M17 voice itself. It does **not** decode DMR, P25 or NXDN voice: that needs an AMBE+2 (DMR,
+NXDN) or IMBE (P25) decoder, and the workbench ships none, names none and links none. If you have one, you can plug it
+in, one program per mode. The workbench then hands it each key-up's voice frames and treats the WAV it writes exactly
+like M17 voice: the **Decoded voice** row with a player and downloads, the level readings and warning badges, and the
+Results list.
 
-With no decoder set, nothing changes: the DMR card says "Voice not decoded".
+With no decoder set for a mode, nothing changes: that mode's card says "Voice not decoded".
+
+## The three modes
+
+All three work the same way: only the frames file differs.
+
+| Mode | Frames | Record | Format name | Written by |
+| --- | --- | --- | --- | --- |
+| `dmr` | AMBE+2, 72 bits per 20 ms | 10 bytes | `dmr-ambe72-v1`, [DMR frames file](../reference/dmr-frames.md) | `fsk4` |
+| `p25` | IMBE, 144 bits per 20 ms | 19 bytes | `p25-imbe144-v1`, [P25 frames file](../reference/p25-frames.md) | the P25 analyser |
+| `nxdn` | AMBE+2, 72 bits per 20 ms | 10 bytes | `nxdn-ambe72-v1`, [NXDN frames file](../reference/nxdn-frames.md) | the NXDN analyser |
+
+DMR frames are produced today. The P25 and NXDN formats are fixed and documented, but nothing writes those frames yet:
+the two analysers arrive later, and until they do `decoders.p25` and `decoders.nxdn` can be set and tested on a frames
+file you make yourself, and nothing more happens.
 
 ## What your decoder must do
 
@@ -13,7 +28,7 @@ It is a program that reads one file and writes one file.
 
 | | |
 | --- | --- |
-| **Input** | A DMR frames file, `analysis/rev-N/dmr/{n}.frames`: 10-byte records, one per 20 ms AMBE+2 frame, erasures marked. The format is in [the DMR frames file](../reference/dmr-frames.md). |
+| **Input** | The mode's frames file, `analysis/rev-N/<mode>/{n}.frames`: one record per 20 ms voice frame (10 bytes for DMR and NXDN, 19 for P25), erasures marked. The formats are in the table above. |
 | **Output** | A WAV file: **mono, 16-bit, 8000 Hz**. One 20 ms block (160 samples) per input record, in order, with silence for an erasure, so the audio lines up with the frames. A WAV of another length is cut or padded and a note says so. Any other format is refused with a plain reason. |
 | **Exit code** | 0 on success. Anything else is a failure. |
 | **Time** | 60 s by default. Slower is stopped (change it with `--timeout`). |
@@ -29,27 +44,30 @@ by the input path and the output path:
 
 ```bash
 sdr-workbench decoder set dmr -- /absolute/path/to/program {frames} {wav}
-sdr-workbench decoder set dmr --timeout 120 -- /absolute/path/to/program --in {frames} --out={wav}
+sdr-workbench decoder set p25 --timeout 120 -- /absolute/path/to/program --in {frames} --out={wav}
+sdr-workbench decoder set nxdn -- /absolute/path/to/program {frames} {wav}
 ```
 
-The setting goes in your workbench config (`~/.config/sdr-workbench/config.json`, key `decoders.dmr`), never in a
-project, and its other keys are kept. Each of the two placeholders must appear in an argument. Restart a running
+The setting goes in your workbench config (`~/.config/sdr-workbench/config.json`, key `decoders.dmr`, `decoders.p25` or
+`decoders.nxdn`), never in a project, and its other keys are kept. The three can be the same program or three. Each of the two placeholders must appear in an argument. Restart a running
 workbench to make it use a new setting.
 
-Check it before you rely on it. `test` takes a frames file, or a run folder (it picks the first DMR key-up of the
-newest analysis revision that has one):
+Check it before you rely on it. `test` takes a frames file, or a run folder (it picks the first key-up of the newest
+analysis revision that has frames, DMR first). It reads the mode from the `format` in the `{n}.json` beside the frames
+file; a frames file with no `.json` is taken as DMR, and `--mode` says it outright:
 
 ```bash
 sdr-workbench decoder test ~/.local/share/sdr-workbench/runs/<project>/<run>
 sdr-workbench decoder test path/to/3.frames --out heard.wav   # keep the WAV to listen to
+sdr-workbench decoder test path/to/3.frames --mode p25
 ```
 
 It prints the frames and erasures, the WAV length, the level, and the end of the decoder's error output, and exits
 non-zero with the reason when the decoder fails.
 
 ```bash
-sdr-workbench decoder show        # what is set
-sdr-workbench decoder clear dmr   # go back to "Voice not decoded"
+sdr-workbench decoder show        # every mode: set or not
+sdr-workbench decoder clear p25   # that mode goes back to "Voice not decoded"
 ```
 
 ## What the card shows
@@ -65,4 +83,7 @@ The result also records which program decoded it (`voice_decoder`) and the SHA-2
 If the decoder fails, the row says why in plain words ("The DMR voice decoder (name) exited with code 1.") and a
 note shows the last line it printed.
 
-The header's **⋯** menu says whether it is set: "DMR voice decoder: set (program name)" or "not set".
+The header's **⋯** menu has one line per mode: "DMR voice: <program name>" or "P25 voice: not set".
+
+A P25 or NXDN key-up's decoded voice is served and shown the same way as DMR's; the files are `k{n}-voice.wav` and `.mp3`
+in the revision's `fsk4` folder (DMR and M17), `p25` folder or `nxdn` folder.
