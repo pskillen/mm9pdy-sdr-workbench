@@ -299,6 +299,20 @@ M17 voice (or no Codec 2 library) the values are absent and the test is `unrated
 A muted microphone makes the first test warn (never fail). At Codec 2 1600 the second test is `unrated`, because
 those two values are empty there.
 
+<a id="grading-fm"></a>**Grading FM voice.** An analog FM voice key-up has `fm` values (see
+[fm](../features/analysis/fm.md)); a digital key-up, a dead carrier and noise have none, so each test's `warn` line
+keeps them out of the verdict. Set the channel width and the tone you expect under `analysers.fm.options`
+(`{"channel": "12.5k", "ctcss_hz": 88.5}`).
+
+| Check | Expression |
+| --- | --- |
+| Deviation inside the channel | `fm.over_deviation == false` |
+| The right CTCSS tone | `fm.tone_missing == false`, or `fm.ctcss_hz == 88.5` |
+| A DCS code | `fm.dcs_code == "023"` |
+| Tone deviation | `fm.ctcss_dev_hz >= 200 and fm.ctcss_dev_hz <= 400` |
+| On frequency | `abs(fm.carrier_offset_hz) <= 500` |
+| Clean audio | `fm.audio_snr_db >= 30` and `fm.hum_share <= 0.1` |
+
 <a id="grading-dmr"></a>**Grading DMR.** A DMR key-up's `fsk4` values are `fsk4.dmr_*` (see [fsk4](../features/analysis/fsk4.md#dmr))
 and the eye and BER values read DMR's own way: `fsk4.eye_open` is the RRC α 0.2 view over the bursts only, and
 `fsk4.ber_est` counts the corrections in the SYNC, slot type, BPTC payload, EMB and embedded LC (not the voice bits) and

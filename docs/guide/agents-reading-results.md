@@ -29,7 +29,7 @@ the capture so far)` while a run is still recording.
 
 1. `<run folder>/run.json`: the run's settings and `analysis.current_rev`.
 2. `<revision folder>/summary.json`: `keyups[]` with `n`, `t0` and `t1`.
-3. `<revision folder>/<analyser>.json` (`levels`, `spectra`, `audio`, `fsk2`, `fsk4`): `keyups["<n>"]`, and any
+3. `<revision folder>/<analyser>.json` (`levels`, `spectra`, `audio`, `fsk2`, `fsk4`, `fm`): `keyups["<n>"]`, and any
    `series_file` it names (see "Series files" below).
 
 **Mind the revision.**

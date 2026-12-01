@@ -85,6 +85,9 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   figures. A DMR key-up is decoded too: SYNC, colour code, LC, group or private call and IDs, burst counts and a BER
   estimate reach `results.json`, the CSV and project tests, with the eyes measured over the bursts only; the voice
   frames are written undecoded (see [DMR frames file](docs/reference/dmr-frames.md)), and hand to your own decoder when you set one ([voice decoder](docs/guide/voice-decoder.md), [config](docs/reference/config.md)). The Eye card shows the DMR call, burst counts and FEC BER, and the results list the DMR call. See [checking a 4FSK, M17 or DMR transmitter](docs/guide/m17-eye.md).
+- Measure analog FM voice: each FM voice key-up gets its carrier offset, peak and RMS deviation, the CTCSS tone or
+  DCS code it carries, and the audio's bandwidth, hum and SNR, with warnings for over-deviation and a missing tone.
+  Digital key-ups, dead carriers and noise get no FM result. See [fm](docs/features/analysis/fm.md).
 - See what you can use: the **Catalog** tab lists the built-in analysers (version, scope, options, every value with
   its unit), the test kinds and expression names, timeline blocks, action kinds, SDK helpers and the results-file
   format, read from the code of this build and filterable. See [catalog](docs/features/catalog/README.md).
