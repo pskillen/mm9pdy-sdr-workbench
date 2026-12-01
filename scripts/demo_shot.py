@@ -861,6 +861,21 @@ def inspector_p25_scene(page: Page, server: DemoServer) -> None:
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
+def inspector_nxdn_scene(page: Page, server: DemoServer) -> None:
+    """A synthetic NXDN48 group call with a stand-in NXDN voice decoder set: the NXDN card's call, frames, eye and BER
+    lines, and the Decoded voice row naming AMBE+2."""
+    results = record_and_show(page, server, 3)
+    rows = results.locator("tbody tr")
+    expect(rows.first).to_be_visible(timeout=10_000)
+    inspect_keyup(page, results, rows.first)
+    card = page.get_by_role("region", name="NXDN", exact=True)
+    expect(card.locator("[data-block=nxdn]")).to_contain_text("group call to group 100 from 1234", timeout=15_000)
+    expect(card.locator(".eye-voice-line")).to_contain_text("AMBE+2")
+    card.evaluate("element => element.scrollIntoView({ block: 'start' })")
+    page.wait_for_timeout(200)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 # For each canvas of the open eye card that is on screen: whether real data has been drawn on it. Eyes sit on the
 # deep-navy floor, so a drawn one has many distinct colours in its middle third; the histogram and H(f) sit on the
 # card, so a drawn one has marks (non-transparent pixels) beyond its frame.
@@ -1734,6 +1749,7 @@ DEMO_SCENES = {
     "inspector-fsk": inspector_fsk_scene,
     "inspector-fm": inspector_fm_scene,
     "inspector-p25": inspector_p25_scene,
+    "inspector-nxdn": inspector_nxdn_scene,
     "step-prompt": step_prompt_scene,
     "step-aborted": step_aborted_scene,
     "run-prompt": run_prompt_scene,
@@ -1812,6 +1828,25 @@ def p25_decoder_config(scratch: Path) -> dict:
     return {"decoders": {"p25": setting(fake_decoder(scratch, name="stand-in-p25", record=19), 30)}}
 
 
+def nxdn_iq(path: Path) -> Path:
+    """A synthetic NXDN48 group call (to group 100 from 1234, RAN 1) at the demo's +50 kHz, built from the spec."""
+    from workbench.sdk import synthetic
+
+    synthetic.nxdn_voice(4, offset_hz=150, snr_db=30, pad=0.6).tofile(path)
+    return path
+
+
+def nxdn_decoder_config(scratch: Path) -> dict:
+    """A config whose `decoders.nxdn` is the tests' stand-in decoder (one tone per frame): it decodes nothing."""
+    sys.path.insert(0, str(_ROOT))
+    from tests.decoder_helpers import fake_decoder, setting
+
+    return {"decoders": {"nxdn": setting(fake_decoder(scratch, name="stand-in-nxdn"), 30)}}
+
+
+_DECODER_SCENES = {"inspector-p25": p25_decoder_config, "inspector-nxdn": nxdn_decoder_config}
+
+
 def _scene_iq(scene: str, scratch: Path) -> Path | None:
     if scene in FIXTURE_SCENES or scene in VERDICT_SCENES:
         return _FIXTURE_IQ
@@ -1819,6 +1854,8 @@ def _scene_iq(scene: str, scratch: Path) -> Path | None:
         return dmr_iq(scratch / "dmr.u8")
     if scene == "inspector-p25":
         return p25_iq(scratch / "p25.u8")
+    if scene == "inspector-nxdn":
+        return nxdn_iq(scratch / "nxdn.u8")
     if scene in ("eye-real", "eye-voice"):
         return _ECHO_IQ
     if scene == "eye-voice-fault":
@@ -2190,7 +2227,11 @@ def main() -> None:
             demo_scenario=_UI_SCENARIO if args.scene in UI_SCENES else None,
             projects=(_MIC_GAIN,) if args.scene in UI_SCENES else _scene_projects(args.scene, Path(scratch)),
             tls=args.scene in TLS_SCENES,
-            config=p25_decoder_config(Path(scratch)) if args.scene == "inspector-p25" else SCENE_CONFIG.get(args.scene),
+            config=(
+                _DECODER_SCENES[args.scene](Path(scratch))
+                if args.scene in _DECODER_SCENES
+                else SCENE_CONFIG.get(args.scene)
+            ),
         ) as server,
         sync_playwright() as playwright,
     ):
