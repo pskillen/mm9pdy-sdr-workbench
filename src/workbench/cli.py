@@ -237,8 +237,9 @@ def _analyser_settings(project, name: str) -> dict:
 
 
 def _builtin_options(project) -> dict:
-    """The options a run passes the built-ins that take any: `fsk4` `protocol` and `levels` `silent_rms_hz`."""
-    wanted = {"fsk4": ("protocol",), "levels": ("silent_rms_hz",)}
+    """The options a run passes the built-ins that take any: `fsk4` `protocol`, `levels` `silent_rms_hz` and `fm` `channel`
+    and `ctcss_hz`."""
+    wanted = {"fsk4": ("protocol",), "levels": ("silent_rms_hz",), "fm": ("channel", "ctcss_hz")}
     found: dict = {}
     for name, keys in wanted.items():
         settings = project.manifest.analysers.get(name)

@@ -36,7 +36,7 @@ takes `VERSION` from the source with `ast` and nothing else.
 | `tags?` | `{name: {values: [...]} or {pattern: "regex"}}` | Names are `^[a-z][a-z0-9_]*$` and must not be a placeholder name. `bandwidth` is reserved: numeric Hz `values` only. |
 | `markers?` | `[{key: "1".."9", label, tags?: {name: value}}]` | Keys unique; marker tags must be declared. |
 | `decode_profiles?` | `["name@version"]` | Default `["bk4819-2fsk@1"]`. Resolved project, then shared, then built in. |
-| `analysers?` | `{name: {enabled?, options?, timeout_s?, references?}}` | `name` is a built-in (`detector`, `levels`, `spectra`, `audio`, `fsk2`, `fsk4`) or a file in `analysers/`. Built-ins always run; `enabled: false` is a warning there. `timeout_s` 1 to 600. |
+| `analysers?` | `{name: {enabled?, options?, timeout_s?, references?}}` | `name` is a built-in (`detector`, `levels`, `spectra`, `audio`, `fsk2`, `fsk4`, `fm`) or a file in `analysers/`. Built-ins always run; `enabled: false` is a warning there. `timeout_s` 1 to 600. |
 | `tests?` | list | `{id, kind: "threshold", applies?, pass, warn?, why?}` or `{id, kind: "python", file, applies?}`. Expressions are parsed and evaluated: see [expressions](expressions.md) and [python tests](python-tests.md). |
 | `results_table?` | `{group_by: [tag...], columns: [...]}` | One table row per combination of the `group_by` tags. Columns: `sent`, `on_air`, `decoded`, `verdict`, or `{id, label, count}` where `count` is an [expression](expressions.md) counting the row's key-ups it holds for (`input.rx == "Good"`; a missing value does not count). Without it the table groups by every tag a key-up carries. See [results table](../features/timelines/results-table.md). |
 | `timelines?` | `{id: "timelines/x.json"}` | Paths stay inside the project folder. |
@@ -66,6 +66,10 @@ folder, must stay inside it with no symbolic link on the way, name a plain file 
 analysers take no references. See the [analyser contract](analyser-contract.md).
 
 ### Options of built-in analysers
+
+`analysers.fm.options` takes `channel` (`12.5k`, the default, or `25k`: the nominal maximum deviation the peak is
+compared with, 2.5 or 5 kHz) and `ctcss_hz` (the CTCSS tone the transmitter should send; a key-up without it gets
+`fm.tone_missing`). See [fm](../features/analysis/fm.md).
 
 `analysers.fsk4.options` takes `protocol`: `auto` (the default: M17 when the decode finds a sync, otherwise none),
 `m17`, `dmr` or `nxdn96`. It sets the nominal deviations `fsk4` compares the levels with (M17 and NXDN96 +-2400 and

@@ -1,0 +1,53 @@
+# fm: analog FM voice
+
+The built-in `fm` analyser (key-up scope) measures a transmission that looks like **analog FM voice**, the kind an
+amateur handheld sends in a 12.5 or 25 kHz channel. It reports the carrier offset, the peak and RMS deviation, the
+CTCSS tone or DCS code under the voice, and the audio's bandwidth, hum and signal-to-noise ratio. It runs on every
+key-up beside the other analysers and gives no result for one that is not FM voice. The code is
+`src/workbench/analysis/builtins/fm.py` and `src/workbench/dsp/fm.py`; the analyser's own page in the Catalog
+(`builtins/fm.md`) lists every value.
+
+## The gate
+
+The gate works on the key-up's 48 kHz discriminator signal and costs a few spectra. In order:
+
+| Turned away as | When |
+| --- | --- |
+| too short | under 0.3 s |
+| the carrier comes in bursts | the power envelope's 5th and 95th percentiles are more than 10 dB apart (a DMR direct-mode over) |
+| dead carrier | the power from 30 Hz to 3 kHz is under three times what the noise between 4 and 8 kHz predicts for it (discriminator noise rises as the square of the frequency) |
+| too noisy to measure | there is more power between 4 and 8 kHz than from 30 Hz to 3 kHz: noise alone, or a signal under the FM threshold |
+| a 4800 or 2400 Bd symbol clock | the clock line of the squared derivative stands 10 times above the median within 10 Hz of either rate (M17, P25, NXDN, continuous DMR), unless 80 % of the power sits within 30 Hz of one line: a steady test tone |
+
+A key-up turned away is listed with its reason under `skipped` in the revision's `fm.json`.
+
+## What is measured
+
+- **Deviation.** `peak_dev_hz` is the 99.5th percentile of the deviation under 4 kHz, the sub-audible tone
+  included, and `voice_rms_hz` the RMS of the 300 to 3000 Hz band. `peak_vs_max_pct` compares the peak with the
+  channel's nominal maximum (2.5 kHz for `12.5k`, 5 kHz for `25k`) and `over_deviation` flags a peak more than 2 % above it.
+- **CTCSS and DCS.** See the analyser's page for the tests. A tone is named by the standard tone within 1 Hz; a DCS
+  code is given with the code it would be at the other polarity, because the two are the same signal.
+- **Audio.** `audio_bw_hz` (99 % of the power between 300 Hz and 6 kHz lies under it), `audio_above_3k_share`,
+  `audio_snr_db` (the loudest tenth of 20 ms blocks over the quietest tenth: speech against the noise in its
+  pauses) and `hum_share` (the share of the audio power under 300 Hz, the tone left out).
+
+The flags (`over_deviation`, `tone_missing`, `voice_present` false) are warnings with a note each, never a verdict.
+A project grades them with threshold tests: see
+[writing a project](../../guide/writing-a-project.md#grading-fm).
+
+## Where it shows
+
+The Inspector draws the result as a plain analyser card: the values, the deviation over the key-up and the audio
+spectrum. `results.json` holds the values under `keyups[].values.fm`, and expressions read them as `fm.<value>`.
+`keyups.csv` has no fm columns.
+
+## Known gaps
+
+- Checked on synthetic signals only (shaped noise for the voice, a spec-built tone and DCS code): the real-radio
+  check is pending, and the thresholds above may move when it is done.
+- A weak digital signal whose clock line is under 10 times the median passes the gate and is measured as voice;
+  2-FSK data is not turned away.
+- A steady 2400 Hz tone (the M17 preamble alone) is measured as a test tone.
+- No audio is written: the `audio` analyser's clip is the key-up's sound, without de-emphasis.
+- The results list has no FM column and the CSV no FM columns.

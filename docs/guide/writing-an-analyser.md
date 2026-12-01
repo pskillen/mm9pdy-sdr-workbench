@@ -93,7 +93,7 @@ workbench would; `synthetic.fsk_frame(profile, length, seq, bitrate)` builds a 2
 ### Built-in values and references in a test
 
 An analyser that reads another analyser's values (`keyup.values["fsk4"]`, `keyup.values["levels"]`) gets them in a test
-only for the built-ins you name. `builtins` takes any of `levels`, `spectra`, `audio`, `fsk2` and `fsk4` (the default is
+only for the built-ins you name. `builtins` takes any of `levels`, `spectra`, `audio`, `fsk2`, `fsk4` and `fm` (the default is
 `levels` and `fsk2`; `builtins="all"` runs every one). The list is the full set that runs, not an addition to the
 default. `builtin_options` gives a built-in its options; in a run the built-ins read `analysers.fsk4.options.protocol`
 and `analysers.levels.options.silent_rms_hz` from the project, so a run takes `protocol` from the project and a test

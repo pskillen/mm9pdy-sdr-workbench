@@ -401,6 +401,28 @@ class _Checker:
                             f"{key} must be a positive number",
                             "Give a number of hertz above 0",
                         )
+            if name == "fm":
+                for key, value in settings.options.items():
+                    if key == "channel":
+                        if value not in ("12.5k", "25k"):
+                            self.error(
+                                f"{where}.options.{key}",
+                                f"channel {value!r} is not one fm knows",
+                                "Use `12.5k` or `25k`",
+                            )
+                    elif key == "ctcss_hz":
+                        if isinstance(value, bool) or not isinstance(value, int | float) or value <= 0:
+                            self.error(
+                                f"{where}.options.{key}",
+                                "ctcss_hz must be a positive number",
+                                "Give the tone in hertz, such as 88.5",
+                            )
+                    else:
+                        self.error(
+                            f"{where}.options.{key}",
+                            f"`fm` has no option {key!r}",
+                            "Use `channel` or `ctcss_hz`",
+                        )
             if name == "fsk4":
                 for key, value in settings.options.items():
                     if key != "protocol":
