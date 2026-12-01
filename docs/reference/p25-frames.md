@@ -1,8 +1,7 @@
 # P25 frames file
 
-For each P25 key-up that has voice frames (LDU1 or LDU2), the P25 analyser writes the key-up's IMBE voice frames,
-**undecoded**, into the analysis revision. **The analyser is not in the workbench yet**: this page fixes the format so
-that a decoder can be written and tested against it first.
+For each P25 key-up that has voice frames (LDU1 or LDU2), the `p25` analyser (see
+[p25](../features/analysis/p25.md)) writes the key-up's IMBE voice frames, **undecoded**, into the analysis revision.
 
 | File | Content |
 | --- | --- |

@@ -88,6 +88,11 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
 - Measure analog FM voice: each FM voice key-up gets its carrier offset, peak and RMS deviation, the CTCSS tone or
   DCS code it carries, and the audio's bandwidth, hum and SNR, with warnings for over-deviation and a missing tone.
   Digital key-ups, dead carriers and noise get no FM result. See [fm](docs/features/analysis/fm.md).
+- Measure P25 Phase 1: each P25 key-up gets its C4FM eye and levels against the nominal ±1800 / ±600 Hz, the NAC,
+  frame counts, talkgroup and unit IDs, encryption fields and a BER estimate. The IMBE voice frames are written
+  undecoded ([P25 frames file](docs/reference/p25-frames.md)) and hand to your own decoder when you set one
+  ([voice decoder](docs/guide/voice-decoder.md)); the Inspector's P25 card plays what it wrote. See
+  [p25](docs/features/analysis/p25.md).
 - See what you can use: the **Catalog** tab lists the built-in analysers (version, scope, options, every value with
   its unit), the test kinds and expression names, timeline blocks, action kinds, SDK helpers and the results-file
   format, read from the code of this build and filterable. See [catalog](docs/features/catalog/README.md).

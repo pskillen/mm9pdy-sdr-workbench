@@ -39,7 +39,7 @@ The first name of a REF picks where the value comes from:
 
 | Starts with | Reads | Example |
 | --- | --- | --- |
-| an analyser name | that analyser's `values` for this key-up: a built-in (`levels`, `spectra`, `audio`, `fsk2`, `fsk4`, `fm`), one of the project's own, or the `results.name` of an action | `levels.rms_dev_audio_hz`, `fsk2.fields.seq` |
+| an analyser name | that analyser's `values` for this key-up: a built-in (`levels`, `spectra`, `audio`, `fsk2`, `fsk4`, `fm`, `p25`), one of the project's own, or the `results.name` of an action | `levels.rms_dev_audio_hz`, `fsk2.fields.seq` |
 | `tags` | the tags in force when the key-up started | `tags.rate` |
 | `input` | the typed values bound to the key-up | `input.rx` |
 
