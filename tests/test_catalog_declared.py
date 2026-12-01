@@ -19,7 +19,7 @@ from tests.fsk4_helpers import lab_capture
 from tests.test_fsk4_trust import CLOSED, capture
 from workbench import decoders
 from workbench.analysis import builtins, keyup_audio
-from workbench.analysis.builtins import audio, detector, fm, fsk2, fsk4, levels, spectra
+from workbench.analysis.builtins import audio, detector, fm, fsk2, fsk4, levels, p25, spectra
 from workbench.analysis.declare import OPTION_TYPES
 from workbench.analysis.result import SCOPES
 from workbench.analysis.stream import detect
@@ -36,6 +36,7 @@ MODULES = {
     "fsk2": fsk2,
     "fsk4": fsk4,
     "levels": levels,
+    "p25": p25,
     "spectra": spectra,
 }
 # Declared values no scene here can make an analyser emit, and why. Empty means every declared value was seen.
@@ -55,7 +56,8 @@ def _write(tmp_path: Path, name: str, iq: np.ndarray) -> Path:
 def _scenes(tmp_path: Path) -> list[Path]:
     """Captures that between them make every analyser's every value appear: voice, a dead carrier and a CTCSS-only
     carrier, a clean 2-FSK frame and a noise burst, the lab M17 burst and preamble (ideal, lossy, closed eye), a
-    synthetic DMR voice over (also with a fake DMR voice decoder) and FM voice with a CTCSS tone and a DCS code."""
+    synthetic DMR voice over (also with a fake DMR voice decoder), FM voice with a CTCSS tone and a DCS code, and a
+    clear and an encrypted P25 call (with a fake P25 voice decoder)."""
     profile = resolve_profile("bk4819-2fsk@1")
     voice = synthetic.tone_burst(1.0, 0.5, 300.0, 2500.0, 1000.0, amp=50, seed=3)
     dead = synthetic.dead_carrier(1.0, 0.5, 300.0, amp=50, seed=4)
@@ -68,6 +70,16 @@ def _scenes(tmp_path: Path) -> list[Path]:
         _write(tmp_path, "dmr", synthetic.dmr_voice(4)),
         _write(
             tmp_path, "fm", np.concatenate([synthetic.fm_voice(1.0, ctcss_hz=88.5), synthetic.fm_voice(1.0, dcs=0o023)])
+        ),
+        _write(
+            tmp_path,
+            "p25",
+            np.concatenate(
+                [
+                    synthetic.p25_voice(2),
+                    synthetic.p25_voice(1, dst=7654321, algid=0x84, kid=5, terminator="TDU", tsbk_opcodes=(0x3A,)),
+                ]
+            ),
         ),
     ]
 
@@ -91,6 +103,12 @@ def _emitted(tmp_path: Path) -> dict[str, set[str]]:
                 result = fsk4.run(heard, protocol=protocol)
                 if not isinstance(result, fsk4.Skipped):
                     seen["fsk4"] |= set(result["values"])
+            if path.stem == "p25":  # with the owner's P25 decoder (a fake one here): the voice values
+                decoder = decoders.validate("p25", setting(fake_decoder(tmp_path, name="fake-p25", record=19), 30))
+                folder = tmp_path / "p25"
+                result = p25.run(heard, n=keyup.n, frames_dir=folder, voice_dir=folder, decoder=decoder)
+                if not isinstance(result, fsk4.Skipped):
+                    seen["p25"] |= set(result["values"])
             if path.stem == "dmr":  # the owner's decoder (a fake one here) adds the DMR voice values
                 decoder = decoders.validate_dmr(setting(fake_decoder(tmp_path), 30))
                 result = fsk4.run(

@@ -313,6 +313,18 @@ keeps them out of the verdict. Set the channel width and the tone you expect und
 | On frequency | `abs(fm.carrier_offset_hz) <= 500` |
 | Clean audio | `fm.audio_snr_db >= 30` and `fm.hum_share <= 0.1` |
 
+<a id="grading-p25"></a>**Grading P25.** A P25 key-up has `p25` values (see [p25](../features/analysis/p25.md)); any
+other key-up has none, so each test's `warn` line keeps it out of the verdict.
+
+| Check | Expression |
+| --- | --- |
+| The right NAC | `p25.p25_nac == 659` (0x293) |
+| Deviation within 10 % | `abs(p25.outer_vs_nominal_pct) <= 10` |
+| No frames lost | `p25.p25_frame_share >= 0.95` |
+| Clean link | `p25.ber_est <= 0.01` |
+| The right talkgroup and radio | `p25.p25_tgid == 1001 and p25.p25_src == 1234567` |
+| In the clear | `p25.p25_encrypted == false` |
+
 <a id="grading-dmr"></a>**Grading DMR.** A DMR key-up's `fsk4` values are `fsk4.dmr_*` (see [fsk4](../features/analysis/fsk4.md#dmr))
 and the eye and BER values read DMR's own way: `fsk4.eye_open` is the RRC α 0.2 view over the bursts only, and
 `fsk4.ber_est` counts the corrections in the SYNC, slot type, BPTC payload, EMB and embedded LC (not the voice bits) and

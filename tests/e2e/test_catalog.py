@@ -26,7 +26,7 @@ def test_filter_to_rms_dev_finds_the_levels_value_and_narrows_every_section(brow
         open_shell(page, server)
         page.get_by_role("navigation", name="Views").get_by_role("link", name="Catalog").click()
         expect(page).to_have_url(f"{server.base_url}/#/catalog")
-        expect(page.locator("[data-analyser]")).to_have_count(7, timeout=10_000)
+        expect(page.locator("[data-analyser]")).to_have_count(8, timeout=10_000)
         for name in ("Analysers", "Tests", "Values a test can read", "Timeline step blocks", "Action kinds"):
             expect(page.get_by_role("navigation", name="Catalog sections")).to_contain_text(name)
         expect(page.locator("[data-block]")).to_have_count(
@@ -96,7 +96,7 @@ def test_the_phone_gets_a_single_column_and_a_catalog_tab(browser, server):
         open_shell(page, server)
         page.get_by_role("navigation", name="Views").get_by_role("link", name="Catalog").click()
         expect(catalog(page)).to_be_visible()
-        expect(page.locator("[data-analyser]")).to_have_count(7, timeout=10_000)
+        expect(page.locator("[data-analyser]")).to_have_count(8, timeout=10_000)
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
         nav = page.get_by_role("navigation", name="Catalog sections").bounding_box()
         body = page.locator(".catalog-body").bounding_box()
@@ -117,7 +117,7 @@ def test_the_project_tab_still_lists_the_built_in_analysers_from_the_new_source(
             page.reload()
             view = page.get_by_role("region", name="Project", exact=True)
             built_in = view.locator("li.card").filter(has=page.locator(".badge", has_text="built-in"))
-            expect(built_in).to_have_count(7, timeout=10_000)
+            expect(built_in).to_have_count(8, timeout=10_000)
             for row in builtins.declared():
                 scope = builtins.SCOPE_WORDS[row["scope"]]
                 expect(view.locator("li.card", has_text=row["name"]).first).to_contain_text(

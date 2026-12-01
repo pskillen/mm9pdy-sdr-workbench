@@ -83,7 +83,7 @@ def test_the_worker_stores_a_light_result_and_the_whole_one_beside_it(tmp_path, 
     # the built-ins' values were handed over
     assert whole["values"]["has_levels"] is True
     # the built-in results are all there beside it
-    for name in ("detector", "levels", "spectra", "audio", "fsk2", "fsk4", "fm"):
+    for name in ("detector", "levels", "spectra", "audio", "fsk2", "fsk4", "fm", "p25"):
         assert (rev_dir / f"{name}.json").is_file()
 
 

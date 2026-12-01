@@ -116,7 +116,7 @@ def test_results_json_has_the_documented_shape(exported):
     assert data["values"]["fsk2"]["values"]["fields"]["seq"] == 5
     assert data["values"]["levels"]["values"]["level_db"] > 20
     names = [a["name"] for a in results["analysers"]]
-    assert names == ["detector", "levels", "spectra", "audio", "fsk2", "fm"]
+    assert names == ["detector", "levels", "spectra", "audio", "fsk2", "fm"]  # p25 and fsk4 skipped every key-up
     assert all(set(a) == {"name", "version", "sha256", "status"} and a["status"] == "ok" for a in results["analysers"])
     assert all(len(a["sha256"]) == 64 for a in results["analysers"])
     json.dumps(results, allow_nan=False)  # no NaN or Infinity: any JSON reader takes it

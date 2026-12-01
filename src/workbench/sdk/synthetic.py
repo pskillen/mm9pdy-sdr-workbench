@@ -406,10 +406,89 @@ def dmr_voice(
     return to_u8(x * 40)
 
 
+def _symbols_iq(
+    symbols: np.ndarray,
+    taps: np.ndarray,
+    outer_hz: float,
+    *,
+    sps: int = SPS,
+    pad: float = 0.5,
+    offset_hz: float = 0.0,
+    snr_db: float = 30.0,
+    fs: int = 240_000,
+    rf_hz: float = 50_000.0,
+    seed: int = 1,
+) -> np.ndarray:
+    """Noise, then 4-level symbols (-3, -1, +1, +3) shaped by `taps` (one impulse per `sps` samples at 192 kS/s) so an
+    outer symbol deviates `outer_hz` where the taps say, then noise."""
+    rng = np.random.default_rng(seed)
+    f4 = SPS * 4800
+    impulses = np.zeros(len(symbols) * sps)
+    impulses[::sps] = np.asarray(symbols, float) / 3.0
+    shaped = signal.fftconvolve(impulses, taps, "same") * outer_hz
+    ratio = Fraction(fs, f4)
+    f = signal.resample_poly(shaped, ratio.numerator, ratio.denominator)
+    n_pad = int(round(pad * fs))
+    deviation = np.zeros(n_pad + len(f) + n_pad)
+    deviation[n_pad : n_pad + len(f)] = f + offset_hz
+    on = np.zeros(len(deviation), bool)
+    on[n_pad : n_pad + len(f)] = True
+    return _fm_iq(deviation, on, rf_hz, snr_db, rng, fs)
+
+
+def p25_frames(ldu_pairs: int = 2, *, seed: int = 1, **call) -> list[tuple[str, np.ndarray]]:
+    """The frames of one P25 Phase 1 voice call as `(name, dibits)`, built from TIA-102.BAAA: an HDU, `ldu_pairs` of
+    LDU1 and LDU2 (random voice bits), then a terminator. `call` is `workbench.dsp.p25.build_call`'s options: `nac`,
+    `tgid`, `src`, `dst` (a unit-to-unit call), `algid`, `kid`, `header`, `terminator` ("TDULC", "TDU" or "") and
+    `tsbk_opcodes`."""
+    from workbench.dsp import p25
+
+    return p25.build_call(ldu_pairs, rng=np.random.default_rng(seed), **call)
+
+
+def p25_voice(
+    ldu_pairs: int = 2,
+    *,
+    frames: list[tuple[str, np.ndarray]] | None = None,
+    drop: tuple[int, ...] = (),
+    outer_hz: float = 1800.0,
+    pad: float = 0.5,
+    offset_hz: float = 0.0,
+    snr_db: float = 30.0,
+    fs: int = 240_000,
+    rf_hz: float = 50_000.0,
+    seed: int = 3,
+    **call,
+) -> np.ndarray:
+    """A P25 Phase 1 voice call as uint8 IQ: noise, the frames as C4FM, noise. `frames` replaces the built frames
+    (for a test that flips bits) and `drop` lists frame indexes sent as random symbols instead. Symbols go through
+    the C4FM transmit pulse, scaled so an outer symbol reads `outer_hz` (1800 Hz nominal) at the receive filter."""
+    from workbench.dsp import p25
+
+    if frames is None:
+        frames = p25_frames(ldu_pairs, **{"seed": seed, **call})
+    elif call:
+        raise ValueError("pass either frames or the options that build them")
+    rng = np.random.default_rng(seed)
+    parts = [rng.integers(0, 4, len(d)) if k in drop else d for k, (_, d) in enumerate(frames)]
+    dibits = np.concatenate([rng.integers(0, 4, 24), *parts, rng.integers(0, 4, 24)])
+    return _symbols_iq(
+        p25.DIBIT_SYMBOL[dibits],
+        p25.tx_taps(SPS),
+        outer_hz,
+        pad=pad,
+        offset_hz=offset_hz,
+        snr_db=snr_db,
+        fs=fs,
+        rf_hz=rf_hz,
+        seed=seed,
+    )
+
+
 # JSON `{"project_dir", "references": {name: path}, "options": {...}, "builtin_options": {name: {...}}}`, set by
 # `sdr-workbench selftest` from the project's own `analysers` settings.
 SELFTEST_ENV = "WORKBENCH_SELFTEST"
-BUILTINS = ("levels", "spectra", "audio", "fsk2", "fsk4", "fm")
+BUILTINS = ("levels", "spectra", "audio", "fsk2", "fsk4", "fm", "p25")
 
 
 def _selftest_context() -> dict:
@@ -449,7 +528,7 @@ def make_keyup(
         result = analyse(keyup, ctx)
 
     `builtins` names the built-in analysers whose values fill `keyup.values`, each as `keyup.values["<name>"]` the way
-    a run has it: any of "levels", "spectra", "audio", "fsk2", "fsk4" and "fm" (default `("levels", "fsk2")`). An analyser
+    a run has it: any of "levels", "spectra", "audio", "fsk2", "fsk4", "fm" and "p25" (default `("levels", "fsk2")`). An analyser
     that reads `keyup.values["fsk4"]` passes `builtins=("levels", "fsk4")`. A built-in that gives no result for the
     key-up (the fsk4 gate turned it away, or it raised) is left out, as in a run. The list is the full set that runs,
     not an addition to the default; `builtins="all"` runs every one. `builtin_options` gives a built-in its options,
@@ -467,7 +546,7 @@ def make_keyup(
     import tempfile
 
     from workbench.analysis import keyup_audio
-    from workbench.analysis.builtins import audio, fm, fsk2, fsk4, levels, spectra
+    from workbench.analysis.builtins import audio, fm, fsk2, fsk4, levels, p25, spectra
     from workbench.analysis.stream import detect
     from workbench.profiles import resolve_profile
     from workbench.sdk import harness
@@ -510,6 +589,8 @@ def make_keyup(
                     result = fsk2.run(loaded, [resolve_profile(profile)], **extra.get("fsk2", {}))
                 elif name == "fm":
                     result = fm.run(loaded, near_gap=found.near_gap, **extra.get("fm", {}))
+                elif name == "p25":
+                    result = p25.run(loaded, near_gap=found.near_gap)
                 else:
                     result = fsk4.run(loaded, near_gap=found.near_gap, **extra.get("fsk4", {}))
         except Exception as error:  # noqa: BLE001 - as in a run, a built-in that raises gives no values

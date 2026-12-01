@@ -15,12 +15,12 @@ All three work the same way: only the frames file differs.
 | Mode | Frames | Record | Format name | Written by |
 | --- | --- | --- | --- | --- |
 | `dmr` | AMBE+2, 72 bits per 20 ms | 10 bytes | `dmr-ambe72-v1`, [DMR frames file](../reference/dmr-frames.md) | `fsk4` |
-| `p25` | IMBE, 144 bits per 20 ms | 19 bytes | `p25-imbe144-v1`, [P25 frames file](../reference/p25-frames.md) | the P25 analyser |
+| `p25` | IMBE, 144 bits per 20 ms | 19 bytes | `p25-imbe144-v1`, [P25 frames file](../reference/p25-frames.md) | [`p25`](../features/analysis/p25.md) |
 | `nxdn` | AMBE+2, 72 bits per 20 ms | 10 bytes | `nxdn-ambe72-v1`, [NXDN frames file](../reference/nxdn-frames.md) | the NXDN analyser |
 
-DMR frames are produced today. The P25 and NXDN formats are fixed and documented, but nothing writes those frames yet:
-the two analysers arrive later, and until they do `decoders.p25` and `decoders.nxdn` can be set and tested on a frames
-file you make yourself, and nothing more happens.
+DMR and P25 frames are produced today; an encrypted P25 call's frames are written but never handed to the decoder.
+The NXDN format is fixed and documented, but nothing writes those frames yet: the NXDN analyser arrives later, and
+until it does `decoders.nxdn` can be set and tested on a frames file you make yourself, and nothing more happens.
 
 ## What your decoder must do
 
@@ -85,5 +85,6 @@ note shows the last line it printed.
 
 The header's **⋯** menu has one line per mode: "DMR voice: <program name>" or "P25 voice: not set".
 
-A P25 or NXDN key-up's decoded voice is served and shown the same way as DMR's; the files are `k{n}-voice.wav` and `.mp3`
-in the revision's `fsk4` folder (DMR and M17), `p25` folder or `nxdn` folder.
+A P25 key-up's decoded voice is served the same way as DMR's and shown in the Inspector's **P25** card (DMR's is in the
+Eye card); the files are `k{n}-voice.wav` and `.mp3` in the revision's `fsk4` folder (DMR and M17), `p25` folder or
+`nxdn` folder.
