@@ -24,6 +24,7 @@ details{margin:6px 0}summary{cursor:pointer}
 <div class="mut">The local gate, <code>scripts/check.sh</code>, per checkout and worktree.</div>
 <div id="room" class="room"></div>
 <div id="errs"></div>
+<div id="jobq"></div>
 <div id="cards"></div>
 <h2>Recent runs</h2><div id="recent" class="wrap"></div>
 <p class="mut" id="upd">loading</p>
@@ -84,6 +85,7 @@ async function go(){
   let s;try{s=await (await fetch('status.json',{cache:'no-store'})).json()}catch(x){$('upd').textContent='fetch failed: '+x;return}
   $('room').innerHTML=room(s.headroom);
   $('errs').innerHTML=(s.errors||[]).map(x=>'<pre class=bad>'+e(x)+'</pre>').join('');
+  $('jobq').innerHTML=(s.jobq||[]).map(j=>'<div class="card"><b>'+e(j.label)+'</b> <span class=mut>jobq &middot; w'+e(j.weight)+'</span><div class="'+(j.state=='running'?'run':'mut')+'">'+e(j.state)+(j.position?' &middot; #'+j.position+' in line':'')+' &middot; '+d(j.age_s)+'</div></div>').join('');
   $('cards').innerHTML=s.checkouts.map(card).join('');
   $('recent').innerHTML=s.recent.length?'<table><tr><th>Checkout</th><th>Result</th><th class=n>Took</th><th class=n>Finished</th></tr>'+s.recent.map(h=>
     '<tr><td>'+e(h.checkout)+'<br><span class="mut sub">'+e(h.branch)+' &middot; <code>'+e(h.head)+'</code>'+(h.args?' &middot; '+e(h.args):'')+'</span></td><td class="'+(h.exit==0?'ok':'bad')+'">'+(h.exit==0?'ok':'exit '+e(h.exit))+'</td><td class=n>'+d(h.seconds)+'</td><td class=n>'+when(h.finished)+'</td></tr>').join('')+'</table>':'<div class=mut>No finished instrumented runs yet.</div>';

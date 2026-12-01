@@ -12,6 +12,7 @@ small read-only page that shows, from a phone, how they are doing:
 - **runs that are not instrumented**: a `check.sh` or `pytest` process found through `/proc` is listed under the
   worktree it runs in, with its elapsed time and `-m` marker set but no progress. Branches cut before `check.sh`
   logged itself look like this;
+- `sdr-gate*` jobs from `jobq status --json`, when jobq is installed (hidden when it is not);
 - the last 15 finished runs across checkouts;
 - the machine's free memory, load and swap (gates have run it out of memory before).
 

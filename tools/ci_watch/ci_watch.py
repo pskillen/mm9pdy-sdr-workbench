@@ -17,6 +17,7 @@ import http.server
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -248,6 +249,35 @@ def git_info(path):
     return {"branch": branch, "head": sha, "subject": subject}
 
 
+def jobq_jobs(exe=None):
+    """sdr-gate-* jobs in jobq's queue, when jobq exists; anything else (or no jobq) gives an empty list."""
+    exe = exe or shutil.which("jobq") or str(Path.home() / ".local" / "bin" / "jobq")
+    if not os.access(exe, os.X_OK):
+        return []
+    try:
+        st = json.loads(run([exe, "status", "--json"], timeout=5))
+    except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+        return []
+    out = []
+    queue = st.get("queue") or []
+    for state, recs in (("running", st.get("running") or []), ("queued", queue)):
+        for j in recs:
+            if not str(j.get("label") or "").startswith("sdr-gate"):
+                continue
+            out.append(
+                {
+                    "label": j.get("label"),
+                    "state": state,
+                    "seq": j.get("seq"),
+                    "weight": j.get("weight"),
+                    "age_s": j.get("age_s"),
+                    "position": queue.index(j) + 1 if state == "queued" else None,
+                    "worktree": j.get("worktree"),
+                }
+            )
+    return out
+
+
 class PRs:
     """`gh pr list`, refreshed in the background at most every five minutes; a failure just means no links."""
 
@@ -445,6 +475,7 @@ class Reader:
             }
             for r in recent[:RECENT]
         ]
+        out["jobq"] = jobq_jobs()
         out["prs_known"] = bool(prs)
         return out
 
@@ -538,6 +569,9 @@ def render_text(s):
                 L.append(f"    | {t}")
         for p in r["procs"]:
             L += render_proc(p, "  ")
+    for j in s.get("jobq") or []:
+        pos = f" #{j['position']} in line" if j["position"] else ""
+        L.append(f"jobq {j['label']} {j['state']}{pos} w{j['weight']} {fmt_dur(j['age_s'])}")
     if s["recent"]:
         L.append("recent runs")
         for x in s["recent"]:
