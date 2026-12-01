@@ -19,7 +19,7 @@ const html = htm.bind(h);
 const MARGIN_S = 0.2;
 // The server keeps the two newest revisions; an older one on screen can lose its files.
 export { REPLACED };
-const BUILTIN_CARDS = ["levels", "spectra", "audio"]; // fsk2 is the Decode card
+const BUILTIN_CARDS = ["fm", "levels", "spectra", "audio"]; // fsk2 is the Decode card, fsk4 the Eye card
 const SKIPS_INPUT = new Set(["INPUT", "TEXTAREA", "SELECT", "BUTTON", "SUMMARY", "A"]);
 
 function number(value, digits = 1) {

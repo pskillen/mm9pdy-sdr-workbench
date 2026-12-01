@@ -186,6 +186,54 @@ def _fm_iq(f: np.ndarray, on: np.ndarray, rf_hz: float, snr_db: float, rng: np.r
     return to_u8(x * 40)
 
 
+def fm_voice(
+    seconds_on: float,
+    pad: float = 0.5,
+    *,
+    deviation_hz: float = 2000.0,
+    ctcss_hz: float | None = None,
+    dcs: int | None = None,
+    dcs_inverted: bool = False,
+    tone_dev_hz: float = 300.0,
+    hum_hz: float = 0.0,
+    pauses: bool = True,
+    offset_hz: float = 0.0,
+    snr_db: float = 30.0,
+    fs: int = 240_000,
+    rf_hz: float = 50_000.0,
+    seed: int = 1,
+) -> np.ndarray:
+    """Noise, then an analog FM voice key-up, then noise. The "voice" is noise shaped to 300-2700 Hz in syllables
+    (0.35 s on, 0.15 s off when `pauses`), scaled so its peak (99.5th percentile) is `deviation_hz`; 0 sends no
+    voice. `ctcss_hz` adds a sub-audible tone and `dcs` (a code as an integer, `0o023`) a DCS code, each at
+    `tone_dev_hz`; `hum_hz` adds 50 Hz hum of that deviation. `snr_db` is the carrier over the noise."""
+    from workbench.dsp import fm
+
+    rng = np.random.default_rng(seed)
+    n_on = int(round(seconds_on * fs))
+    t = np.arange(n_on) / fs
+    f = np.zeros(n_on)
+    if deviation_hz:
+        sos = signal.butter(4, (300, 2700), "bandpass", fs=fs, output="sos")
+        speech = signal.sosfilt(sos, rng.normal(0, 1, n_on))
+        if pauses:
+            speech *= np.clip(10 * (np.sin(2 * np.pi * 2 * t) + 0.6), 0, 1)
+        f += speech * deviation_hz / np.percentile(np.abs(speech), 99.5)
+    if ctcss_hz:
+        f += tone_dev_hz * np.sin(2 * np.pi * ctcss_hz * t)
+    if dcs is not None:
+        wave = fm.dcs_wave(dcs, n_on, fs, dcs_inverted)
+        f += tone_dev_hz * signal.sosfiltfilt(signal.butter(2, 300, fs=fs, output="sos"), wave)
+    if hum_hz:
+        f += hum_hz * np.sin(2 * np.pi * 50 * t)
+    n_pad = int(round(pad * fs))
+    deviation = np.zeros(n_pad + n_on + n_pad)
+    deviation[n_pad : n_pad + n_on] = f + offset_hz
+    on = np.zeros(len(deviation), bool)
+    on[n_pad : n_pad + n_on] = True
+    return _fm_iq(deviation, on, rf_hz, snr_db, rng, fs)
+
+
 def fsk4_burst(
     seconds_on: float,
     pad: float,
@@ -361,7 +409,7 @@ def dmr_voice(
 # JSON `{"project_dir", "references": {name: path}, "options": {...}, "builtin_options": {name: {...}}}`, set by
 # `sdr-workbench selftest` from the project's own `analysers` settings.
 SELFTEST_ENV = "WORKBENCH_SELFTEST"
-BUILTINS = ("levels", "spectra", "audio", "fsk2", "fsk4")
+BUILTINS = ("levels", "spectra", "audio", "fsk2", "fsk4", "fm")
 
 
 def _selftest_context() -> dict:
@@ -401,7 +449,7 @@ def make_keyup(
         result = analyse(keyup, ctx)
 
     `builtins` names the built-in analysers whose values fill `keyup.values`, each as `keyup.values["<name>"]` the way
-    a run has it: any of "levels", "spectra", "audio", "fsk2" and "fsk4" (default `("levels", "fsk2")`). An analyser
+    a run has it: any of "levels", "spectra", "audio", "fsk2", "fsk4" and "fm" (default `("levels", "fsk2")`). An analyser
     that reads `keyup.values["fsk4"]` passes `builtins=("levels", "fsk4")`. A built-in that gives no result for the
     key-up (the fsk4 gate turned it away, or it raised) is left out, as in a run. The list is the full set that runs,
     not an addition to the default; `builtins="all"` runs every one. `builtin_options` gives a built-in its options,
@@ -419,7 +467,7 @@ def make_keyup(
     import tempfile
 
     from workbench.analysis import keyup_audio
-    from workbench.analysis.builtins import audio, fsk2, fsk4, levels, spectra
+    from workbench.analysis.builtins import audio, fm, fsk2, fsk4, levels, spectra
     from workbench.analysis.stream import detect
     from workbench.profiles import resolve_profile
     from workbench.sdk import harness
@@ -460,6 +508,8 @@ def make_keyup(
                     result = audio.run(found.n, loaded, Path(folder.name) / "clips")
                 elif name == "fsk2":
                     result = fsk2.run(loaded, [resolve_profile(profile)], **extra.get("fsk2", {}))
+                elif name == "fm":
+                    result = fm.run(loaded, near_gap=found.near_gap, **extra.get("fm", {}))
                 else:
                     result = fsk4.run(loaded, near_gap=found.near_gap, **extra.get("fsk4", {}))
         except Exception as error:  # noqa: BLE001 - as in a run, a built-in that raises gives no values

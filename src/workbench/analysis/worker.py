@@ -1,7 +1,7 @@
 """Analysis worker: `python -I -m workbench.analysis.worker <run_dir> --rev N [--only NAME] [--upto-bytes B]`.
 
 Prints one JSON progress object per line (`{"phase", "frac"}`), then a last `{"phase": "done", ...}` line. Writes
-`analysis/rev-N/{detector,levels,spectra,audio,fsk2,fsk4,tests,table,summary}.json` and `clips/` through `revs.write_rev`, then
+`analysis/rev-N/{detector,levels,spectra,audio,fsk2,fsk4,fm,tests,table,summary}.json` and `clips/` through `revs.write_rev`, then
 rewrites the run's `export/` folder. An analyser that raises gets
 `status: error` with the end of its traceback and never stops the others.
 """
@@ -18,16 +18,17 @@ import traceback
 from pathlib import Path
 
 from workbench.analysis import bind, external, keyup_audio, plugins, revs, table, tests_eval
-from workbench.analysis.builtins import audio, detector, fsk2, fsk4, levels, spectra
+from workbench.analysis.builtins import audio, detector, fm, fsk2, fsk4, levels, spectra
 from workbench.analysis.result import make_result
 from workbench.analysis.stream import detect
 from workbench.profiles import ProfileError, resolve_profile
 from workbench.project.loader import discover_analysers
 from workbench.store.export import nearest_marker, write_export
 
-PER_KEYUP = ("levels", "spectra", "audio", "fsk2", "fsk4")
+PER_KEYUP = ("levels", "spectra", "audio", "fsk2", "fsk4", "fm")
+GATED = ("fsk4", "fm")  # analysers whose gate can turn a key-up away: their file lists those under `skipped`
 ANALYSERS = ("detector", *PER_KEYUP)
-_AUDIO_BASED = ("spectra", "audio", "fsk2", "fsk4")
+_AUDIO_BASED = ("spectra", "audio", "fsk2", "fsk4", "fm")
 MODULES = {
     "detector": detector,
     "levels": levels,
@@ -35,6 +36,7 @@ MODULES = {
     "audio": audio,
     "fsk2": fsk2,
     "fsk4": fsk4,
+    "fm": fm,
 }
 DEFAULT_PROFILES = ("bk4819-2fsk@1",)
 SUMMARY_VALUES = ("level_db", "snr_db", "offset_hz", "peak_dev_hz", "rms_dev_audio_hz", "silent", "clip_frac")
@@ -172,6 +174,22 @@ def _fsk4_options(record: dict) -> dict:
     return {"protocol": protocol if protocol in fsk4.PROTOCOLS else "auto"}
 
 
+def _fm_options(record: dict) -> dict:
+    """The run's project snapshot's `analysers.fm.options`: `channel` and `ctcss_hz`; anything else is ignored
+    (validate reports it)."""
+    snap = record.get("project_snapshot")
+    manifest = snap.get("manifest") if isinstance(snap, dict) else None
+    given = ((manifest or {}).get("analysers") or {}).get("fm", {}).get("options", {})
+    given = given if isinstance(given, dict) else {}
+    options: dict = {}
+    if given.get("channel") in fm.CHANNELS:
+        options["channel"] = given["channel"]
+    tone = given.get("ctcss_hz")
+    if isinstance(tone, int | float) and not isinstance(tone, bool) and tone > 0:
+        options["ctcss_hz"] = float(tone)
+    return options
+
+
 def _measure_keyup(
     det,
     keyup,
@@ -184,6 +202,7 @@ def _measure_keyup(
     levels_options=None,
     fsk4_options=None,
     dmr_decoder=None,
+    more_options=None,
 ) -> dict[str, dict | fsk4.Skipped]:
     """Run the chosen per-key-up analysers on one key-up. An analyser that raises gets an error result."""
     made: dict[str, dict | fsk4.Skipped] = {}
@@ -233,6 +252,8 @@ def _measure_keyup(
                 **(fsk4_options or {}),
             ),
         )
+    if "fm" in wanted:
+        attempt("fm", lambda: fm.run(loaded, near_gap=keyup.near_gap, **(more_options or {}).get("fm", {})))
     return made
 
 
@@ -254,6 +275,7 @@ def analyse_run(
     record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
     project_profiles, project_folder, levels_options = _project_settings(record)
     fsk4_options = _fsk4_options(record)
+    more_options = {"fm": _fm_options(record)}
     profiles = tuple(profiles) if profiles else project_profiles
     project_dir = project_dir if project_dir is not None else project_folder
     rate = int(record["dongle"]["sample_rate"])
@@ -293,7 +315,8 @@ def analyse_run(
         files["detector.json"] = detector.run(det)
         chosen = [name for name in PER_KEYUP if name in run_names]
         results: dict[str, dict[str, dict]] = {name: {} for name in chosen}
-        skipped: dict[str, str] = {}  # key-ups the fsk4 gate turned away, with the reason
+        # key-ups an analyser's gate turned away, with the reason
+        skipped: dict[str, dict[str, str]] = {name: {} for name in GATED}
         profile_list, profile_error = ([], None)
         if "fsk2" in chosen:
             profile_list, profile_error = _load_profiles(profiles, project_dir, data_dir)
@@ -310,11 +333,22 @@ def analyse_run(
             width = bind.bandwidth_hz(bound[keyup.n]["tags"])
             options = {**levels_options, "bandwidth_hz": width} if width else levels_options
             made = _measure_keyup(
-                det, keyup, iq, chosen, staging, profile_list, profile_error, step, options, fsk4_options, dmr_decoder
+                det,
+                keyup,
+                iq,
+                chosen,
+                staging,
+                profile_list,
+                profile_error,
+                step,
+                options,
+                fsk4_options,
+                dmr_decoder,
+                more_options,
             )
             for name, result in made.items():
                 if isinstance(result, fsk4.Skipped):
-                    skipped[str(keyup.n)] = result.reason
+                    skipped[name][str(keyup.n)] = result.reason
                     continue
                 if name in _OFFLOAD:
                     result = _offload_series(result, staging, keyup.n, _OFFLOAD[name])
@@ -322,8 +356,8 @@ def analyse_run(
                 errors += result["status"] != "ok"
         for name in chosen:
             files[f"{name}.json"] = {"keyups": results[name]}
-            if name == "fsk4":
-                files["fsk4.json"]["skipped"] = skipped
+            if name in GATED:
+                files[f"{name}.json"]["skipped"] = skipped[name]
         for name in PER_KEYUP:
             if name in chosen:
                 continue

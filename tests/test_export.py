@@ -109,14 +109,14 @@ def test_results_json_has_the_documented_shape(exported):
     for keyup in (voice, data):
         assert set(keyup) >= {"n", "t0", "t1", "length_s", "tags", "marker", "values"}
         assert keyup["tags"] == {}
-        assert set(keyup["values"]) == {"levels", "spectra", "audio", "fsk2"}
+        assert set(keyup["values"]) - {"fm"} == {"levels", "spectra", "audio", "fsk2"}  # fm only where it is voice
         assert all(set(found) == {"values", "status"} for found in keyup["values"].values())
     assert voice["values"]["audio"]["values"]["clip"] == "k01.wav"
     assert data["values"]["fsk2"]["values"]["crc_ok"] is True
     assert data["values"]["fsk2"]["values"]["fields"]["seq"] == 5
     assert data["values"]["levels"]["values"]["level_db"] > 20
     names = [a["name"] for a in results["analysers"]]
-    assert names == ["detector", "levels", "spectra", "audio", "fsk2"]
+    assert names == ["detector", "levels", "spectra", "audio", "fsk2", "fm"]
     assert all(set(a) == {"name", "version", "sha256", "status"} and a["status"] == "ok" for a in results["analysers"])
     assert all(len(a["sha256"]) == 64 for a in results["analysers"])
     json.dumps(results, allow_nan=False)  # no NaN or Infinity: any JSON reader takes it

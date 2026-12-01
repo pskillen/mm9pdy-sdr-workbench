@@ -19,7 +19,7 @@ from tests.fsk4_helpers import lab_capture
 from tests.test_fsk4_trust import CLOSED, capture
 from workbench import decoders
 from workbench.analysis import builtins, keyup_audio
-from workbench.analysis.builtins import audio, detector, fsk2, fsk4, levels, spectra
+from workbench.analysis.builtins import audio, detector, fm, fsk2, fsk4, levels, spectra
 from workbench.analysis.declare import OPTION_TYPES
 from workbench.analysis.result import SCOPES
 from workbench.analysis.stream import detect
@@ -29,7 +29,15 @@ from workbench.project.schema import BUILTIN_ANALYSERS
 from workbench.sdk import synthetic
 
 FS = 240_000
-MODULES = {"audio": audio, "detector": detector, "fsk2": fsk2, "fsk4": fsk4, "levels": levels, "spectra": spectra}
+MODULES = {
+    "audio": audio,
+    "detector": detector,
+    "fm": fm,
+    "fsk2": fsk2,
+    "fsk4": fsk4,
+    "levels": levels,
+    "spectra": spectra,
+}
 # Declared values no scene here can make an analyser emit, and why. Empty means every declared value was seen.
 NOT_REACHED: dict[str, set[str]] = {}
 if not codec2.available()[
@@ -46,8 +54,8 @@ def _write(tmp_path: Path, name: str, iq: np.ndarray) -> Path:
 
 def _scenes(tmp_path: Path) -> list[Path]:
     """Captures that between them make every analyser's every value appear: voice, a dead carrier and a CTCSS-only
-    carrier, a clean 2-FSK frame and a noise burst, the lab M17 burst and preamble (ideal, lossy, closed eye) and a
-    synthetic DMR voice over (also with a fake DMR voice decoder)."""
+    carrier, a clean 2-FSK frame and a noise burst, the lab M17 burst and preamble (ideal, lossy, closed eye), a
+    synthetic DMR voice over (also with a fake DMR voice decoder) and FM voice with a CTCSS tone and a DCS code."""
     profile = resolve_profile("bk4819-2fsk@1")
     voice = synthetic.tone_burst(1.0, 0.5, 300.0, 2500.0, 1000.0, amp=50, seed=3)
     dead = synthetic.dead_carrier(1.0, 0.5, 300.0, amp=50, seed=4)
@@ -58,6 +66,9 @@ def _scenes(tmp_path: Path) -> list[Path]:
         _write(tmp_path, "lossy", lab_capture("lossy")),
         _write(tmp_path, "closed", capture(**CLOSED)),
         _write(tmp_path, "dmr", synthetic.dmr_voice(4)),
+        _write(
+            tmp_path, "fm", np.concatenate([synthetic.fm_voice(1.0, ctcss_hz=88.5), synthetic.fm_voice(1.0, dcs=0o023)])
+        ),
     ]
 
 
@@ -73,6 +84,9 @@ def _emitted(tmp_path: Path) -> dict[str, set[str]]:
             seen["spectra"] |= set(spectra.run(heard)["values"])
             seen["audio"] |= set(audio.run(keyup.n, heard, tmp_path / "clips")["values"])
             seen["fsk2"] |= set(fsk2.run(heard, profiles)["values"])
+            result = fm.run(heard, ctcss_hz=88.5)
+            if not isinstance(result, fsk4.Skipped):
+                seen["fm"] |= set(result["values"])
             for protocol in ("auto", "m17"):
                 result = fsk4.run(heard, protocol=protocol)
                 if not isinstance(result, fsk4.Skipped):

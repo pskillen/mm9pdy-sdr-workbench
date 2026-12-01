@@ -836,6 +836,16 @@ def inspector_fsk_scene(page: Page, server: DemoServer) -> None:
     expect(page.get_by_role("region", name="Decode")).to_contain_text("MM9PDY TEST")
 
 
+def inspector_fm_scene(page: Page, server: DemoServer) -> None:
+    """The default demo source: open the voice key-up and its fm card (deviation, tone, audio)."""
+    results = record_and_show(page, server, 12)
+    inspect_keyup(page, results, results.locator("tbody tr").first)
+    card = page.locator('.acard[data-analyser="fm"]')
+    card.locator("summary").click()
+    expect(card).to_contain_text("peak_dev_hz")
+    card.scroll_into_view_if_needed()
+
+
 # For each canvas of the open eye card that is on screen: whether real data has been drawn on it. Eyes sit on the
 # deep-navy floor, so a drawn one has many distinct colours in its middle third; the histogram and H(f) sit on the
 # card, so a drawn one has marks (non-transparent pixels) beyond its frame.
@@ -1707,6 +1717,7 @@ VERDICT_SCENES = {
 DEMO_SCENES = {
     "decoded": decoded_scene,
     "inspector-fsk": inspector_fsk_scene,
+    "inspector-fm": inspector_fm_scene,
     "step-prompt": step_prompt_scene,
     "step-aborted": step_aborted_scene,
     "run-prompt": run_prompt_scene,
