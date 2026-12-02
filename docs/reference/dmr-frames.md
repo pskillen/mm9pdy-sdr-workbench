@@ -1,6 +1,6 @@
 # DMR frames file
 
-For each DMR key-up that has voice bursts, [`fsk4`](../features/analysis/fsk4.md) writes the key-up's AMBE+2 voice
+For each DMR key-up that has voice bursts, [`dmr`](../features/analysis/dmr.md) writes the key-up's AMBE+2 voice
 frames, **undecoded**, into the analysis revision:
 
 | File | Content |
@@ -11,7 +11,7 @@ frames, **undecoded**, into the analysis revision:
 **The workbench does not decode these frames itself.** It has no AMBE+2 decoder and applies no vocoder error correction
 or de-interleave. The files exist for a decoder the owner supplies. When the owner names one in the workbench config
 (`decoders.dmr`, see [Voice decoder](../guide/voice-decoder.md)), the workbench runs it on each key-up's `{n}.frames`
-and reads back its WAV like M17 voice; with none set, the voice line on the Eye card stays "Voice not decoded".
+and reads back its WAV like M17 voice; with none set, the voice line on the DMR card stays "Voice not decoded".
 Nothing in the repository names, ships or links a decoder.
 
 ## `{n}.frames`
@@ -32,7 +32,7 @@ voice and the file's time is `t0 + 20 ms x record index`. A burst of a superfram
 erasure records, in its place. A whole superframe missing between two found ones (its voice SYNC was not found) is 18
 erasure records, so the time stays right. A superframe at the end of the key-up that is unfinished is padded to six bursts with erasures (a burst that never arrived is an erasure). Bursts before the first found superframe are not filled.
 
-**Continuous key-ups get no file.** When the bursts come every 30 ms (`dmr_continuous`) the bursts of two logical channels can interleave, so one voice stream cannot be told from the other, and a burst's three frames would not be 20 ms apart. `fsk4` writes nothing and says so in its notes; direct mode, which is what a handheld sends, is unaffected.
+**Continuous key-ups get no file.** When the bursts come every 30 ms (`dmr_continuous`) the bursts of two logical channels can interleave, so one voice stream cannot be told from the other, and a burst's three frames would not be 20 ms apart. `dmr` writes nothing and says so in its notes; direct mode, which is what a handheld sends, is unaffected.
 
 ## `{n}.json`
 
@@ -58,5 +58,5 @@ erasure records, so the time stays right. A superframe at the end of the key-up 
 | `slot` | `1` or `2` when the SYNC says TDMA direct slot 1 or 2; `null` for MS or BS sourced SYNCs, which do not name a slot |
 | `layout` | The layout above in one line |
 
-A key-up that is analysed again keeps its files in the new revision when `fsk4` is not re-run. The key-up is read from
-the first 10 s only, as the rest of `fsk4` is.
+A key-up that is analysed again keeps its files in the new revision when the DMR result is carried forward. The analyser reads the first 10 s of a key-up. Historical combined
+`fsk4` results keep their original DMR frames in the revision.

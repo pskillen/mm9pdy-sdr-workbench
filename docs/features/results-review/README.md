@@ -66,8 +66,8 @@ reads the detector's `snr`/`clip_frac` series from `GET .../revs/{rev}/capture` 
 
 Header: key-up number, `silent`, `clip 5.2 %` and `after gap` badges, capture time and length, and previous/next
 buttons, and **Copy unique reference** ([copy-reference](../copy-reference/README.md)). Then six tiles (level, SNR, offset, peak deviation, RMS deviation, clip share; the offset tile's tooltip
-gives `offset_demod_hz`), the audio player, the lanes and the decode panel. A key-up with an `fsk4` result also gets
-the [Eye card](eye-panel.md) under the decode panel. Under those come the [analyser cards](../plugins/cards.md):
+gives `offset_demod_hz`), the audio player, the lanes and the decode panel. Stored `fsk4`, `dmr` and `m17` results get
+their [Eye, DMR and M17 cards](eye-panel.md) under the decode panel. Under those come the [analyser cards](../plugins/cards.md):
 the built-ins as one line each, then the project's own analysers alphabetically; a project analyser that names
 series in `LANES` adds a lane under the built-in lanes. Analysers of capture scope show on a **Run** card above the
 key-up list.

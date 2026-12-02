@@ -6,7 +6,7 @@ An analysis worker reads a run's `iq.u8` in chunks, finds the key-ups and measur
 process (`python -I -m workbench.analysis.worker <run_dir> --rev N`), so a long analysis cannot starve a recording
 and a crash is a status, not a dead server. Memory does not grow with the run's length: the file is read through
 a memory map in chunks and only small 10 ms and 20 ms series are held for the whole capture. It does grow with
-one key-up at a time: `spectra`, `audio`, `fsk2`, `fsk4`, `fm`, `p25` and `nxdn` hold that key-up's 48 kHz baseband (about 23 MB a minute,
+one key-up at a time: `spectra`, `audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `p25` and `nxdn` hold that key-up's 48 kHz baseband (about 23 MB a minute,
 cut at 120 s), and `levels` streams. Results for each key-up are written out as they are made, so the count of
 key-ups does not raise the peak.
 
@@ -20,9 +20,10 @@ key-ups does not raise the peak.
    marked `after_gap`. The recorder notices a gap up to a second late, so a key-up ending within a second before a
    cut is marked `near_gap`: its end may be discontinuous.
 3. **Measure.** For each key-up `levels` demodulates just that key-up (plus 200 ms either side), and `spectra`,
-   `audio`, `fsk2`, `fsk4`, `fm`, `p25` and `nxdn` share one 48 kHz baseband of the same span (`analysis/keyup_audio.py`; a key-up longer
+   `audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `p25` and `nxdn` share one 48 kHz baseband of the same span (`analysis/keyup_audio.py`; a key-up longer
    than 120 s is cut there, with a note). `fsk4` first checks, cheaply, whether the key-up has a 4800 Bd symbol clock
-   and gives no result at all when it does not (see [fsk4](fsk4.md)). `fm` has a gate of its own and reports only
+   and gives no result at all when it does not (see [fsk4](fsk4.md)). DMR and M17 require their own sync in
+   automatic runs. See [DMR](dmr.md) for the TDMA gate and [M17](m17.md) for its sync check. `fm` reports only
    on analog FM voice (see [fm](fm.md)); `p25` needs the 4800 Bd clock and then a P25 frame sync (see [p25](p25.md)); `nxdn` needs a 2400 or 4800 Bd clock
    and then NXDN frame sync words on a frame grid (see [nxdn](nxdn.md)).
 4. **Export.** The worker rewrites the run's `export/` folder as its last step (see
@@ -49,7 +50,7 @@ pointed at. Revisions are immutable.
 
 | File in `rev-N/` | Content |
 | --- | --- |
-| `summary.json` | `{rev, provisional, upto_bytes, keyups: [{n, t0, t1, length_s, after_gap, near_gap, values, decode, eye, tags, step, marker, superseded, input}], errors}` for lists; the last five are bound from the run's timeline keys (see [timelines](../timelines/README.md): tags in force when the key-up started, the active step uid, the nearest marker, whether a redo set it aside, the typed input that covers its time); `decode` is a short `fsk2` summary or null, `eye` a short `fsk4` summary (mode, outer and inner deviation, ratio, eye opening and SNR, protocol, M17 source, destination and CRC, BER estimate, preamble levels, the voice flags and level readings) or null |
+| `summary.json` | `{rev, provisional, upto_bytes, keyups: [{n, t0, t1, length_s, after_gap, near_gap, values, decode, eye, tags, step, marker, superseded, input}], errors}` for lists; the last five are bound from the run's timeline keys (see [timelines](../timelines/README.md): tags in force when the key-up started, the active step uid, the nearest marker, whether a redo set it aside, the typed input that covers its time); `decode` is a short `fsk2` summary or null, `eye` a short sync-confirmed `m17` or `dmr` summary with a generic `fsk4` fallback (mode, outer and inner deviation, ratio, eye opening and SNR, protocol, M17 source, destination and CRC, BER estimate, preamble levels, the voice flags and level readings) or null |
 | `tests.json`, `table.json` | The votes and the computed run verdict; the [results table](../timelines/results-table.md) grouped by the project's tags. Both are rewritten by a tests-only pass |
 | `detector.json` | One [analyser result](../../reference/analyser-result.md): floor, threshold, key-up table, `power`, `snr`, `channel_power` and `clip_frac` series |
 | `levels.json`, `spectra.json`, `audio.json`, `fsk2.json` | `{keyups: {"1": result, ...}}`, one analyser result per key-up number. In `spectra.json` each result has `series: []` and a `series_file` |
@@ -61,15 +62,15 @@ pointed at. Revisions are immutable.
 | `p25/k01.json`, `p25/1.frames`, `p25/1.json`, `p25/k01-voice.wav` | A key-up's whole `p25` result, its IMBE frames file and description ([P25 frames file](../../reference/p25-frames.md)) and, with a P25 voice decoder set, the voice it decoded |
 | `spectra/k01.json`, ... | A key-up's whole `spectra` result with its spectrograms (about 285 KB each); `GET .../keyups/{n}` puts it back in place of the light copy |
 | `fsk4/k02.json`, ... | A key-up's whole `fsk4` result: `values`, `table`, the `histogram`, `response` and `coherence` series and the three `density` eyes (about 120 KB); `GET .../keyups/{n}` puts it back |
-| `fsk4/k02-voice.wav`, ... | The decoded M17 voice of a key-up that had one: 8 kHz mono WAV, written by `fsk4` and served by `GET .../revs/{rev}/voice/{n}.wav` |
-| `fsk4/k02-voice.mp3`, ... | The same voice as MP3 (mono, 16 kHz, 24 kbit/s), only when the system libmp3lame is installed; served by `GET .../revs/{rev}/voice/{n}.mp3` |
+| `dmr.json`, `m17.json` | Light mode results and skip reasons, with the complete figures in `dmr/kNN.json` and `m17/kNN.json`. |
+| `dmr/kNN-voice.wav`, `m17/kNN-voice.wav` | Decoded 8 kHz mono WAV, with an MP3 alongside when made. The selected voice URL uses `?analyser=dmr` or `?analyser=m17`. |
 | `dmr/2.frames`, `dmr/2.json` | A DMR key-up's AMBE+2 voice frames, **not decoded** (the workbench has no AMBE+2 decoder), and the file's description. Layout: [DMR frames file](../../reference/dmr-frames.md) |
 | `clips/k01.wav`, ... | One WAV per key-up, written by `audio` and named by its `clip` value |
 | `meta.json` | Revision number, provisional flag and byte limit |
 
 An analyser that raises gets `status: "error"` and the end of its traceback; the others still run. The clips live
 inside the revision, so a re-analysis writes the new revision's clips beside the old ones and a clip that is playing
-is never cut off; `--only` copies the previous clips over when it keeps the previous `audio.json`, and the previous `spectra/`, `fsk4/` and `dmr/` folders over with their files (for `fsk4`, when its `keyups` and `skipped` together cover every key-up).
+is never cut off; `--only` copies the previous clips over when it keeps the previous `audio.json`, and the applicable analyser folders, including `spectra/`, `fsk4/`, `dmr/` and `m17/` over with their files (for `fsk4`, when its `keyups` and `skipped` together cover every key-up).
 
 ## Built-in analysers
 
@@ -80,20 +81,22 @@ is never cut off; `--only` copies the previous clips over when it keeps the prev
 | `spectra` | key-up | 1.0.0 | packed RF and audio spectrograms (series kind `spectrogram`) |
 | `audio` | key-up | 1.0.0 | a 48 kHz WAV clip (`clip`, `duration_s`) |
 | `fsk2` | key-up | 1.0.0 | a generic 2-FSK decode under a [decode profile](../../reference/decode-profile.md): sync, CRC, bit rate, tones, `fields` |
-| `fsk4` | key-up | 1.5.0 | 4FSK eyes, levels, M17 and DMR decode, BER estimate, decoded M17 voice (WAV and level readings), the DMR voice frames and, with your own decoder set, the decoded DMR voice, H(f), with a flag for a closed eye; [details](fsk4.md) |
+| `fsk4` | key-up | 2.0.0 | Generic 4800 Bd eyes, deviation, preamble, histogram and H(f). [Details](fsk4.md) |
+| `dmr` | key-up | 1.0.0 | Burst eyes, signalling, BER and voice frames. [Details](dmr.md) |
+| `m17` | key-up | 1.0.0 | Eyes, callsigns, frames, BER and decoded voice. [Details](m17.md) |
 | `p25` | key-up | 1.0.0 | P25 Phase 1 C4FM: eye and levels against ±1800 / ±600 Hz, NAC, frame counts, call IDs, encryption, BER estimate, the IMBE frames file and, with your own decoder set, the decoded voice; [details](p25.md) |
 | `nxdn` | key-up | 1.0.0 | NXDN48 and NXDN96: eye and levels against the rate's nominal, RAN, frame counts, call type and IDs, cipher type, BER estimate, the NXDN48 AMBE+2 frames file and, with your own decoder set, the decoded voice; [details](nxdn.md) |
 | `fm` | key-up | 1.0.0 | analog FM voice: carrier offset, peak and RMS deviation, CTCSS tone or DCS code, audio bandwidth, hum and SNR, with over-deviation and missing-tone flags; [details](fm.md) |
 
-Definitions are in [levels.md](levels.md), [fsk4.md](fsk4.md), [fm.md](fm.md), [p25.md](p25.md), [nxdn.md](nxdn.md) and next to each analyser (`analysis/builtins/*.md`). `levels`,
-`fsk2`, `fsk4`, `fm`, `p25` and `nxdn` cast no verdict: a pass or fail is a project's threshold test. `fsk2` is generic: the UV-5R messaging frame
+For older projects and revisions, see [DMR and M17 migration](mode-migration.md). Definitions are in [levels.md](levels.md), [fsk4.md](fsk4.md), [dmr.md](dmr.md), [m17.md](m17.md), [fm.md](fm.md), [p25.md](p25.md), [nxdn.md](nxdn.md) and next to each analyser (`analysis/builtins/*.md`). `levels`,
+`fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `p25` and `nxdn` cast no verdict: a pass or fail is a project's threshold test. `fsk2` is generic: the UV-5R messaging frame
 (`bk4819-2fsk@2`) is a project's own profile and does not ship with the workbench.
 
 ## Fixtures
 
-Real UV-5R Mini and GD77 captures, and two real M17 captures for `fsk4`, are committed under `tests/fixtures/iq/`
+Real UV-5R Mini and GD77 captures, and two real M17 captures for `m17`, are committed under `tests/fixtures/iq/`
 (trimmed from longer recordings by `make_fixtures.py`) with regression tests that pin the measured values. See
-[levels.md](levels.md#fixtures) and [fsk4.md](fsk4.md#fixtures-and-known-answers).
+[levels.md](levels.md#fixtures) and [m17.md](m17.md#fixtures-and-known-answers).
 
 ## The server and the page
 
@@ -114,7 +117,7 @@ shows its current revision on load.
 | `POST /api/runs/{project}/{id}/analyse` | 202; body `{now?, threshold_db?, only?}`. `now` is for a run still recording; `only` (an analyser name) re-runs just that one and carries the others over |
 | `GET /api/runs/{project}/{id}/revs/{rev}/summary` | `summary.json` |
 | `GET /api/runs/{project}/{id}/revs/{rev}/table` | `table.json`, the results table (404 for a revision made before tables) |
-| `GET .../revs/{rev}/keyups/{n}` | `{n, results: {levels: result, spectra: result, audio: result, fsk2: result, fsk4: result, fm: result, p25: result, nxdn: result}}`; `fsk4`, `fm`, `p25` and `nxdn` are each present only for a key-up that passed their gate |
+| `GET .../revs/{rev}/keyups/{n}` | `{n, results: {levels: result, spectra: result, audio: result, fsk2: result, fsk4: result, dmr: result, m17: result, fm: result, p25: result, nxdn: result}}`; `fsk4`, `dmr`, `m17`, `fm`, `p25` and `nxdn` are each present only for a key-up that passed their gate |
 | `GET .../revs/{rev}/capture` | the detector's result and series |
 | `GET .../revs/{rev}/clips/{n}.wav` | the key-up's WAV clip (`audio/wav`) |
 | `GET .../revs/{rev}/voice/{n}.wav`, `.mp3` | the decoded M17 voice (`audio/wav`, `audio/mpeg`); 404 when there is none; `?download=1` saves it as `<run id>-k03-voice.wav` |
@@ -145,7 +148,7 @@ hidden on a provisional list) while the run is still recording.
   frames at 1200 bit/s and 44- and 128-byte frames at 450 bit/s that way. Anything it decoded, and every non-decode,
   is reported as before. No real capture holds a sync word yet, so a real decode is still unproven.
 - `fsk2` searches only the first 20 s of a key-up, `fsk4` the first 10 s, and `spectra` and `audio` stop at 120 s.
-- `fsk4` is 4800 Bd only, decodes M17 voice for the first 10 s only, and reads its voice-quality lines from three transmitters (see its [known gaps](fsk4.md#known-gaps)); the Inspector draws it as an [eye card](../results-review/eye-panel.md).
+- The generic eye is 4800 Bd only. DMR and M17 measure up to 10 s per key-up. See the [Inspector cards](../results-review/eye-panel.md).
 - `fm` has only been checked on synthetic signals, lets a weak digital signal through as voice and writes no audio of its own (see its [known gaps](fm.md#known-gaps)); the Inspector shows it as a plain analyser card.
 - `p25` has only been checked on synthetic signals; two spec constants are not cross-checked, and the voice path has only run against a stand-in decoder (see its [known gaps](p25.md#known-gaps)). The Inspector shows it as a P25 card with the Decoded voice row.
 - `nxdn` has only been checked on synthetic signals; only its scrambler is cross-checked, NXDN96 voice is not handled, and the voice path has only run against a stand-in decoder (see its [known gaps](nxdn.md#known-gaps)). The Inspector shows it as an NXDN card with the Decoded voice row.

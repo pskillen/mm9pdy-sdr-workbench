@@ -93,11 +93,9 @@ workbench would; `synthetic.fsk_frame(profile, length, seq, bitrate)` builds a 2
 ### Built-in values and references in a test
 
 An analyser that reads another analyser's values (`keyup.values["fsk4"]`, `keyup.values["levels"]`) gets them in a test
-only for the built-ins you name. `builtins` takes any of `levels`, `spectra`, `audio`, `fsk2`, `fsk4`, `fm`, `p25` and `nxdn` (the default is
+only for the built-ins you name. `builtins` takes any of `levels`, `spectra`, `audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `p25` and `nxdn` (the default is
 `levels` and `fsk2`; `builtins="all"` runs every one). The list is the full set that runs, not an addition to the
-default. `builtin_options` gives a built-in its options; in a run the built-ins read `analysers.fsk4.options.protocol`
-and `analysers.levels.options.silent_rms_hz` from the project, so a run takes `protocol` from the project and a test
-under `selftest` does too (below). A built-in that has no result for the key-up (the
+default. `builtin_options` gives a built-in its options; specifying `dmr` or `m17` by name lets it measure a valid clock without sync. A built-in that has no result for the key-up (the
 `fsk4` gate turned it away, as it does a voice key-up) is left out, as in a run.
 
 ```python
@@ -111,9 +109,7 @@ from workbench.sdk import synthetic
 class EyeGate(unittest.TestCase):
     def test_an_open_eye_passes(self):
         iq = synthetic.fsk4_burst(0.5, 0.3, snr_db=35)
-        keyup, ctx = synthetic.make_keyup(
-            iq, builtins=("levels", "fsk4"), builtin_options={"fsk4": {"protocol": "m17"}}
-        )
+        keyup, ctx = synthetic.make_keyup(iq, builtins=("levels", "fsk4"))
         self.assertGreater(keyup.values["fsk4"]["eye_open"], 0.5)
         self.assertEqual(eye_gate.analyse(keyup, ctx)["verdict"]["status"], "pass")
 
@@ -126,7 +122,7 @@ class EyeGate(unittest.TestCase):
 
 Under `sdr-workbench selftest` the test sees what a run of the project would: `ctx.references` and `ctx.options` are
 the analyser's `references` and `options` from `project.json`, `ctx.project_dir` is the project folder (so a test never
-needs to know the folder layout), and the built-ins get the project's `analysers.fsk4.options.protocol` and
+needs to know the folder layout), and the built-ins get project mode selections and options such as
 `analysers.levels.options.silent_rms_hz`. What the test passes wins: `options=` replaces the project's options,
 `builtin_options=` replaces one built-in's options, and `references={"table": path}` is merged over the project's (a name
 you give replaces that name); a file that is not there raises `ValueError`. A built-in that raises leaves no values and

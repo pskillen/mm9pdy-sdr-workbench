@@ -29,7 +29,7 @@ the capture so far)` while a run is still recording.
 
 1. `<run folder>/run.json`: the run's settings and `analysis.current_rev`.
 2. `<revision folder>/summary.json`: `keyups[]` with `n`, `t0` and `t1`.
-3. `<revision folder>/<analyser>.json` (`levels`, `spectra`, `audio`, `fsk2`, `fsk4`, `fm`, `p25`, `nxdn`): `keyups["<n>"]`, and any
+3. `<revision folder>/<analyser>.json` (`levels`, `spectra`, `audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `p25`, `nxdn`): `keyups["<n>"]`, and any
    `series_file` it names (see "Series files" below).
 
 **Mind the revision.**
@@ -74,7 +74,7 @@ Wait for a run to stop before trusting the numbers.
 - `fsk_crc_ok` is `true` when a data frame's CRC passed. `fsk_text` is the text it carried.
 
 `results.json` holds the same numbers per analyser under `keyups[].values.<analyser>.values` (`levels`, `spectra`,
-`audio`, `fsk2`, `fsk4`), plus the decoded fields (`fsk2.values.fields.seq`, for example), which decode profile was used
+`audio`, `fsk2`, `fsk4`, `dmr`, `m17`), plus the decoded fields (`fsk2.values.fields.seq`, for example), which decode profile was used
 (`fsk2.values.profile`, `profile_status`) and each analyser's version and source hash under `analysers`.
 Every decode made with an unverified profile has the note `inferred`: treat it as a strong hint, not proof.
 
@@ -84,49 +84,48 @@ verdicts, series and tables are in the files described under "Series files" belo
 
 ## Reading an M17 or 4FSK key-up
 
-A key-up with a 4800 Bd symbol clock (M17, DMR, NXDN96) has an `fsk4` result; others have none, and the `fsk4_*`
-columns are empty for them (when no key-up has one, the columns are absent). In `keyups.csv`:
+The generic `fsk4` result holds eye and preamble measurements. Current DMR and M17 results have their own
+`dmr_*` and `m17_*` CSV groups. A stored combined revision uses
+[the original fsk4 columns](../reference/export.md#keyupscsv).
 
 - `fsk4_mode` is `4fsk` for data and `preamble` for a steady 2400 Hz tone.
-- For `4fsk`, `fsk4_outer_hz` and `fsk4_inner_hz` are the deviations through a matched filter, where an ideal M17
-  signal reads 2400 and 800, and `fsk4_ratio` is inner over outer (0.333 ideal). `fsk4_eye_open` near 1 is a clean
-  eye; near 0 or below, the symbols overlap. `fsk4_m17_src` and `fsk4_m17_dst` are the callsigns it decoded. In the CSV, text that a spreadsheet could read as a formula is written with a leading `'`, so the destination `@ALL` appears as `'@ALL`: strip one leading `'` when comparing (`results.json` has the real text). Numbers are never quoted.
-- A DMR key-up (SYNC patterns on a 30 ms grid, often with the carrier off between bursts) has `fsk4_dmr_*` columns: `fsk4_dmr_colour_code`, `fsk4_dmr_call` (`group` or `private`), `fsk4_dmr_src`, `fsk4_dmr_dst` and the burst counts. Its `fsk4_eye_*` and deviation columns are read through DMR's alpha 0.2 filter over the bursts only (`fsk4_matched_view` says `rrc0.2`; an ideal signal reads 1944 and 648 Hz), and its `fsk4_ber_est` counts only the bits the public spec protects, never the voice bits. Compare `fsk4_dmr_bursts` with `fsk4_dmr_bursts_expected`. The Eye card shows the same values as plain lines (the call, the bursts, the embedded LC and the FEC BER: see [checking a DMR transmitter](m17-eye.md#checking-a-dmr-transmitter)).
-- `fsk4_ber_est` is the M17 decoder's own estimate of the raw bit error rate. It is an estimate: it **under-reads on a
-  poor link**, because the decoder discards frames it had to correct heavily. It is a lower bound, and `fsk4_ber_frames` says how many frames it covers: 0.0 over a handful of frames proves little. Compare `fsk4.values.m17_frames` with
-  `m17_frames_expected` in `results.json`.
-- **The preamble rule.** The M17 preamble is +3, -3 alternating symbols: after the filter it is a near-pure 2400 Hz
-  tone. At the correct +-2400 Hz outer deviation it peaks at about 3.4 kHz raw (the square root of 2 times 2400)
-  and reads about 2400 Hz as RMS or through the matched filter. Judge the outer level from `fsk4_preamble_raw_rms_hz` or
-  `fsk4_preamble_matched_hz`, never from `fsk4_preamble_raw_peak_hz`: a 3.4 kHz raw peak on the preamble is correct,
-  not 40 % over.
+- `m17_outer_hz` and `m17_inner_hz` are matched deviations (ideal ±2400 / ±800 Hz). The opening near
+  1 means a clean eye. `m17_src` and `m17_dst` give the callsigns. CSV prefixes formula-like text with
+  an apostrophe, so `@ALL` appears as `'@ALL`. JSON keeps the original text.
+- Read DMR signalling from `dmr_colour_code`, `dmr_call`, `dmr_src` and `dmr_dst`. The headline
+  measurements use DMR's α 0.2 eye over the bursts (ideal ±1944 / ±648 Hz). `dmr_ber_est` covers
+  protected bits. Read it with `dmr_bursts` and `dmr_bursts_expected`.
+- `m17_ber_est` estimates pre-FEC errors. It can read low on a poor link because rejected frames are
+  left out. Compare `m17_ber_frames` with the expected frame count in `keyups[].values.m17.values.m17_frames_expected`.
+- Read preamble deviation from `fsk4_preamble_raw_rms_hz` or `fsk4_preamble_matched_hz`. A 2400 Hz RMS
+  preamble peaks near 3.4 kHz raw.
 
 ### Reading an M17 key-up's voice
 
-An M17 key-up whose voice was decoded has `fsk4_voice_decoded` `true` and these columns (empty for any other key-up).
+An M17 key-up whose voice was decoded has `m17_voice_decoded` `true` and these columns (empty for any other key-up).
 They are readings to weigh, never a verdict:
 
-- `fsk4_voice_rms_dbfs` is the RMS of the decoded speech over the blocks above -55 dBFS: about -20 on a healthy radio.
-  Under -30 is quiet, and under -36 the `fsk4_voice_quiet` flag is set. Quiet speech usually means low microphone
+- `m17_voice_rms_dbfs` is the RMS of the decoded speech over the blocks above -55 dBFS: about -20 on a healthy radio.
+  Under -30 is quiet, and under -36 the `m17_voice_quiet` flag is set. Quiet speech usually means low microphone
   gain, or a limiter held down by a DC offset.
-- `fsk4_voice_low_share` is the share of the speech's energy under 300 Hz: about 0.15 healthy, over 0.5 boomy, over 0.7
-  (`fsk4_voice_bass_heavy`) usually a DC offset, hum or rumble on the microphone signal before the encoder.
-- `fsk4_c2_energy_median` (about 22 healthy; under 14 the encoder got a quiet signal, under 10 usually low gain) and
-  `fsk4_c2_lsp1_min_share` (near 0 healthy; **near 1 is the signature of a DC offset** on the encoder's input) are read from the Codec 2 frames
+- `m17_voice_low_share` is the share of the speech's energy under 300 Hz: about 0.15 healthy, over 0.5 boomy, over 0.7
+  (`m17_voice_bass_heavy`) usually a DC offset, hum or rumble on the microphone signal before the encoder.
+- `m17_c2_energy_median` (about 22 healthy; under 14 the encoder got a quiet signal, under 10 usually low gain) and
+  `m17_c2_lsp1_min_share` (near 0 healthy; **near 1 is the signature of a DC offset** on the encoder's input) are read from the Codec 2 frames
   themselves, so they say what the encoder was given, not what the radio's audio path later did. Both are empty at
   Codec 2 1600.
-- `fsk4_voice_active_share` near 0 (flag `fsk4_voice_silent`) is a muted microphone.
+- `m17_voice_active_share` near 0 (flag `m17_voice_silent`) is a muted microphone.
 - A DM-32UV with a DC offset on its microphone path read -39 dBFS, 95 % under 300 Hz, energy median 8 and the first LSP
   pinned in 98 % of frames, with a perfect eye and BER: the eye and the bit errors say nothing about the voice.
-- `fsk4_voice_decoded` `false` has a plain reason in `results.json` (`fsk4.values.voice_reason`): encrypted, packet or data only, no
+- `m17_voice_decoded` `false` has a plain reason in `results.json` (`m17.values.voice_reason`): encrypted, packet or data only, no
   link setup frame, no voice frames, or no Codec 2 library on the workbench computer.
 
-`results.json` has more under `keyups[].values.fsk4`: `voice_s`, `voice_frames`, `voice_frames_missing` (silence
+`results.json` has more under `keyups[].values.m17`: `voice_s`, `voice_frames`, `voice_frames_missing` (silence
 made up for frames the decoder dropped), `voice_peak_dbfs`, and notes in words (for the faulty radio: "Quiet and mostly
 bass, with the first LSP at its minimum ... likely sits on a DC offset"). Project tests can grade them: see
 [writing a project](writing-a-project.md#tests).
 
-`results.json` holds the rest under `keyups[].values.fsk4.values`: the raw and other-filter eye openings, the protocol
+`results.json` holds the rest under `keyups[].values.m17.values`: the raw and other-filter eye openings, the protocol
 and the percentage off nominal, the M17 frame counts, and H(f), the FM path's response relative to ideal M17 pulse
 shaping, as `h_db_35hz`, `h_db_300hz`, `h_db_2400hz` and `h_db_3000hz` (negative means droop). H(f) shows a
 transmitter's own pulse shaping as response too, so read it as a comparison between runs, not an absolute fault.
@@ -135,7 +134,7 @@ transmitter's own pulse shaping as response too, so read it as a comparison betw
 symbols the analyser decided. When the eye is too closed (matched eye SNR under 6 dB) many of those decisions are
 wrong: `decisions_reliable` is `false`, `decisions_reason` says why in words, there are no `h_*` values, and the levels
 and ratio must not be quoted as measurements (a real closed-eye burst read outer 1450 Hz for a true 2400 and H(f) -3 dB
-at 300 Hz for a true -15 dB). `keyups.csv` has the flag as `fsk4_decisions_reliable`.
+at 300 Hz for a true -15 dB). `keyups.csv` has the flag as `m17_decisions_reliable`.
 
 ## Series files
 
@@ -146,7 +145,7 @@ holds one file per analyser with a **light** result for each key-up: its `values
 
 - a project's own analyser: `plugins/<name>.json` is `{"keyups": {"3": light result, ...}}` and its `series_file` is
   `plugins/<name>/k03.json` (`plugins/<name>/capture.json` for a capture-scope analyser);
-- the built-ins that keep one: `fsk4/k02.json` and `spectra/k01.json`.
+- the built-ins that keep one, including `fsk4/k02.json`, `dmr/k02.json`, `m17/k02.json` and `spectra/k01.json`.
 
 Open that file for the whole result: `series` (each `{name, unit, ...}` with its `x` and `y`, or `t0`, `dt` and `y`),
 `table`, `density` and `images`. Over HTTP `GET /api/runs/<project>/<run id>/revs/<N>/keyups/<n>` returns every
@@ -175,7 +174,7 @@ installed in that environment). The system `python3` has neither numpy nor scipy
 
 The capture itself is `<run>/iq.u8` (unsigned 8-bit I/Q pairs; `run.json` gives the sample rate and frequency). Each
 key-up's audio is `<run>/analysis/rev-<N>/clips/k<nn>.wav`, where `N` is `analysis.current_rev` in `run.json`. The
-decoded voice of an M17 key-up is `<run>/analysis/rev-<N>/fsk4/k<nn>-voice.wav` (8 kHz mono; `fsk4.values.voice_file` names it), with `k<nn>-voice.mp3` beside it when the LAME library is installed (`fsk4.values.voice_mp3_file`; null otherwise).
+decoded voice of an M17 key-up is `<run>/analysis/rev-<N>/m17/k<nn>-voice.wav` (8 kHz mono, named in `m17.values.voice_file`). An MP3, when made, is named in `m17.values.voice_mp3_file`. Historical combined results still use `fsk4/`; for DMR use `dmr/`.
 
 ## Over HTTP
 

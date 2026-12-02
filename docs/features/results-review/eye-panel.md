@@ -1,14 +1,14 @@
 # Eye card
 
-Open a key-up that the built-in [fsk4 analyser](../analysis/fsk4.md) measured (4-level FSK at 4800 symbols/s: M17,
-DMR, NXDN96) and the Inspector shows an **Eye** card under the decode panel. A voice or 2-FSK key-up has no `fsk4`
-result and no card; nothing else about the Inspector changes. The card draws what `GET .../keyups/{n}` returns under
-`results.fsk4`; it takes that result as a prop and reads no live signal, so like every result component it changes
-only when you press **Show** on a "Results updated" notice.
+The Inspector shows a generic **Eye** card for a stored [fsk4](../analysis/fsk4.md) result and dedicated
+**DMR** and **M17** cards for [dmr](../analysis/dmr.md) and [m17](../analysis/m17.md). A key-up can have both
+a mode card and a generic eye. The mode cards include their own decode details. A historical combined result
+keeps the decode in its Eye card.
 
-It is an [analyser card](../plugins/cards.md): the common header (`fsk4`, a **BUILT-IN** badge, its version and status) with the mode and the protocol ("4FSK 4800 Bd · M17") beside it, and the eye content as the card's body. A failed `fsk4` shows the card's error, in place, with **Re-run**. Code: `web/views/eye-panel.js`,
-`web/eye-model.js` (the pure text and figures, tested under Node), `web/plots/density.js`, `web/plots/xy.js` and
-`web/plots/canvas.js`.
+Each card reads its result from the selected revision's `GET .../keyups/{n}`. The revision displayed in the
+Inspector changes when you press **Show** on the "Results updated" notice. The common
+[analyser card](../plugins/cards.md) header shows the analyser name, version, status and mode. The shared eye
+renderer is in `web/views/eye-panel.js`.
 
 ## 4FSK mode
 
@@ -42,13 +42,12 @@ It is an [analyser card](../plugins/cards.md): the common header (`fsk4`, a **BU
   35 Hz, 300 Hz, 2.4 kHz and 3 kHz, and the caveat from the analyser: H(f) is measured against ideal M17 RRC, so a
   transmitter that shapes its symbols differently shows that shaping as response. A flat line from about 300 Hz to
   2.4 kHz is a clean path; droop at the ends is the path rolling off.
-- **M17 block** (when the decoder found sync): "M17 · MM9PDY → @ALL · LSF CRC ok · type 0005", the frame counts
+- **M17 block** (when the M17 analyser found sync): "M17 · MM9PDY → @ALL · LSF CRC ok · type 0005", the frame counts
   ("Frames 50 of ~51 (LSF 1, stream 48, EOT)"), the LICH callsigns, and "Pre-FEC BER ≈ 0.00 % (0 of 13,424 bits,
   49 frames, decoder estimate, a lower bound)". The BER is counted from the bits the decoder corrected, so frames it
   could not decode are left out and a poor link reads low: compare the frame count with the expected. Without sync it
   says "No M17 sync."
-- **DMR block** (when the DMR decode found SYNCs, or `protocol` is `dmr`): in place of the M17 block, in the same
-  styling (`DmrBlock`, from the pure `dmrLines(values)`). Four lines, each left out when it has nothing to say:
+- **DMR block** (when the DMR analyser found SYNCs): in the same styling (`DmrBlock`, from the pure `dmrLines(values)`). Four lines, each left out when it has nothing to say:
   - "DMR · MS sourced · CC 1 · group call 2357910 → TG 9 · LC header ok": the SYNC family, the colour code and the call
     (a private call reads "private call 2351234 → 2357910"). The last part says where the IDs came from: "LC header
     ok" or "LC terminator ok" (a Reed-Solomon pass), "from the embedded LC" (no header; late entry), or "LC check
@@ -73,7 +72,7 @@ It is an [analyser card](../plugins/cards.md): the common header (`fsk4`, a **BU
   symbols over 25 bursts · 1.5 s analysed". A continuous key-up's line does not mention gaps. H(f) is not drawn on a bursty key-up, and a continuous key-up's missing
   frames file is the analyser's own note in the notes list.
 - **Notes**: every analyser note not already worded elsewhere on the card (the cap, a gap near the key-up, "BER covers
-  N of M frames; the true rate is higher", "No protocol: set `analysers.fsk4.options.protocol` …").
+  N of M frames; the true rate is higher").
 
 ## Preamble mode
 
@@ -84,9 +83,8 @@ the card's own words:
 > **Preamble (or a steady 2400 Hz tone).** Read the outer deviation from **RMS** or **Matched**. A correct ±2400 Hz M17
 > preamble peaks near ±3.4 kHz raw (√2 × 2400), so a raw peak of about 3.4 kHz is right, not 40 % high.
 
-The symbol histogram (two clusters; its bars depend on the sampling phase, so read the figures above) and the M17 block follow ("No M17 sync" is normal here). Under `protocol: auto` a
-preamble has no protocol, so the "No protocol" note tells you to set `protocol` in the project to get a nominal
-comparison.
+The symbol histogram has two clusters and depends on the sampling phase. Read the figures above it.
+Add `analysers.m17` to measure the preamble against M17 nominal. The resulting M17 card can say "No M17 sync".
 
 ## Narrow card and phone
 
@@ -96,16 +94,14 @@ Whenever the card is narrower than about 480 px (a phone, or the inspector colum
 
 ## A failed analyser
 
-If the `fsk4` result is an error or a timeout the card shows only its heading, a plain-words line and the notes.
+An error or timeout shows the card heading, plain reason, notes and **Re-run**. The button requests
+the named analyser for current cards or a full analysis for a historical combined Eye card.
 
 ## A key-up with no eye
 
-A key-up the analyser turned away (too short, no 4800 Bd clock, a weak clock line, or a two-level signal) has no
-`fsk4` result. Where 4FSK is in play (the project sets up `analysers.fsk4`, or another key-up of the revision got an
-eye) `GET .../keyups/{n}` adds `"skipped": {"fsk4": "<reason>"}` from the revision's `fsk4.json`, and the inspector shows
-one muted line in place of the card: "Eye: none. Too short (0.12 s)." or "Eye: none. No 4800 Bd symbol clock (strongest line 1200 Hz)." (the reason, capitalised)
-Otherwise (a voice or 2-FSK project) there is no `skipped` field and nothing is shown. A key-up with a result has no
-`skipped` field.
+The key-up response includes a skip reason when the project named that analyser or it measured another
+key-up in the revision. The Inspector shows one muted line per returned reason, such as "Eye: none. Too short
+(0.12 s)." Unrelated voice and 2-FSK runs usually have no eye result or skip notice.
 
 ## Canvases
 
@@ -127,7 +123,8 @@ Decoded voice  [▶ Play]  0.00 / 3.12 s   Codec 2 3200 · −19.2 dBFS · 14 % 
                4 of 78 frames missing: silent in the audio.
 ```
 
-- **Play** plays the 8 kHz WAV the analysis wrote (`GET .../revs/{rev}/voice/{n}.wav`). It pauses the key-up's clip
+- **Play** plays the stored 8 kHz WAV (`GET .../revs/{rev}/voice/{n}.wav`). DMR and M17 cards include
+  their analyser in the query for playback and downloads. Historical Eye cards use the original URL. It pauses the key-up's clip
   player when it starts, and the clip player pauses it. The key-up's own lanes and playhead are not tied to it.
 - The **level line** is the codec rate, the RMS over the speech (the blocks above −55 dBFS), the share of energy under
   300 Hz and, at 3200 only, the Codec 2 energy index. A voice with nothing above −55 dBFS reads "no speech above −55 dBFS".
@@ -148,6 +145,9 @@ Decoded voice  [▶ Play]  0.00 / 3.12 s   Codec 2 3200 · −19.2 dBFS · 14 % 
 
 ## In the results list and Compare
 
+The selected revision supplies `summary.eye`. Current summaries prefer a sync-confirmed mode and fall back
+to the generic eye. Stored historical summaries keep their existing shape.
+
 - The list's **Eye** column (desktop) reads "±2402 / ±803 · 0.98" (matched outer, inner, opening; "· closed eye,
   unreliable" is added when the decisions are not trusted), "pre 2412" for a
   preamble key-up (its tooltip gives the raw peak, RMS and matched figures) and "—" with no result.
@@ -162,12 +162,11 @@ Decoded voice  [▶ Play]  0.00 / 3.12 s   Codec 2 3200 · −19.2 dBFS · 14 % 
 
 Browser checks: `tests/e2e/test_eye_panel.py`, `tests/e2e/test_dmr_card.py` (the DMR block, the Decode cell and the
 phone in light and dark) and `tests/test_web_eye.py` and `tests/test_web_dmr.py` (the pure text); screenshots with
-`scripts/demo_shot.py eye-take3`, `eye-preamble`, `eye-real`, `eye-closed` (the closed-eye state) and `eye-dmr` (a slice of a DM-32UV DMR over); the Decoded voice row
+`scripts/demo_shot.py eye-take3`, `eye-preamble`, `eye-real`, `eye-closed` (the closed-eye state) and the `inspector-dmr` and `inspector-m17` scenes from committed captures; the Decoded voice row
 has `tests/e2e/test_voice_row.py` and the shots `eye-voice` (a healthy transmitter) and `eye-voice-fault` (the faulty DM-32UV slice, with its warning badges).
 
 ## Known gaps
 
 - Compare shows the eye figures, not the eyes side by side, and marks the Outer, Inner and Ratio rows "(unreliable)" when either side has a closed eye, but still shows the numbers.
 - No transmit-shaping class name beyond the raw-wider-than-matched note, and no occupied bandwidth.
-- The DMR block does not show a talker alias or GPS from the embedded LC (the analyser does not read them), and the
-  voice line is a fixed sentence: the workbench decodes no DMR voice.
+- The DMR block does not show a talker alias or GPS from the embedded LC (the analyser does not read them). DMR voice needs a configured decoder.

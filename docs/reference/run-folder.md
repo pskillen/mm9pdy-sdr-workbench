@@ -16,6 +16,11 @@ created before starting the recorder. A start that saves no samples is discarded
 | `inputs/<step uid>/<field>/` | The photos of a `screen-log` field (`inputs/copy-log#1/log/`): `s01.jpg`, `s02.jpg` and so on (the whole camera frame, read-only, never renumbered), `draft.json` and, for photos that arrived after the step finished, `orphans/<client id>.jpg`. Written only when a step has photos. See [screen logs](../features/screen-logs/README.md). |
 | `export/` | `results.json`, `keyups.csv`, `power_snr.csv` and `table.csv`, rewritten after every analysis revision. See [export](export.md). |
 
+DMR and M17 keep light results in `dmr.json` and `m17.json`, with full results and decoded voice in the
+mode folders. DMR frame records and their sidecar share `dmr/`. A historical combined revision keeps the Eye
+result and decoded audio under `fsk4/` and any DMR frames under `dmr/`. See
+[mode migration](../features/analysis/mode-migration.md) for playback and re-analysis behavior.
+
 ## run.json
 
 | Field | Meaning |

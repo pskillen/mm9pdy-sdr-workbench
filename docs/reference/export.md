@@ -41,7 +41,7 @@ The same names (and `iq.u8`, the capture, and `run.json`) are served as download
   `superseded` (a redo set it aside) and `input` (typed values bound to it, `{}` when none);
   `marker`, the label of the nearest marker at or before the key-up's start, or null; `after_gap` and `near_gap`
   (see [analysis](../features/analysis/README.md)); and `values`, one entry per key-up analyser (`levels`,
-  `spectra`, `audio`, `fsk2`, and `fsk4` for a key-up that looks like 4800 Bd 4FSK) holding that analyser's scalar
+  `spectra`, `audio`, `fsk2`, `fsk4`, `dmr` or `m17` among others) holding that analyser's scalar
   `values` and its `status`. Series (the deviation trace,
   the spectrograms) are not exported; read them from the revision API.
 - `verdict`: the run's verdict. `computed` is the worst key-up verdict or run-scope vote with its `source` and the `keyup` it came from (`aborted: <reason>` for an aborted run); `override` is yours (`status`, `note`, `at`, `device`) when you set one, and `status` is the one the page shows (`set_by_you` says which). `counts` are the key-up verdicts, `errors` the analyser and test errors counted apart; they are never verdicts. Rewritten when you set or clear an override.
@@ -53,7 +53,7 @@ The same names (and `iq.u8`, the capture, and `run.json`) are served as download
 
 Header: `n,t0_s,length_s,marker,level_db,snr_db,offset_hz,peak_dev_hz,rms_dev_audio_hz,silent,clip_frac,fsk_crc_ok,fsk_text,verdict,verdict_reason`.
 One row per key-up. Empty cells are unknown. If any key-up carries a step or is superseded, `step,superseded`
-columns follow (after the fsk4 columns, if any). If any key-up carries tags, a `tag_<name>` column follows for each tag
+columns follow the analyser columns. If any key-up carries tags, a `tag_<name>` column follows for each tag
 name, then an `input_<name>` column for each typed field bound to a key-up. A marker or decoded text that starts with `=`, `+`, `-` or `@` is written with a leading `'` so a
 spreadsheet does not run it as a formula (`results.json` keeps the real text; a destination such as `@ALL` is
 written `'@ALL`; numbers are never quoted, so `-0.1` stays numeric).
@@ -64,14 +64,29 @@ fsk4_dmr_sync,fsk4_dmr_colour_code,fsk4_dmr_call,fsk4_dmr_src,fsk4_dmr_dst,fsk4_
 fsk4_dmr_superframes,fsk4_dmr_terminators,fsk4_dmr_lc_ok,fsk4_matched_view,
 fsk4_preamble_raw_peak_hz,fsk4_preamble_raw_rms_hz,fsk4_preamble_matched_hz,fsk4_decisions_reliable,
 fsk4_voice_decoded,fsk4_voice_rms_dbfs,fsk4_voice_low_share,fsk4_c2_energy_median,fsk4_c2_lsp1_min_share,
-fsk4_voice_active_share,fsk4_voice_silent,fsk4_voice_quiet,fsk4_voice_bass_heavy`. A run with no 4FSK key-up keeps the
-header above exactly. Key-ups without an `fsk4` result leave these cells empty.
+fsk4_voice_active_share,fsk4_voice_silent,fsk4_voice_quiet,fsk4_voice_bass_heavy`. This is the original column
+group and order. Current generic results fill the eye and preamble fields and leave the legacy decode and
+voice fields blank.
+
+If any key-up has a built-in `dmr` or `m17` result, its CSV group follows any `fsk4_*` columns, DMR first.
+Each group has a fixed order covering the eye figures, signalling, BER, reliability and voice readings.
+Keys that already start with the mode name keep one prefix in the CSV. JSON and project expressions use
+the complete scalar key inside the analyser result.
+
+| CSV | Project expression | JSON scalar group |
+| --- | --- | --- |
+| `dmr_colour_code` | `dmr.dmr_colour_code` | `keyups[].values.dmr.values` |
+| `m17_src` | `m17.m17_src` | `keyups[].values.m17.values` |
+| `m17_voice_rms_dbfs` | `m17.voice_rms_dbfs` | `keyups[].values.m17.values` |
+
+Missing values are blank and booleans use `true` and `false`. Stored combined revisions retain their
+original `fsk4_*` data.
 
 A project's own analysers add one `<analyser>_<value>` column for each scalar value (number, true or false, text or
-null) any key-up got from them, after the fsk4 columns and before `step`: `lab_vs_table_outer_hz`, `fsk_frame_timing_preamble_bits`.
+null) any key-up got from them, after the built-in columns and before `step`: `lab_vs_table_outer_hz`, `fsk_frame_timing_preamble_bits`.
 They are sorted by analyser, then value name; a key-up the analyser did not cover or that has no such value leaves the
 cell empty, booleans read `true` or `false`, and text is quoted against formulas like any other. A name that would repeat
-an existing column (a fixed column, an fsk4 column, a `tag_<name>` or `input_<name>` column, or an earlier plug-in
+an existing column (a fixed column, a mode column, a `tag_<name>` or `input_<name>` column, or an earlier plug-in
 column) gets `_2` added, then `_3`, and so on: a plug-in `tag` with a value `kind` becomes `tag_kind_2` when `tag_kind` is
 a tag's column. The renaming depends only on the data, so the same run exports the same header. Without a project analyser the header is unchanged.
 
@@ -103,7 +118,7 @@ a tag's column. The renaming depends only on the data, so the same run exports t
 | `fsk4_voice_low_share` | Share of the speech's energy under 300 Hz, about 0.15 on healthy speech; over 0.5 is boomy and over 0.7 usually a DC offset, hum or rumble on the microphone signal before the encoder |
 | `fsk4_c2_energy_median`, `fsk4_c2_lsp1_min_share` | Read from the bits of Codec 2 3200 frames that are not silence: the median energy index (0-31, about 22 healthy; under 10 usually low microphone gain) and the share of frames whose first LSP is at its minimum (near 0 healthy; near 1 a DC offset on the encoder's input). Empty at 1600 |
 | `fsk4_voice_silent`, `fsk4_voice_quiet`, `fsk4_voice_bass_heavy` | Warning flags, never a verdict: active share under 0.05, RMS under -36 dBFS, low share over 0.7 |
-| The voice files (not a column) | The decoded voice itself is not in `export/`: `results.json` names it (`voice_file`, and `voice_mp3_file` when the LAME library was installed) and it sits in the revision's `fsk4/` folder, served by `GET .../revs/{rev}/voice/{n}.wav` and `.mp3` |
+| Voice files | The mode result in `results.json` names the WAV and optional MP3 through `voice_file` and `voice_mp3_file`. The files live in the revision's `dmr/` or `m17/` folder. `GET .../revs/{rev}/voice/{n}.wav` and `.mp3` accept `?analyser=dmr` or `?analyser=m17`. Legacy files under `fsk4/` keep their unqualified URLs. |
 | `<analyser>_<value>` | A project's own analyser's scalar value for this key-up (see above) |
 
 ## power_snr.csv
