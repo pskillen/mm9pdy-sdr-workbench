@@ -209,8 +209,10 @@ def test_only_m17_rewrites_its_result_and_carries_the_generic_eye(tmp_path):
     # Codec 2's random phase for unvoiced sound runs on within a process, so two analyses in one process may differ a
     # little in the level readings made from the decoded samples (a fresh worker process reproduces them exactly).
     soft = {"voice_rms_dbfs", "voice_low_share", "voice_peak_dbfs", "voice_active_share"}
+    assert first["voice_decoded"] is True and again["voice_decoded"] is True
+    assert soft <= first.keys() and soft <= again.keys()
     assert {k: v for k, v in again.items() if k not in soft} == {k: v for k, v in first.items() if k not in soft}
-    for key in soft & first.keys():
+    for key in soft:
         assert again[key] == pytest.approx(
             first[key], abs=3.0 if key == "voice_peak_dbfs" else 1.0 if key.endswith("dbfs") else 0.05
         )
@@ -335,3 +337,11 @@ def test_a_run_with_no_snapshot_still_works(tmp_path):
     folder = build_run(tmp_path, synthetic.fsk4_burst(2.0, 0.3, seed=5), name="plain")
     analyse_run(folder, 1)
     assert whole(folder)[0]["1"]["values"]["mode"] == "4fsk"
+
+
+def test_a_disabled_mode_entry_is_not_an_explicit_request():
+    from workbench.analysis.builtins import explicit_modes
+
+    assert explicit_modes({"dmr": {}, "m17": {"enabled": False}}) == {"dmr"}
+    assert explicit_modes({"fsk4": {"enabled": False, "options": {"protocol": "dmr"}}}) == set()
+    assert explicit_modes({"fsk4": {"options": {"protocol": "nxdn96"}}}) == {"nxdn"}

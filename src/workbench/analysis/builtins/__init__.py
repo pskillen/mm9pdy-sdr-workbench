@@ -20,9 +20,13 @@ def legacy_fsk4_mode(protocol: object) -> str | None:
 
 def explicit_modes(settings: dict) -> set[str]:
     """Which modes a project asks to measure even when there is no frame sync."""
-    names = {name for name in EXPLICIT_SYNC_MODES if name in settings}
+
+    def enabled(entry: object) -> bool:
+        return not (isinstance(entry, dict) and entry.get("enabled") is False)
+
+    names = {name for name in EXPLICIT_SYNC_MODES if name in settings and enabled(settings[name])}
     fsk4 = settings.get("fsk4") or {}
-    if isinstance(fsk4, dict):
+    if isinstance(fsk4, dict) and enabled(fsk4):
         options = fsk4.get("options")
         legacy = legacy_fsk4_mode(options.get("protocol")) if isinstance(options, dict) else None
         if legacy is not None:
