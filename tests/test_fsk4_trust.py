@@ -13,7 +13,7 @@ from scipy import signal
 
 from tests.fsk4_helpers import analyse_to, lab_capture, lab_tables, load, rev_dir, whole
 from workbench.analysis import keyup_audio
-from workbench.analysis.builtins import fsk4
+from workbench.analysis.builtins import fsk4, m17
 from workbench.analysis.stream import detect
 from workbench.sdk import synthetic
 
@@ -21,12 +21,12 @@ IQ = Path(__file__).parent / "fixtures" / "iq"
 FS = 240_000
 
 
-def measure(tmp_path: Path, iq: np.ndarray, n: int = 1, **kw) -> dict | fsk4.Skipped:
+def measure(tmp_path: Path, iq: np.ndarray, n: int = 1, *, analyser=fsk4, **kw) -> dict | fsk4.Skipped:
     """fsk4 on the `n`-th key-up of `iq`, the way the worker runs it."""
     path = tmp_path / "iq.u8"
     np.asarray(iq, np.uint8).tofile(path)
     det = detect(path, FS, 50_000.0, threshold_db=10.0)
-    return fsk4.run(keyup_audio.load(det, det.keyups[n - 1], path), **kw)
+    return analyser.run(keyup_audio.load(det, det.keyups[n - 1], path), **kw)
 
 
 def through(table: np.ndarray, *, high_pass: float = 0.0, low_pass: float = 0.0) -> np.ndarray:
@@ -87,7 +87,7 @@ def test_the_gate_leaves_the_lossy_burst_alone(tmp_path):
 
 
 def test_a_closed_eye_trips_the_gate_and_h_of_f_is_marked_unreliable(tmp_path):
-    result = measure(tmp_path, capture(**CLOSED))
+    result = measure(tmp_path, capture(**CLOSED), analyser=m17, explicit=True)
     v = result["values"]
     assert v["mode"] == "4fsk" and v["m17_frames"] == 0
     assert v["eye_snr_db"] < fsk4.MIN_DECISION_SNR_DB
@@ -168,7 +168,7 @@ def _fixture(tmp_path: Path, name: str) -> np.ndarray:
 def test_real_d890_t5_key_up_is_a_preamble(tmp_path):
     """Real key-up 6 of the D890 take 3: 1.38 s, spectrum peak 2398-2402 Hz. Before this fix it was called 4fsk
     (inner_share 0.48) and no preamble figure was produced."""
-    result = measure(tmp_path, _fixture(tmp_path, "d890-take3-t5"), protocol="m17")
+    result = measure(tmp_path, _fixture(tmp_path, "d890-take3-t5"), analyser=m17, explicit=True)
     assert not isinstance(result, fsk4.Skipped)
     v = result["values"]
     assert v["mode"] == "preamble"
@@ -181,7 +181,7 @@ def test_real_d890_t5_key_up_is_a_preamble(tmp_path):
 def test_real_d890_closed_eye_burst_is_flagged_and_h_of_f_is_not_a_measurement(tmp_path):
     """Real key-up 3 (first 1.17 s of it; the whole key-up reads 2.9 dB, this part 5.0): 47 % of the symbols are
     wrong against the transmitted table. H(f) read -3.6 dB at 300 Hz before; the true path there is -15 dB."""
-    result = measure(tmp_path, _fixture(tmp_path, "d890-take3-burst"))
+    result = measure(tmp_path, _fixture(tmp_path, "d890-take3-burst"), analyser=m17, explicit=True)
     v = result["values"]
     assert v["mode"] == "4fsk" and v["m17_frames"] == 0
     assert v["eye_open"] < 0.1 and 2.0 < v["eye_snr_db"] < fsk4.MIN_DECISION_SNR_DB
@@ -202,11 +202,11 @@ def test_real_open_eye_captures_stay_reliable(tmp_path, name, low):
 
 
 def test_a_closed_eye_leaves_out_the_percentages_off_nominal(tmp_path):
-    closed = measure(tmp_path, capture(**CLOSED), protocol="m17")
+    closed = measure(tmp_path, capture(**CLOSED), analyser=m17, explicit=True)
     v = closed["values"]
     assert v["decisions_reliable"] is False and v["nominal_outer_hz"] == 2400.0
     assert "outer_vs_nominal_pct" not in v and "inner_vs_nominal_pct" not in v
-    ok = measure(tmp_path, lab_capture("ideal"), protocol="m17")["values"]
+    ok = measure(tmp_path, lab_capture("ideal"), analyser=m17, explicit=True)["values"]
     assert "outer_vs_nominal_pct" in ok and "inner_vs_nominal_pct" in ok
 
 

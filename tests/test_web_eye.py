@@ -399,7 +399,7 @@ def test_every_voice_note_the_python_can_write_is_classified_by_the_web_card():
     analyser can produce, so rewording one in Python without the JS fails here."""
     import itertools
 
-    from workbench.analysis.builtins import fsk4
+    from workbench.analysis import voice_hook
     from workbench.dsp import voice
     from workbench.store import mp3
 
@@ -412,9 +412,9 @@ def test_every_voice_note_the_python_can_write_is_classified_by_the_web_card():
         if sentence:
             expected[sentence] = "hint"
     assert len(expected) >= 7  # every rule of the hint, with the three leads of the pinned LSP
-    for note in fsk4.frame_notes(74, 4, 0, False):
+    for note in voice_hook.frame_notes(74, 4, 0, False):
         expected[note] = "missing"
-    for note in fsk4.frame_notes(74, 0, 5, True):
+    for note in voice_hook.frame_notes(74, 0, 5, True):
         expected[note] = None  # the skipped and cap notes stay in the card's notes
     expected[mp3.MISSING] = "mp3"
     expected["MP3 not made: libmp3lame returned error -1."] = "mp3"

@@ -107,3 +107,27 @@ def test_analyse_accepts_one_analyser_to_re_run(tmp_path):
         assert client.post("/api/runs/current/analyse", json={"only": "levels"}).status_code == 202
         _poll(client, lambda run: run.get("analysis", {}).get("current_rev") == 2)
         assert client.get("/api/runs/current/revs/2/summary").json()["keyups"]
+
+
+@pytest.mark.parametrize("extension", ["wav", "mp3"])
+def test_voice_selector_reads_the_named_analyser_in_a_mixed_revision(tmp_path, extension):
+    from tests.fsk4_helpers import rev_dir
+
+    with make_client(tmp_path) as client:
+        ref = client.app.state.wb.recording.store.create("default", "free", {})
+        directory = rev_dir(ref.dir)
+        audio = {"fsk4": b"historical audio", "dmr": b"DMR audio", "m17": b"M17 audio"}
+        for mode, data in audio.items():
+            folder = directory / mode
+            folder.mkdir(parents=True)
+            (folder / f"k01-voice.{extension}").write_bytes(data)
+        url = f"/api/runs/{ref.project}/{ref.id}/revs/1/voice/1.{extension}"
+        assert client.get(url, params={"analyser": "dmr"}).status_code == 401
+        authorize(client)
+        assert client.get(url).content == audio["fsk4"]
+        for mode, data in audio.items():
+            response = client.get(url, params={"analyser": mode, "download": 1})
+            assert response.status_code == 200 and response.content == data
+            assert f"k01-voice.{extension}" in response.headers["content-disposition"]
+        assert client.get(url, params={"analyser": "p25"}).status_code == 404
+        assert client.get(url, params={"analyser": "../fsk4"}).status_code == 422

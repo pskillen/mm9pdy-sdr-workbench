@@ -37,7 +37,7 @@ def test_ideal_take_3_gives_one_4fsk_result_and_one_preamble_result(ideal):
     _, results, skipped = ideal
     assert skipped == {} and sorted(results) == ["1", "2"]
     assert results["1"]["values"]["mode"] == "4fsk" and results["2"]["values"]["mode"] == "preamble"
-    assert all(r["status"] == "ok" and r["name"] == "fsk4" and r["version"] == "1.5.0" for r in results.values())
+    assert all(r["status"] == "ok" and r["name"] == "fsk4" and r["version"] == "2.0.0" for r in results.values())
 
 
 def test_ideal_burst_levels_and_eyes(ideal):
@@ -56,7 +56,7 @@ def test_ideal_burst_levels_and_eyes(ideal):
 
 
 def test_ideal_burst_m17_decode_and_ber(ideal):
-    v = ideal[1]["1"]["values"]
+    v = whole(ideal[0], analyser="m17")[0]["1"]["values"]
     assert (v["m17_src"], v["m17_dst"], v["m17_lsf_crc_ok"], v["m17_type_hex"]) == ("MM9PDY", "@ALL", True, "0005")
     assert v["m17_sync_found"] is True and v["m17_eot"] is True
     assert v["m17_frames"] == pytest.approx(50, abs=1)
@@ -87,18 +87,18 @@ def test_ideal_preamble_reads_the_t5_way(ideal):
     assert v["preamble_raw_peak_hz"] == pytest.approx(3490, rel=0.02)
     assert v["preamble_raw_rms_hz"] == pytest.approx(2408, rel=0.02)
     assert v["preamble_matched_hz"] == pytest.approx(2412, rel=0.02)
-    assert v["outer_hz"] == v["preamble_matched_hz"] and v["m17_sync_found"] is False
+    assert v["outer_hz"] == v["preamble_matched_hz"]
     assert v["preamble_raw_peak_hz"] / v["preamble_matched_hz"] == pytest.approx(math.sqrt(2), rel=0.05)
     assert "inner_hz" not in v and "ratio" not in v and "h_db_300hz" not in v
     assert "density" not in result and result.get("table") is None
     assert [s["name"] for s in result["series"]] == ["histogram"]
     assert any("RMS or matched" in note for note in result["notes"])
-    assert v["protocol"] is None and any(note.startswith("No protocol") for note in result["notes"])
+    assert "protocol" not in v and any("analysers.m17" in note for note in result["notes"])
 
 
 def test_lossy_take_3(lossy):
     _, results, _ = lossy
-    v = results["1"]["values"]
+    v = whole(lossy[0], analyser="m17")[0]["1"]["values"]
     assert v["outer_hz"] == pytest.approx(2274, rel=0.015) and v["inner_hz"] == pytest.approx(741, rel=0.015)
     assert v["eye_open"] == pytest.approx(0.25, abs=0.04)
     assert v["eye_open_raw"] == pytest.approx(0.13, abs=0.04) and v["eye_open_rrc02"] == pytest.approx(0.22, abs=0.04)
@@ -172,14 +172,14 @@ def test_generic_4fsk_at_dmr_levels(tmp_path_factory):
     assert v["mode"] == "4fsk"
     assert v["outer_hz"] == pytest.approx(1944, rel=0.015) and v["inner_hz"] == pytest.approx(648, rel=0.015)
     assert v["ratio"] == pytest.approx(0.333, abs=0.005)
-    assert v["m17_sync_found"] is False and v["protocol"] is None and v["ber_est"] is None
+    assert {"m17_sync_found", "dmr_sync_found", "protocol", "ber_est"}.isdisjoint(v)
 
 
-def test_generic_4fsk_inner_ratio_and_a_project_protocol(tmp_path_factory):
+def test_dmr_inner_ratio_with_a_legacy_project_hint(tmp_path_factory):
     manifest = {"analysers": {"fsk4": {"options": {"protocol": "dmr"}}}}
     iq = synthetic.fsk4_burst(2.0, 0.3, outer_hz=1944.0, inner_ratio=0.40, seed=5)
     folder = analyse_to(tmp_path_factory.mktemp("proto"), iq, name="proto", manifest=manifest)
-    v = whole(folder)[0]["1"]["values"]
+    v = whole(folder, analyser="dmr")[0]["1"]["values"]
     assert v["ratio"] == pytest.approx(0.40, abs=0.01)
     assert v["protocol"] == "dmr" and v["nominal_outer_hz"] == 1944.0
     assert v["matched_view"] == "rrc0.2"  # a DMR protocol reads its headline through DMR's own alpha 0.2 filter

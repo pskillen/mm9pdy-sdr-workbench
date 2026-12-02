@@ -19,7 +19,7 @@ from tests.fsk4_helpers import lab_capture
 from tests.test_fsk4_trust import CLOSED, capture
 from workbench import decoders
 from workbench.analysis import builtins, keyup_audio
-from workbench.analysis.builtins import audio, detector, fm, fsk2, fsk4, levels, nxdn, p25, spectra
+from workbench.analysis.builtins import audio, detector, dmr, fm, fsk2, fsk4, levels, m17, nxdn, p25, spectra
 from workbench.analysis.declare import OPTION_TYPES
 from workbench.analysis.result import SCOPES
 from workbench.analysis.stream import detect
@@ -35,6 +35,8 @@ MODULES = {
     "fm": fm,
     "fsk2": fsk2,
     "fsk4": fsk4,
+    "dmr": dmr,
+    "m17": m17,
     "levels": levels,
     "nxdn": nxdn,
     "p25": p25,
@@ -45,7 +47,7 @@ NOT_REACHED: dict[str, set[str]] = {}
 if not codec2.available()[
     0
 ]:  # without libcodec2 no voice is decoded, so the values that only a decoded voice has never appear
-    NOT_REACHED["fsk4"] = {key for key, item in fsk4.VALUES.items() if item.get("when") == fsk4._VOICE}
+    NOT_REACHED["m17"] = {key for key, item in m17.VALUES.items() if item.get("when") == m17._VOICE}
 
 
 def _write(tmp_path: Path, name: str, iq: np.ndarray) -> Path:
@@ -70,6 +72,7 @@ def _scenes(tmp_path: Path) -> list[Path]:
         _write(tmp_path, "lossy", lab_capture("lossy")),
         _write(tmp_path, "closed", capture(**CLOSED)),
         _write(tmp_path, "dmr", synthetic.dmr_voice(4)),
+        _write(tmp_path, "continuous", synthetic.dmr_voice(10, period="continuous")),
         _write(
             tmp_path, "fm", np.concatenate([synthetic.fm_voice(1.0, ctcss_hz=88.5), synthetic.fm_voice(1.0, dcs=0o023)])
         ),
@@ -102,10 +105,15 @@ def _emitted(tmp_path: Path) -> dict[str, set[str]]:
             result = fm.run(heard, ctcss_hz=88.5)
             if not isinstance(result, fsk4.Skipped):
                 seen["fm"] |= set(result["values"])
-            for protocol in ("auto", "m17"):
-                result = fsk4.run(heard, protocol=protocol)
+            for analyser in (fsk4, m17):
+                opts = {"explicit": True} if analyser is m17 else {}
+                result = analyser.run(heard, **opts)
                 if not isinstance(result, fsk4.Skipped):
-                    seen["fsk4"] |= set(result["values"])
+                    seen[analyser.NAME] |= set(result["values"])
+            if path.stem in ("ideal", "continuous"):
+                result = dmr.run(heard, explicit=True)
+                if not isinstance(result, fsk4.Skipped):
+                    seen["dmr"] |= set(result["values"])
             if path.stem == "p25":  # with the owner's P25 decoder (a fake one here): the voice values
                 decoder = decoders.validate("p25", setting(fake_decoder(tmp_path, name="fake-p25", record=19), 30))
                 folder = tmp_path / "p25"
@@ -120,14 +128,14 @@ def _emitted(tmp_path: Path) -> dict[str, set[str]]:
                     seen["nxdn"] |= set(result["values"])
             if path.stem == "dmr":  # the owner's decoder (a fake one here) adds the DMR voice values
                 decoder = decoders.validate_dmr(setting(fake_decoder(tmp_path), 30))
-                result = fsk4.run(
+                result = dmr.run(
                     heard,
                     n=keyup.n,
                     voice_dir=tmp_path / "voice",
-                    dmr_dir=tmp_path / "frames",
-                    dmr_decoder=decoder,
+                    frames_dir=tmp_path / "frames",
+                    decoder=decoder,
                 )
-                seen["fsk4"] |= set(result["values"])
+                seen["dmr"] |= set(result["values"])
     return seen
 
 
@@ -181,5 +189,7 @@ def test_declared_options_are_arguments_of_run():
         accepted = set(inspect.signature(module.run).parameters)
         for option in module.OPTIONS:
             assert option["name"] in accepted, f"{name} declares option {option['name']} that run() does not take"
-    assert {row["name"] for row in fsk4.OPTIONS} == {"protocol"}
-    assert fsk4.OPTIONS[0]["choices"] == list(fsk4.PROTOCOLS)
+    for analyser in (fsk4, dmr, m17):
+        assert analyser.OPTIONS == ()
+        assert "protocol" not in inspect.signature(analyser.run).parameters
+    assert {"protocol", "dmr_sync_found", "m17_sync_found", "ber_est", "voice_decoded"}.isdisjoint(fsk4.VALUES)

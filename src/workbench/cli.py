@@ -9,6 +9,7 @@ import segno
 
 from workbench import decoders, tls
 from workbench.analysis import plugins
+from workbench.analysis.builtins import EXPLICIT_SYNC_MODES
 from workbench.config import Config, ConfigError, load_config, resolve_tls
 from workbench.paths import default_config_path
 from workbench.project import Problem, builtin_projects, read_project, registry, validate_project
@@ -237,8 +238,7 @@ def _analyser_settings(project, name: str) -> dict:
 
 
 def _builtin_options(project) -> dict:
-    """The options a run passes the built-ins that take any: `fsk4` `protocol`, `levels` `silent_rms_hz` and `fm` `channel`
-    and `ctcss_hz`."""
+    """The built-in options and explicit mode entries a project passes to its self-tests."""
     wanted = {"fsk4": ("protocol",), "levels": ("silent_rms_hz",), "fm": ("channel", "ctcss_hz")}
     found: dict = {}
     for name, keys in wanted.items():
@@ -246,6 +246,9 @@ def _builtin_options(project) -> dict:
         given = {key: settings.options[key] for key in keys if settings and key in settings.options}
         if given:
             found[name] = given
+    for name in EXPLICIT_SYNC_MODES:
+        if name in project.manifest.analysers:
+            found[name] = {}
     return found
 
 

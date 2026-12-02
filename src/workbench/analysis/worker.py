@@ -1,7 +1,7 @@
 """Analysis worker: `python -I -m workbench.analysis.worker <run_dir> --rev N [--only NAME] [--upto-bytes B]`.
 
 Prints one JSON progress object per line (`{"phase", "frac"}`), then a last `{"phase": "done", ...}` line. Writes
-`analysis/rev-N/{detector,levels,spectra,audio,fsk2,fsk4,fm,p25,nxdn,tests,table,summary}.json` and `clips/` through `revs.write_rev`, then
+`analysis/rev-N/{detector,levels,spectra,audio,fsk2,fsk4,dmr,m17,fm,p25,nxdn,tests,table,summary}.json` and `clips/` through `revs.write_rev`, then
 rewrites the run's `export/` folder. An analyser that raises gets
 `status: error` with the end of its traceback and never stops the others.
 """
@@ -18,22 +18,38 @@ import traceback
 from pathlib import Path
 
 from workbench.analysis import bind, external, keyup_audio, plugins, revs, table, tests_eval
-from workbench.analysis.builtins import audio, detector, fm, fsk2, fsk4, levels, nxdn, p25, spectra
+from workbench.analysis.builtins import (
+    RRC_EYE_ANALYSERS,
+    audio,
+    detector,
+    dmr,
+    explicit_modes,
+    fm,
+    fsk2,
+    fsk4,
+    levels,
+    m17,
+    nxdn,
+    p25,
+    spectra,
+)
 from workbench.analysis.result import make_result
 from workbench.analysis.stream import detect
 from workbench.profiles import ProfileError, resolve_profile
 from workbench.project.loader import discover_analysers
 from workbench.store.export import nearest_marker, write_export
 
-PER_KEYUP = ("levels", "spectra", "audio", "fsk2", "fsk4", "fm", "p25", "nxdn")
+PER_KEYUP = ("levels", "spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn")
 GATED = (
     "fsk4",
+    "dmr",
+    "m17",
     "fm",
     "p25",
     "nxdn",
 )  # analysers whose gate can turn a key-up away: their file lists those under `skipped`
 ANALYSERS = ("detector", *PER_KEYUP)
-_AUDIO_BASED = ("spectra", "audio", "fsk2", "fsk4", "fm", "p25", "nxdn")
+_AUDIO_BASED = ("spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn")
 MODULES = {
     "detector": detector,
     "levels": levels,
@@ -41,6 +57,8 @@ MODULES = {
     "audio": audio,
     "fsk2": fsk2,
     "fsk4": fsk4,
+    "dmr": dmr,
+    "m17": m17,
     "fm": fm,
     "p25": p25,
     "nxdn": nxdn,
@@ -171,16 +189,6 @@ def _project_settings(record: dict) -> tuple[tuple[str, ...], Path | None, dict]
     return profiles, folder if folder is not None and folder.is_dir() else None, options
 
 
-def _fsk4_options(record: dict) -> dict:
-    """The run's project snapshot's `analysers.fsk4.options`: only `protocol` (auto, m17, dmr or nxdn96) is read
-    here, anything else is ignored (validate reports it)."""
-    snap = record.get("project_snapshot")
-    manifest = snap.get("manifest") if isinstance(snap, dict) else None
-    given = ((manifest or {}).get("analysers") or {}).get("fsk4", {}).get("options", {})
-    protocol = given.get("protocol") if isinstance(given, dict) else None
-    return {"protocol": protocol if protocol in fsk4.PROTOCOLS else "auto"}
-
-
 def _fm_options(record: dict) -> dict:
     """The run's project snapshot's `analysers.fm.options`: `channel` and `ctcss_hz`; anything else is ignored
     (validate reports it)."""
@@ -207,7 +215,7 @@ def _measure_keyup(
     profile_error,
     step,
     levels_options=None,
-    fsk4_options=None,
+    explicit=(),
     voice_decoders=None,
     more_options=None,
 ) -> dict[str, dict | fsk4.Skipped]:
@@ -216,9 +224,9 @@ def _measure_keyup(
     voice_decoders = voice_decoders or {}
     made: dict[str, dict | fsk4.Skipped] = {}
 
-    def attempt(name: str, call) -> None:
+    def attempt(name: str, call, *args, **options) -> None:
         try:
-            made[name] = call()
+            made[name] = call(*args, **options)
         except Exception as error:  # noqa: BLE001
             made[name] = _failure(MODULES[name], error)
 
@@ -247,19 +255,19 @@ def _measure_keyup(
             made["fsk2"] = _failure(fsk2, profile_error)
         else:
             attempt("fsk2", lambda: fsk2.run(loaded, profile_list))
-    if "fsk4" in wanted:
+    eye_names = [name for name in RRC_EYE_ANALYSERS if name in wanted]
+    for index, name in enumerate(eye_names):
+        options = {"near_gap": keyup.near_gap}
+        if name in ("dmr", "m17"):
+            options.update(explicit=name in explicit, n=keyup.n, voice_dir=staging.path / name)
+        if name == "dmr":
+            options.update(frames_dir=staging.path / name, decoder=voice_decoders.get(name))
         attempt(
-            "fsk4",
-            lambda: fsk4.run(
-                loaded,
-                near_gap=keyup.near_gap,
-                n=keyup.n,
-                voice_dir=staging.path / "fsk4",
-                dmr_dir=staging.path / "dmr",
-                dmr_decoder=voice_decoders.get("dmr"),
-                progress=lambda frac: step("fsk4", 0.7 + 0.3 * frac),
-                **(fsk4_options or {}),
-            ),
+            name,
+            MODULES[name].run,
+            loaded,
+            progress=lambda frac, name=name, index=index: step(name, 0.7 + 0.3 * (index + frac) / len(eye_names)),
+            **options,
         )
     if "fm" in wanted:
         attempt("fm", lambda: fm.run(loaded, near_gap=keyup.near_gap, **(more_options or {}).get("fm", {})))
@@ -285,6 +293,7 @@ def _measure_keyup(
                 frames_dir=staging.path / "nxdn",
                 voice_dir=staging.path / "nxdn",
                 decoder=voice_decoders.get("nxdn"),
+                explicit="nxdn" in explicit,
             ),
         )
     return made
@@ -310,7 +319,9 @@ def analyse_run(
     voice_decoders = {**(voice_decoders or {}), **({"dmr": dmr_decoder} if dmr_decoder else {})}
     record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
     project_profiles, project_folder, levels_options = _project_settings(record)
-    fsk4_options = _fsk4_options(record)
+    explicit = explicit_modes(_analyser_settings(record))
+    if only is not None:
+        explicit.add(only)
     more_options = {"fm": _fm_options(record)}
     profiles = tuple(profiles) if profiles else project_profiles
     project_dir = project_dir if project_dir is not None else project_folder
@@ -378,7 +389,7 @@ def analyse_run(
                 profile_error,
                 step,
                 options,
-                fsk4_options,
+                explicit,
                 voice_decoders,
                 more_options,
             )
@@ -403,8 +414,15 @@ def analyse_run(
                 files[f"{name}.json"] = kept
                 if name in _FOLDERS:
                     _carry_folder(run_dir, staging.path, _FOLDERS[name])
-                for extra in _EXTRA_FOLDERS.get(name, ()):
-                    _carry_folder(run_dir, staging.path, extra)
+        # A pre-split revision stores DMR frames alongside its fsk4 result. Once a revision has a
+        # dmr.json, that analyser owns dmr/ and its carry-forward follows its own result file.
+        if (
+            "fsk4.json" in files
+            and "fsk4" not in chosen
+            and "dmr" not in chosen
+            and _load_previous(run_dir, "dmr") is None
+        ):
+            _carry_folder(run_dir, staging.path, "dmr")
         by_name = {name: files.get(f"{name}.json", {}).get("keyups", {}) for name in PER_KEYUP}
         for keyup in det.keyups:
             n = str(keyup.n)
@@ -667,10 +685,17 @@ def retest_run(
 
 
 # analyser file -> the revision folder it fills
-_FOLDERS = {"audio": "clips", "spectra": "spectra", "fsk4": "fsk4", "p25": "p25", "nxdn": "nxdn"}
-_EXTRA_FOLDERS = {"fsk4": ("dmr",)}  # more revision folders an analyser fills: fsk4's DMR frames files
+_FOLDERS = {
+    "audio": "clips",
+    "spectra": "spectra",
+    "fsk4": "fsk4",
+    "dmr": "dmr",
+    "m17": "m17",
+    "p25": "p25",
+    "nxdn": "nxdn",
+}
 # analysers whose whole result goes to `<folder>/k{n:02d}.json`
-_OFFLOAD = {"spectra": "spectra", "fsk4": "fsk4", "p25": "p25", "nxdn": "nxdn"}
+_OFFLOAD = {"spectra": "spectra", "fsk4": "fsk4", "dmr": "dmr", "m17": "m17", "p25": "p25", "nxdn": "nxdn"}
 
 
 def _carry_folder(run_dir: Path, staging: Path, folder: str) -> None:
@@ -691,7 +716,7 @@ def _offload_series(result: dict, staging: revs.Staging, n: int, folder: str = "
     name = f"{folder}/k{n:02d}.json"
     (staging.path / name).write_text(json.dumps(result), encoding="utf-8")
     light = {key: value for key, value in result.items() if key not in ("density", "table")}
-    if folder == "fsk4":
+    if folder in ("fsk4", "dmr", "m17"):
         light["units"] = {}  # the whole result has them; this keeps the light copy under 2.5 KB
     return {**light, "series": [], "series_file": name}
 

@@ -10,25 +10,25 @@ from test_selftest import run, write_test
 from workbench.sdk import SdkError, synthetic
 
 
-def test_make_keyup_runs_fsk4_when_it_is_named_and_not_otherwise():
+def test_make_keyup_runs_m17_when_it_is_named_and_not_otherwise():
     iq = lab_capture("ideal")
     keyup, _ = synthetic.make_keyup(iq)
     assert sorted(keyup.values) == ["fsk2", "levels"]
-    keyup, _ = synthetic.make_keyup(iq, builtins=("levels", "fsk4"), builtin_options={"fsk4": {"protocol": "m17"}})
-    assert sorted(keyup.values) == ["fsk4", "levels"]
-    eye = keyup.values["fsk4"]
+    keyup, _ = synthetic.make_keyup(iq, builtins=("levels", "m17"))
+    assert sorted(keyup.values) == ["levels", "m17"]
+    eye = keyup.values["m17"]
     assert eye["mode"] == "4fsk" and eye["m17_src"] == "MM9PDY" and eye["decisions_reliable"] is True
 
 
-def test_make_keyup_matches_the_worker_for_fsk4_values(tmp_path):
+def test_make_keyup_matches_the_worker_for_m17_values(tmp_path):
     """The values a test sees are the ones a run stores for the same key-up."""
     from fsk4_helpers import analyse_to, load
 
     iq = lab_capture("ideal")
     folder = analyse_to(tmp_path, iq, name="same")
-    stored = load(folder, "fsk4.json")["keyups"]["1"]["values"]
-    keyup, _ = synthetic.make_keyup(iq, builtins=("fsk4",))
-    got = keyup.values["fsk4"]
+    stored = load(folder, "m17.json")["keyups"]["1"]["values"]
+    keyup, _ = synthetic.make_keyup(iq, builtins=("m17",))
+    got = keyup.values["m17"]
     # The harness has nowhere to write the voice WAV, and Codec 2's random phase runs on within a process, so the
     # voice level readings may differ slightly between two decodes in one process.
     soft = {
@@ -111,7 +111,7 @@ def test_a_selftest_sees_the_projects_references_through_ctx(tmp_path, capsys):
 
 def test_the_guides_fsk4_example_call_reads_an_open_eye():
     iq = synthetic.fsk4_burst(0.5, 0.3, snr_db=35)
-    keyup, _ = synthetic.make_keyup(iq, builtins=("levels", "fsk4"), builtin_options={"fsk4": {"protocol": "m17"}})
+    keyup, _ = synthetic.make_keyup(iq, builtins=("levels", "fsk4"))
     assert keyup.values["fsk4"]["eye_open"] > 0.5
 
 
@@ -124,28 +124,33 @@ TONE = dict(seconds_on=1.0, pad=0.4, offset_hz=0.0, deviation_hz=2400.0, tone_hz
 
 class T(unittest.TestCase):
     def test_options_and_builtin_options_come_from_the_project(self):
-        keyup, ctx = synthetic.make_keyup(synthetic.tone_burst(**TONE), builtins=("fsk4",))
+        keyup, ctx = synthetic.make_keyup(synthetic.tone_burst(**TONE), builtins="all")
         self.assertEqual(ctx.options, {"answer": 42})
-        self.assertEqual(keyup.values["fsk4"]["protocol"], "m17")  # a preamble has a protocol only when told
+        self.assertEqual(keyup.values["m17"]["protocol"], "m17")  # a preamble has a protocol only when told
 
     def test_what_the_test_passes_wins(self):
         keyup, ctx = synthetic.make_keyup(
-            synthetic.tone_burst(**TONE), builtins=("fsk4",), options={"x": 1}, builtin_options={"fsk4": {"protocol": "auto"}}
+            synthetic.tone_burst(**TONE), builtins="all", options={"x": 1}, builtin_options={"fsk4": {"protocol": "auto"}}
         )
         self.assertEqual(ctx.options, {"x": 1})
-        self.assertIsNone(keyup.values["fsk4"].get("protocol"))
+        EXPECTED_MODE
 """
 
 
-def test_a_selftest_sees_the_projects_options_and_builtin_options(tmp_path, capsys):
+@pytest.mark.parametrize("legacy", [True, False])
+def test_a_selftest_sees_the_projects_options_and_builtin_options(tmp_path, capsys, legacy):
     folder = _project_with_reference(tmp_path)
 
     def change(manifest):
         manifest["analysers"]["fsk_frame_timing"]["options"] = {"answer": 42}
-        manifest["analysers"]["fsk4"] = {"options": {"protocol": "m17"}}
+        if legacy:
+            manifest["analysers"]["fsk4"] = {"options": {"protocol": "m17"}}
+        else:
+            manifest["analysers"]["m17"] = {}
 
     edit_manifest(folder, change)
-    write_test(folder, "fsk_frame_timing", PARITY)
+    expected = 'self.assertNotIn("m17", keyup.values)' if legacy else 'self.assertIn("m17", keyup.values)'
+    write_test(folder, "fsk_frame_timing", PARITY.replace("EXPECTED_MODE", expected))
     assert run(tmp_path, "selftest", str(folder)) == 0, capsys.readouterr().out
 
 
@@ -156,7 +161,7 @@ def test_builtins_all_runs_every_builtin_and_references_merge_over_the_projects(
     new.write_text("n", encoding="utf-8")
     monkeypatch.setenv("WORKBENCH_SELFTEST", json.dumps({"references": {"kept": str(kept), "both": str(kept)}}))
     keyup, ctx = synthetic.make_keyup(lab_capture("ideal"), builtins="all", references={"both": new})
-    assert sorted(keyup.values) == ["audio", "fsk2", "fsk4", "levels", "spectra"]
+    assert sorted(keyup.values) == ["audio", "fsk2", "fsk4", "levels", "m17", "spectra"]
     assert ctx.references == {"kept": kept, "both": new}
 
 

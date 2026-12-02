@@ -171,7 +171,8 @@ class NxdnAnalyser(Fsk4Analyser):
             nxdn_messages=dict(sorted(found["messages"].items())),
         )
 
-    def sync_eye(self, full, core, candidates):
+    def sync_eye(self, full, core, candidates, *, explicit):
+        fallback = Skipped(NO_SYNC)
         for rate, line in candidates:
             sps = dsp.F4 // nxdn.SYMBOL_RATE[rate]
             rx = nxdn.rx_taps(sps)
@@ -180,9 +181,12 @@ class NxdnAnalyser(Fsk4Analyser):
                 continue
             levels, instants = dsp.slice_symbols(full, rx, matched_view[0]["slope"], sps)
             found = nxdn.inspect(nxdn.to_dibits(levels))
+            setup = rate, line, sps, matched_view, instants, found
             if found is not None:
-                return rate, line, sps, matched_view, instants, found
-        return Skipped(NO_SYNC)
+                return setup
+            if explicit and isinstance(fallback, Skipped):
+                fallback = setup
+        return fallback
 
     @staticmethod
     def protocol_results(rate, found, instants, values, notes, say, n, frames_dir, voice_dir, decoder, capped):
@@ -230,6 +234,7 @@ class NxdnAnalyser(Fsk4Analyser):
         *,
         near_gap: bool = False,
         progress=None,
+        explicit: bool = False,
         n: int | None = None,
         voice_dir: Path | None = None,
         frames_dir: Path | None = None,
@@ -242,7 +247,7 @@ class NxdnAnalyser(Fsk4Analyser):
         bb, analysed_s, capped = self.capped_baseband(audio, n_cap)
         say(0.0)
         offset, full, core = self.discriminator(bb)
-        setup = self.sync_eye(full, core, candidates)
+        setup = self.sync_eye(full, core, candidates, explicit=explicit)
         if isinstance(setup, Skipped):
             return setup
         rate, line, sps, matched_view, instants, found = setup
@@ -259,9 +264,11 @@ class NxdnAnalyser(Fsk4Analyser):
         notes = [VIEW_NOTE.format(outer=nominal_outer, inner=nominal_inner), *self.capture_notes(capped, near_gap)]
         self.add_reliability(values, notes, matched)
         self.add_nominal(values, (nominal_outer, nominal_inner))
-        self.frame_counts(found, values)
+        if found is not None:
+            self.frame_counts(found, values)
         self.compare_nominal(values, matched)
-        self.protocol_results(rate, found, instants, values, notes, say, n, frames_dir, voice_dir, decoder, capped)
+        if found is not None:
+            self.protocol_results(rate, found, instants, values, notes, say, n, frames_dir, voice_dir, decoder, capped)
         return self.finish_synced(views, symbols, values, notes, say, sps=sps)
 
 
@@ -279,17 +286,25 @@ def run(
     *,
     near_gap: bool = False,
     progress=None,
+    explicit: bool = False,
     n: int | None = None,
     voice_dir: Path | None = None,
     frames_dir: Path | None = None,
     decoder: dict | None = None,
 ) -> dict | Skipped:
     """Gate the key-up (a 2400 or 4800 Bd clock, then NXDN frame sync words on a frame grid), then measure it.
-    Returns `Skipped` or the result.
+    Returns `Skipped` or the result. With `explicit`, a valid clock can produce an eye without frame sync.
 
     `frames_dir` is where the AMBE+2 frames file goes (`{n}.frames` and `{n}.json`); None writes nothing. `decoder` is
     the config's `decoders.nxdn`: when it is set and a frames file was written, the owner's program decodes the voice
     from it into `voice_dir` (`k{n:02d}-voice.wav`)."""
     return _ANALYSER.run(
-        audio, near_gap=near_gap, progress=progress, n=n, voice_dir=voice_dir, frames_dir=frames_dir, decoder=decoder
+        audio,
+        near_gap=near_gap,
+        progress=progress,
+        explicit=explicit,
+        n=n,
+        voice_dir=voice_dir,
+        frames_dir=frames_dir,
+        decoder=decoder,
     )

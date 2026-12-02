@@ -667,7 +667,7 @@ def _accept(block: Block, scope: str, context: dict, key: str, entry: dict, out_
 def write_results(rev_dir: Path, block: Block, run: dict) -> dict:
     """Write an analyser's results into the revision being built: `plugins/<name>.json` holds a light result per key-up
     (`{"keyups": {n: ...}}`, or `{"capture": ...}`) and the whole result sits in `plugins/<name>/k{nn}.json`, like the
-    fsk4 built-in's, so the shared file stays small however many key-ups there are. Returns the summary row."""
+    four-level FSK built-ins', so the shared file stays small however many key-ups there are. Returns the summary row."""
     folder = rev_dir / "plugins"
     folder.mkdir(exist_ok=True)
     (folder / block.name).mkdir(exist_ok=True)

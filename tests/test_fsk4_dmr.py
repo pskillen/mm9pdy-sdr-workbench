@@ -1,4 +1,4 @@
-"""fsk4 1.5.0 on DMR: the gate's SYNC-train pass, eyes over the bursts only, the DMR values, the frames file, and the
+"""The DMR analyser: the gate's SYNC-train pass, eyes over the bursts only, the DMR values, the frames file, and the
 two committed slices of the owner's DM-32UV run."""
 
 from __future__ import annotations
@@ -11,9 +11,10 @@ import numpy as np
 import pytest
 
 from tests.dmr_helpers import decode
-from tests.fsk4_helpers import analyse_to, load, rev_dir, whole
+from tests.fsk4_helpers import analyse_to, legacy_fsk4, load, rev_dir, whole
 from workbench.analysis import keyup_audio
-from workbench.analysis.builtins import fsk4
+from workbench.analysis.builtins import dmr as dmr_analyser
+from workbench.analysis.builtins import fsk4, m17
 from workbench.analysis.stream import detect
 from workbench.analysis.worker import analyse_run
 from workbench.dsp import fsk4 as dsp
@@ -22,12 +23,14 @@ from workbench.sdk import synthetic
 IQ = Path(__file__).parent / "fixtures" / "iq"
 
 
-def measure(tmp_path: Path, iq: np.ndarray, offset: float = 50_000.0, **kw) -> dict | fsk4.Skipped:
-    """fsk4 on the first key-up of `iq`, the way the worker runs it, for a carrier `offset` Hz above the tuner."""
+def measure(
+    tmp_path: Path, iq: np.ndarray, offset: float = 50_000.0, *, analyser=dmr_analyser, **kw
+) -> dict | fsk4.Skipped:
+    """One analyser on the first key-up of `iq`, the way the worker runs it, for a carrier `offset` Hz above the tuner."""
     path = tmp_path / "iq.u8"
     np.asarray(iq, np.uint8).tofile(path)
     det = detect(path, 240_000, offset, threshold_db=10.0)
-    return fsk4.run(keyup_audio.load(det, det.keyups[0], path), **kw)
+    return analyser.run(keyup_audio.load(det, det.keyups[0], path), **kw)
 
 
 def over(superframes=8, **kw) -> np.ndarray:
@@ -89,15 +92,15 @@ def test_h_of_f_is_not_measured_on_bursts(synthetic_result):
     assert any("H(f) is not measured on TDMA bursts" in note for note in synthetic_result["notes"])
 
 
-def test_protocol_m17_skips_the_dmr_decode(tmp_path):
-    result = measure(tmp_path, over(4), protocol="m17")
-    # The key-up has no 4800 Bd clock the gate trusts, and the DMR pass is not for protocol m17: skipped.
+def test_m17_rejects_a_dmr_burst_without_a_valid_clock(tmp_path):
+    result = measure(tmp_path, over(4), analyser=m17, explicit=True)
+    # The key-up has no 4800 Bd clock the gate trusts, and only DMR recovers it from burst sync.
     assert isinstance(result, fsk4.Skipped)
 
 
-def test_protocol_dmr_skips_the_m17_search(tmp_path):
-    v = measure(tmp_path, over(4), protocol="dmr")["values"]
-    assert v["protocol"] == "dmr" and v["m17_sync_found"] is False and v["m17_frames"] == 0
+def test_dmr_results_only_include_dmr_decode_fields(tmp_path):
+    v = measure(tmp_path, over(4), explicit=True)["values"]
+    assert v["protocol"] == "dmr" and {"m17_sync_found", "m17_frames"}.isdisjoint(v)
     assert v["dmr_sync_found"] is True and v["matched_view"] == "rrc0.2"
 
 
@@ -112,17 +115,19 @@ def test_a_continuous_dmr_key_up_keeps_h_of_f_against_alpha_02(tmp_path):
 def test_noise_and_analogue_voice_are_still_skipped(tmp_path):
     voice = synthetic.tone_burst(1.0, 0.5, 300.0, 2500.0, 1000.0, amp=50, seed=3)
     assert isinstance(measure(tmp_path, voice), fsk4.Skipped)
-    generic = measure(tmp_path, synthetic.fsk4_burst(1.0, 0.5))
-    assert "dmr_sync_found" in generic["values"] and generic["values"]["dmr_sync_found"] is False
-    assert generic["values"]["protocol"] is None and generic["values"]["matched_view"] == "rrc0.5"
+    iq = synthetic.fsk4_burst(1.0, 0.5)
+    assert isinstance(measure(tmp_path, iq), fsk4.Skipped)
+    generic = measure(tmp_path, iq, analyser=fsk4)
+    assert {"dmr_sync_found", "protocol"}.isdisjoint(generic["values"])
+    assert generic["values"]["matched_view"] == "rrc0.5"
 
 
 def test_the_m17_values_keep_their_view_and_gain_the_new_ones(tmp_path):
     from tests.fsk4_helpers import lab_capture
 
-    v = measure(tmp_path, lab_capture("ideal"))["values"]
+    v = measure(tmp_path, lab_capture("ideal"), analyser=m17)["values"]
     assert v["matched_view"] == "rrc0.5" and v["eye_open_rrc05"] == v["eye_open"]
-    assert v["dmr_sync_found"] is False and v["protocol"] in ("m17", None)
+    assert "dmr_sync_found" not in v and v["protocol"] == "m17"
 
 
 # --- the committed slices of the owner's DM-32UV run ---
@@ -188,7 +193,7 @@ def test_the_frames_file_round_trips_the_payload_bits_exactly(tmp_path):
     assert description["format"] == "dmr-ambe72-v1" and description["frame_ms"] == 20
     assert (description["frames"], description["erasures"], description["slot"]) == (90, 0, 2)
     assert 0.0 < description["t0"] < 1.0 and "no vocoder FEC" in description["layout"]
-    found, _ = whole(folder)
+    found, _ = whole(folder, analyser="dmr")
     assert found["1"]["values"]["dmr_voice_frames"] == 90
 
 
@@ -201,7 +206,7 @@ def test_a_dropped_burst_gives_three_erasures_in_its_place():
     bursts = synthetic.dmr_bursts(3, seed=4)
     # Index 0 is the header; the second superframe is 7-12 and its C is 9. (Decoded straight from the signal: the
     # detector would split the key-up at a hole this long.)
-    voice = fsk4.voice_frames(decode(synthetic.dmr_voice(bursts=bursts, drop=(9,))))
+    voice = dmr_analyser.voice_frames(decode(synthetic.dmr_voice(bursts=bursts, drop=(9,))))
     want = sent_frames(bursts)
     records = records_of(voice)
     assert len(records) == len(want) == 54 and voice["erasures"] == 3
@@ -212,7 +217,9 @@ def test_a_dropped_burst_gives_three_erasures_in_its_place():
 
 def test_a_missing_superframe_is_filled_so_the_time_stays_right():
     bursts = synthetic.dmr_bursts(3, seed=5)
-    voice = fsk4.voice_frames(decode(synthetic.dmr_voice(bursts=bursts, drop=(7,))))  # the second superframe's A
+    voice = dmr_analyser.voice_frames(
+        decode(synthetic.dmr_voice(bursts=bursts, drop=(7,)))
+    )  # the second superframe's A
     want = sent_frames(bursts)
     records = records_of(voice)
     assert len(records) == 54 and voice["erasures"] == 18
@@ -279,7 +286,7 @@ def test_keyups_csv_has_the_dmr_columns_blank_on_a_key_up_that_is_not_dmr(tmp_pa
     import csv
     import io
 
-    from workbench.store.export import FSK4_COLUMNS
+    from workbench.store.export import FSK4_COLUMNS, write_export
 
     names = [name for name, _ in FSK4_COLUMNS]
     assert names[names.index("fsk4_ber_frames") + 1 :][:11] == [
@@ -295,8 +302,8 @@ def test_keyups_csv_has_the_dmr_columns_blank_on_a_key_up_that_is_not_dmr(tmp_pa
         "fsk4_dmr_lc_ok",
         "fsk4_matched_view",
     ]
-    quiet = np.zeros(2 * 120_000, np.uint8) + 127
-    folder = analyse_to(tmp_path, np.concatenate([over(3, src=2357910, dst=9), quiet, synthetic.fsk4_burst(1.0, 0.5)]))
+    folder = legacy_fsk4(tmp_path, "mixed-dmr")
+    write_export(folder, 1)
     rows = list(csv.DictReader(io.StringIO((folder / "export" / "keyups.csv").read_text())))
     dmr_row = next(row for row in rows if row["fsk4_dmr_sync"])
     assert dmr_row["fsk4_dmr_sync"] == "MS sourced" and dmr_row["fsk4_dmr_colour_code"] == "1"
@@ -311,14 +318,14 @@ def test_keyups_csv_has_the_dmr_columns_blank_on_a_key_up_that_is_not_dmr(tmp_pa
 
 
 def test_t0_is_the_first_symbol_of_the_first_a_burst_and_frames_are_20_ms_apart():
-    voice = fsk4.voice_frames(decode(synthetic.dmr_voice(3, seed=2)))
+    voice = dmr_analyser.voice_frames(decode(synthetic.dmr_voice(3, seed=2)))
     # The header is burst 0; A is burst 1, centred at pad + 1 burst period + half a slot, its first symbol 65.5 symbols earlier.
     assert voice["t0"] == pytest.approx(0.5 + 0.060 + 0.015 - 65.5 / 4800, abs=0.001)
     assert voice["frames"] * 0.020 == pytest.approx(3 * 0.360)  # three superframes of 360 ms
 
 
 def test_the_real_slices_have_a_frames_file_with_the_unfinished_superframe_padded():
-    voice = fsk4.voice_frames(decode_slice("dmr-silent-short"))
+    voice = dmr_analyser.voice_frames(decode_slice("dmr-silent-short"))
     assert voice["frames"] == 72 and voice["erasures"] == 6  # 22 voice bursts found, E and F of the fourth are padded
     records = records_of(voice)
     assert all(status == 1 for status, _ in records[-6:]) and all(status == 0 for status, _ in records[:-6])
@@ -334,15 +341,15 @@ def decode_slice(name: str) -> dict:
 
 def test_a_continuous_key_up_gets_no_frames_file_and_says_why(tmp_path):
     folder = analyse_to(tmp_path, over(6, period="continuous"))
-    assert not (rev_dir(folder) / "dmr").exists()
-    result = whole(folder)[0]["1"]
+    assert not (rev_dir(folder) / "dmr" / "1.frames").exists()
+    result = whole(folder, analyser="dmr")[0]["1"]
     assert result["values"]["dmr_continuous"] is True and result["values"]["dmr_voice_frames"] == 0
     assert any("No DMR voice frames file" in note for note in result["notes"])
 
 
 def test_a_dmr_over_works_through_make_keyup():
-    keyup, _ctx = synthetic.make_keyup(over(4, src=2357910, dst=9), builtins=("levels", "fsk4"))
-    values = keyup.values["fsk4"]
+    keyup, _ctx = synthetic.make_keyup(over(4, src=2357910, dst=9), builtins=("levels", "dmr"))
+    values = keyup.values["dmr"]
     assert values["dmr_src"] == 2357910 and values["protocol"] == "dmr"
 
 
@@ -350,3 +357,38 @@ def test_the_ber_note_says_coarse_when_coverage_is_full_but_the_bits_are_few(sil
     notes = silent_slice["notes"]
     assert any("only 1656 bits" in note and "coarse" in note for note in notes)
     assert not any("true rate is higher" in note for note in notes)
+
+
+def test_named_dmr_rerun_owns_the_frame_folder_when_carrying_legacy_fsk4(tmp_path):
+    from tests.decoder_helpers import fake_decoder, setting
+    from tests.test_runs_api import authorize, make_client
+    from workbench import decoders
+    from workbench.store.runs import write_json
+
+    data = tmp_path / "data"
+    folder = analyse_to(data / "runs" / "default", over(3), only="levels")
+    first = rev_dir(folder)
+    legacy = load(legacy_fsk4(tmp_path, "mixed-dmr"), "fsk4.json")
+    legacy["keyups"] = {"1": legacy["keyups"]["1"]}
+    write_json(first / "fsk4.json", legacy)
+    old_result = (first / "fsk4.json").read_bytes()
+    (first / "dmr").mkdir()
+    (first / "dmr" / "1.frames").write_bytes(b"old frame file")
+    (first / "fsk4").mkdir()
+    (first / "fsk4" / "k01-voice.wav").write_bytes(b"old voice file")
+
+    decoder = decoders.validate_dmr(setting(fake_decoder(tmp_path), 30))
+    analyse_run(folder, 2, only="dmr", dmr_decoder=decoder)
+    second = rev_dir(folder, 2)
+    assert (first / "fsk4.json").read_bytes() == (second / "fsk4.json").read_bytes() == old_result
+    assert (second / "fsk4" / "k01-voice.wav").read_bytes() == b"old voice file"
+    assert (second / "dmr" / "1.frames").read_bytes() != b"old frame file"
+    assert (first / "dmr" / "1.frames").read_bytes() == b"old frame file"
+    assert load(folder, "dmr.json", 2)["keyups"]["1"]["values"]["dmr_voice_frames"] == 54
+
+    with make_client(data) as client:
+        authorize(client)
+        url = "/api/runs/default/run/revs/2/voice/1.wav"
+        assert client.get(url).content == b"old voice file"
+        dmr_audio = (second / "dmr" / "k01-voice.wav").read_bytes()
+        assert dmr_audio.startswith(b"RIFF") and client.get(url, params={"analyser": "dmr"}).content == dmr_audio

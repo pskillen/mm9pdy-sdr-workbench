@@ -1,4 +1,4 @@
-"""fsk4 1.5.0 with the owner's DMR voice decoder: the frames file goes to the program, its WAV goes the way M17's voice
+"""The DMR analyser with the owner's DMR voice decoder: the frames file goes to the program, its WAV goes the way M17's voice
 goes. Uses the committed `dmr-*-short` slices of the owner's DM-32UV run and a fake decoder; no real decoder is
 involved anywhere."""
 
@@ -13,10 +13,10 @@ import numpy as np
 import pytest
 
 from tests.decoder_helpers import fake_decoder, frames_file, setting
-from tests.fsk4_helpers import analyse_to, load, rev_dir, whole
+from tests.fsk4_helpers import analyse_to, legacy_fsk4, rev_dir, whole
 from workbench import decoders
-from workbench.analysis import keyup_audio
-from workbench.analysis.builtins import fsk4
+from workbench.analysis import keyup_audio, voice_hook
+from workbench.analysis.builtins import dmr
 from workbench.analysis.stream import detect
 
 IQ = Path(__file__).parent / "fixtures" / "iq"
@@ -27,22 +27,22 @@ def slice_iq(name: str) -> np.ndarray:
 
 
 def measure(tmp_path: Path, name: str, **kw) -> dict:
-    """fsk4 on the first key-up of a slice, the way the worker runs it, with the revision's folders under tmp_path."""
+    """DMR on the first key-up of a slice, the way the worker runs it, with the revision's folders under tmp_path."""
     path = tmp_path / "iq.u8"
     slice_iq(name).tofile(path)
     det = detect(path, 240_000, 60_000.0, threshold_db=10.0)
-    return fsk4.run(
+    return dmr.run(
         keyup_audio.load(det, det.keyups[0], path),
         n=1,
-        voice_dir=tmp_path / "fsk4",
-        dmr_dir=tmp_path / "dmr",
+        voice_dir=tmp_path / "dmr",
+        frames_dir=tmp_path / "dmr",
         **kw,
     )
 
 
 def run_decoder(tmp_path, mode="ok", timeout=30, name="dmr-silent-short") -> dict:
     script = fake_decoder(tmp_path, mode)
-    return measure(tmp_path, name, dmr_decoder=decoders.validate_dmr(setting(script, timeout)))
+    return measure(tmp_path, name, decoder=decoders.validate_dmr(setting(script, timeout)))
 
 
 def wav_blocks(path: Path) -> np.ndarray:
@@ -56,18 +56,18 @@ def test_without_a_decoder_nothing_changes(tmp_path):
     result = measure(tmp_path, "dmr-silent-short")
     v = result["values"]
     assert v["dmr_voice_frames"] == 72 and "voice_decoded" not in v and "voice_decoder" not in v
-    assert not (tmp_path / "fsk4").exists()
+    assert not (tmp_path / "dmr" / "k01-voice.wav").exists()
     assert (tmp_path / "dmr" / "1.frames").is_file()
 
 
 def test_the_decoders_wav_goes_through_the_m17_voice_path(tmp_path):
     script = fake_decoder(tmp_path)
-    result = measure(tmp_path, "dmr-silent-short", dmr_decoder=decoders.validate_dmr(setting(script, 30)))
+    result = measure(tmp_path, "dmr-silent-short", decoder=decoders.validate_dmr(setting(script, 30)))
     v = result["values"]
     assert v["voice_decoded"] is True and v["voice_reason"] is None
     assert v["voice_codec"] == 2450 and v["voice_s"] == pytest.approx(72 * 0.02)
     assert (v["voice_frames"], v["voice_frames_missing"], v["voice_frames_skipped"]) == (66, 6, 0)
-    assert v["voice_file"] == "fsk4/k01-voice.wav" and (tmp_path / v["voice_file"]).is_file()
+    assert v["voice_file"] == "dmr/k01-voice.wav" and (tmp_path / v["voice_file"]).is_file()
     assert v["voice_mp3_file"] is None or (tmp_path / v["voice_mp3_file"]).is_file()
     assert v["c2_energy_median"] is None and v["c2_lsp1_min_share"] is None  # Codec 2-only readings
     assert v["voice_rms_dbfs"] == pytest.approx(-15.3, abs=0.5) and v["voice_silent"] is False
@@ -79,7 +79,7 @@ def test_erasures_stay_silent_and_are_never_counted_as_voice(tmp_path):
     result = run_decoder(tmp_path)
     data = (tmp_path / "dmr" / "1.frames").read_bytes()
     erased = [data[i] == 1 for i in range(0, len(data), 10)]
-    blocks = wav_blocks(tmp_path / "fsk4" / "k01-voice.wav")
+    blocks = wav_blocks(tmp_path / "dmr" / "k01-voice.wav")
     assert len(blocks) == len(erased) == 72 and sum(erased) == 6
     assert [bool(np.abs(block).max() == 0) for block in blocks] == erased
     v = result["values"]
@@ -104,7 +104,7 @@ def test_a_failing_decoder_is_a_reason_and_a_note_and_never_fails_the_analysis(t
     assert v["voice_decoder"] == f"fake-dmr-{mode}" and len(v["voice_decoder_sha256"]) == 64
     if mode != "exit":  # a decoder that printed nothing: the note says the reason again; one that printed adds its line
         assert any(reason in note for note in result["notes"])
-    assert not (tmp_path / "fsk4").exists()
+    assert not (tmp_path / "dmr" / "k01-voice.wav").exists()
     if mode == "exit":
         assert any("no good" in note for note in result["notes"])
 
@@ -123,8 +123,8 @@ def test_a_key_up_without_voice_frames_runs_no_decoder(tmp_path):
     script.chmod(0o755)
     run = decoders.validate_dmr({"argv": [str(script), "{frames}", "{wav}"]})
     folder = analyse_to(tmp_path, slice_iq("m17-154528-short"), name="m17", dmr_decoder=run)
-    found, _ = whole(folder)
-    assert not marker.exists() and "voice_decoder" not in found["1"]["values"]
+    found, _ = whole(folder, analyser="dmr")
+    assert not marker.exists() and found == {}
 
 
 def test_the_worker_hands_the_decoder_the_frames_file_and_keeps_the_wav_and_mp3(tmp_path):
@@ -135,25 +135,36 @@ def test_the_worker_hands_the_decoder_the_frames_file_and_keeps_the_wav_and_mp3(
         offset_hz=60_000,
         dmr_decoder=decoders.validate_dmr(setting(script, 30)),
     )
-    found, _ = whole(folder)
+    found, _ = whole(folder, analyser="dmr")
     v = found["1"]["values"]
     assert v["voice_decoded"] is True and v["voice_codec"] == 2450 and v["voice_decoder"] == "fake-dmr-ok"
-    assert (rev_dir(folder) / "fsk4" / "k01-voice.wav").is_file()
-    rows = load(folder, "summary.json")["keyups"]
-    assert rows[0]["eye"]["voice_decoded"] is True
+    assert v["voice_file"] == "dmr/k01-voice.wav" and (rev_dir(folder) / v["voice_file"]).is_file()
+    assert v["voice_mp3_file"] is None or (rev_dir(folder) / v["voice_mp3_file"]).is_file()
 
 
 def test_the_same_run_without_a_decoder_has_no_voice(tmp_path):
     folder = analyse_to(tmp_path, slice_iq("dmr-speech-short"), offset_hz=60_000)
-    found, _ = whole(folder)
+    found, _ = whole(folder, analyser="dmr")
     assert "voice_decoded" not in found["1"]["values"]
-    assert json.loads((rev_dir(folder) / "summary.json").read_text())["keyups"][0]["eye"]["voice_decoded"] is None
+
+
+def test_historical_dmr_summary_keeps_the_voice_status(tmp_path):
+    from tests.test_runs_api import authorize, make_client
+
+    root = tmp_path / "runs" / "default"
+    with make_client(tmp_path) as client:
+        authorize(client)
+        for scene, decoded in (("dmr-voice", True), ("mixed-dmr", None)):
+            folder = legacy_fsk4(root, scene)
+            response = client.get(f"/api/runs/default/{folder.name}/revs/1/summary")
+            assert response.status_code == 200
+            assert response.json()["keyups"][0]["eye"]["voice_decoded"] is decoded
 
 
 def test_the_frames_file_alone_drives_the_slots(tmp_path):
     frames = frames_file(tmp_path / "1.frames", "..xx..")
-    values, notes = fsk4._dmr_voice(
-        decoders.validate_dmr(setting(fake_decoder(tmp_path), 30)), frames, 1, tmp_path / "fsk4", False
+    values, notes = voice_hook.decode(
+        "dmr", decoders.validate_dmr(setting(fake_decoder(tmp_path), 30)), frames, 1, tmp_path / "dmr", False
     )
     assert values["voice_decoded"] is True and values["voice_frames_missing"] == 2 and values["voice_frames"] == 4
     assert any("2 of 6 voice frames were missing" in note for note in notes)
@@ -166,8 +177,8 @@ def test_the_worker_command_line_carries_the_decoder_setting(tmp_path):
     run = decoders.validate_dmr(setting(fake_decoder(tmp_path), 30))
     folder = build_run(tmp_path, slice_iq("dmr-speech-short"), offset_hz=60_000)
     assert worker.main([str(folder), "--rev", "1", "--dmr-decoder", json.dumps(run)]) == 0
-    found, _ = whole(folder)
+    found, _ = whole(folder, analyser="dmr")
     assert found["1"]["values"]["voice_decoded"] is True
     other = build_run(tmp_path, slice_iq("dmr-speech-short"), name="other", offset_hz=60_000)
     assert worker.main([str(other), "--rev", "1", "--dmr-decoder", "not json"]) == 0  # ignored, never fatal
-    assert "voice_decoded" not in whole(other)[0]["1"]["values"]
+    assert "voice_decoded" not in whole(other, analyser="dmr")[0]["1"]["values"]

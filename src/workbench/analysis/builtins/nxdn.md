@@ -73,3 +73,6 @@ note saying its voice is not handled and no frames file.
   wide open (about 29 dB of eye SNR), so a weak NXDN48 signal is skipped as "no clock" rather than measured. NXDN96
   keeps its line down to a far weaker signal.
 - The first 10 s only.
+
+A project with an `analysers.nxdn` entry or a named NXDN re-run can measure the eye and deviation with a valid clock
+when there is no frame sync. The frame and call fields need sync.
