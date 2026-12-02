@@ -19,7 +19,7 @@ from workbench.dsp import nxdn
 from workbench.dsp.fm import clock_line
 
 NAME = "nxdn"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 
@@ -28,12 +28,13 @@ NO_CLOCK = "no 2400 or 4800 Bd symbol clock"
 NO_SYNC = "no NXDN frame sync"
 SUMMARY = (
     "Measures an NXDN key-up (NXDN48 or NXDN96): eye and levels, RAN, frame counts, the call's unit and group IDs, "
-    "cipher type, a BER estimate and the AMBE+2 voice frames, decoded when you set your own decoder."
+    "cipher type, a BER estimate and AMBE+2 voice frames from NXDN48 and half-rate NXDN96, decoded when you set "
+    "your own decoder."
 )
 OPTIONS = ()
 _TRUSTED = "the eye is open enough to trust the decisions"
 _CALL = "a call message (VCALL or TX_REL) was read"
-_VOICED = "an NXDN48 key-up has voice frames"
+_VOICED = "an NXDN48 or half-rate NXDN96 key-up has voice frames"
 VALUES = {
     "nxdn_rate": value(None, "48 (2400 symbols/s, 6.25 kHz channel) or 96 (4800 symbols/s, 12.5 kHz channel)."),
     "symbol_rate_hz": value("Hz", "Measured symbol clock: the strongest line near 2400 or 4800."),
@@ -91,6 +92,11 @@ FRAMES_LAYOUT = (
     "on air with NXDN's scrambling removed; no vocoder FEC or de-interleave is applied."
 )
 ERASURE = b"\x01" + bytes(9)
+NXDN96_LAYOUT = (
+    "10-byte records, one per 20 ms AMBE+2 frame: a status byte (0 received, 1 erasure: a voice frame was lost, "
+    "and the payload is zero) then 72 bits, MSB first, as they are on air with NXDN's scrambling removed. "
+    "Signalling frames take no audio time."
+)
 VIEW_NOTE = (
     "The headline view is the NXDN receive filter (root-raised cosine alpha 0.2 and an integrate over one symbol): "
     "an ideal transmitter reads +-{outer:.0f} Hz outer and +-{inner:.0f} Hz inner there."
@@ -99,23 +105,29 @@ ENCRYPTED_REASON = "The call is encrypted: its voice is not handed to the decode
 ENCRYPTED_NOTE = (
     "The call is encrypted ({cipher}): the frames file holds cipher text and was not handed to the decoder."
 )
-NXDN96_NOTE = (
-    "NXDN96 voice is not handled: its voice frames are a different size, so no frames file is written and no decoder "
-    "is run. The eye, levels and call are measured."
-)
+NXDN96_NOTE = "Voice not handled: NXDN96 full-rate voice is unsupported."
+NXDN96_UNKNOWN_NOTE = "Voice not extracted: the NXDN96 voice option could not be read."
+HALF_RATE_VOICE = 2
 
 
-def voice_frames(found: dict, instants: np.ndarray) -> dict | None:
-    """The key-up's AMBE+2 frames file: `{"data", "frames", "erasures", "t0"}`, or None without a voice frame. Four
-    records per 192-symbol frame from the first frame with voice to the last: a half that carried a FACCH1, and a
-    frame that was not found, are erasures, so the time stays right."""
-    voiced = [f for f in found["frames"] if any(v is not None for v in f["voice"])]
+def voice_frames(found: dict, instants: np.ndarray, rate: int) -> dict | None:
+    """Collect AMBE+2 records between the first and last voiced RF frames, filling lost voice with erasures."""
+    carries_voice = all if rate == 96 else any
+    voiced = [f for f in found["frames"] if carries_voice(v is not None for v in f["voice"])]
     if not voiced:
         return None
     by_index = {f["index"]: f for f in found["frames"]}
     out = bytearray()
+    last_voice = voiced[0]["index"]
     for index in range(voiced[0]["index"], voiced[-1]["index"] + 1):
         frame = by_index.get(index)
+        if rate == 96:
+            if frame is not None:
+                if not all(v is not None for v in frame["voice"]):
+                    continue
+                last_voice = index
+            elif (index - last_voice) % 2:
+                continue  # voice alternates with signalling, which takes no audio time
         for packed in frame["voice"] if frame else [None] * 4:
             out += ERASURE if packed is None else b"\x00" + packed
     return {
@@ -126,7 +138,7 @@ def voice_frames(found: dict, instants: np.ndarray) -> dict | None:
     }
 
 
-def write_frames(voice: dict, n: int, folder: Path) -> None:
+def write_frames(voice: dict, n: int, folder: Path, rate: int) -> None:
     """Write `{n}.frames` and `{n}.json` (format `nxdn-ambe72-v1`) from `voice_frames`' result."""
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"{n}.frames").write_bytes(voice["data"])
@@ -136,8 +148,8 @@ def write_frames(voice: dict, n: int, folder: Path) -> None:
         "frames": voice["frames"],
         "erasures": voice["erasures"],
         "t0": round(voice["t0"], 4),
-        "rate": 48,
-        "layout": FRAMES_LAYOUT,
+        "rate": rate,
+        "layout": NXDN96_LAYOUT if rate == 96 else FRAMES_LAYOUT,
     }
     (folder / f"{n}.json").write_text(json.dumps(description, indent=2) + "\n", encoding="utf-8")
 
@@ -209,13 +221,15 @@ class NxdnAnalyser(Fsk4Analyser):
         elif bits < 2000:
             notes.append(f"BER covers only {bits} bits, so the rate is coarse.")
         say(0.7)
-        voice = voice_frames(found, instants)
-        if voice is not None and rate != 48:
-            notes.append(NXDN96_NOTE)
-        elif voice is not None:
+        if rate == 96 and (call or {}).get("mode") != HALF_RATE_VOICE:
+            if any(v is not None for frame in found["frames"] for v in frame["voice"]):
+                notes.append(NXDN96_NOTE if call else NXDN96_UNKNOWN_NOTE)
+            return
+        voice = voice_frames(found, instants, rate)
+        if voice is not None:
             values["nxdn_voice_frames"] = voice["frames"]
             if frames_dir is not None and n:
-                write_frames(voice, n, frames_dir)
+                write_frames(voice, n, frames_dir, rate)
                 # A call read as ciphered is held back; one whose cipher was not read (only a TX_REL) is handed over.
                 if values.get("nxdn_cipher") not in (None, "none"):
                     notes.append(ENCRYPTED_NOTE.format(cipher=values["nxdn_cipher"]))

@@ -489,7 +489,7 @@ def nxdn_frames(superframes: int = 2, *, seed: int = 1, **call) -> list[tuple[st
     """The frames of one NXDN conventional voice call as `(label, 192 dibits)`, built from the NXDN common air
     interface: a header frame (H: VCALL in both FACCH1 halves), `superframes` of four voice frames (V) and a release
     frame (R). `call` is `workbench.dsp.nxdn.build_call`'s options: `ran`, `src`, `dst`, `individual`, `cipher`,
-    `key`, `header` and `release`."""
+    `key`, `mode` (voice option), `header` and `release`."""
     from workbench.dsp import nxdn
 
     return nxdn.build_call(superframes, rng=np.random.default_rng(seed), **call)
