@@ -315,7 +315,7 @@ summary row's `eye` carries the values those need (`dmr_sync_found`, `dmr_call`,
 
 ## Known gaps
 
-- 4800 Bd only; NXDN48 (2400 Bd) is not measured.
+- 4800 Bd only; NXDN48 (2400 Bd) is measured by [nxdn](nxdn.md), not here.
 - A DMR key-up under 0.29 s stays skipped (a lone CSBK pair is 0.23 s).
 - The DMR decode is direct-mode and continuous Tier I/II only as far as the committed captures go: MS-sourced SYNCs
   from real radios, all four SYNC families and continuous mode on synthetic overs. No real capture has a private call, a

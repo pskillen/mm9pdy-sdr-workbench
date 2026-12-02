@@ -6,7 +6,7 @@ An analysis worker reads a run's `iq.u8` in chunks, finds the key-ups and measur
 process (`python -I -m workbench.analysis.worker <run_dir> --rev N`), so a long analysis cannot starve a recording
 and a crash is a status, not a dead server. Memory does not grow with the run's length: the file is read through
 a memory map in chunks and only small 10 ms and 20 ms series are held for the whole capture. It does grow with
-one key-up at a time: `spectra`, `audio`, `fsk2`, `fsk4`, `fm` and `p25` hold that key-up's 48 kHz baseband (about 23 MB a minute,
+one key-up at a time: `spectra`, `audio`, `fsk2`, `fsk4`, `fm`, `p25` and `nxdn` hold that key-up's 48 kHz baseband (about 23 MB a minute,
 cut at 120 s), and `levels` streams. Results for each key-up are written out as they are made, so the count of
 key-ups does not raise the peak.
 
@@ -20,10 +20,11 @@ key-ups does not raise the peak.
    marked `after_gap`. The recorder notices a gap up to a second late, so a key-up ending within a second before a
    cut is marked `near_gap`: its end may be discontinuous.
 3. **Measure.** For each key-up `levels` demodulates just that key-up (plus 200 ms either side), and `spectra`,
-   `audio`, `fsk2`, `fsk4`, `fm` and `p25` share one 48 kHz baseband of the same span (`analysis/keyup_audio.py`; a key-up longer
+   `audio`, `fsk2`, `fsk4`, `fm`, `p25` and `nxdn` share one 48 kHz baseband of the same span (`analysis/keyup_audio.py`; a key-up longer
    than 120 s is cut there, with a note). `fsk4` first checks, cheaply, whether the key-up has a 4800 Bd symbol clock
    and gives no result at all when it does not (see [fsk4](fsk4.md)). `fm` has a gate of its own and reports only
-   on analog FM voice (see [fm](fm.md)); `p25` needs the 4800 Bd clock and then a P25 frame sync (see [p25](p25.md)).
+   on analog FM voice (see [fm](fm.md)); `p25` needs the 4800 Bd clock and then a P25 frame sync (see [p25](p25.md)); `nxdn` needs a 2400 or 4800 Bd clock
+   and then NXDN frame sync words on a frame grid (see [nxdn](nxdn.md)).
 4. **Export.** The worker rewrites the run's `export/` folder as its last step (see
    [export](../../reference/export.md)).
 
@@ -55,6 +56,8 @@ pointed at. Revisions are immutable.
 | `fsk4.json` | `{keyups: {"2": light result, ...}, skipped: {"1": "no 4800 Bd symbol clock (strongest line 5295 Hz)", ...}}`. Only key-ups that pass the gate appear under `keyups`; the others are under `skipped` with the reason. Each light result keeps its `values`, `units` and `notes`, and has `series: []`, a `series_file` and no `density` or `table` (under 2.5 KB) |
 | `fm.json` | `{keyups: {"1": result, ...}, skipped: {"2": "dead carrier (no modulation above the noise)", ...}}`: whole results for the key-ups that pass the `fm` gate, and the reason for each one that does not |
 | `p25.json` | Like `fsk4.json`: light results for the key-ups that pass the `p25` gate (no `density` or `table`; `series_file` names the whole one) and the reason for each one under `skipped` |
+| `nxdn.json` | Like `p25.json`: light results for the key-ups that pass the `nxdn` gate and the reason for each one under `skipped` |
+| `nxdn/k01.json`, `nxdn/1.frames`, `nxdn/1.json`, `nxdn/k01-voice.wav` | A key-up's whole `nxdn` result, its NXDN48 AMBE+2 frames file and description ([NXDN frames file](../../reference/nxdn-frames.md)) and, with an NXDN voice decoder set, the voice it decoded |
 | `p25/k01.json`, `p25/1.frames`, `p25/1.json`, `p25/k01-voice.wav` | A key-up's whole `p25` result, its IMBE frames file and description ([P25 frames file](../../reference/p25-frames.md)) and, with a P25 voice decoder set, the voice it decoded |
 | `spectra/k01.json`, ... | A key-up's whole `spectra` result with its spectrograms (about 285 KB each); `GET .../keyups/{n}` puts it back in place of the light copy |
 | `fsk4/k02.json`, ... | A key-up's whole `fsk4` result: `values`, `table`, the `histogram`, `response` and `coherence` series and the three `density` eyes (about 120 KB); `GET .../keyups/{n}` puts it back |
@@ -79,10 +82,11 @@ is never cut off; `--only` copies the previous clips over when it keeps the prev
 | `fsk2` | key-up | 1.0.0 | a generic 2-FSK decode under a [decode profile](../../reference/decode-profile.md): sync, CRC, bit rate, tones, `fields` |
 | `fsk4` | key-up | 1.5.0 | 4FSK eyes, levels, M17 and DMR decode, BER estimate, decoded M17 voice (WAV and level readings), the DMR voice frames and, with your own decoder set, the decoded DMR voice, H(f), with a flag for a closed eye; [details](fsk4.md) |
 | `p25` | key-up | 1.0.0 | P25 Phase 1 C4FM: eye and levels against ±1800 / ±600 Hz, NAC, frame counts, call IDs, encryption, BER estimate, the IMBE frames file and, with your own decoder set, the decoded voice; [details](p25.md) |
+| `nxdn` | key-up | 1.0.0 | NXDN48 and NXDN96: eye and levels against the rate's nominal, RAN, frame counts, call type and IDs, cipher type, BER estimate, the NXDN48 AMBE+2 frames file and, with your own decoder set, the decoded voice; [details](nxdn.md) |
 | `fm` | key-up | 1.0.0 | analog FM voice: carrier offset, peak and RMS deviation, CTCSS tone or DCS code, audio bandwidth, hum and SNR, with over-deviation and missing-tone flags; [details](fm.md) |
 
-Definitions are in [levels.md](levels.md), [fsk4.md](fsk4.md), [fm.md](fm.md), [p25.md](p25.md) and next to each analyser (`analysis/builtins/*.md`). `levels`,
-`fsk2`, `fsk4`, `fm` and `p25` cast no verdict: a pass or fail is a project's threshold test. `fsk2` is generic: the UV-5R messaging frame
+Definitions are in [levels.md](levels.md), [fsk4.md](fsk4.md), [fm.md](fm.md), [p25.md](p25.md), [nxdn.md](nxdn.md) and next to each analyser (`analysis/builtins/*.md`). `levels`,
+`fsk2`, `fsk4`, `fm`, `p25` and `nxdn` cast no verdict: a pass or fail is a project's threshold test. `fsk2` is generic: the UV-5R messaging frame
 (`bk4819-2fsk@2`) is a project's own profile and does not ship with the workbench.
 
 ## Fixtures
@@ -110,7 +114,7 @@ shows its current revision on load.
 | `POST /api/runs/{project}/{id}/analyse` | 202; body `{now?, threshold_db?, only?}`. `now` is for a run still recording; `only` (an analyser name) re-runs just that one and carries the others over |
 | `GET /api/runs/{project}/{id}/revs/{rev}/summary` | `summary.json` |
 | `GET /api/runs/{project}/{id}/revs/{rev}/table` | `table.json`, the results table (404 for a revision made before tables) |
-| `GET .../revs/{rev}/keyups/{n}` | `{n, results: {levels: result, spectra: result, audio: result, fsk2: result, fsk4: result, fm: result, p25: result}}`; `fsk4`, `fm` and `p25` are each present only for a key-up that passed their gate |
+| `GET .../revs/{rev}/keyups/{n}` | `{n, results: {levels: result, spectra: result, audio: result, fsk2: result, fsk4: result, fm: result, p25: result, nxdn: result}}`; `fsk4`, `fm`, `p25` and `nxdn` are each present only for a key-up that passed their gate |
 | `GET .../revs/{rev}/capture` | the detector's result and series |
 | `GET .../revs/{rev}/clips/{n}.wav` | the key-up's WAV clip (`audio/wav`) |
 | `GET .../revs/{rev}/voice/{n}.wav`, `.mp3` | the decoded M17 voice (`audio/wav`, `audio/mpeg`); 404 when there is none; `?download=1` saves it as `<run id>-k03-voice.wav` |
@@ -144,6 +148,7 @@ hidden on a provisional list) while the run is still recording.
 - `fsk4` is 4800 Bd only, decodes M17 voice for the first 10 s only, and reads its voice-quality lines from three transmitters (see its [known gaps](fsk4.md#known-gaps)); the Inspector draws it as an [eye card](../results-review/eye-panel.md).
 - `fm` has only been checked on synthetic signals, lets a weak digital signal through as voice and writes no audio of its own (see its [known gaps](fm.md#known-gaps)); the Inspector shows it as a plain analyser card.
 - `p25` has only been checked on synthetic signals; two spec constants are not cross-checked, and the voice path has only run against a stand-in decoder (see its [known gaps](p25.md#known-gaps)). The Inspector shows it as a P25 card with the Decoded voice row.
+- `nxdn` has only been checked on synthetic signals; only its scrambler is cross-checked, NXDN96 voice is not handled, and the voice path has only run against a stand-in decoder (see its [known gaps](nxdn.md#known-gaps)). The Inspector shows it as an NXDN card with the Decoded voice row.
 - `power_snr.csv` times sit on the detector's 20 ms grid, up to 10 ms earlier than the prototype's.
 - The channel width for the offset centroid and the silent threshold are project options (`analysers.levels.options`,
   defaulting to the run's frequency bandwidth, 12.5 kHz, and 10 Hz); the `bandwidth` tag does not set them yet.

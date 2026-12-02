@@ -11,6 +11,7 @@ import { clipUrl, loadCapture, loadKeyup } from "../results-cache.js";
 import { DecodePanel } from "./decode-panel.js";
 import { EyePanel, EyeSkipped } from "./eye-panel.js";
 import { P25Card } from "./p25-card.js";
+import { NxdnCard } from "./nxdn-card.js";
 import { AnalyserCard, rerunAnalyser } from "./analyser-card.js";
 import { clipText, isClipped } from "../verdict-model.js";
 import { captureTime } from "./keyup-strip.js";
@@ -20,7 +21,7 @@ const html = htm.bind(h);
 const MARGIN_S = 0.2;
 // The server keeps the two newest revisions; an older one on screen can lose its files.
 export { REPLACED };
-const BUILTIN_CARDS = ["fm", "levels", "spectra", "audio"]; // fsk2 is the Decode card, fsk4 the Eye card, p25 its own
+const BUILTIN_CARDS = ["fm", "levels", "spectra", "audio"]; // fsk2 is the Decode card, fsk4 the Eye card, p25 and nxdn their own
 const SKIPS_INPUT = new Set(["INPUT", "TEXTAREA", "SELECT", "BUTTON", "SUMMARY", "A"]);
 
 function number(value, digits = 1) {
@@ -239,6 +240,7 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect }) {
       ${results.fsk4 && html`<${EyePanel} result=${results.fsk4} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`}
       ${!results.fsk4 && loaded.data.skipped?.fsk4 && html`<${EyeSkipped} reason=${loaded.data.skipped.fsk4} />`}
       ${results.p25 && html`<${P25Card} result=${results.p25} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`}
+      ${results.nxdn && html`<${NxdnCard} result=${results.nxdn} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`}
       <section class="analysers" aria-label="Analysers">
         ${BUILTIN_CARDS.filter((name) => results[name]).map((name) => html`<${AnalyserCard} key=${name} result=${results[name]} builtin compact run=${run} rev=${rev} onRerun=${rerun} />`)}
         ${own.map((result) => html`<${AnalyserCard} key=${result.name} result=${result} run=${run} rev=${rev} lanes=${laneNames(result)} onRerun=${rerun} />`)}

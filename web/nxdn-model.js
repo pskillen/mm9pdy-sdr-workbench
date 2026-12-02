@@ -1,0 +1,52 @@
+// The NXDN card's words, as plain data (no DOM): the call line, the frames line, the eye line, the BER line and the
+// voice line when the voice was not handed to a decoder. `values` is the nxdn result's values.
+import { fixed } from "./eye-model.js";
+
+const num = (value) => typeof value === "number" && Number.isFinite(value);
+
+export const NXDN_VOICE = "Voice not decoded: NXDN voice is AMBE+2, which the workbench does not decode. Set up a decoder: see Voice decoder in the guide.";
+export const NXDN96_VOICE = "Voice not handled: NXDN96 voice frames are not written or decoded; the eye, levels and call are measured.";
+export const NXDN_BER_TITLE = "Counted from the bits the codes corrected in the parts the NXDN spec protects: the frame sync word, the LICH and the SACCH and FACCH1 blocks whose CRC passed. The voice bits are not counted, and frames that were not found are left out, so a poor link reads low: compare the frame count with the expected.";
+
+function callText(v) {
+  if (!v.nxdn_call) return (v.nxdn_voice_frames ?? 0) > 0 ? "no call ID read" : "no call message read";
+  const to = v.nxdn_call === "group" ? `group ${v.nxdn_dst ?? "?"}` : `unit ${v.nxdn_dst ?? "?"}`;
+  return `${v.nxdn_call} call to ${to} from ${v.nxdn_src ?? "?"}`;
+}
+
+function cipherText(v) {
+  if (!v.nxdn_call) return null;
+  if (v.nxdn_cipher === null || v.nxdn_cipher === undefined) return "cipher not read";
+  if (v.nxdn_cipher === "none") return "clear";
+  return `encrypted (${v.nxdn_cipher}, key ${v.nxdn_key_id ?? "?"})`;
+}
+
+export function nxdnLines(values) {
+  const v = values ?? {};
+  const rate = num(v.nxdn_rate) ? `NXDN${v.nxdn_rate}` : "NXDN";
+  const ran = num(v.nxdn_ran) ? `RAN ${v.nxdn_ran}` : null;
+  const head = [rate, ran, callText(v), cipherText(v)].filter(Boolean).join(" · ");
+  const expected = num(v.nxdn_frames_expected) && v.nxdn_frames_expected !== v.nxdn_frames ? ` of ${v.nxdn_frames_expected}` : "";
+  const messages = Object.entries(v.nxdn_messages ?? {}).map(([name, count]) => `${name} ${count}`);
+  const where = [v.nxdn_rf_channel, v.nxdn_direction].filter(Boolean).join(" ");
+  const lines = [
+    head,
+    `Frames ${v.nxdn_frames ?? 0}${expected}${where ? ` · ${where}` : ""}${messages.length ? ` (${messages.join(", ")})` : ""}`,
+  ];
+  if ((v.nxdn_rans_seen ?? 1) > 1) lines.push(`${v.nxdn_rans_seen} different RANs were read in this key-up.`);
+  const nominal = num(v.nominal_outer_hz) ? ` (${fixed(v.nominal_outer_hz)} / ${fixed(v.nominal_inner_hz)} nominal)` : "";
+  const eye = num(v.outer_hz)
+    ? `Eye: outer ±${fixed(v.outer_hz)} Hz, inner ±${fixed(v.inner_hz)} Hz${nominal}` +
+      (num(v.outer_vs_nominal_pct) ? `, outer ${v.outer_vs_nominal_pct > 0 ? "+" : ""}${fixed(v.outer_vs_nominal_pct, 1)} %` : "") +
+      (num(v.eye_open) ? `, open ${fixed(v.eye_open, 2)}` : "")
+    : null;
+  if (eye) lines.push(eye);
+  let ber = null;
+  if (num(v.ber_est) && v.ber_bits > 0) {
+    ber = `FEC BER ≈ ${fixed(v.ber_est * 100, 2)} % (${fixed(Math.round(v.ber_est * v.ber_bits), 0, true)} of ${fixed(v.ber_bits, 0, true)} bits, ${v.ber_frames} frames: sync, LICH, SACCH, FACCH1; the voice bits are not counted; a lower bound)`;
+  }
+  let voice = null;
+  if (v.nxdn_rate === 96) voice = NXDN96_VOICE;
+  else if ((v.nxdn_voice_frames ?? 0) > 0 && v.voice_decoded === undefined) voice = NXDN_VOICE;
+  return { lines, ber, voice };
+}

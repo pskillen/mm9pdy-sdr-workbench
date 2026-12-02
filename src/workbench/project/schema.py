@@ -25,7 +25,7 @@ PROFILE_REF = r"^[a-z0-9][a-z0-9_-]*@[0-9]+$"
 SCREEN_REF = r"^[a-z0-9][a-z0-9_-]*(@[0-9]+)?$"
 
 BUILTIN_COLUMNS = ("sent", "on_air", "decoded", "verdict")
-BUILTIN_ANALYSERS = ("detector", "levels", "spectra", "audio", "fsk2", "fsk4", "fm", "p25")
+BUILTIN_ANALYSERS = ("detector", "levels", "spectra", "audio", "fsk2", "fsk4", "fm", "p25", "nxdn")
 BLOCKS = ("prompt", "timer", "input", "set-tags", "check", "action", "analyse")
 PLACEHOLDERS = ("run_dir", "run_id", "project_dir", "step", "capture", "firmware")
 

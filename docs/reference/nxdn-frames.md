@@ -1,8 +1,7 @@
 # NXDN frames file
 
-For each NXDN48 key-up that has voice frames, the NXDN analyser writes the key-up's AMBE+2 voice frames,
-**undecoded**, into the analysis revision. **The analyser is not in the workbench yet**: this page fixes the format so
-that a decoder can be written and tested against it first.
+For each NXDN48 key-up that has voice frames, [`nxdn`](../features/analysis/nxdn.md) writes the key-up's AMBE+2 voice
+frames, **undecoded**, into the analysis revision. NXDN96 key-ups get no file: their voice is not handled.
 
 | File | Content |
 | --- | --- |
@@ -39,7 +38,8 @@ What differs from DMR is where the bits come from:
   missing from the frame grid between the first and last voice frame is **four**. So the file's time is
   `t0 + 20 ms x record index`. Frames before the first voice frame and after the last are not filled.
 
-A call whose VCALL names a cipher has its frames written too, as cipher text, and the decoder is not run on them.
+A call whose VCALL names a cipher has its frames written too, as cipher text, and the decoder is not run on them; a
+call whose VCALL was not heard (so its cipher was not read) is decoded.
 NXDN96 key-ups get no file.
 
 ## `{n}.json`
@@ -60,11 +60,11 @@ NXDN96 key-ups get no file.
 | --- | --- |
 | `format` | `nxdn-ambe72-v1`. A change to the layout changes this string |
 | `frame_ms` | 20 |
-| `frames` | Records in the file, erasures included |
+| `frames` | Records in the file, erasures included (the `nxdn_voice_frames` value) |
 | `erasures` | Records with status `1` |
 | `t0` | Seconds from the start of the analysed key-up to the frame sync word of the first frame with voice. Its first voice frame starts 20 ms later, after the sync word, LICH and SACCH (48 symbols) |
 | `rate` | 48 |
 | `layout` | The layout above in one line |
 
 The key-up is read from the first 10 s only. A key-up that is analysed again keeps its files in the new revision when
-the NXDN analyser is not re-run.
+`nxdn` is not re-run.
