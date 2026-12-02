@@ -137,6 +137,7 @@ def test_a_clean_call_at_each_rate(tmp_path, rate, baud, outer):
     assert v["nxdn_messages"] == {"TX_REL": 2, "VCALL": 2} and v["ber_est"] == 0
     assert [d["name"] for d in result["density"]] == ["raw", "nxdn"]
     assert len(result["density"][0]["counts"][0]) == 80
+    assert all(d["x0"] == -1.0 and d["dx"] == 1 / 40 for d in result["density"])
     if rate == 48:
         assert v["nxdn_voice_frames"] == 48 and "voice_decoded" not in v
         described = json.loads((tmp_path / "nxdn" / "1.json").read_text())

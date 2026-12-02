@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -294,20 +295,7 @@ def _clean(value, digits: int | None = None):
 def gate(audio: KeyAudio) -> tuple[Skipped | None, float, float, int]:
     """The cheap check on the key-up's 48 kHz discriminator. Returns (a reason to skip or None, symbol rate, clock
     line, samples of the key-up that fall inside the cap)."""
-    x = audio.core_freq[: int(MAX_ANALYSED_S * audio.rate)]
-    if len(x) < MIN_S * audio.rate:
-        return Skipped(f"too short ({len(x) / audio.rate:.2f} s)"), 0.0, 0.0, len(x)
-    rate, line = dsp.sym_rate(x, audio.rate)
-    if abs(rate - dsp.BAUD) > RATE_TOLERANCE_HZ:
-        return Skipped(f"no 4800 Bd symbol clock (strongest line {rate:.0f} Hz)"), rate, line, len(x)
-    if line < MIN_LINE:
-        return (
-            Skipped(f"4800 Bd clock line too weak ({line:.0f} x the median, needs {MIN_LINE:.0f})"),
-            rate,
-            line,
-            len(x),
-        )
-    return None, rate, line, len(x)
+    return _ANALYSER.gate(audio)
 
 
 def _is_tone(core: np.ndarray) -> bool:
@@ -642,6 +630,376 @@ def _dmr_values(found: dict, analysed_s: float, on_air: float, frames: dict | No
     return values, notes
 
 
+class Fsk4Analyser:
+    """Shared four-level FSK measurements, with the legacy FSK4 dispatch for this checkpoint."""
+
+    name = NAME
+    version = VERSION
+    sha256 = SHA256
+    scope = SCOPE
+    units = UNITS
+
+    def select_clocks(self, audio: KeyAudio) -> tuple[Skipped | None, list[tuple[float, float]], int]:
+        """Check the capped span before passing it to the mode's clock gate."""
+        x = audio.core_freq[: int(MAX_ANALYSED_S * audio.rate)]
+        if len(x) < MIN_S * audio.rate:
+            return Skipped(f"too short ({len(x) / audio.rate:.2f} s)"), [], len(x)
+        skipped, candidates = self.clock_candidates(x, audio.rate)
+        return skipped, candidates, len(x)
+
+    def clock_candidates(self, x: np.ndarray, sample_rate: int) -> tuple[Skipped | None, list[tuple[float, float]]]:
+        """Default 4,800 Bd gate. Keep the rejected reading for legacy DMR burst recovery."""
+        rate, line = dsp.sym_rate(x, sample_rate)
+        candidates = [(rate, line)]
+        if abs(rate - dsp.BAUD) > RATE_TOLERANCE_HZ:
+            return Skipped(f"no 4800 Bd symbol clock (strongest line {rate:.0f} Hz)"), candidates
+        if line < MIN_LINE:
+            return Skipped(f"4800 Bd clock line too weak ({line:.0f} x the median, needs {MIN_LINE:.0f})"), candidates
+        return None, candidates
+
+    def gate(self, audio: KeyAudio) -> tuple[Skipped | None, float, float, int]:
+        skipped, candidates, n_cap = self.select_clocks(audio)
+        rate, line = candidates[0] if candidates else (0.0, 0.0)
+        return skipped, rate, line, n_cap
+
+    @staticmethod
+    def capped_baseband(audio: KeyAudio, n_cap: int) -> tuple[np.ndarray, float, bool]:
+        capped = n_cap < len(audio.core_freq) or audio.truncated_s is not None
+        bb = audio.bb[audio.a0 : audio.a0 + min(n_cap + 1, audio.a1 - audio.a0)]
+        return bb, len(bb) / audio.rate, capped
+
+    @staticmethod
+    def discriminator(bb: np.ndarray) -> tuple[float, np.ndarray, np.ndarray]:
+        offset, full = dsp.front_end(bb)
+        return offset, full, full[dsp.TRIM : -dsp.TRIM]
+
+    @staticmethod
+    def fit_matched_eye(core: np.ndarray, taps: np.ndarray, *, sps: int = dsp.SPS):
+        """A mode's matched eye, whose clock slope is used to look for frame sync."""
+        try:
+            return dsp.eye(core, None, taps=taps, sps=sps)
+        except ValueError:
+            return None
+
+    @staticmethod
+    def fit_synced_views(core, matched_view, name, *, sps=dsp.SPS):
+        slope = matched_view[0]["slope"]
+        return {"raw": dsp.eye(core, None, slope, sps=sps), name: matched_view}
+
+    @staticmethod
+    def fit_rrc_views(
+        discriminator: np.ndarray,
+        headline_alpha: float,
+        say: Callable[[float], None],
+        *,
+        instants: np.ndarray | None = None,
+        keep: np.ndarray | None = None,
+    ):
+        made = {}
+        slope = None  # the headline fit finds the clock drift and the other views follow it
+        order = sorted(VIEWS, key=lambda view: view[1] != headline_alpha)
+        for step, (name, alpha) in enumerate(order):
+            if instants is not None:
+                search = 0 if alpha == headline_alpha else 4
+                made[name] = dsp.eye(discriminator, alpha, instants=instants, search=search)
+            else:
+                made[name] = dsp.eye(discriminator, alpha, slope, keep=keep)
+                slope = made[name][0]["slope"] if slope is None else slope
+            say(0.1 + 0.15 * (step + 1))
+        return {name: made[name] for name, _ in VIEWS}
+
+    @staticmethod
+    def clock_values(rate, line, offset, matched, analysed_s, *, rate_digits=2) -> dict:
+        return {
+            "symbol_rate_hz": _clean(rate, rate_digits),
+            "symbol_line": _clean(line, 1),
+            "carrier_offset_hz": _clean(offset, 1),
+            "symbols": matched["symbols"],
+            "analysed_s": _clean(analysed_s, 3),
+        }
+
+    @staticmethod
+    def eye_values(matched: dict, raw: dict) -> dict:
+        return {
+            "outer_hz": _clean(matched["outer_hz"], 1),
+            "inner_hz": _clean(matched["inner_hz"], 1),
+            "ratio": _clean(matched["ratio"], 4),
+            "eye_snr_db": _clean(matched["eye_snr_db"], 1),
+            "eye_open": _clean(matched["eye_open"], 3),
+            "eye_open_raw": _clean(raw["eye_open"], 3),
+        }
+
+    @staticmethod
+    def capture_notes(capped: bool, near_gap: bool, *, clock_rate: float | None = None) -> list[str]:
+        notes = []
+        if capped:
+            notes.append(f"Only the first {MAX_ANALYSED_S:g} s of the key-up was analysed.")
+        if near_gap:
+            notes.append(GAP_NOTE)
+        if clock_rate is not None and abs(clock_rate - dsp.BAUD) > 0.1:
+            notes.append(
+                f"The symbol clock reads {clock_rate:.2f} Hz, not 4800: the transmitter or the dongle clock is off."
+            )
+        return notes
+
+    @staticmethod
+    def add_reliability(values: dict, notes: list[str], matched: dict) -> None:
+        reliable, reason = reliability(matched["eye_snr_db"])
+        values.update(decisions_reliable=reliable, decisions_reason=reason)
+        if reason:
+            notes.append(reason)
+
+    @staticmethod
+    def add_nominal(values: dict, nominal: tuple[float, float]) -> None:
+        values["nominal_outer_hz"], values["nominal_inner_hz"] = nominal
+
+    @staticmethod
+    def compare_nominal(values: dict, readings: dict) -> None:
+        if values.get("decisions_reliable") is False:
+            return
+        for level in ("outer", "inner"):
+            hz = f"{level}_hz"
+            if hz in readings:
+                values[f"{level}_vs_nominal_pct"] = _clean((readings[hz] / values[f"nominal_{hz}"] - 1) * 100, 1)
+
+    @staticmethod
+    def render_views(
+        views: dict, radius: float, *, sps: int = dsp.SPS, phase_column: bool = False
+    ) -> tuple[dict, list]:
+        columns = [
+            "view",
+            "outer_hz",
+            "inner_hz",
+            "ratio",
+            "eye_snr_db",
+            "eye_open",
+            "level_m3_hz",
+            "level_m1_hz",
+            "level_p1_hz",
+            "level_p3_hz",
+        ]
+        if phase_column:
+            columns.append("phase")
+        rows, density = [], []
+        for name, (info, filtered, _) in views.items():
+            density.append(
+                {
+                    "name": name,
+                    "x0": -1.0,
+                    "dx": 1 / dsp.SPS,  # displayed axis spacing stays fixed, including for NXDN48
+                    "y0": -radius,
+                    "dy": 2 * radius / dsp.DENSITY_ROWS,
+                    "counts": dsp.eye_density(filtered, info["instants"], radius, sps),
+                }
+            )
+            row = [
+                name,
+                _clean(info["outer_hz"], 1),
+                _clean(info["inner_hz"], 1),
+                _clean(info["ratio"], 4),
+                _clean(info["eye_snr_db"], 1),
+                _clean(info["eye_open"], 3),
+                *(_clean(v, 1) for v in info["levels_hz"]),
+            ]
+            if phase_column:
+                row.append(info["phase"])
+            rows.append(row)
+        return {"columns": columns, "rows": rows}, density
+
+    @staticmethod
+    def histogram(symbols: np.ndarray, radius: float) -> dict:
+        centres, counts = dsp.histogram(symbols, radius)
+        return {"name": "histogram", "unit": "symbols", "x_unit": "Hz", "x": centres, "y": counts}
+
+    def result(self, values, series, table, density, notes) -> dict:
+        return make_result(
+            self.name,
+            self.version,
+            self.sha256,
+            self.scope,
+            values=values,
+            units={key: unit for key, unit in self.units.items() if key in values},
+            series=series,
+            table=table,
+            density=density,
+            notes=notes,
+        )
+
+    def finish_synced(self, views, symbols, values, notes, say, *, sps: int = dsp.SPS) -> dict:
+        radius = dsp.view_radius(views["raw"][0]["levels_hz"])
+        table, density = self.render_views(views, radius, sps=sps)
+        series = [self.histogram(symbols, radius)]
+        say(1.0)
+        return self.result(values, series, table, density, notes)
+
+    def run(
+        self,
+        audio: KeyAudio,
+        *,
+        near_gap: bool = False,
+        protocol: str = "auto",
+        progress=None,
+        n: int | None = None,
+        voice_dir: Path | None = None,
+        dmr_dir: Path | None = None,
+        dmr_decoder: dict | None = None,
+    ) -> dict | Skipped:
+        say = progress or (lambda frac: None)
+        skipped, rate, line, n_cap = self.gate(audio)
+        wants_dmr = protocol in ("auto", "dmr")
+        if skipped is not None and not (
+            wants_dmr and n_cap >= MIN_S * audio.rate and skipped.reason.startswith(CLOCK_REASONS)
+        ):
+            return skipped
+        bb, analysed_s, capped = self.capped_baseband(audio, n_cap)
+        mask, on_air, bursty = dsp.burst_mask(bb)
+        if skipped is not None and not bursty:
+            return skipped  # the DMR pass is for bursts: a continuous key-up that fails the clock test is not 4FSK
+        say(0.0)
+        offset, full, core = self.discriminator(bb)
+        found = None
+        if wants_dmr:
+            tried = dmr.inspect(full)
+            if sum(1 for b in tried["bursts"] if b["sync"]) >= 2:
+                found = tried
+        if skipped is not None:
+            if found is None:
+                return skipped
+            line = dsp.sym_rate(np.where(mask[:n_cap], audio.core_freq[:n_cap], 0.0), audio.rate)[1]  # the gaps zeroed
+        dmr_mode = protocol == "dmr" or (protocol == "auto" and found is not None)
+        say(0.1)
+        keep = None
+        if dmr_mode and found is None and bursty:
+            up = np.repeat(dsp.erode(mask, round(BURST_RAMP_S * dsp.IN_RATE)), dsp.F4 // dsp.IN_RATE)
+            keep = np.zeros(len(full), bool)
+            keep[: len(up)] = up[: len(full)]
+            keep = keep[dsp.TRIM : -dsp.TRIM]
+        instants = found["instants"] if found is not None else None
+        views = self.fit_rrc_views(
+            full if instants is not None else core, 0.2 if dmr_mode else 0.5, say, instants=instants, keep=keep
+        )
+        headline = "rrc0.2" if dmr_mode else "rrc0.5"
+        matched, _, symbols = views[headline]
+        share = dsp.inner_share(symbols)
+        tone = False if found is not None else _is_tone(core)
+        preamble = tone or (
+            share < PREAMBLE_SHARE and found is None
+        )  # a clean tone is a preamble even if the eye is closed
+        if found is not None and found["rate_hz"]:
+            rate = found[
+                "rate_hz"
+            ]  # from the SYNC train: exact to a few millihertz, and found where the clock line fails
+        values: dict = {
+            "mode": "preamble" if preamble else "4fsk",
+        }
+        clock = self.clock_values(rate, line, offset, matched, analysed_s, rate_digits=3 if found is not None else 2)
+        values.update(
+            symbol_rate_hz=clock["symbol_rate_hz"],
+            symbol_line=clock["symbol_line"],
+            carrier_offset_hz=clock["carrier_offset_hz"],
+            inner_share=_clean(share, 3),
+            symbols=clock["symbols"],
+            analysed_s=clock["analysed_s"],
+        )
+        density = None
+        table = None
+        notes = self.capture_notes(capped, near_gap, clock_rate=rate)
+        if preamble and not tone:
+            return Skipped(TWO_LEVEL)
+        view_radius = dsp.view_radius(views["raw"][0]["levels_hz"])
+        if preamble:
+            tone = dsp.preamble_levels(core)
+            values.update(
+                preamble_raw_peak_hz=_clean(tone["raw_peak_hz"], 1),
+                preamble_raw_rms_hz=_clean(tone["raw_rms_hz"], 1),
+                preamble_matched_hz=_clean(tone["matched_hz"], 1),
+                outer_hz=_clean(tone["matched_hz"], 1),
+            )
+            notes.append(PREAMBLE_NOTE)
+        else:
+            values.update(self.eye_values(matched, views["raw"][0]))
+            values.update(
+                eye_open_rrc02=_clean(views["rrc0.2"][0]["eye_open"], 3),
+                eye_open_rrc05=_clean(views["rrc0.5"][0]["eye_open"], 3),
+                matched_view=headline,
+            )
+            self.add_reliability(values, notes, matched)
+            table, density = self.render_views(views, view_radius, phase_column=True)
+            if found is not None:
+                notes.append(DMR_VIEW_NOTE)
+            elif keep is not None:
+                notes.append(NO_SYNC_BURSTS_NOTE)
+        say(0.6)
+        decoded, m17_found = _decode(full, analysed_s, search=not dmr_mode)
+        values.update(decoded)
+        if wants_dmr:
+            values["dmr_sync_found"] = found is not None
+        if found is not None:
+            frames = voice_frames(found)
+            dmr_values, dmr_notes = _dmr_values(found, analysed_s, on_air, frames)
+            values.update(dmr_values)
+            notes.extend(dmr_notes)
+            if frames is None and found["period_symbols"] == dmr.SLOT_SYMBOLS and values["dmr_voice_bursts"]:
+                notes.append(CONTINUOUS_NOTE)
+            errors, bits, counted = found["ber"]
+            values.update(ber_est=_clean(errors / bits, 5) if bits else None, ber_bits=bits, ber_frames=counted)
+            if frames is not None and dmr_dir is not None and n:
+                write_frames(frames, n, dmr_dir)
+                if dmr_decoder:
+                    voice_values, voice_notes = _dmr_voice(dmr_decoder, dmr_dir / f"{n}.frames", n, voice_dir, capped)
+                    values.update(voice_values)
+                    notes.extend(voice_notes)
+        say(0.7)
+        if values["m17_sync_found"]:
+            voice_values, voice_notes = _voice(m17_found, n, voice_dir, capped)
+            values.update(voice_values)
+            notes.extend(voice_notes)
+        say(0.8)
+        if found is not None:
+            share_found = values["dmr_burst_share"]
+            if values["ber_est"] is not None:
+                if share_found is None or share_found < 0.8:
+                    notes.append(
+                        f"BER covers {values['ber_frames']} of about {values['dmr_bursts_expected']} bursts; the true "
+                        "rate is higher."
+                    )
+                elif values["ber_bits"] < 2000:
+                    notes.append(f"BER covers only {values['ber_bits']} bits, so the rate is coarse.")
+        elif values["ber_est"] is not None and (
+            values["m17_frames"] < 0.8 * values["m17_frames_expected"] or values["ber_bits"] < 2000
+        ):
+            notes.append(
+                f"BER covers {values['ber_frames']} of {values['m17_frames_expected']} frames; the true rate is higher."
+            )
+        if protocol in NOMINAL:
+            resolved = protocol
+        else:
+            resolved = "dmr" if found is not None else ("m17" if values["m17_sync_found"] else None)
+        values["protocol"] = resolved
+        if resolved is None:
+            notes.append(PREAMBLE_NO_PROTOCOL_NOTE if preamble else NO_PROTOCOL_NOTE)
+        else:
+            self.add_nominal(values, NOMINAL[resolved])
+            # The historical FSK4 comparison uses the rounded readings reported in the result.
+            self.compare_nominal(values, values)
+        series = [self.histogram(symbols, view_radius)]
+        if not preamble and len(core) >= H_MIN_S * dsp.F4:
+            if bursty and dmr_mode:
+                notes.append(HF_BURST_NOTE)
+            else:
+                response_values, response_series = _response(
+                    full, values["decisions_reliable"], 0.2 if dmr_mode else 0.5
+                )
+                values.update(response_values)
+                series = [*response_series, *series]
+                notes.append(HF_NOTE)
+        say(1.0)
+        return self.result(values, series, table, density, notes)
+
+
+_ANALYSER = Fsk4Analyser()
+
+
 def run(
     audio: KeyAudio,
     *,
@@ -658,232 +1016,13 @@ def run(
     `dmr_dir` is where a DMR key-up's frames file goes (`{n}.frames` and `{n}.json`); None writes nothing.
     `dmr_decoder` is the config's `decoders.dmr` (`{"argv", "timeout_s"}`): when it is set and a frames file was
     written, the owner's program decodes the voice from it."""
-    say = progress or (lambda frac: None)
-    skipped, rate, line, n_cap = gate(audio)
-    wants_dmr = protocol in ("auto", "dmr")
-    if skipped is not None and not (
-        wants_dmr and n_cap >= MIN_S * audio.rate and skipped.reason.startswith(CLOCK_REASONS)
-    ):
-        return skipped
-    capped = n_cap < len(audio.core_freq) or audio.truncated_s is not None
-    bb = audio.bb[audio.a0 : audio.a0 + min(n_cap + 1, audio.a1 - audio.a0)]
-    analysed_s = len(bb) / audio.rate
-    mask, on_air, bursty = dsp.burst_mask(bb)
-    if skipped is not None and not bursty:
-        return skipped  # the DMR pass is for bursts: a continuous key-up that fails the clock test is not 4FSK
-    say(0.0)
-    offset, full = dsp.front_end(bb)
-    found = None
-    if wants_dmr:
-        tried = dmr.inspect(full)
-        if sum(1 for b in tried["bursts"] if b["sync"]) >= 2:
-            found = tried
-    if skipped is not None:
-        if found is None:
-            return skipped
-        line = dsp.sym_rate(np.where(mask[:n_cap], audio.core_freq[:n_cap], 0.0), audio.rate)[1]  # the gaps zeroed
-    dmr_mode = protocol == "dmr" or (protocol == "auto" and found is not None)
-    core = full[dsp.TRIM : -dsp.TRIM]
-    say(0.1)
-    keep = None
-    if dmr_mode and found is None and bursty:
-        up = np.repeat(dsp.erode(mask, round(BURST_RAMP_S * dsp.IN_RATE)), dsp.F4 // dsp.IN_RATE)
-        keep = np.zeros(len(full), bool)
-        keep[: len(up)] = up[: len(full)]
-        keep = keep[dsp.TRIM : -dsp.TRIM]
-    made = {}
-    slope = None  # the headline view is measured first: it finds the clock drift and the other views follow it
-    order = sorted(VIEWS, key=lambda view: view[1] != (0.2 if dmr_mode else 0.5))
-    for step, (name, alpha) in enumerate(order):
-        if found is not None:
-            made[name] = dsp.eye(full, alpha, instants=found["instants"], search=0 if alpha == 0.2 else 4)
-        else:
-            made[name] = dsp.eye(core, alpha, slope, keep=keep)
-            slope = made[name][0]["slope"] if slope is None else slope
-        say(0.1 + 0.15 * (step + 1))
-    views = {name: made[name] for name, _ in VIEWS}
-    headline = "rrc0.2" if dmr_mode else "rrc0.5"
-    matched, _, symbols = views[headline]
-    share = dsp.inner_share(symbols)
-    tone = False if found is not None else _is_tone(core)
-    preamble = tone or (
-        share < PREAMBLE_SHARE and found is None
-    )  # a clean tone is a preamble even if the eye is closed
-    if found is not None and found["rate_hz"]:
-        rate = found["rate_hz"]  # from the SYNC train: exact to a few millihertz, and found where the clock line fails
-    values: dict = {
-        "mode": "preamble" if preamble else "4fsk",
-        "symbol_rate_hz": _clean(rate, 3 if found is not None else 2),
-        "symbol_line": _clean(line, 1),
-        "carrier_offset_hz": _clean(offset, 1),
-        "inner_share": _clean(share, 3),
-        "symbols": matched["symbols"],
-        "analysed_s": _clean(analysed_s, 3),
-    }
-    series: list[dict] = []
-    density = None
-    table = None
-    notes: list[str] = []
-    if capped:
-        notes.append(f"Only the first {MAX_ANALYSED_S:g} s of the key-up was analysed.")
-    if near_gap:
-        notes.append(GAP_NOTE)
-    if abs(rate - dsp.BAUD) > 0.1:
-        notes.append(f"The symbol clock reads {rate:.2f} Hz, not 4800: the transmitter or the dongle clock is off.")
-    if preamble and not tone:
-        return Skipped(TWO_LEVEL)
-    if preamble:
-        tone = dsp.preamble_levels(core)
-        values.update(
-            preamble_raw_peak_hz=_clean(tone["raw_peak_hz"], 1),
-            preamble_raw_rms_hz=_clean(tone["raw_rms_hz"], 1),
-            preamble_matched_hz=_clean(tone["matched_hz"], 1),
-            outer_hz=_clean(tone["matched_hz"], 1),
-        )
-        notes.append(PREAMBLE_NOTE)
-        view_radius = dsp.view_radius(views["raw"][0]["levels_hz"])
-    else:
-        values.update(
-            outer_hz=_clean(matched["outer_hz"], 1),
-            inner_hz=_clean(matched["inner_hz"], 1),
-            ratio=_clean(matched["ratio"], 4),
-            eye_snr_db=_clean(matched["eye_snr_db"], 1),
-            eye_open=_clean(matched["eye_open"], 3),
-            eye_open_raw=_clean(views["raw"][0]["eye_open"], 3),
-            eye_open_rrc02=_clean(views["rrc0.2"][0]["eye_open"], 3),
-            eye_open_rrc05=_clean(views["rrc0.5"][0]["eye_open"], 3),
-            matched_view=headline,
-        )
-        view_radius = dsp.view_radius(views["raw"][0]["levels_hz"])
-        reliable, reason = reliability(matched["eye_snr_db"])
-        values["decisions_reliable"] = reliable
-        values["decisions_reason"] = reason
-        if reason:
-            notes.append(reason)
-        density = []
-        rows = []
-        for name, (info, g, _) in views.items():
-            density.append(
-                {
-                    "name": name,
-                    "x0": -1.0,
-                    "dx": 1 / dsp.SPS,
-                    "y0": -view_radius,
-                    "dy": 2 * view_radius / dsp.DENSITY_ROWS,
-                    "counts": dsp.eye_density(g, info["instants"], view_radius),
-                }
-            )
-            level = [_clean(v, 1) for v in info["levels_hz"]]
-            rows.append(
-                [
-                    name,
-                    _clean(info["outer_hz"], 1),
-                    _clean(info["inner_hz"], 1),
-                    _clean(info["ratio"], 4),
-                    _clean(info["eye_snr_db"], 1),
-                    _clean(info["eye_open"], 3),
-                    *level,
-                    info["phase"],
-                ]
-            )
-        table = {
-            "columns": [
-                "view",
-                "outer_hz",
-                "inner_hz",
-                "ratio",
-                "eye_snr_db",
-                "eye_open",
-                "level_m3_hz",
-                "level_m1_hz",
-                "level_p1_hz",
-                "level_p3_hz",
-                "phase",
-            ],
-            "rows": rows,
-        }
-        if found is not None:
-            notes.append(DMR_VIEW_NOTE)
-        elif keep is not None:
-            notes.append(NO_SYNC_BURSTS_NOTE)
-    say(0.6)
-    decoded, m17_found = _decode(full, analysed_s, search=not dmr_mode)
-    values.update(decoded)
-    if wants_dmr:
-        values["dmr_sync_found"] = found is not None
-    if found is not None:
-        frames = voice_frames(found)
-        dmr_values, dmr_notes = _dmr_values(found, analysed_s, on_air, frames)
-        values.update(dmr_values)
-        notes.extend(dmr_notes)
-        if frames is None and found["period_symbols"] == dmr.SLOT_SYMBOLS and values["dmr_voice_bursts"]:
-            notes.append(CONTINUOUS_NOTE)
-        errors, bits, counted = found["ber"]
-        values.update(ber_est=_clean(errors / bits, 5) if bits else None, ber_bits=bits, ber_frames=counted)
-        if frames is not None and dmr_dir is not None and n:
-            write_frames(frames, n, dmr_dir)
-            if dmr_decoder:
-                voice_values, voice_notes = _dmr_voice(dmr_decoder, dmr_dir / f"{n}.frames", n, voice_dir, capped)
-                values.update(voice_values)
-                notes.extend(voice_notes)
-    say(0.7)
-    if values["m17_sync_found"]:
-        voice_values, voice_notes = _voice(m17_found, n, voice_dir, capped)
-        values.update(voice_values)
-        notes.extend(voice_notes)
-    say(0.8)
-    if found is not None:
-        share_found = values["dmr_burst_share"]
-        if values["ber_est"] is not None:
-            if share_found is None or share_found < 0.8:
-                notes.append(
-                    f"BER covers {values['ber_frames']} of about {values['dmr_bursts_expected']} bursts; the true "
-                    "rate is higher."
-                )
-            elif values["ber_bits"] < 2000:
-                notes.append(f"BER covers only {values['ber_bits']} bits, so the rate is coarse.")
-    elif values["ber_est"] is not None and (
-        values["m17_frames"] < 0.8 * values["m17_frames_expected"] or values["ber_bits"] < 2000
-    ):
-        notes.append(
-            f"BER covers {values['ber_frames']} of {values['m17_frames_expected']} frames; the true rate is higher."
-        )
-    if protocol in NOMINAL:
-        resolved = protocol
-    else:
-        resolved = "dmr" if found is not None else ("m17" if values["m17_sync_found"] else None)
-    values["protocol"] = resolved
-    if resolved is None:
-        notes.append(PREAMBLE_NO_PROTOCOL_NOTE if preamble else NO_PROTOCOL_NOTE)
-    else:
-        nominal_outer, nominal_inner = NOMINAL[resolved]
-        values["nominal_outer_hz"] = nominal_outer
-        values["nominal_inner_hz"] = nominal_inner
-        trusted = values.get("decisions_reliable") is not False  # a closed eye's fitted levels are not measurements
-        if trusted:
-            values["outer_vs_nominal_pct"] = _clean((values["outer_hz"] / nominal_outer - 1) * 100, 1)
-        if not preamble and trusted:
-            values["inner_vs_nominal_pct"] = _clean((values["inner_hz"] / nominal_inner - 1) * 100, 1)
-    centres, counts = dsp.histogram(symbols, view_radius)
-    series.append({"name": "histogram", "unit": "symbols", "x_unit": "Hz", "x": centres, "y": counts})
-    if not preamble and len(core) >= H_MIN_S * dsp.F4:
-        if bursty and dmr_mode:
-            notes.append(HF_BURST_NOTE)
-        else:
-            response_values, response_series = _response(full, values["decisions_reliable"], 0.2 if dmr_mode else 0.5)
-            values.update(response_values)
-            series = [*response_series, *series]
-            notes.append(HF_NOTE)
-    say(1.0)
-    return make_result(
-        NAME,
-        VERSION,
-        SHA256,
-        SCOPE,
-        values=values,
-        units={key: unit for key, unit in UNITS.items() if key in values},
-        series=series,
-        table=table,
-        density=density,
-        notes=notes,
+    return _ANALYSER.run(
+        audio,
+        near_gap=near_gap,
+        protocol=protocol,
+        progress=progress,
+        n=n,
+        voice_dir=voice_dir,
+        dmr_dir=dmr_dir,
+        dmr_decoder=dmr_decoder,
     )
