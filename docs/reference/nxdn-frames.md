@@ -1,7 +1,7 @@
 # NXDN frames file
 
-For each NXDN48 key-up that has voice frames, [`nxdn`](../features/analysis/nxdn.md) writes the key-up's AMBE+2 voice
-frames, **undecoded**, into the analysis revision. NXDN96 key-ups get no file: their voice is not handled.
+[`nxdn`](../features/analysis/nxdn.md) writes undecoded AMBE+2 voice frames from NXDN48 and half-rate NXDN96
+key-ups into the analysis revision. NXDN96 half-rate voice is identified by voice option 2 in the call message.
 
 | File | Content |
 | --- | --- |
@@ -25,22 +25,23 @@ frame, with no header. A decoder that reads a DMR voice frame's 72 on-air bits r
 
 What differs from DMR is where the bits come from:
 
-- An NXDN frame is 192 symbols (80 ms at NXDN48): the frame sync word (10 symbols), the LICH, the SACCH and two halves
-  of 144 bits. A half that carries voice holds two 72-bit AMBE+2 frames, one after the other. Each frame of the key-up
-  gives **four records**: the first half's two voice frames, then the second half's.
+- An NXDN RF frame is 192 symbols (80 ms at NXDN48 or 40 ms at NXDN96). It contains the frame sync word
+  (10 symbols), the LICH, the SACCH and two 144-bit halves. Each half carrying AMBE+2 voice holds two 72-bit
+  records, in on-air order.
 - The bits are **descrambled**. On air every symbol after the frame sync word is scrambled: a 9-bit sequence
   (x^9 + x^4 + 1, register `0E4` hex at the start of each frame, least significant bit out first) gives one bit per
   symbol, and a 1 inverts the symbol's sign, which is the first bit of its dibit. The file holds the bits with that
   undone, each from its symbol as `01` +3, `00` +1, `10` -1, `11` -3, the first bit of the dibit first. Nothing else is
   reordered, inverted or corrected: the AMBE+2 frame's own interleave and codes are still in place, as in a DMR frames
   file.
-- A half that carried signalling instead of voice (a FACCH1, the LICH says which) is **two erasure records**. A frame
-  missing from the frame grid between the first and last voice frame is **four**. So the file's time is
-  `t0 + 20 ms x record index`. Frames before the first voice frame and after the last are not filled.
+- At NXDN48, a half carrying FACCH1 signalling gives **two erasure records**. A missing RF frame gives **four**.
+- At half-rate NXDN96, each voice RF frame (LICH option 3) carries four 20 ms records and alternates with a
+  FACCH1 RF frame (LICH option 0). FACCH1 takes no audio time. A missing voice RF frame gives **four erasure
+  records**, and a missing FACCH1 frame contributes zero records.
+- Erasures are inserted between the first and last voice RF frames. Each record advances the audio by 20 ms.
 
-A call whose VCALL names a cipher has its frames written too, as cipher text, and the decoder is not run on them; a
-call whose VCALL was not heard (so its cipher was not read) is decoded.
-NXDN96 key-ups get no file.
+A call whose VCALL names a cipher has its frames written as cipher text and is held back from the decoder.
+Extractable voice from a call with an unread cipher can still be decoded. Full-rate NXDN96 produces no frames file.
 
 ## `{n}.json`
 
@@ -62,8 +63,8 @@ NXDN96 key-ups get no file.
 | `frame_ms` | 20 |
 | `frames` | Records in the file, erasures included (the `nxdn_voice_frames` value) |
 | `erasures` | Records with status `1` |
-| `t0` | Seconds from the start of the analysed key-up to the frame sync word of the first frame with voice. Its first voice frame starts 20 ms later, after the sync word, LICH and SACCH (48 symbols) |
-| `rate` | 48 |
+| `t0` | Seconds from the start of the analysed key-up to the sync word of the first RF frame with voice. Its payload starts 48 symbols later (20 ms at NXDN48, 10 ms at NXDN96) |
+| `rate` | 48 or 96 |
 | `layout` | The layout above in one line |
 
 The key-up is read from the first 10 s only. A key-up that is analysed again keeps its files in the new revision when

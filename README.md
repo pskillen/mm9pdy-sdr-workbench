@@ -92,9 +92,9 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   [p25](docs/features/analysis/p25.md).
 - Measure NXDN: each NXDN48 or NXDN96 key-up gets its eye and levels against the rate's nominal (±1050 / ±350 Hz or
   ±2400 / ±800 Hz), the RAN, frame counts, the call's type and unit or group IDs, the cipher type and a BER estimate.
-  NXDN48's AMBE+2 voice frames are written undecoded ([NXDN frames file](docs/reference/nxdn-frames.md)) and hand to
-  your own decoder when you set one ([voice decoder](docs/guide/voice-decoder.md)); the Inspector's NXDN card plays
-  what it wrote. See [nxdn](docs/features/analysis/nxdn.md).
+  NXDN48 and half-rate NXDN96 voice frames go to an [AMBE+2 frames file](docs/reference/nxdn-frames.md).
+  Set up a [voice decoder](docs/guide/voice-decoder.md) to play the decoded audio in the Inspector's NXDN card.
+  See [nxdn](docs/features/analysis/nxdn.md).
 - See what you can use: the **Catalog** tab lists the built-in analysers (version, scope, options, every value with
   its unit), the test kinds and expression names, timeline blocks, action kinds, SDK helpers and the results-file
   format, read from the code of this build and filterable. See [catalog](docs/features/catalog/README.md).

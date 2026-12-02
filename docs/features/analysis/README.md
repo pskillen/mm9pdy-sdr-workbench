@@ -58,7 +58,7 @@ pointed at. Revisions are immutable.
 | `fm.json` | `{keyups: {"1": result, ...}, skipped: {"2": "dead carrier (no modulation above the noise)", ...}}`: whole results for the key-ups that pass the `fm` gate, and the reason for each one that does not |
 | `p25.json` | Like `fsk4.json`: light results for the key-ups that pass the `p25` gate (no `density` or `table`; `series_file` names the whole one) and the reason for each one under `skipped` |
 | `nxdn.json` | Like `p25.json`: light results for the key-ups that pass the `nxdn` gate and the reason for each one under `skipped` |
-| `nxdn/k01.json`, `nxdn/1.frames`, `nxdn/1.json`, `nxdn/k01-voice.wav` | A key-up's whole `nxdn` result, its NXDN48 AMBE+2 frames file and description ([NXDN frames file](../../reference/nxdn-frames.md)) and, with an NXDN voice decoder set, the voice it decoded |
+| `nxdn/k01.json`, `nxdn/1.frames`, `nxdn/1.json`, `nxdn/k01-voice.wav` | A key-up's whole `nxdn` result, its NXDN48 or half-rate NXDN96 AMBE+2 frames and description ([NXDN frames file](../../reference/nxdn-frames.md)) and, with an NXDN voice decoder set, decoded audio |
 | `p25/k01.json`, `p25/1.frames`, `p25/1.json`, `p25/k01-voice.wav` | A key-up's whole `p25` result, its IMBE frames file and description ([P25 frames file](../../reference/p25-frames.md)) and, with a P25 voice decoder set, the voice it decoded |
 | `spectra/k01.json`, ... | A key-up's whole `spectra` result with its spectrograms (about 285 KB each); `GET .../keyups/{n}` puts it back in place of the light copy |
 | `fsk4/k02.json`, ... | A key-up's whole `fsk4` result: `values`, `table`, the `histogram`, `response` and `coherence` series and the three `density` eyes (about 120 KB); `GET .../keyups/{n}` puts it back |
@@ -85,7 +85,7 @@ is never cut off; `--only` copies the previous clips over when it keeps the prev
 | `dmr` | key-up | 1.0.0 | Burst eyes, signalling, BER and voice frames. [Details](dmr.md) |
 | `m17` | key-up | 1.0.0 | Eyes, callsigns, frames, BER and decoded voice. [Details](m17.md) |
 | `p25` | key-up | 1.0.0 | P25 Phase 1 C4FM: eye and levels against ±1800 / ±600 Hz, NAC, frame counts, call IDs, encryption, BER estimate, the IMBE frames file and, with your own decoder set, the decoded voice; [details](p25.md) |
-| `nxdn` | key-up | 1.0.0 | NXDN48 and NXDN96: eye and levels against the rate's nominal, RAN, frame counts, call type and IDs, cipher type, BER estimate, the NXDN48 AMBE+2 frames file and, with your own decoder set, the decoded voice; [details](nxdn.md) |
+| `nxdn` | key-up | 1.1.0 | NXDN48 and NXDN96: eye and levels against the rate's nominal, RAN, frame counts, call type and IDs, cipher type, BER estimate, AMBE+2 frames for NXDN48 and half-rate NXDN96 and, with your own decoder set, decoded voice. [Details](nxdn.md) |
 | `fm` | key-up | 1.0.0 | analog FM voice: carrier offset, peak and RMS deviation, CTCSS tone or DCS code, audio bandwidth, hum and SNR, with over-deviation and missing-tone flags; [details](fm.md) |
 
 For older projects and revisions, see [DMR and M17 migration](mode-migration.md). Definitions are in [levels.md](levels.md), [fsk4.md](fsk4.md), [dmr.md](dmr.md), [m17.md](m17.md), [fm.md](fm.md), [p25.md](p25.md), [nxdn.md](nxdn.md) and next to each analyser (`analysis/builtins/*.md`). `levels`,
@@ -151,7 +151,8 @@ hidden on a provisional list) while the run is still recording.
 - The generic eye is 4800 Bd only. DMR and M17 measure up to 10 s per key-up. See the [Inspector cards](../results-review/eye-panel.md).
 - `fm` has only been checked on synthetic signals, lets a weak digital signal through as voice and writes no audio of its own (see its [known gaps](fm.md#known-gaps)); the Inspector shows it as a plain analyser card.
 - `p25` has only been checked on synthetic signals; two spec constants are not cross-checked, and the voice path has only run against a stand-in decoder (see its [known gaps](p25.md#known-gaps)). The Inspector shows it as a P25 card with the Decoded voice row.
-- `nxdn` has only been checked on synthetic signals; only its scrambler is cross-checked, NXDN96 voice is not handled, and the voice path has only run against a stand-in decoder (see its [known gaps](nxdn.md#known-gaps)). The Inspector shows it as an NXDN card with the Decoded voice row.
+- `nxdn` handles half-rate NXDN96 voice, with a real-capture test against an independent extraction. Full-rate
+  voice is unsupported. See [known gaps](nxdn.md#known-gaps).
 - `power_snr.csv` times sit on the detector's 20 ms grid, up to 10 ms earlier than the prototype's.
 - The channel width for the offset centroid and the silent threshold are project options (`analysers.levels.options`,
   defaulting to the run's frequency bandwidth, 12.5 kHz, and 10 Hz); the `bandwidth` tag does not set them yet.

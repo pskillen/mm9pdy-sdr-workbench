@@ -1,13 +1,12 @@
 # nxdn: NXDN eye, frames and voice
 
-**Status:** In progress: tested on synthetic signals only; a real-radio check is pending.
-
 The built-in `nxdn` analyser (key-up scope) measures an **NXDN** transmission at either rate: **NXDN48** (2400
 symbols/s, a 6.25 kHz channel, nominal +-1050 Hz outer and +-350 Hz inner) or **NXDN96** (4800 symbols/s, a 12.5 kHz
 channel, +-2400 and +-800 Hz). It reports the eye and levels through NXDN's own receive filter, decodes the frames
 (the radio access number, the RF channel and direction, the call's type, source and destination, the cipher type and
-key ID), estimates the bit error rate from the codes and, for NXDN48, writes the AMBE+2 voice frames and hands them to
-your own NXDN voice decoder when you set one. The code is `src/workbench/analysis/builtins/nxdn.py` and
+key ID) and estimates the bit error rate from the codes. It writes AMBE+2 voice frames from NXDN48 and half-rate
+NXDN96 calls and hands them to your own NXDN voice decoder when you set one. The code is
+`src/workbench/analysis/builtins/nxdn.py` and
 `src/workbench/dsp/nxdn.py`; the analyser's page in the Catalog (`builtins/nxdn.md`) lists every value.
 
 It runs on every key-up beside the other analysers. Its gate needs a 2400 or 4800 Bd symbol clock line, then two NXDN
@@ -34,15 +33,16 @@ served by the same `GET .../revs/{rev}/voice/{n}.wav` route as M17 voice.
 The Inspector shows the result as an **NXDN** card: the call line (the rate, the RAN, the call type with its
 destination and source, clear, encrypted or cipher not read), the frame count with the RF channel, direction and
 messages, the eye line against the rate's nominal and the FEC BER, then the **Decoded voice** row when a decoder ran
-(Play, the level line naming AMBE+2, the WAV and MP3), or a line pointing at the guide when an NXDN48 key-up has
-voice frames and no decoder is set, or a line saying NXDN96 voice is not handled. Every value, the table, the two eyes
-and the histogram open under it.
+(Play, the level line naming AMBE+2, the WAV and MP3). When voice frames are available and no decoder is set, the card
+points to the voice decoder guide. Full-rate NXDN96 gets an unsupported voice note. Every value, the table, the two
+eyes and the histogram open under it.
 
 ## Voice
 
-An NXDN48 frame is 80 ms and carries, in each half that is voice, two 72-bit AMBE+2 frames of 20 ms: the same
-vocoder frame size as DMR. The analyser descrambles them and writes them undecoded to `nxdn/{n}.frames`, four records
-per frame; a half that carried a FACCH1 and a frame that was lost are erasure records, so the file's time stays right.
+NXDN48 and half-rate NXDN96 carry the same 72-bit AMBE+2 records, each representing 20 ms of audio. The analyser
+descrambles them and writes them to `nxdn/{n}.frames`. At NXDN48, FACCH1 halves yield two erasures. At half-rate
+NXDN96 (voice option 2), each voice RF frame contains four records and alternates with a FACCH1 frame, which adds
+no audio time. A missing voice RF frame yields four erasures at either rate.
 The workbench has no AMBE+2 decoder: when the owner sets one in the workbench config (`decoders.nxdn`, the same shape
 as `decoders.dmr`; see [Voice decoder](../../guide/voice-decoder.md)), the analysis runs it once per key-up on that
 file and reads the WAV it writes like M17 voice: the same readings, flags, WAV and MP3, with `voice_codec` 2450
@@ -50,12 +50,11 @@ file and reads the WAV it writes like M17 voice: the same readings, flags, WAV a
 
 A call read as ciphered (`nxdn_cipher` is `scramble`, `des` or `aes`) is never handed to the decoder: its frames file
 is written, as cipher text, with a note, and with a decoder set `voice_decoded` is false with the reason. A call whose
-cipher was not read (no VCALL heard: no header and no whole superframe of SACCHs, only a TX_REL) is decoded, as P25
-does. A decoder that fails, hangs or writes the wrong kind of WAV costs the key-up only its voice. Nothing in the
-repository names, ships or links a decoder.
+cipher was not read can still be decoded when the voice format is known. A decoder that fails, hangs or writes the
+wrong kind of WAV costs the key-up only its voice.
 
-**NXDN96 voice is not handled.** Its full-rate voice frame is a different size; an NXDN96 key-up gets its eye,
-levels, frames and call, a note saying its voice is not handled, and no frames file.
+The real-capture test analyses an over from a DM-32UV. It checks that the SHA-256 digest of the 40 extracted
+half-rate NXDN96 records matches the digest from an independent extraction and that there are zero erasures.
 
 ## The spec constants and how they were checked
 
@@ -72,12 +71,8 @@ The decoder is written from the NXDN common air interface's structure.
 
 ## Known gaps
 
-- **Real-radio check pending.** Everything is tested on signals synthesised from the spec. The levels, the frame
-  decode and the voice path need a real NXDN transmitter and a real decoder before they are trusted.
-- **Constants not cross-checked:** only the scrambler was compared with an independent implementation; the FSW, the
-  LICH, the SACCH and FACCH1 codes and interleaves and the message layouts were not (see above). The frames file's
-  claim that its 72-bit frames are DMR's on-air layout has not been tried on a real decoder.
-- **NXDN96 voice** is not written or decoded; the eye, levels and call are measured at both rates.
+- Full-rate NXDN96 voice is unsupported. Calls with an unread NXDN96 voice option retain their measurements
+  and signalling results.
 - The gate's clock line drowns early at NXDN48: on synthetic calls an NXDN48 key-up loses it while its eye is still
   wide open (about 29 dB of eye SNR), so a weak NXDN48 signal is skipped as "no clock" rather than measured. NXDN96
   keeps its line down to a far weaker signal.

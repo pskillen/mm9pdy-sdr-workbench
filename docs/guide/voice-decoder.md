@@ -16,10 +16,10 @@ All three work the same way: only the frames file differs.
 | --- | --- | --- | --- | --- |
 | `dmr` | AMBE+2, 72 bits per 20 ms | 10 bytes | `dmr-ambe72-v1`, [DMR frames file](../reference/dmr-frames.md) | `dmr` |
 | `p25` | IMBE, 144 bits per 20 ms | 19 bytes | `p25-imbe144-v1`, [P25 frames file](../reference/p25-frames.md) | [`p25`](../features/analysis/p25.md) |
-| `nxdn` | AMBE+2, 72 bits per 20 ms | 10 bytes | `nxdn-ambe72-v1`, [NXDN frames file](../reference/nxdn-frames.md) | [`nxdn`](../features/analysis/nxdn.md) (NXDN48 only) |
+| `nxdn` | AMBE+2, 72 bits per 20 ms | 10 bytes | `nxdn-ambe72-v1`, [NXDN frames file](../reference/nxdn-frames.md) | [`nxdn`](../features/analysis/nxdn.md) (NXDN48 and half-rate NXDN96) |
 
 DMR, P25 and NXDN frames are all produced today. An encrypted P25 call's or a ciphered NXDN call's frames are written
-but never handed to the decoder. NXDN frames come from NXDN48 key-ups only: NXDN96 voice is not handled.
+but never handed to the decoder. Full-rate NXDN96 voice is unsupported.
 
 ## What your decoder must do
 
