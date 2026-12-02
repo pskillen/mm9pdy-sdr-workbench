@@ -53,8 +53,8 @@ console.log(JSON.stringify({expression}));
     return json.loads(out.stdout)
 
 
-def with_changes(changes: dict) -> str:
-    return f"nxdn.nxdnLines({{ ...CLEAN, ...{json.dumps(changes)} }})"
+def with_changes(changes: dict, notes=()) -> str:
+    return f"nxdn.nxdnLines({{ ...CLEAN, ...{json.dumps(changes)} }}, {json.dumps(notes)})"
 
 
 def test_a_clean_group_call_reads_its_ran_ids_frames_and_ber():
@@ -89,9 +89,29 @@ def test_a_call_whose_cipher_was_not_read_and_an_nxdn96_key_up():
     assert unread["lines"][0].endswith("from 1234 · cipher not read")
     fast = run(with_changes({"nxdn_rate": 96, "nominal_outer_hz": 2400.0, "nominal_inner_hz": 800.0}))
     assert fast["lines"][0].startswith("NXDN96 · ") and "(2400 / 800 nominal)" in fast["lines"][2]
-    assert fast["voice"] == run("nxdn.NXDN96_VOICE")
+    assert fast["voice"] == run("nxdn.NXDN_VOICE")
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "Voice not handled: NXDN96 full-rate voice is unsupported.",
+        "Voice not extracted: the NXDN96 voice option could not be read.",
+        "NXDN96 voice is not handled: its voice frames are a different size, so no frames file is written",
+    ],
+)
+def test_an_nxdn96_voice_note_comes_from_the_stored_result(note):
+    fast = run(with_changes({"nxdn_rate": 96, "nxdn_voice_frames": None}, [note]))
+    assert fast["voice"] == note
 
 
 def test_the_voice_row_names_ambe_for_2450_bits_a_second():
-    values = {"voice_decoded": True, "voice_codec": 2450, "voice_rms_dbfs": -20.0, "voice_low_share": 0.1}
+    values = {
+        "nxdn_rate": 96,
+        "voice_decoded": True,
+        "voice_codec": 2450,
+        "voice_rms_dbfs": -20.0,
+        "voice_low_share": 0.1,
+    }
+    assert run(with_changes(values))["voice"] is None
     assert run(f"eye.voiceRow({json.dumps(values)}, []).line").startswith("AMBE+2 · ")

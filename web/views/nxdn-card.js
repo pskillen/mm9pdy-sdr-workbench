@@ -15,7 +15,7 @@ export function NxdnCard({ result, run, rev, n, onRerun }) {
     return html`<${AnalyserCard} result=${result} builtin run=${run} rev=${rev} label="NXDN analyser" onRerun=${onRerun} />`;
   }
   const values = result.values ?? {};
-  const { lines, ber, voice } = nxdnLines(values);
+  const { lines, ber, voice } = nxdnLines(values, result.notes);
   const row = voiceRow(values, result.notes);
   return html`<section class="acard nxdn-card" data-card="nxdn" aria-label="NXDN">
     <header class="acard-head">
@@ -29,7 +29,7 @@ export function NxdnCard({ result, run, rev, n, onRerun }) {
         ${ber && html`<p class="eye-ber" title=${NXDN_BER_TITLE}>${ber}</p>`}
         ${voice && html`<p class="eye-ber">${voice}</p>`}
       </div>
-      ${row && html`<${VoiceRow} key=${`${rev}/${n}`} row=${row} run=${run} rev=${rev} n=${n} />`}
+      ${row && html`<${VoiceRow} key=${`${rev}/${n}`} row=${row} run=${run} rev=${rev} n=${n} analyser="nxdn" />`}
       <${AnalyserCard} result=${result} builtin compact run=${run} rev=${rev} label="nxdn values" onRerun=${onRerun} />
     </div>
   </section>`;

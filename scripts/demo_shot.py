@@ -862,13 +862,14 @@ def inspector_p25_scene(page: Page, server: DemoServer) -> None:
 
 
 def inspector_nxdn_scene(page: Page, server: DemoServer) -> None:
-    """A synthetic NXDN48 group call with a stand-in NXDN voice decoder set: the NXDN card's call, frames, eye and BER
+    """A synthetic half-rate NXDN96 group call with a stand-in voice decoder: the NXDN card's call, frames, eye and BER
     lines, and the Decoded voice row naming AMBE+2."""
     results = record_and_show(page, server, 3)
     rows = results.locator("tbody tr")
     expect(rows.first).to_be_visible(timeout=10_000)
     inspect_keyup(page, results, rows.first)
     card = page.get_by_role("region", name="NXDN", exact=True)
+    expect(card.locator("[data-block=nxdn]")).to_contain_text("NXDN96 · RAN 1", timeout=15_000)
     expect(card.locator("[data-block=nxdn]")).to_contain_text("group call to group 100 from 1234", timeout=15_000)
     expect(card.locator(".eye-voice-line")).to_contain_text("AMBE+2")
     card.evaluate("element => element.scrollIntoView({ block: 'start' })")
@@ -1839,11 +1840,15 @@ def p25_decoder_config(scratch: Path) -> dict:
     return {"decoders": {"p25": setting(fake_decoder(scratch, name="stand-in-p25", record=19), 30)}}
 
 
-def nxdn_iq(path: Path) -> Path:
-    """A synthetic NXDN48 group call (to group 100 from 1234, RAN 1) at the demo's +50 kHz, built from the spec."""
+def nxdn_iq(path: Path, rate: int = 48) -> Path:
+    """A synthetic NXDN group call (to group 100 from 1234, RAN 1) at the demo's +50 kHz."""
     from workbench.sdk import synthetic
 
-    synthetic.nxdn_voice(4, offset_hz=150, snr_db=30, pad=0.6).tofile(path)
+    frames = synthetic.nxdn_frames(4, seed=3, mode=2 if rate == 96 else 0)
+    if rate == 96:
+        header, *voice, release = frames
+        frames = [frame for voice_frame in voice for frame in (header, voice_frame)] + [release]
+    synthetic.nxdn_voice(rate=rate, frames=frames, offset_hz=150, snr_db=30, pad=0.6).tofile(path)
     return path
 
 
@@ -1866,7 +1871,7 @@ def _scene_iq(scene: str, scratch: Path) -> Path | None:
     if scene == "inspector-p25":
         return p25_iq(scratch / "p25.u8")
     if scene == "inspector-nxdn":
-        return nxdn_iq(scratch / "nxdn.u8")
+        return nxdn_iq(scratch / "nxdn.u8", rate=96)
     if scene in ("eye-real", "eye-voice", "inspector-m17"):
         return _ECHO_IQ
     if scene == "eye-voice-fault":
