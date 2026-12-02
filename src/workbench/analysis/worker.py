@@ -152,11 +152,20 @@ EYE_VALUES = (
 
 
 def _eye_summary(result: dict | None) -> dict | None:
-    """The summary row's `eye`: the fsk4 values a list shows. None when the key-up has no (good) fsk4 result."""
+    """Project an analyser result onto the summary row's existing `eye` fields."""
     if not result or result.get("status") != "ok":
         return None
     values = result["values"]
     return {key: values.get(key) for key in EYE_VALUES}
+
+
+def _preferred_eye(by_name: dict, n: str) -> dict | None:
+    """Use a sync-confirmed mode for the list and Compare. M17 takes precedence as in the historical Decode cell."""
+    for mode in ("m17", "dmr"):
+        eye = _eye_summary(by_name[mode].get(n))
+        if eye and eye[f"{mode}_sync_found"] is True:
+            return eye
+    return _eye_summary(by_name["fsk4"].get(n))
 
 
 def _load_profiles(refs, project_dir: Path | None, data_dir: Path | None) -> tuple[list, ProfileError | None]:
@@ -437,7 +446,7 @@ def analyse_run(
                     "near_gap": keyup.near_gap,
                     "values": {name: values.get(name) for name in SUMMARY_VALUES},
                     "decode": _decode_summary(by_name["fsk2"].get(n)),
-                    "eye": _eye_summary(by_name["fsk4"].get(n)),
+                    "eye": _preferred_eye(by_name, n),
                     **bound[keyup.n],
                 }
             )

@@ -358,3 +358,47 @@ def test_plugin_columns_cover_a_missing_value_a_collision_and_formula_text():
     assert first["lab_only_first"] == "5" and second["lab_only_first"] == ""  # missing on key-up 2
     assert first["lab_none"] == "" and first["lab_flag"] == "true" and second["lab_flag"] == "false"
     assert first["lab_words"] == "'=SUM(1)" and second["lab_words"] == "plain"
+
+
+def test_mixed_mode_csv_groups_keep_the_legacy_header_and_reserve_new_mode_columns():
+    from workbench.store.export import FSK4_COLUMNS, KEYUP_COLUMNS, keyups_csv
+
+    results = {
+        "keyups": [
+            _keyup_row(
+                1,
+                {
+                    "m17": {"values": {"m17_dst": "@ALL", "m17_sync_found": True, "voice_quiet": False}},
+                    "fsk4": {"values": {"mode": "4fsk"}},
+                    "dmr_voice": {"verdict": None, "values": {"rms_dbfs": -12}},
+                },
+                {"radio": "A"},
+            ),
+            _keyup_row(2, {"dmr": {"values": {"dmr_src": 2357910, "dmr_lc_ok": True, "voice_rms_dbfs": -20}}}),
+            _keyup_row(3, {}),
+        ]
+    }
+    rows = list(csv.DictReader(io.StringIO(keyups_csv(results))))
+    header = list(rows[0])
+    legacy_header = [*KEYUP_COLUMNS, *(column for column, _ in FSK4_COLUMNS)]
+    assert header[: len(legacy_header)] == legacy_header
+    assert header[len(legacy_header)] == "dmr_mode"
+    assert header.index("dmr_src") < header.index("m17_mode") < header.index("m17_dst")
+    assert header[-2:] == ["dmr_voice_rms_dbfs_2", "tag_radio"]
+    assert len(header) == len(set(header))
+    assert not any(name.startswith(("dmr_dmr_", "m17_m17_")) for name in header)
+    first, second, blank = rows
+    assert (first["m17_dst"], first["m17_sync_found"], first["m17_voice_quiet"]) == ("'@ALL", "true", "false")
+    assert (second["dmr_src"], second["dmr_lc_ok"], second["dmr_voice_rms_dbfs"]) == ("2357910", "true", "-20")
+    assert first["dmr_src"] == second["m17_dst"] == ""
+    assert first["dmr_voice_rms_dbfs_2"] == "-12" and second["dmr_voice_rms_dbfs_2"] == ""
+    assert all(blank[column] == "" for column in header[len(KEYUP_COLUMNS) :])
+
+
+def test_a_legacy_plugin_named_for_a_mode_still_exports_its_plugin_columns():
+    from workbench.store.export import KEYUP_COLUMNS, keyups_csv
+
+    results = {"keyups": [_keyup_row(1, {"dmr": {"verdict": None, "values": {"src": 123}}})]}
+    rows = list(csv.reader(io.StringIO(keyups_csv(results))))
+    assert rows[0] == [*KEYUP_COLUMNS, "dmr_src"]
+    assert rows[1][-1] == "123"

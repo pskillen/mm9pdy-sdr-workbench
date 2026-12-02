@@ -9,7 +9,7 @@ import pytest
 
 from tests.fsk4_helpers import analyse_to, build_run, lab_capture, legacy_fsk4, load, rev_dir, whole
 from tests.project_helpers import DM32, copy_project, edit_manifest
-from workbench.analysis import worker
+from workbench.analysis import revs, worker
 from workbench.analysis.builtins import fsk4
 from workbench.analysis.worker import analyse_run
 from workbench.project import validate_project
@@ -71,6 +71,50 @@ def test_a_stored_summary_row_carries_the_eye_for_analysed_keyups_and_null_for_t
     assert preamble["inner_hz"] is None and preamble["m17_sync_found"] is False
 
 
+def test_full_reanalysis_of_a_legacy_snapshot_keeps_keyups_and_uses_m17_for_the_summary(legacy_scene):
+    folder = legacy_scene
+    (folder / "iq.u8").write_bytes(_scene().tobytes())
+    record_path = folder / "run.json"
+    record = json.loads(record_path.read_text())
+    record["project_snapshot"] = {"manifest": {"analysers": {"fsk4": {"options": {"protocol": "m17"}}}}}
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+    revs.point_run_json(folder, revs.analysis_block(folder, 1, provisional=False, upto_bytes=None, threshold_db=10))
+    original = {path.name: path.read_bytes() for path in rev_dir(folder).iterdir()}
+    csv_before = (folder / "export" / "keyups.csv").read_bytes()
+
+    analyse_run(folder, 2)
+
+    old_rows = load(folder, "summary.json")["keyups"]
+    new_rows = load(folder, "summary.json", 2)["keyups"]
+    assert [(row["n"], row["t0"], row["t1"]) for row in new_rows] == [
+        (row["n"], row["t0"], row["t1"]) for row in old_rows
+    ]
+    assert new_rows[0]["eye"] is None
+    eye = new_rows[1]["eye"]
+    assert set(eye) == set(worker.EYE_VALUES)
+    mode_values = whole(folder, 2, analyser="m17")[0]["2"]["values"]
+    assert eye == {key: mode_values.get(key) for key in worker.EYE_VALUES}
+    stable = (
+        "outer_hz",
+        "inner_hz",
+        "ratio",
+        "eye_open",
+        "eye_snr_db",
+        "ber_est",
+        "m17_src",
+        "m17_dst",
+        "m17_lsf_crc_ok",
+    )
+    assert {key: eye[key] for key in stable} == {key: old_rows[1]["eye"][key] for key in stable}
+    generic = whole(folder, 2)[0]
+    assert "m17_src" not in generic["2"]["values"]
+    assert whole(folder, 2, analyser="m17")[0]["3"]["values"]["m17_sync_found"] is False
+    assert new_rows[2]["eye"] == {key: generic["3"]["values"].get(key) for key in worker.EYE_VALUES}
+    assert {path.name: path.read_bytes() for path in rev_dir(folder).iterdir()} == original
+    write_export(folder, 1)
+    assert (folder / "export" / "keyups.csv").read_bytes() == csv_before
+
+
 def test_the_keyup_route_returns_the_whole_m17_result(tmp_path):
     from tests.test_results_api import _poll
     from tests.test_runs_api import authorize, make_client, wait_for_run
@@ -91,6 +135,7 @@ def test_the_keyup_route_returns_the_whole_m17_result(tmp_path):
         assert found["values"]["m17_src"] == "MM9PDY"
         summary = client.get(f"{base}/summary").json()
         assert summary["keyups"][0]["eye"]["mode"] == "4fsk"
+        assert summary["keyups"][0]["eye"]["m17_src"] == "MM9PDY"
         assert "skipped" not in client.get(f"{base}/keyups/1").json()
 
 
@@ -158,6 +203,7 @@ def test_only_m17_rewrites_its_result_and_carries_the_generic_eye(tmp_path):
     folder = analyse_to(tmp_path, _scene(), name="only-m17")
     analyse_run(folder, 2, only="m17")
     assert whole(folder, 2) == whole(folder, 1)
+    assert load(folder, "summary.json", 2)["keyups"][1]["eye"]["m17_src"] == "MM9PDY"
     first = whole(folder, analyser="m17")[0]["2"]["values"]
     again = whole(folder, 2, analyser="m17")[0]["2"]["values"]
     # Codec 2's random phase for unvoiced sound runs on within a process, so two analyses in one process may differ a
@@ -234,7 +280,10 @@ def test_an_exception_in_fsk4_is_an_error_result_for_that_keyup_and_the_others_s
     assert all(r["status"] == "ok" for r in load(folder, "levels.json")["keyups"].values())
     assert load(folder, "fsk2.json")["keyups"].keys() == {"1", "2", "3"}
     summary = load(folder, "summary.json")
-    assert [row["eye"] for row in summary["keyups"]] == [None, None, None] and summary["errors"] == 3
+    # fsk4's failure no longer blanks the eye: m17 confirms its own sync on the lab burst and supplies it.
+    eyes = [row["eye"] for row in summary["keyups"]]
+    assert eyes[0] is None and eyes[2] is None and summary["errors"] == 3
+    assert eyes[1]["protocol"] == "m17" and eyes[1]["m17_sync_found"] is True
 
 
 @pytest.mark.parametrize(

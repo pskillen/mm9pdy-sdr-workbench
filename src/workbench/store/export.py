@@ -80,6 +80,50 @@ FSK4_COLUMNS = (
     ("fsk4_voice_quiet", "voice_quiet"),
     ("fsk4_voice_bass_heavy", "voice_bass_heavy"),
 )
+_MODE_EYE_VALUES = ("mode", "outer_hz", "inner_hz", "ratio", "eye_open", "eye_snr_db")
+_MODE_QUALITY_VALUES = (
+    "ber_est",
+    "ber_frames",
+    "matched_view",
+    "preamble_raw_peak_hz",
+    "preamble_raw_rms_hz",
+    "preamble_matched_hz",
+    "decisions_reliable",
+    "voice_decoded",
+    "voice_rms_dbfs",
+    "voice_low_share",
+    "voice_active_share",
+    "voice_silent",
+    "voice_quiet",
+    "voice_bass_heavy",
+)
+_MODE_COLUMN_VALUES = {
+    "dmr": (
+        *_MODE_EYE_VALUES,
+        "dmr_sync_found",
+        "dmr_sync",
+        "dmr_colour_code",
+        "dmr_call",
+        "dmr_src",
+        "dmr_dst",
+        "dmr_bursts",
+        "dmr_bursts_expected",
+        "dmr_superframes",
+        "dmr_terminators",
+        "dmr_lc_ok",
+        *_MODE_QUALITY_VALUES,
+    ),
+    "m17": (
+        *_MODE_EYE_VALUES,
+        "m17_sync_found",
+        "m17_src",
+        "m17_dst",
+        "m17_lsf_crc_ok",
+        *_MODE_QUALITY_VALUES,
+        "c2_energy_median",
+        "c2_lsp1_min_share",
+    ),
+}
 RUN_FIELDS = ("project", "id", "label", "started", "frequency_hz", "dongle", "workbench")
 
 
@@ -111,7 +155,7 @@ def _keyup_files(directory: Path) -> dict[str, dict]:
     # Built-ins in their usual order, then any other analyser's file by name.
     order = {
         f"{name}.json": index
-        for index, name in enumerate(("levels", "spectra", "audio", "fsk2", "fsk4", "fm", "p25", "nxdn"))
+        for index, name in enumerate(("levels", "spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn"))
     }
     for path in sorted(directory.glob("*.json"), key=lambda p: (order.get(p.name, len(order)), p.name)):
         body = _load(directory, path.name)
@@ -215,12 +259,30 @@ def build_results(run_dir: Path, rev: int) -> dict:
     }
 
 
-def _plugin_columns(results: dict) -> list[tuple[str, str, str]]:
+def _builtin_columns(results: dict) -> list[tuple[str, str, str]]:
+    columns = []
+    if any("fsk4" in keyup["values"] for keyup in results["keyups"]):
+        columns.extend((column, "fsk4", value) for column, value in FSK4_COLUMNS)
+    for mode, values in _MODE_COLUMN_VALUES.items():
+        # A historical project could use a mode name for a plug-in.
+        if any(mode in keyup["values"] and "verdict" not in keyup["values"][mode] for keyup in results["keyups"]):
+            prefix = f"{mode}_"
+            columns.extend((prefix + value.removeprefix(prefix), mode, value) for value in values)
+    return columns
+
+
+def _plugin_columns(results: dict, builtin: list[tuple[str, str, str]]) -> list[tuple[str, str, str]]:
     """`(column, analyser, value)` for each scalar value a project's own analyser gave any key-up, as `<analyser>_<value>`
     (the built-ins' way), by analyser then value name. A column whose name is already a fixed column, an fsk4
-    column, a `tag_*` or `input_*` column or an earlier plug-in column gets `_2` (then `_3`, ...) added, so the
+    column, a mode column, a `tag_*` or `input_*` column or an earlier plug-in column gets `_2` (then `_3`, ...) added, so the
     names are the same on every export of the same data."""
-    taken = {*KEYUP_COLUMNS, *(name for name, _ in FSK4_COLUMNS), "step", "superseded"}
+    taken = {
+        *KEYUP_COLUMNS,
+        *(name for name, _ in FSK4_COLUMNS),
+        *(name for name, _, _ in builtin),
+        "step",
+        "superseded",
+    }
     for keyup in results["keyups"]:
         taken.update(f"tag_{name}" for name in keyup.get("tags", {}))
         taken.update(f"input_{name}" for name in keyup.get("input", {}))
@@ -246,17 +308,15 @@ def keyups_csv(results: dict) -> str:
     tags = sorted({name for keyup in results["keyups"] for name in keyup.get("tags", {})})
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
-    with_fsk4 = any("fsk4" in keyup["values"] for keyup in results["keyups"])
-    columns = [name for name, _ in FSK4_COLUMNS] if with_fsk4 else []
-    own = _plugin_columns(results)
+    builtin = _builtin_columns(results)
+    columns = [*builtin, *_plugin_columns(results, builtin)]
     # Timeline columns only when some key-up has them: a free run's file keeps its old shape.
     with_run = any(keyup.get("step") or keyup.get("superseded") for keyup in results["keyups"])
     typed = sorted({name for keyup in results["keyups"] for name in keyup.get("input", {})})
     writer.writerow(
         [
             *KEYUP_COLUMNS,
-            *columns,
-            *(column for column, _, _ in own),
+            *(column for column, _, _ in columns),
             *(["step", "superseded"] if with_run else []),
             *(f"tag_{name}" for name in tags),
             *(f"input_{name}" for name in typed),
@@ -284,13 +344,7 @@ def keyups_csv(results: dict) -> str:
             judged.get("status"),
             judged.get("reason"),
         ]
-        if with_fsk4:
-            eye = keyup["values"].get("fsk4", {}).get("values", {})
-            row.extend(
-                _flag(eye.get(value)) if isinstance(eye.get(value), bool) else eye.get(value)
-                for _, value in FSK4_COLUMNS
-            )
-        for _, name, value in own:
+        for _, name, value in columns:
             item = keyup["values"].get(name, {}).get("values", {}).get(value)
             row.append(_flag(item) if isinstance(item, bool) else item)
         if with_run:

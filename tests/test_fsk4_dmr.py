@@ -16,7 +16,7 @@ from workbench.analysis import keyup_audio
 from workbench.analysis.builtins import dmr as dmr_analyser
 from workbench.analysis.builtins import fsk4, m17
 from workbench.analysis.stream import detect
-from workbench.analysis.worker import analyse_run
+from workbench.analysis.worker import analyse_run, retest_run
 from workbench.dsp import fsk4 as dsp
 from workbench.sdk import synthetic
 
@@ -366,7 +366,14 @@ def test_named_dmr_rerun_owns_the_frame_folder_when_carrying_legacy_fsk4(tmp_pat
     from workbench.store.runs import write_json
 
     data = tmp_path / "data"
-    folder = analyse_to(data / "runs" / "default", over(3), only="levels")
+    manifest = {
+        "tests": [{"id": "dmr-synced", "kind": "threshold", "pass": "dmr.dmr_sync_found == true"}],
+        "results_table": {
+            "group_by": [],
+            "columns": ["decoded", {"id": "dmr_sync", "label": "DMR sync", "count": "dmr.dmr_sync_found == true"}],
+        },
+    }
+    folder = analyse_to(data / "runs" / "default", over(3), only="levels", manifest=manifest)
     first = rev_dir(folder)
     legacy = load(legacy_fsk4(tmp_path, "mixed-dmr"), "fsk4.json")
     legacy["keyups"] = {"1": legacy["keyups"]["1"]}
@@ -385,6 +392,8 @@ def test_named_dmr_rerun_owns_the_frame_folder_when_carrying_legacy_fsk4(tmp_pat
     assert (second / "dmr" / "1.frames").read_bytes() != b"old frame file"
     assert (first / "dmr" / "1.frames").read_bytes() == b"old frame file"
     assert load(folder, "dmr.json", 2)["keyups"]["1"]["values"]["dmr_voice_frames"] == 54
+    eye = load(folder, "summary.json", 2)["keyups"][0]["eye"]
+    assert eye["dmr_sync_found"] is True and eye["dmr_src"] == 2351234 and eye["voice_decoded"] is True
 
     with make_client(data) as client:
         authorize(client)
@@ -392,3 +401,20 @@ def test_named_dmr_rerun_owns_the_frame_folder_when_carrying_legacy_fsk4(tmp_pat
         assert client.get(url).content == b"old voice file"
         dmr_audio = (second / "dmr" / "k01-voice.wav").read_bytes()
         assert dmr_audio.startswith(b"RIFF") and client.get(url, params={"analyser": "dmr"}).content == dmr_audio
+
+    retest_run(folder, 3, point=False)
+    third = rev_dir(folder, 3)
+    for name in (
+        "fsk4.json",
+        "fsk4/k01-voice.wav",
+        "dmr.json",
+        "dmr/k01.json",
+        "dmr/1.frames",
+        "dmr/1.json",
+        "dmr/k01-voice.wav",
+    ):
+        assert (third / name).read_bytes() == (second / name).read_bytes(), name
+    assert load(folder, "summary.json", 3)["keyups"] == load(folder, "summary.json", 2)["keyups"]
+    totals = load(folder, "table.json", 3)["totals"]["cells"]
+    assert totals["dmr_sync"] == 1 and totals["decoded"] == 0
+    assert load(folder, "tests.json", 3)["keyups"]["1"]["verdict"]["verdict"] == "pass"
