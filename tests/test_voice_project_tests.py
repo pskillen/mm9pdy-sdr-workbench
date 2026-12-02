@@ -44,7 +44,7 @@ UNDECODED = {
 
 def _verdicts(values: dict | None) -> dict[str, str]:
     row: dict = {"n": 1, "tags": {"kind": "voice"}}
-    results = {} if values is None else {"fsk4": values}
+    results = {} if values is None else {"m17": values}
     return {test["id"]: run_threshold(test, row, results).verdict for test in _tests()}
 
 
