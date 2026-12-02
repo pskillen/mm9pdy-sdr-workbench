@@ -1,6 +1,8 @@
 """A DMR key-up with the owner's decoder (a fake one here) configured shows the voice row and player, and the menu says
 the decoder is set. Runs on the demo source, never the dongle."""
 
+import re
+
 import pytest
 from playwright.sync_api import expect
 
@@ -29,11 +31,15 @@ def test_with_a_decoder_the_dmr_card_has_the_voice_row_and_the_menu_says_set(bro
             rows = results.locator("tbody tr")
             expect(rows.first).to_be_visible(timeout=10_000)
             inspect_keyup(page, results, rows.first)
-            row = page.locator(".eye-panel .eye-voice")
+            row = page.locator(".eye-panel[data-analyser=dmr] .eye-voice")
             expect(row).to_be_visible(timeout=15_000)
             expect(row.locator(".eye-voice-line")).to_contain_text("AMBE+2")
             expect(row.get_by_role("button", name="Play the decoded voice")).to_be_visible()
-            card = page.get_by_role("region", name="Eye diagram")
+            expect(row.locator("audio")).to_have_attribute("src", re.compile(r"/voice/1\.wav\?analyser=dmr$"))
+            expect(row.locator('a[data-download="wav"]')).to_have_attribute(
+                "href", re.compile(r"/voice/1\.wav\?download=1&analyser=dmr$")
+            )
+            card = page.get_by_role("region", name="DMR", exact=True)
             expect(card).not_to_contain_text("Voice not decoded: DMR voice is AMBE+2")
             assert not errors, errors
         finally:
@@ -52,7 +58,7 @@ def test_without_a_decoder_the_menu_says_not_set_and_the_card_points_at_the_guid
             rows = results.locator("tbody tr")
             expect(rows.first).to_be_visible(timeout=10_000)
             inspect_keyup(page, results, rows.first)
-            card = page.get_by_role("region", name="Eye diagram")
+            card = page.get_by_role("region", name="DMR", exact=True)
             expect(card).to_contain_text("Set up a decoder: see Voice decoder in the guide")
             expect(card.locator(".eye-voice")).to_have_count(0)
         finally:

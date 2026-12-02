@@ -423,3 +423,35 @@ const notes = {json.dumps(list(expected))};
 console.log(JSON.stringify(notes.map((note) => model.voiceNoteKind(note))));
 """)
     assert dict(zip(expected, result, strict=True)) == expected
+
+
+def test_decode_blocks_follow_the_stored_analyser_and_version():
+    assert run_module("""
+        const cases = [
+          {name: "fsk4", version: "2.0.0", values: SAMPLE.values},
+          {name: "dmr"},
+          {name: "m17"},
+          {name: "fsk4", version: "1.5.0", values: SAMPLE.values},
+          {name: "fsk4", version: "1.5.0", values: {protocol: "dmr"}},
+          {name: "fsk4", version: "1.0.0"},
+        ];
+        console.log(JSON.stringify(cases.map(model.eyeDecodeMode)));
+    """) == [None, "dmr", "m17", "m17", "dmr", "m17"]
+
+
+def test_voice_urls_select_the_new_cards_own_files_and_keep_legacy_urls():
+    assert run_module(f"""
+        const {{voiceUrl}} = await import("{WEB / "results-cache.js"}");
+        const run = "project/run";
+        console.log(JSON.stringify([
+          voiceUrl(run, 2, 1),
+          voiceUrl(run, 2, 1, "mp3", true),
+          voiceUrl(run, 2, 1, "wav", false, "dmr"),
+          voiceUrl(run, 2, 1, "mp3", true, "m17"),
+        ]));
+    """) == [
+        "api/runs/project/run/revs/2/voice/1.wav",
+        "api/runs/project/run/revs/2/voice/1.mp3?download=1",
+        "api/runs/project/run/revs/2/voice/1.wav?analyser=dmr",
+        "api/runs/project/run/revs/2/voice/1.mp3?download=1&analyser=m17",
+    ]

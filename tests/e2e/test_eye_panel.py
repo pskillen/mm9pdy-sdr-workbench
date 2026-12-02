@@ -33,8 +33,8 @@ def voice_server():
         yield server
 
 
-def card(page):
-    return page.get_by_role("region", name="Eye diagram")
+def card(page, name="M17"):
+    return page.get_by_role("region", name=name, exact=True)
 
 
 def figure(page, key):
@@ -61,9 +61,9 @@ def test_the_burst_shows_three_drawn_eyes_the_figures_and_the_m17_decode(browser
         # Three eyes, the histogram and H(f): five canvases, each drawn.
         wait_for_eyes(page, 5)
         assert page.evaluate(f"({EYES_DRAWN_JS})()") == [True] * 5
-        assert page.locator(".inspector .eye-panel .eye-view canvas").count() == 3
+        assert card(page).locator(".eye-view canvas").count() == 3
         # The eye card is the common card shape: name and built-in badge in its header, the eyes as its body.
-        expect(card(page).locator(".acard-head .acard-name")).to_have_text("fsk4")
+        expect(card(page).locator(".acard-head .acard-name")).to_have_text("m17")
         expect(card(page).locator(".acard-head .badge-builtin")).to_have_text("built-in")
         assert abs(figure(page, "outer_hz") - 2402) <= 20
         assert abs(figure(page, "inner_hz") - 803) <= 20
@@ -74,7 +74,8 @@ def test_the_burst_shows_three_drawn_eyes_the_figures_and_the_m17_decode(browser
         expect(card(page).locator(".eye-ber")).to_contain_text("Pre-FEC BER")
         expect(card(page).locator(".eye-ber")).to_have_attribute("title", re.compile("Frames it could not decode"))
         for name in ("Raw eye", "Matched eye, RRC alpha 0.5", "RRC alpha 0.2 eye"):
-            expect(page.locator(f'.eye-panel canvas[aria-label^="{name}"]')).to_have_count(1)
+            expect(card(page).locator(f'canvas[aria-label^="{name}"]')).to_have_count(1)
+        expect(card(page, "Eye diagram").locator("[data-block]")).to_have_count(0)
         # The existing inspector counts are untouched by the card.
         assert page.locator(".inspector .tile").count() == 6
         assert page.locator(".inspector .lanes canvas").count() == 6
@@ -89,17 +90,19 @@ def test_the_preamble_alone_reads_in_preamble_mode_with_the_t5_rule(browser, tak
         errors = watch_errors(page)
         open_shell(page, take3_server)
         open_row(page, take3_server, 1)
-        expect(card(page)).to_be_visible(timeout=10_000)
-        expect(card(page).locator(".eye-mode")).to_have_text("Preamble")
+        eye = card(page, "Eye diagram")
+        expect(eye).to_be_visible(timeout=10_000)
+        expect(eye.locator(".eye-mode")).to_have_text("Preamble")
         assert page.locator(".inspector .eye-panel .eye-view").count() == 0
-        figures = card(page).locator(".eye-preamble-figures")
+        figures = eye.locator(".eye-preamble-figures")
         expect(figures).to_contain_text("Raw peak")
         expect(figures).to_contain_text("3.49 kHz")
         expect(figures).to_contain_text("2.41 kHz")
-        expect(card(page).locator(".eye-rule")).to_contain_text("Read the outer deviation from RMS or Matched")
-        expect(card(page).locator(".eye-rule")).to_contain_text("3.4 kHz")
-        expect(card(page)).to_contain_text("No M17 sync")
-        wait_for_eyes(page, 1)  # the histogram only: no eyes and no H(f)
+        expect(eye.locator(".eye-rule")).to_contain_text("Read the outer deviation from RMS or Matched")
+        expect(eye.locator(".eye-rule")).to_contain_text("3.4 kHz")
+        expect(eye.locator("[data-block]")).to_have_count(0)
+        expect(card(page)).to_have_count(0)
+        wait_for_eyes(page, 1, "fsk4")  # the histogram only: no eyes and no H(f)
         assert not errors, errors
     finally:
         page.close()
@@ -115,20 +118,21 @@ def test_a_voice_key_up_of_a_voice_project_shows_nothing_about_an_eye(browser, v
         expect(rows).to_have_count(2)
         inspect_keyup(page, results, rows.nth(0))
         expect(page.get_by_role("region", name="Decode")).to_be_visible()
-        expect(card(page)).to_have_count(0)
+        expect(page.locator(".inspector .eye-panel")).to_have_count(0)
         expect(page.locator(".inspector .eye-skipped")).to_have_count(0)
         assert not errors, errors
     finally:
         page.close()
 
 
-def test_a_skipped_key_up_gets_one_line_saying_why_where_4fsk_is_in_play(browser, take3_server):
+def test_a_skipped_key_up_gets_one_line_per_relevant_analyser(browser, take3_server):
     page = browser.new_page(viewport=DESKTOP)
 
     def patch(route):
         body = route.fetch().json()
         body["results"].pop("fsk4")
-        body["skipped"] = {"fsk4": "too short (0.12 s)"}
+        body["results"].pop("m17")
+        body["skipped"] = {"fsk4": "too short (0.12 s)", "m17": "too short (0.12 s)"}
         route.fulfill(json=body)
 
     try:
@@ -136,10 +140,11 @@ def test_a_skipped_key_up_gets_one_line_saying_why_where_4fsk_is_in_play(browser
         page.route(re.compile(r"/keyups/1$"), patch)
         open_shell(page, take3_server)
         open_row(page, take3_server, 0)
-        line = page.locator(".inspector .eye-skipped")
+        line = page.locator(".inspector .eye-skipped[data-analyser=fsk4]")
         expect(line).to_have_text("Eye: none. Too short (0.12 s).")
         assert line.bounding_box()["height"] < 24  # one line
-        expect(card(page)).to_have_count(0)
+        expect(page.locator(".eye-skipped[data-analyser=m17]")).to_have_text("M17: none. Too short (0.12 s).")
+        expect(page.locator(".inspector .eye-panel")).to_have_count(0)
         assert not errors, errors
     finally:
         page.close()
@@ -304,6 +309,14 @@ def test_the_eye_switch_moves_with_the_arrow_keys(browser, take3_server):
             "values": {},
             "notes": ["The eye analysis failed: no usable symbols"],
             "error": 'File "fsk4.py", line 9, in run\nValueError: bad',
+            "version": "2.0.0",
+        },
+        {
+            "status": "error",
+            "values": {},
+            "notes": ["The eye analysis failed: no usable symbols"],
+            "error": 'File "fsk4.py", line 9, in run\nValueError: bad',
+            "version": "1.5.0",
         },
         {"status": "ok"},
     ],
@@ -321,19 +334,26 @@ def test_a_failed_or_empty_fsk4_result_shows_a_short_card_and_the_page_survives(
         page.route(re.compile(r"/keyups/1$"), patch)
         open_shell(page, take3_server)
         open_row(page, take3_server, 0)
-        expect(card(page)).to_be_visible(timeout=10_000)
-        expect(card(page)).not_to_contain_text("No M17 sync")
-        expect(card(page)).not_to_contain_text("No protocol")
-        assert page.locator(".inspector .eye-panel canvas").count() == 0
+        expect(card(page, "Eye diagram")).to_be_visible(timeout=10_000)
+        expect(card(page, "Eye diagram")).not_to_contain_text("No M17 sync")
+        expect(card(page, "Eye diagram")).not_to_contain_text("No protocol")
+        assert card(page, "Eye diagram").locator("canvas").count() == 0
         if fsk4["status"] == "error":
             # The error block holds the plain reason (not the traceback line) and the log lines under it.
-            block = card(page).locator(".acard-error")
+            block = card(page, "Eye diagram").locator(".acard-error")
             expect(block).to_be_visible()
             expect(block.locator("p")).to_have_text("The eye analysis failed: no usable symbols")
             expect(block.locator(".acard-tail")).to_contain_text("ValueError: bad")
-            expect(card(page).get_by_role("button", name="Re-run")).to_be_visible()
+            rerun = card(page, "Eye diagram").get_by_role("button", name="Re-run")
+            expect(rerun).to_be_visible()
+            request_url = re.compile(r"/analyse$")
+            page.route(request_url, lambda route: route.fulfill(status=202))
+            with page.expect_request(request_url) as request:
+                rerun.click()
+            expected = {} if fsk4["version"] == "1.5.0" else {"only": "fsk4"}
+            assert request.value.post_data_json == expected
         else:
-            expect(card(page)).to_contain_text("This key-up has no eye figures.")
+            expect(card(page, "Eye diagram")).to_contain_text("This key-up has no eye figures.")
         assert not errors, errors
     finally:
         page.close()
@@ -351,15 +371,16 @@ def test_a_closed_eye_is_flagged_with_its_reason_and_h_of_f_is_not_a_measurement
         errors = watch_errors(page)
         open_shell(page, closed_server)
         open_row(page, closed_server, 0)
-        expect(card(page)).to_be_visible(timeout=10_000)
-        wait_for_eyes(page, 5)
-        reason = card(page).locator(".eye-unreliable")
+        eye = card(page, "Eye diagram")
+        expect(eye).to_be_visible(timeout=10_000)
+        wait_for_eyes(page, 5, "fsk4")
+        reason = eye.locator(".eye-unreliable")
         expect(reason).to_contain_text("The eye is too closed to trust the symbol decisions")
         expect(reason).to_contain_text("not measurements")
-        expect(card(page).locator(".eye-headline")).to_contain_text("Levels unreliable (closed eye)")
-        assert card(page).locator("tr.is-unreliable").count() == 3  # outer, inner, ratio
-        expect(card(page).locator(".eye-plot .eye-title").nth(1)).to_contain_text("not a measurement")
-        expect(card(page).locator(".eye-response")).to_contain_text("not a measurement")
+        expect(eye.locator(".eye-headline")).to_contain_text("Levels unreliable (closed eye)")
+        assert eye.locator("tr.is-unreliable").count() == 3  # outer, inner, ratio
+        expect(eye.locator(".eye-plot .eye-title").nth(1)).to_contain_text("not a measurement")
+        expect(eye.locator(".eye-response")).to_contain_text("not a measurement")
         assert errors == []
     finally:
         page.close()

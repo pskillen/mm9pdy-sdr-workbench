@@ -2,7 +2,7 @@ import htm from "htm";
 import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
-  BER_TITLE, DMR_BER_TITLE, DMR_UNITS_HELP, RAW_WIDER, UNITS_HELP, VIEWS, dmrEyesLine, dmrLines, isDmr, matchedView, noNominalText, viewTitle, protocolText, carrierText, caveat, eyeCaption, eyeLabel, figureRows, fittedLevels,
+  BER_TITLE, DMR_BER_TITLE, DMR_UNITS_HELP, RAW_WIDER, UNITS_HELP, VIEWS, dmrEyesLine, dmrLines, eyeDecodeMode, isDmr, legacyEye, matchedView, noNominalText, viewTitle, protocolText, carrierText, caveat, eyeCaption, eyeLabel, figureRows, fittedLevels,
   REPLACED, fixed, headline, m17Lines, modeText, skipText, nominalLevels, otherNotes, responseText, t5Text, unreliable, unreliableReason, voiceBadges, voiceRow, vsNominalText,
 } from "../eye-model.js";
 import { drawDensity } from "../plots/density.js";
@@ -31,7 +31,7 @@ const clock = (seconds) => (Number.isFinite(seconds) ? seconds.toFixed(2) : "0.0
 
 // The Decoded voice row: Play, the time, the level line, warning badges, the sentence on what a reading points at,
 // and the WAV and MP3 downloads. Plays the 8 kHz WAV the analysis wrote; pauses the clip player and is paused by it.
-export function VoiceRow({ row, run, rev, n }) {
+export function VoiceRow({ row, run, rev, n, analyser }) {
   const audio = useRef(null);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
@@ -54,11 +54,11 @@ export function VoiceRow({ row, run, rev, n }) {
   };
   const link = (ext, label) => failed
     ? html`<button type="button" class="button-link" disabled data-download=${ext} title=${REPLACED}>${label}</button>`
-    : html`<a class="button-link" href=${voiceUrl(run, rev, n, ext, true)} download="" data-download=${ext} title=${`Save the decoded voice as ${label}`}>${label}</a>`;
+    : html`<a class="button-link" href=${voiceUrl(run, rev, n, ext, true, analyser)} download="" data-download=${ext} title=${`Save the decoded voice as ${label}`}>${label}</a>`;
   return html`<div class="eye-voice" data-voice="decoded" role="group" aria-label="Decoded voice">
     <strong class="eye-voice-name">Decoded voice</strong>
     ${playable && html`<button type="button" class="primary eye-voice-play" disabled=${failed} aria-label=${playing ? "Pause the decoded voice" : "Play the decoded voice"} onClick=${toggle}>${playing ? "❚❚ Pause" : "▶ Play"}</button>
-      <audio ref=${audio} src=${voiceUrl(run, rev, n, "wav")} preload="none"
+      <audio ref=${audio} src=${voiceUrl(run, rev, n, "wav", false, analyser)} preload="none"
         onError=${() => { setFailed(true); setPlaying(false); }} onPlay=${() => setPlaying(true)} onPause=${() => setPlaying(false)}
         onEnded=${() => { setPlaying(false); setTime(0); }} onTimeUpdate=${(event) => setTime(event.currentTarget.currentTime)}></audio>`}
     ${playable && html`<span class="eye-voice-time" aria-label="Decoded voice position">${clock(Math.min(time, row.seconds ?? time))} / ${clock(row.seconds)} s</span>`}
@@ -79,7 +79,7 @@ export function VoiceRow({ row, run, rev, n }) {
 
 function M17Block({ values }) {
   const { found, lines, ber } = m17Lines(values);
-  return html`<div class="eye-m17">
+  return html`<div class="eye-m17" data-block="m17">
     ${lines.map((line, i) => html`<p key=${i} class=${i === 0 ? "eye-m17-head" : ""}>${line}</p>`)}
     ${ber && html`<p class="eye-ber" title=${BER_TITLE}>${ber}</p>`}
     ${found && !ber && html`<p class="eye-ber">No bit error estimate: no frame was decoded.</p>`}
@@ -97,9 +97,12 @@ function DmrBlock({ values }) {
   </div>`;
 }
 
-// One line for a key-up the fsk4 gate turned away (`reason` is its `skipped` text), where 4FSK is in play.
-export function EyeSkipped({ reason }) {
-  return html`<p class="eye-skipped" role="status" data-analyser="fsk4"><strong>Eye:</strong> none. ${skipText(reason)}.</p>`;
+const EYE_LABELS = { fsk4: "Eye diagram", dmr: "DMR", m17: "M17" };
+
+// The API only includes skip reasons for analysers relevant to this revision.
+export function EyeSkipped({ name, reason }) {
+  const label = name === "fsk4" ? "Eye" : EYE_LABELS[name];
+  return html`<p class="eye-skipped" role="status" data-analyser=${name}><strong>${label}:</strong> none. ${skipText(reason)}.</p>`;
 }
 
 // The eye card's canvas figures as `{name: draw(canvas, extra) -> mount}`: the three eyes, the symbol histogram and
@@ -137,9 +140,7 @@ function figureDraws(result, closed, preamble) {
   return draws;
 }
 
-// The fsk4 analyser's result for one key-up (`{values, table, series, density, notes}`) as props. Reads no live
-// signal. 4FSK mode draws the three eyes, the figures, the symbol histogram and H(f); preamble mode the three
-// level figures and the reading rule. Both end with the M17 decode.
+// The stored eye result for one key-up, with decode details for mode analysers and older combined results.
 export function EyePanel({ result, run, rev, n, onRerun }) {
   const v = result.values ?? {};
   const failed = Boolean(result.status && result.status !== "ok");
@@ -171,7 +172,8 @@ export function EyePanel({ result, run, rev, n, onRerun }) {
   const enlarge = (name, title, ratio, tall = false) => draws[name] ? enlargeable({ title, kind: "canvas", ratio, tall, draw: draws[name] }) : {};
   const button = (name, title) => draws[name] && html`<${EnlargeButton} title=${title} />`;
 
-  const card = (extra, children) => html`<${AnalyserCard} result=${result} builtin className="eye-panel" label="Eye diagram" run=${run} rev=${rev} onRerun=${onRerun} extra=${extra}>${children}<//>`;
+  const rerun = legacyEye(result) && onRerun ? () => onRerun() : onRerun;
+  const card = (extra, children) => html`<${AnalyserCard} result=${result} builtin className="eye-panel" label=${EYE_LABELS[result.name]} run=${run} rev=${rev} onRerun=${rerun} extra=${extra}>${children}<//>`;
   if (!usable) {
     const notes = result.notes ?? [];
     return card(null, html`
@@ -186,7 +188,8 @@ export function EyePanel({ result, run, rev, n, onRerun }) {
   const hasHistogram = Boolean(named(result.series, "histogram"));
   const dmr = isDmr(v);
   const matched = matchedView(v);
-  const dmrBlock = dmr || v.protocol === "dmr"; // protocol dmr with no SYNC says "No DMR sync." rather than "No M17 sync."
+  const mode = eyeDecodeMode(result);
+  const voiceAnalyser = result.name === "fsk4" ? undefined : result.name;
   const rawWider = !preamble && v.eye_open_raw > v.eye_open;
   return card(html`<span class="eye-mode">${preamble ? "Preamble" : modeText(v)}${v.protocol ? ` · ${protocolText(v)}` : ""}</span>
     ${voiceBadges(v).map((badge) => html`<span key=${badge.key} class="badge badge-warn" data-badge=${badge.key} title=${badge.title}>${badge.text}</span>`)}`, html`
@@ -224,7 +227,7 @@ export function EyePanel({ result, run, rev, n, onRerun }) {
     </table>`}
     ${!preamble && vs && html`<p class="eye-vs">${vs}</p>`}
     ${!preamble && !vs && html`<p class="eye-vs live-muted">${noNominalText(v)}</p>`}
-    ${figures && html`<p class="eye-help">${dmrBlock ? DMR_UNITS_HELP : UNITS_HELP}</p>`}
+    ${figures && html`<p class="eye-help">${mode === "dmr" ? DMR_UNITS_HELP : UNITS_HELP}</p>`}
     ${rawWider && html`<p class="eye-help">${RAW_WIDER}</p>`}
     <p class="eye-carrier">${carrierText(v)}</p>
     ${(hasHistogram || hasResponse) && html`<div class="eye-plots">
@@ -233,8 +236,9 @@ export function EyePanel({ result, run, rev, n, onRerun }) {
     </div>`}
     ${hasResponse && html`<p class="eye-response">${responseText(v)}</p>`}
     ${hasResponse && caveat(result) && html`<p class="eye-help">${caveat(result)}</p>`}
-    ${dmrBlock ? html`<${DmrBlock} values=${v} />` : html`<${M17Block} values=${v} />`}
-    ${voice && html`<${VoiceRow} key=${`${rev}/${n}`} row=${voice} run=${run} rev=${rev} n=${n} />`}
+    ${mode === "dmr" && html`<${DmrBlock} values=${v} />`}
+    ${mode === "m17" && html`<${M17Block} values=${v} />`}
+    ${voice && html`<${VoiceRow} key=${`${rev}/${n}`} row=${voice} run=${run} rev=${rev} n=${n} analyser=${voiceAnalyser} />`}
     ${notes.length > 0 && html`<ul class="eye-notes">${notes.map((note) => html`<${Note} key=${note} text=${note} />`)}</ul>`}
   `);
 }

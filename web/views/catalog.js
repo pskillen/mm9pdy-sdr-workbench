@@ -8,7 +8,7 @@ import { conn } from "../state.js";
 const html = htm.bind(h);
 
 const SECTION_NOTES = {
-  analysers: "Analysers that ship with the workbench. Each runs when its scope applies (fsk4 only reports on 4FSK key-ups). A project can add its own.",
+  analysers: "Analysers that ship with the workbench. DMR and M17 have their own analysers. The fsk4 analyser measures a generic four-level FSK eye. A project can add its own analysers.",
   tests: "How a project judges a key-up: a one-line threshold, or a Python test.",
   values: "Every name a threshold expression can read. Analyser values are the lists above, read from the same declarations.",
   blocks: "The steps a timeline file can hold, with the fields each takes.",

@@ -98,6 +98,19 @@ export function headline(values) {
 // True for a key-up the DMR decode found SYNCs in.
 export const isDmr = (values) => values?.dmr_sync_found === true;
 
+export function legacyEye(result) {
+  if (result.name !== "fsk4") return false;
+  if (result.version) return Number(result.version.split(".")[0]) < 2;
+  return ["protocol", "dmr_sync_found", "m17_sync_found", "voice_decoded"].some((key) => key in (result.values ?? {}));
+}
+
+export function eyeDecodeMode(result) {
+  if (result.name === "dmr" || result.name === "m17") return result.name;
+  if (!legacyEye(result)) return null;
+  const v = result.values;
+  return isDmr(v) || v?.protocol === "dmr" ? "dmr" : "m17";
+}
+
 // The mode chip's protocol part: "DMR bursts" for a bursty DMR key-up, else the protocol in capitals.
 export function protocolText(values) {
   if (!values.protocol) return "";

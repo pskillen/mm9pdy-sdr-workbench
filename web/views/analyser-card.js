@@ -24,7 +24,7 @@ const VERDICTS = { pass: "pass", warn: "warn", fail: "fail", unrated: "unrated" 
 // text and extra class); children replace the default body. `onRerun(name)` returns a promise; the card shows its
 // progress and the result arrives through the toast like any other.
 
-// Ask the server to re-run one analyser over a run ("project/id"): a new revision, announced by the toast.
+// Re-run the named analyser, or the full run when no analyser is supplied.
 export async function rerunAnalyser(run, name) {
   const response = await fetch(`api/runs/${run}/analyse`, {
     method: "POST",
