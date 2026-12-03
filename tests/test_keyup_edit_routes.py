@@ -64,7 +64,8 @@ def test_choice_and_lane_errors(scene, reason, status):
     assert client.put(url, json={"base_rev": 1, "analyser": "unknown"}).status_code == 422
     assert client.put(base + "/keyups/99/analyse-as", json={"base_rev": 1, "analyser": None}).status_code == 404
     lane.submit_keyup_choice.side_effect = EditSubmissionError(reason, "Problem")
-    assert client.put(url, json={"base_rev": 1, "analyser": None}).status_code == status
+    response = client.put(url, json={"base_rev": 1, "analyser": None})
+    assert (response.status_code, response.json()["reason"]) == (status, reason)
 
 
 def test_edits_publish_through_real_worker(tmp_path):

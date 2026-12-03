@@ -63,8 +63,9 @@ class VerdictOverride(BaseModel):
     device: Annotated[str, Field(max_length=40)] = ""
 
 
-def _error(message: str, status: int) -> JSONResponse:
-    return JSONResponse({"error": message}, status_code=status)
+def _error(message: str, status: int, reason: str | None = None) -> JSONResponse:
+    body = {"error": message} if reason is None else {"error": message, "reason": reason}
+    return JSONResponse(body, status_code=status)
 
 
 def _resolve(request: Request, project: str, run: str | None) -> RunRef | JSONResponse:
@@ -116,10 +117,10 @@ def _edit_context(request: Request, project: str, run: str | None, base_rev: int
     try:
         _check_base(record, base_rev)
     except EditSubmissionError as error:
-        return _error(str(error), 409)
+        return _error(str(error), 409, error.reason)
     summary = _read(ref, base_rev, "summary.json")
     if not isinstance(summary, dict):
-        return _error("A finished analysis is needed to edit key-ups.", 409)
+        return _error("A finished analysis is needed to edit key-ups.", 409, "unfinished")
     return ref, record, summary
 
 
@@ -135,7 +136,7 @@ def _submitted(call):
     try:
         job = call()
     except EditSubmissionError as error:
-        return _error(str(error), 503 if error.reason == "unavailable" else 409)
+        return _error(str(error), 503 if error.reason == "unavailable" else 409, error.reason)
     return JSONResponse({"queued": True, "provisional": job.provisional}, status_code=202)
 
 
