@@ -207,3 +207,22 @@ console.log(JSON.stringify([
         "LoRa · cut off",
         True,
     ]
+
+
+def test_mesh_decode_text_and_sync_diagnostics():
+    result = run_module(f"""
+import {{ rowDecodeText, noFrameSync }} from "{WEB / "decode-model.js"}";
+const meshtastic = {{ meshtastic_from: "!1a83cf89", meshtastic_to: "all", meshtastic_port: "TEXT_MESSAGE_APP" }};
+const meshcore = {{ meshcore_payload: "ADVERT", meshcore_advert_name: "MM9PDY rpt" }};
+const text = (mode, values, sync) => rowDecodeText({{ decode_mode: {{ mode, values, sync }} }});
+console.log(JSON.stringify([
+  text("meshtastic", meshtastic), text("meshcore", meshcore), text("meshcore", {{}}, false),
+  noFrameSync({{name: "meshtastic", values: {{sync: false}}}})
+]));
+""")
+    assert result == [
+        "Meshtastic · !1a83cf89 → all · TEXT",
+        "MeshCore · ADVERT · MM9PDY rpt",
+        "MeshCore · no frame sync",
+        True,
+    ]

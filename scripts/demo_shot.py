@@ -101,11 +101,12 @@ def start_server(
     projects: tuple[Path, ...] = (),
     tls: bool = False,
     config: dict | None = None,
+    data_parent: Path | None = None,
 ) -> Iterator[DemoServer]:
     """Start `sdr-workbench serve --demo` on a temporary data dir and a free port. `projects` are registered in the
     temporary config.json before the server starts, with any other `config` keys (a test's `screen_reader`). `tls`
     serves HTTPS with the workbench's own CA (the CA file is `<data>/tls/ca.pem`)."""
-    with TemporaryDirectory(prefix="sdr-workbench-demo-") as directory:
+    with TemporaryDirectory(prefix="sdr-workbench-demo-", dir=data_parent) as directory:
         data = Path(directory)
         settings = dict(config or {})
         if projects:
@@ -901,6 +902,34 @@ def inspector_lora_scene(page: Page, server: DemoServer) -> None:
     expect(card.locator(".acard-table tbody tr")).to_have_count(2)
     card.evaluate("element => element.scrollIntoView({ block: 'start' })")
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def inspector_mesh_scene(page: Page, server: DemoServer, mode: str, decode: str, messages: tuple[str, str]) -> None:
+    results = record_and_show(page, server, 3)
+    row = results.locator("tbody tr").first
+    expect(row.locator("td.decode")).to_have_text(decode)
+    inspect_keyup(page, results, row)
+    card = page.locator(f'[data-analyser="{mode}"]')
+    expect(card).to_be_visible()
+    card.locator("summary").click()
+    rows = card.locator(".acard-table tbody tr")
+    expect(rows).to_have_count(2)
+    for index, message in enumerate(messages):
+        expect(rows.nth(index)).to_contain_text(message)
+    card.evaluate("element => element.scrollIntoView({ block: 'start' })")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def inspector_meshtastic_scene(page: Page, server: DemoServer) -> None:
+    inspector_mesh_scene(
+        page, server, "meshtastic", "Meshtastic · !1a83cf89 → all · TEXT", ("hello from the bench", "Bench node")
+    )
+
+
+def inspector_meshcore_scene(page: Page, server: DemoServer) -> None:
+    inspector_mesh_scene(
+        page, server, "meshcore", "MeshCore · ADVERT · MM9PDY rpt", ("signature ok", "unverified sender")
+    )
 
 
 def inspector_p25_scene(page: Page, server: DemoServer) -> None:
@@ -1838,6 +1867,8 @@ DEMO_SCENES = {
     "inspector-ssb": inspector_ssb_scene,
     "inspector-p25": inspector_p25_scene,
     "inspector-lora": inspector_lora_scene,
+    "inspector-meshtastic": inspector_meshtastic_scene,
+    "inspector-meshcore": inspector_meshcore_scene,
     "inspector-nxdn": inspector_nxdn_scene,
     "inspector-expect": inspector_expect_scene,
     "step-prompt": step_prompt_scene,
@@ -1906,8 +1937,41 @@ def lora_iq(path: Path) -> Path:
     """Two SF8 frames starting 0.5 seconds apart, followed by receiver noise."""
     from workbench.sdk import synthetic
 
-    packet = synthetic.lora_packet(bytes(range(40)), frames=2, gap_s=0.02384, pad=0.6)
+    # The first byte marks an unsupported mesh payload version, keeping this a bare LoRa example.
+    packet = synthetic.lora_packet(bytes([0x40, *range(1, 40)]), frames=2, gap_s=0.02384, pad=0.6)
     np.concatenate([packet, synthetic.noise(3, sigma=0.7, seed=23)]).tofile(path)
+    return path
+
+
+def mesh_iq(path: Path, mode: str) -> Path:
+    """Two synthetic mesh packets at 240 kS/s with a short gap in one key-up."""
+    from workbench.mesh import meshtastic, pbwire
+    from workbench.sdk import synthetic
+
+    if mode == "meshtastic":
+        sync_word, cr = 0x2B, 2  # NarrowSlow
+        node = pbwire.message((1, 2, b"!1a83cf89"), (2, 2, b"Bench node"), (3, 2, b"BEN"))
+        channel = meshtastic.channel_hash("NarrowSlow", meshtastic.DEFAULT_PSK)
+        payloads = (
+            synthetic.meshtastic_frame(channel_hash=channel),
+            synthetic.meshtastic_frame(packet_id=2, port=4, data=node, channel_hash=channel),
+        )
+    else:
+        sync_word, cr = 0x12, 4  # MeshCore UK narrow
+        payloads = (synthetic.meshcore_advert(), synthetic.meshcore_group_text(text="hello from the bench"))
+    first, second = (
+        synthetic.lora_packet(payload, sync_word=sync_word, cr=cr, pad=0, seed=seed)
+        for seed, payload in enumerate(payloads, 1)
+    )
+    np.concatenate(
+        [
+            synthetic.noise(0.6, seed=21),
+            first,
+            synthetic.noise(0.02384, seed=22),
+            second,
+            synthetic.noise(3, seed=23),
+        ]
+    ).tofile(path)
     return path
 
 
@@ -1976,6 +2040,9 @@ def _scene_iq(scene: str, scratch: Path) -> Path | None:
         return dmr_iq(scratch / "dmr.u8")
     if scene == "inspector-lora":
         return lora_iq(scratch / "lora.u8")
+    if scene in ("inspector-meshtastic", "inspector-meshcore"):
+        mode = scene.removeprefix("inspector-")
+        return mesh_iq(scratch / f"{mode}.u8", mode)
     if scene == "inspector-p25":
         return p25_iq(scratch / "p25.u8")
     if scene == "inspector-nxdn":
