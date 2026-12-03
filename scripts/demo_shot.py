@@ -269,13 +269,29 @@ def live_shot_is_valid(page: Page, *, on_air: bool) -> bool:
     return not on_air or all(signal_rows(page)[:4])
 
 
-def record_and_show(page: Page, server: DemoServer, seconds: float):
-    """Record for `seconds`, stop, wait for the toast and press Show. Returns the Results region."""
+# One pass of take3_iq is 6.0 s and then the file loops. A 5.2 s recording has to stop before that, including
+# the time the Stop button takes to appear.
+TAKE3_RECORD_CAP = 5.6
+
+
+def record_and_show(page: Page, server: DemoServer, seconds: float, *, cap: float | None = None):
+    """Record for `seconds`, stop, wait for the toast and press Show. Returns the Results region.
+
+    `cap` is the longest the recorder may run from the start request. The Stop button can be slow while other
+    tests load the machine, and that wait is on top of `seconds`. A looping file (see `TAKE3_RECORD_CAP`) passes
+    a cap so the next pass does not start.
+    """
     phone = page.viewport_size["width"] <= 700
     band = page.get_by_role("region", name="Recording status")
+    started = time.monotonic()
     server.start_run()
     expect(band.get_by_role("button", name="Stop", exact=True)).to_be_enabled(timeout=10_000)
-    page.wait_for_timeout(int(seconds * 1000))
+    pause_ms = int(seconds * 1000)
+    if cap is not None:
+        room_ms = int((cap - (time.monotonic() - started)) * 1000)
+        pause_ms = min(pause_ms, max(0, room_ms))
+    if pause_ms > 0:
+        page.wait_for_timeout(pause_ms)
     server.stop_run()
     toast = page.get_by_role("status").filter(has_text="Results updated")
     expect(toast).to_be_visible(timeout=30_000)
@@ -1087,10 +1103,17 @@ def take3_iq(path: Path, *, lossy: bool = False, closed: bool = False) -> Path:
 
 
 def open_eye_keyup(
-    page: Page, server: DemoServer, index: int, *, seconds: float = 5.2, canvases: int, analyser: str = "m17"
+    page: Page,
+    server: DemoServer,
+    index: int,
+    *,
+    seconds: float = 5.2,
+    canvases: int,
+    analyser: str = "m17",
+    cap: float | None = None,
 ) -> Locator:
     """Record, show the results, open row `index` and wait for the eye card with `canvases` drawn canvases."""
-    results = record_and_show(page, server, seconds)
+    results = record_and_show(page, server, seconds, cap=cap)
     rows = results.locator("tbody tr")
     expect(rows.first).to_be_visible(timeout=10_000)
     inspect_keyup(page, results, rows.nth(index))
@@ -1108,20 +1131,22 @@ def open_eye_keyup(
 
 def eye_take3_scene(page: Page, server: DemoServer) -> None:
     """The synthetic take-3: key-up 1 is the ideal M17 burst. Three open eyes, ±2402 / ±803, MM9PDY → @ALL."""
-    open_eye_keyup(page, server, 0, canvases=5 if page.viewport_size["width"] > 700 else 3)
+    open_eye_keyup(page, server, 0, canvases=5 if page.viewport_size["width"] > 700 else 3, cap=TAKE3_RECORD_CAP)
     expect(page.get_by_role("region", name="M17", exact=True)).to_contain_text("MM9PDY → @ALL")
 
 
 def eye_closed_scene(page: Page, server: DemoServer) -> None:
     """The same capture through a high-passing audio path: the eye is shut, the card says so and greys H(f)."""
-    card = open_eye_keyup(page, server, 0, canvases=5 if page.viewport_size["width"] > 700 else 3, analyser="fsk4")
+    card = open_eye_keyup(
+        page, server, 0, canvases=5 if page.viewport_size["width"] > 700 else 3, analyser="fsk4", cap=TAKE3_RECORD_CAP
+    )
     expect(card).to_contain_text("The eye is too closed to trust the symbol decisions")
     expect(card).to_contain_text("not a measurement")
 
 
 def eye_preamble_scene(page: Page, server: DemoServer) -> None:
     """The same capture, key-up 2: the preamble alone, with the T5 reading rule."""
-    open_eye_keyup(page, server, 1, canvases=1, analyser="fsk4")
+    open_eye_keyup(page, server, 1, canvases=1, analyser="fsk4", cap=TAKE3_RECORD_CAP)
     expect(page.get_by_role("region", name="Eye diagram")).to_contain_text("RMS or Matched")
 
 
@@ -1789,7 +1814,7 @@ RESULTS_SCENES = {
 
 def figure_modal_scene(page: Page, server: DemoServer) -> None:
     """The take-3 eye card with its H(f) figure open in the figure modal, drawn at the modal's size."""
-    card = open_eye_keyup(page, server, 0, canvases=5 if page.viewport_size["width"] > 700 else 3)
+    card = open_eye_keyup(page, server, 0, canvases=5 if page.viewport_size["width"] > 700 else 3, cap=TAKE3_RECORD_CAP)
     card.get_by_role("button", name="Enlarge H(f), the FM path").click()
     dialog = page.get_by_role("dialog")
     expect(dialog.get_by_role("heading", name="H(f), the FM path")).to_be_visible()
