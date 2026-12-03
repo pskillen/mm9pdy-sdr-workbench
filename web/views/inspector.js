@@ -3,6 +3,8 @@ import { h } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { compareHash } from "../compare-model.js";
 import { analyseAsRequest } from "../analyse-as-model.js";
+import { spanFields } from "../manual-keyup-model.js";
+import { SpanEditor, SpanFeedback } from "./span-editor.js";
 import { keyupBlock } from "../id-model.js";
 import { CopyRef, runFields } from "./copy-ref.js";
 import { attachGestures, createAxis } from "../plots/axis.js";
@@ -110,10 +112,24 @@ function AnalyseAs({ row, run, rev, disabled, job, onEditQueued, onEditFailed })
   </div>`;
 }
 
+function ManualSpanControls({ row, revision, disabled, request, onSubmit, onCancel }) {
+  const [fields, setFields] = useState(null);
+  return html`<div class="manual-span-controls">
+    <div class="span-actions">
+      <button type="button" disabled=${disabled} onClick=${() => { onCancel(); setFields(spanFields(row)); }}>Edit span</button>
+      <button type="button" disabled=${disabled} onClick=${() => onSubmit(row.manual, null)}>Remove key-up</button>
+    </div>
+    ${fields && html`<${SpanEditor} editing=${true} fields=${fields} onFields=${setFields} revision=${revision}
+      disabled=${disabled} onSave=${(span) => onSubmit(row.manual, span)} onCancel=${() => { setFields(null); onCancel(); }} />`}
+    ${request?.target === row.manual && html`<${SpanFeedback} request=${request} />`}
+  </div>`;
+}
+
 // One key-up of one analysis revision: lanes on a single time axis, the audio clip with a playhead across all
 // of them, the numbers and the decode. Takes the revision summary, the key-up number and the run ("project/id")
 // as props and reads no live signal, so a new revision elsewhere cannot change what is on screen.
-export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisabled, job, onEditQueued, onEditFailed }) {
+export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisabled, job, onEditQueued, onEditFailed,
+  manualDisabled, manualRequest, onManualSubmit, onManualCancel }) {
   const row = revision.keyups.find((keyup) => keyup.n === n);
   const rev = revision.rev;
   const key = `${run}/${rev}/${n}`;
@@ -272,6 +288,8 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisa
       </span>`}
     </header>
     <${AnalyseAs} key=${key} row=${row} run=${run} rev=${rev} disabled=${editDisabled} job=${job} onEditQueued=${onEditQueued} onEditFailed=${onEditFailed} />
+    ${row.manual && onManualSubmit && html`<${ManualSpanControls} key=${key} row=${row} revision=${revision} disabled=${manualDisabled}
+      request=${manualRequest} onSubmit=${onManualSubmit} onCancel=${onManualCancel} />`}
     <${KeyupVerdict} run=${run} rev=${rev} n=${n} onSelect=${onSelect} />
     <div class="tiles">
       <${Tile} label="Level" value=${number(v.level_db)} unit="dB" />
