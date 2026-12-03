@@ -95,7 +95,7 @@ If an older project has a custom analyser named `am` or `ssb`, rename its Python
 and update its manifest entries and expressions before reanalysing. Stored historical revisions keep their
 custom results under the original name.
 
-The generic `fsk4` analyser has no options. Detect requires each digital mode's own frame sync. Expect
+The generic `fsk4` analyser has no options and keeps its 10 s limit. Detect requires each digital mode's own frame sync. Expect
 requests a diagnostic even without sync; available measurements depend on the signal. Off excludes the mode,
 including from named reruns. A bare entry and legacy `fsk4.options.protocol` hints use Detect. Multiple modes can
 be set to Expect. See [mode migration](../features/analysis/mode-migration.md).
@@ -103,6 +103,27 @@ be set to Expect. See [mode migration](../features/analysis/mode-migration.md).
 `analysers.levels.options` takes `silent_rms_hz` (the RMS deviation below which a key-up is `silent`, default 10)
 and `bandwidth_hz` (the width of the channel the offset centroid is measured in). When `bandwidth_hz` is not given,
 the run's frequency `bandwidth_hz` is used (12500 for the default project).
+
+#### Digital key-up duration
+
+Set `max_analysed_s` under `analysers.<mode>.options` for `m17`, `dmr`, `nxdn` or `p25`. Use a number
+from 1 to 120 seconds inclusive. The default is 10 seconds for each mode. The shared key-up loader
+caps the input at 120 seconds. Both full and per-key-up analysis use the run's saved project settings.
+
+| Where | Text |
+| --- | --- |
+| Catalog option | `Maximum key-up duration to analyse, from 1 to 120 seconds.` |
+| Catalog result `analysed_s` | `How much of the key-up was analysed, up to the configured limit.` |
+| Range error | `max_analysed_s must be a number from 1 to 120 seconds` |
+| Range fix | `Give a number from 1 to 120 seconds, or remove the option` |
+| Timeout warning | `max_analysed_s is {limit:g} s and timeout_s is {timeout:g} s. This built-in analyser has no per-analyser timeout.` |
+| Timeout fix | `Set timeout_s higher than max_analysed_s, or lower max_analysed_s.` |
+| Analysis note | `Only the first {self.max_analysed_s:g} s of the key-up was analysed.` |
+| Voice note | `The decoded voice covers the first {max_analysed_s:g} s of the key-up.` |
+
+The timeout warning is advisory and appears when the entry's `timeout_s` is at or below the effective
+duration limit, including the 10 s default.
+The notes appear when the relevant analysis or voice output covers only the beginning of a longer key-up.
 
 ### Actions
 
@@ -198,7 +219,8 @@ Errors:
 - a screen preset with a box outside its screen or rows that do not fit their region, or a `screen-log` field naming
   a preset that is neither built in nor under `screens` (see [screen presets](screen-presets.md)).
 
-Warnings: gain 0 or `"auto"`, `workbench` range that excludes the running version (the project opens read-only),
+Warnings include frequencies below 24 MHz within the accepted range (“HF below 24 MHz needs a dongle
+with a built-in upconverter; other dongles record noise”), gain 0 or `"auto"`, a `workbench` range that excludes the running version (the project opens read-only),
 a shell with `-c` as `argv[0]`, an analyser with no `VERSION`, `enabled: false` on a built-in, a test `applies.steps`
 glob that matches nothing.
 
@@ -206,7 +228,8 @@ glob that matches nothing.
 
 A run under a project writes into `run.json`: `project_snapshot` (the manifest, the timelines, `path`, `builtin`,
 `content_hash` and `files`, the SHA-256 of every block file), `firmware` (the manifest's block, or null) and
-`project_hash`. Editing the folder afterwards changes nothing for that run. Block files are `project.json`, the
+`project_hash`. Analysis and re-analysis use the saved manifest's detector and built-in analyser options.
+Changes to those options apply to new runs. Block files are `project.json`, the
 timeline files, `analysers/*.py` and `*.md`, python tests and their sidecars, and `decode-profiles/*.json`; the
 `README.md` is not one.
 

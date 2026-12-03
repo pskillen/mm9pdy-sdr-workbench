@@ -1,9 +1,9 @@
 # Export folder
 
-After every analysis revision the worker rewrites `<run>/export/`, so a person or an agent can read a run's results
-from disk without a browser. Each file is replaced atomically (written beside it, then renamed), and
-`results.json` is written last and names the revision it came from. The folder always describes the newest revision
-written, including a provisional one made during a recording.
+After an analysis revision is published, the workbench rewrites `<run>/export/` so a person or an agent can read
+the results from disk. Each file is replaced atomically (written beside it, then renamed), and `results.json`
+is written last and names the revision it came from. The export can describe a provisional revision made
+during a recording. Compare its `rev` to `analysis.current_rev` in `run.json` to check for a newer revision.
 
 | File | Content |
 | --- | --- |
@@ -47,6 +47,9 @@ The same names (and `iq.u8`, the capture, and `run.json`) are served as download
 - `verdict`: the run's verdict. `computed` is the worst key-up verdict or run-scope vote with its `source` and the `keyup` it came from (`aborted: <reason>` for an aborted run); `override` is yours (`status`, `note`, `at`, `device`) when you set one, and `status` is the one the page shows (`set_by_you` says which). `counts` are the key-up verdicts, `errors` the analyser and test errors counted apart; they are never verdicts. Rewritten when you set or clear an override.
 - A key-up's `verdict` is `{status, source, reason}` (the worst vote; `unrated` with no source when no test applies, null for a superseded key-up) and `votes[]` every vote: `{source, kind: test | analyser, status: ok | error | timeout, verdict, reason, refs, reads?, why?}`. `refs` are key-up numbers; an error vote has `verdict: null`. See [tests and verdicts](../features/tests-and-verdicts/README.md).
 - `analysers[]`: each analyser's name, version, source SHA-256 and status (`error` if it failed for any key-up).
+- Edited rows carry the [revision summary's edit fields](run-folder.md#revision-summary) when present.
+  `manual` is the saved manual ID, `identity` is the resolved key-up identity and `analyse_as` is
+  the applied choice object with its analyser name and saved identity.
 - A project's own analysers (see [plugins](../features/plugins/README.md)) appear in `values` and `analysers[]` too, by their name, and their `values` entry also carries their `verdict` (`{status, reason, refs?}` or null). Built-in analysers cast no verdict. In `keyups.csv` a plug-in's scalar values are columns (below); its verdict, series and table are not.
 
 ## keyups.csv
@@ -57,6 +60,10 @@ columns follow the analyser columns. If any key-up carries tags, a `tag_<name>` 
 name, then an `input_<name>` column for each typed field bound to a key-up. A marker or decoded text that starts with `=`, `+`, `-` or `@` is written with a leading `'` so a
 spreadsheet does not run it as a formula (`results.json` keeps the real text; a destination such as `@ALL` is
 written `'@ALL`; numbers are never quoted, so `-0.1` stays numeric).
+
+The analyser columns are followed by `manual` if any row has a manual ID, then `analyse_as` if any row
+has an applied choice, before any step, tag or input columns. These cells hold the manual ID and the
+analyser name respectively. They are empty on rows without the corresponding field.
 
 When any key-up has an `fsk4` result, thirty-four more columns follow, before any tag columns: `fsk4_mode,
 fsk4_outer_hz,fsk4_inner_hz,fsk4_ratio,fsk4_eye_open,fsk4_eye_snr_db,fsk4_m17_src,fsk4_m17_dst,fsk4_ber_est,fsk4_ber_frames,

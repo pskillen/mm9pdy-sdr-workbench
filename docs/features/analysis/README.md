@@ -10,6 +10,8 @@ one key-up at a time. `spectra`, `audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `a
 share that key-up's 48 kHz baseband (about 23 MB a minute, cut at 120 s). `levels` streams. Results for each
 key-up are written out as they are made, so the count of key-ups does not raise the peak.
 
+[Key-up edits](keyup-edits.md) covers the targeted **Analyse as** pass, manual spans and the edit API.
+
 ## Pipeline
 
 1. **Stream.** `analysis/stream.py` splits the capture at the recorder's `rec.json` gaps into gap-free stretches and
@@ -45,6 +47,11 @@ run again), and the tests and the results table read them like analyser results.
 where to look for them (project, then shared, then built-in), and `--no-export` skips the export folder.
 
 When AM or SSB has demodulated audio, the Inspector player uses that audio and offers the FM-demodulated clip separately. Otherwise the player uses the FM-demodulated clip when available.
+
+The detector reads `analysers.detector.options` from the run's project snapshot, including on re-analysis.
+`hang_s` joins nearby hot runs and defaults to 0.06 s. `whole_capture` measures one key-up over all complete
+windows in each recorder segment, including silence. Changes to these settings take effect on new runs.
+See the [project format](../../reference/project-format.md).
 
 ## Revisions
 
@@ -144,6 +151,9 @@ shows its current revision on load.
 The key-up route exposes relevant gate reasons in `skipped` using the revision’s frozen `skip_visibility` list.
 Carried results retain their previous visibility; older revisions without the list use historical rules.
 
+The [key-up edit routes](keyup-edits.md#edit-api) accept a pinned base revision and queue jobs through the
+same lane. The [revision summary format](../../reference/run-folder.md#revision-summary) describes the edit fields.
+
 The runs library (`GET /api/runs`, rename, delete, clear, `GET /api/disk`) is in
 [results review](../results-review/library.md). `current` replaces `{project}/{id}` for the active or latest run. Revision responses are immutable
 (`Cache-Control: private, max-age=31536000, immutable`) at their own `{project}/{id}` URL; the `current`
@@ -202,7 +212,12 @@ See [mode migration](mode-migration.md) for backing up and updating a project. N
 unless the mode is Off; physical measurement gates still apply.
 
 Each summary row adds `decode_mode: {mode, values, sync?}` or null. Confirmed 2-FSK sync wins first, followed
-by confirmed M17, DMR, NXDN, P25, Meshtastic, MeshCore and LoRa in that order, then FM, AM and SSB, then no-sync digital diagnostics in
-the same digital order. The old `decode` and `eye` fields remain for older readers. `skip_visibility` is a list
+by confirmed M17, DMR, NXDN, P25, Meshtastic, MeshCore and LoRa in that order, then FM, AM and SSB, then no-sync
+digital diagnostics. Among those diagnostics the applied **Analyse as** choice comes first, followed by the same
+digital order. The old `decode` and `eye` fields remain for older readers. `skip_visibility` is a list
 of mode names whose stored skip reasons are relevant to the revision; targeted reruns carry the prior policy for
 carried results. Older summaries use historical visibility rules.
+
+M17, DMR, NXDN and P25 each analyse up to 10 s by default. Set `max_analysed_s` for a mode to change
+its limit within the key-up loader's 120 s cap. Generic `fsk4` keeps its 10 s limit. See the
+[duration option and messages](../../reference/project-format.md#digital-key-up-duration).

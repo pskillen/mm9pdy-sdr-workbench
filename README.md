@@ -72,6 +72,9 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   RF and audio spectrograms, deviation (with the shaded dead-carrier zone), SNR and clipping on one shared time
   axis, an audio player whose playhead moves across every lane, the numbers and the decode. A strip above the
   list shows the whole capture. Nothing on screen changes when a new analysis arrives until you press **Show**.
+- Edit a finished run's key-ups. Use **Analyse as** to measure one key-up with a chosen analyser, or **Mark key-up**
+  to add a span on the capture plots. Use the Inspector to edit or remove a manual span. Press **Show** to open
+  the new revision. See [Review results](docs/guide/review-results.md).
 - Keep and find your runs: **Runs** lists every run with its label, notes, length, key-ups and size, with a gauge
   against the disk cap. Search, rename, open a past run in Results and the Inspector, re-analyse it with progress,
   download its files, and delete one (asked first) or clear all (type `delete all`).
@@ -86,8 +89,9 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   DCS code it carries, and the audio's bandwidth, hum and SNR, with warnings for over-deviation and a missing tone.
   Digital key-ups, dead carriers and noise get no FM result. See [fm](docs/features/analysis/fm.md).
 - Measure full-carrier AM and USB or LSB. The Inspector shows AM modulation depth and over-modulation,
-  or SSB sideband, occupied bandwidth and leakage when measurable. Play or download the demodulated WAV
-  from the mode card. See [AM](docs/features/analysis/am.md) and [SSB](docs/features/analysis/ssb.md).
+  or SSB sideband, occupied bandwidth and leakage when measurable. Play the demodulated audio in the main
+  Inspector player or download the WAV from the mode card. See [AM](docs/features/analysis/am.md) and
+  [SSB](docs/features/analysis/ssb.md).
 - Measure P25 Phase 1: each P25 key-up gets its C4FM eye and levels against the nominal ±1800 / ±600 Hz, the NAC,
   frame counts, talkgroup and unit IDs, encryption fields and a BER estimate. The IMBE voice frames are written
   undecoded ([P25 frames file](docs/reference/p25-frames.md)) and hand to your own decoder when you set one

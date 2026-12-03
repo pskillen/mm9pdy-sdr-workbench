@@ -5,11 +5,12 @@
 After a run stops, its key-ups are listed in **Results** and one of them is open in the **Inspector** beside the
 list. This page describes what each shows, how the lanes share a time axis, and the rules that keep the screen
 still while a new analysis revision arrives. The numbers come from the [analysis](../analysis/README.md) worker;
-the page only reads them.
+the page reads the displayed revision and submits edits as requests for a new revision.
 
 | Page | Covers |
 | --- | --- |
 | This page | Results list, overview, Inspector, lanes, decode panel, the stay-put rules |
+| [Key-up editing](keyup-edits.md) | Analyse as, manual spans, suppression and selection after Show |
 | [library.md](library.md) | **Runs**: every run in one list, search, labels and notes, open a past run, re-analyse, downloads, delete |
 | [Tests and verdicts](../tests-and-verdicts/README.md) | The verdict chip per key-up, the verdict block at the top of the Inspector, the run verdict card and your override |
 | [Analyser cards](../plugins/cards.md) | The card every analyser result is shown as, error in place, the stale badge, Re-run, plug-in lanes |
@@ -57,11 +58,11 @@ The **Eye** column reads "±2402 / ±803 · 0.98" for a 4-level FSK key-up, "pre
 otherwise. When the M17 decode found sync and the FSK decoder found none, the Decode cell reads "M17 MM9PDY → @ALL ·
 LSF ok" instead of "no sync". See [eye-panel.md](eye-panel.md).
 
-Above the list the **capture overview** draws the whole run: SNR as teal bars, clipped share as orange ticks along
+Above the Results tabs the **capture overview** draws the whole run: SNR as teal bars, clipped share as orange ticks along
 the top, and every key-up's span shaded. Each span is a button (**Key-up 2**) that selects that key-up. The strip
 reads the detector's `snr`/`clip_frac` series from `GET .../revs/{rev}/capture` and draws one bar per pixel
 (the largest value in it), so a capture of any length draws in the same time. A revision with no key-ups still
-shows the strip.
+shows the strip. **Mark key-up** lets you select a span on the overview or in the capture lanes.
 
 ## A run with no key-ups
 
@@ -79,6 +80,9 @@ their [Eye, DMR and M17 cards](eye-panel.md) under the decode panel. Under those
 the built-ins as one line each, then the project's own analysers alphabetically; a project analyser that names
 series in `LANES` adds a lane under the built-in lanes. Analysers of capture scope show on a **Run** card above the
 key-up list.
+
+The header also shows the **manual** and **analysed as** badges when applicable. **Analyse as** changes the
+analyser choice for the open key-up. Manual key-ups also offer **Edit span** and **Remove key-up**.
 
 ### Lanes and the shared axis
 
@@ -101,8 +105,9 @@ therefore sits inside the shaded zone.
   **Reset zoom** to return. Every lane moves together. Lanes redraw on a change of the axis, a resize or a colour
   scheme change, never on playhead movement.
 - **Playhead.** One overlay line across all lanes, driven by the clip's clock. Click or tap a lane to seek.
-- **Audio.** Play starts at the key-up itself, skipping the 200 ms of context that opens the clip (it holds the
-  receiver's noise click). **Space** plays and pauses when focus is not on a button or a field.
+- **Audio.** The main player uses AM or SSB audio when available, with the playhead aligned to its 20 ms trim.
+  **FM-demodulated clip** opens the generic clip separately. When the main player uses the generic clip, it starts
+  at the key-up itself and skips the leading context. **Space** plays and pauses when focus is outside buttons and fields.
 
 The spectrogram cells are the packed u8 values from the analysis (`db[0] + v/255 * (db[1] - db[0])` dB) coloured
 with the same five colour tokens as the live waterfall.
@@ -121,6 +126,7 @@ The list, the overview and the inspector take an immutable revision object as pr
   the open key-up, its lanes, the zoom and a **playing clip** stay exactly as they are.
 - **Show** swaps the list and the inspector to the new revision. The same transmission stays selected, matched by
   overlap in capture time (key-up numbers can change between revisions); if nothing overlaps, the selection clears.
+  After a key-up edit, **Show** follows the edited row's identity or clears the selection after removal.
 - Clip URLs include the revision. The server keeps the two newest revisions, so a clip that is playing is safe
   until two newer revisions exist. After that the older revision's files are gone: the inspector then says "These
   results were replaced by a newer analysis" (opening another key-up of it, or playing its clip), and the **Results
@@ -159,6 +165,7 @@ Browser checks: `tests/e2e/test_inspector.py`; screenshots with `scripts/demo_sh
   [compare](compare.md) for their own gaps.
 
 The Decode column and Compare share the revision's preferred mode: confirmed digital sync first, then an
-analogue result, then an Expect diagnostic. A digital diagnostic without frame sync has an amber **no frame sync**
+analogue result, then an Expect diagnostic, with the chosen analyser preferred among digital diagnostics. A digital
+diagnostic without frame sync has an amber **no frame sync**
 badge; it does not confirm the transmission's mode. Its Inspector card shows available measurements. Older
 revisions retain their original summaries and display fallback.
