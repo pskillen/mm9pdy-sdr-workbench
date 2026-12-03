@@ -268,6 +268,54 @@ def am_voice(
     return to_u8(samples + _noise(len(samples), sigma, rng))
 
 
+def ssb_voice(
+    seconds_on: float,
+    pad: float = 0.5,
+    *,
+    sideband: str = "usb",
+    tones: tuple[tuple[float, float], ...] = ((713.0, 0.6), (1279.0, 0.3), (2143.0, 0.1)),
+    pauses: bool | tuple[tuple[float, float], ...] = True,
+    residual_carrier_dbc: float | None = None,
+    mirror_dbc: float | None = None,
+    offset_hz: float = 0.0,
+    amp: float = 40.0,
+    snr_db: float = 32.0,
+    fs: int = 240_000,
+    rf_hz: float = 50_000.0,
+    seed: int = 1,
+) -> np.ndarray:
+    """Directly sum signed RF components of a seeded SSB stimulus.
+
+    Tones are (audio Hz, amplitude weight). USB puts them above the suppressed-carrier frequency
+    and LSB below. Leakage and complex noise are relative to the unpaused wanted RMS power.
+    The carrier persists through pauses and the mirror follows the wanted envelope. Pass explicit
+    (start, stop) seconds for exact gaps within the key-up, or True for a syllable-shaped envelope.
+    """
+    if sideband not in ("usb", "lsb"):
+        raise ValueError("Synthetic SSB sideband must be usb or lsb.")
+    rng = np.random.default_rng(seed)
+    t = np.arange(round(seconds_on * fs)) / fs
+    sign = 1 if sideband == "usb" else -1
+    wanted = np.zeros(len(t), dtype=np.complex128)
+    for hz, weight in tones:
+        phase = rng.uniform(-np.pi, np.pi)
+        wanted += amp * weight * np.exp(1j * (sign * 2 * np.pi * hz * t + phase))
+    rms = amp * np.linalg.norm([weight for _, weight in tones])
+    if pauses is True:
+        wanted *= np.clip(10 * (0.6 + np.sin(4 * np.pi * t)), 0, 1)
+    elif pauses:
+        for start, stop in pauses:
+            wanted[round(start * fs) : round(stop * fs)] = 0
+    if mirror_dbc is not None:
+        wanted += wanted.conj() * 10 ** (mirror_dbc / 20) * np.exp(1j * rng.uniform(-np.pi, np.pi))
+    if residual_carrier_dbc is not None:
+        wanted += rms * 10 ** (residual_carrier_dbc / 20) * np.exp(1j * rng.uniform(-np.pi, np.pi))
+    carrier = np.exp(1j * (2 * np.pi * (rf_hz + offset_hz) * t))
+    samples = np.pad(wanted * carrier, round(pad * fs))
+    sigma = rms * 10 ** (-snr_db / 20) / np.sqrt(2)
+    return to_u8(samples + _noise(len(samples), sigma, rng))
+
+
 def fsk4_burst(
     seconds_on: float,
     pad: float,
