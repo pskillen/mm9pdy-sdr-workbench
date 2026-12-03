@@ -160,6 +160,38 @@ class State(unittest.TestCase):
         self.assertEqual([s["name"] for s in g["steps"]], ["ruff-check", "ruff-format", "unit", "e2e"])
         self.assertTrue(g["eta_partial"])
 
+    def test_long_step_with_no_estimate_is_unknown_not_100(self):
+        """e2e running, before pytest's first [ NN%] marker, with no previous e2e time anywhere."""
+        steps = [
+            {"name": "ruff-check", "state": "passed", "started": 1000, "seconds": 0, "exit": 0},
+            {"name": "ruff-format", "state": "passed", "started": 1000, "seconds": 0, "exit": 0},
+            {"name": "unit", "state": "passed", "started": 1000, "seconds": 960, "exit": 0},
+            {"name": "e2e", "state": "running", "started": 1960},
+        ]
+        gdir = write_run(self.tmp, args="--e2e", steps=steps)
+        (gdir / "e2e.log").write_text("." * 46)
+        g = cw.gate_state(self.tmp, 3400, [], alive=lambda pid: True)
+        self.assertEqual(g["state"], "running")
+        self.assertIsNone(g["pct"])
+        self.assertIsNone(g["eta_s"])
+        self.assertEqual(g["eta_unknown"], ["e2e"])
+        row = {"name": "wt", "branch": "b", "head": "abcdef0", "subject": "s", "pr": None, "gate": g, "procs": []}
+        text = cw.render_text(
+            {"now": 3400, "errors": [], "headroom": cw.headroom(), "checkouts": [row], "recent": [], "jobq": []}
+        )
+        self.assertIn("RUNNING ?% e2e", text)
+
+    def test_a_step_that_passed_in_a_failed_run_still_gives_its_time(self):
+        failed_later = {
+            "finished": 900,
+            "exit": 1,
+            "steps": [
+                {"name": "unit", "state": "passed", "seconds": 600},
+                {"name": "e2e", "state": "failed", "seconds": 30},
+            ],
+        }
+        self.assertEqual(cw.step_refs(None, [failed_later]), {"unit": 600})
+
 
 @unittest.skipUnless(shutil.which("bash"), "needs bash")
 class CheckSh(unittest.TestCase):

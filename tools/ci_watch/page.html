@@ -62,9 +62,11 @@ function gate(r){
   const g=r.gate,fc=g.state=='passed'?'ok':g.state=='failed'||g.state=='stopped'?'bad':'';
   if(g.state=='never')return '<div class="mut">Gate never run here.</div>';
   const same=!g.run_head||g.run_head==r.head;
-  let h='<div class="track"><div class="fill '+fc+'" style="width:'+(g.state=='running'?g.pct:100)+'%"></div></div>';
+  let h='<div class="track"><div class="fill '+fc+'" style="width:'+(g.state=='running'?(g.pct??0):100)+'%"></div></div>';
   if(g.state=='running'){
-    h+='<div><b>'+g.pct+' %</b> &middot; now <b>'+e(g.current||'-')+'</b> &middot; elapsed '+d(g.elapsed)+' &middot; ETA <b>'+d(g.eta_s)+'</b>, done ~<b>'+hm(g.finish_at)+'</b>'+(g.eta_partial?' <span class=mut>(partial estimate)</span>':'')+'</div>';
+    const eta=g.pct==null?'ETA <b>unknown</b> <span class=mut>(no previous time for '+e(g.eta_unknown.join(', '))+')</span>'
+      :'ETA <b>'+d(g.eta_s)+'</b>, done ~<b>'+hm(g.finish_at)+'</b>'+(g.eta_partial?' <span class=mut>(partial estimate)</span>':'');
+    h+='<div><b>'+(g.pct==null?'?':g.pct)+' %</b> &middot; now <b>'+e(g.current||'-')+'</b> &middot; elapsed '+d(g.elapsed)+' &middot; '+eta+'</div>';
   }else{
     const w=g.state=='passed'?'PASSED':g.state=='stopped'?'STOPPED (the script died)':'FAILED (exit '+e(g.exit)+')';
     h+='<div class="'+fc+'"><b>'+w+'</b> <span class=mut>&middot; '+d(g.elapsed)+' &middot; finished '+when(g.finished)+'</span></div>';
