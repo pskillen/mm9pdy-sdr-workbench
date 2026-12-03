@@ -310,13 +310,32 @@ class PRs:
 
 # ---------------------------------------------------------------- gate state
 def step_refs(last, recent_runs):
-    """Seconds each step took last time: this checkout's last.json, else the newest finished run anywhere."""
+    """Seconds each step took last time it passed: this checkout's last.json, else the newest run anywhere in which
+    that step passed (the run as a whole may have failed later)."""
     refs = {}
     for run_ in [last] + list(recent_runs):
         for s in (run_ or {}).get("steps") or []:
             if s.get("state") == "passed" and s.get("name") not in refs and s.get("seconds") is not None:
                 refs[s["name"]] = s["seconds"]
     return refs
+
+
+def remember_refs(seen, runs):
+    """Update `seen` ({step: (finished, seconds)}) with each step's time from the newest run in which it passed.
+
+    An older surviving run never replaces a newer time remembered from a run whose worktree has since gone."""
+    for run_ in runs:
+        finished = run_.get("finished") or 0
+        for s in run_.get("steps") or []:
+            name, seconds = s.get("name"), s.get("seconds")
+            if s.get("state") != "passed" or seconds is None:
+                continue
+            if name not in seen or finished > seen[name][0]:
+                seen[name] = (finished, seconds)
+    return seen
+
+
+LONG_STEPS = ("unit", "e2e")  # with no estimate for one of these the gate's ETA is unknown, not zero
 
 
 def expected_steps(args):
@@ -355,6 +374,7 @@ def gate_state(path, now, recent_runs, alive=pid_alive):
     counts = {"passed": 0, "failed": 0, "skipped": 0, "errors": 0}
     failures, tail = [], []
     eta = 0.0
+    unknown = []  # long steps with neither pytest's own percentage nor a previous time
     for s in steps:
         s["ref_s"] = refs.get(s["name"])
         log = gdir / f"{s['name']}.log"
@@ -376,15 +396,22 @@ def gate_state(path, now, recent_runs, alive=pid_alive):
                 eta += max(ref - s["seconds"], 5)
             else:
                 g["eta_partial"] = True
+                if s["name"] in LONG_STEPS:
+                    unknown.append(s["name"])
         elif s["state"] == "pending":
             if s["ref_s"]:
                 eta += s["ref_s"]
             else:
                 g["eta_partial"] = True
+                if s["name"] in LONG_STEPS:
+                    unknown.append(s["name"])
     g["steps"], g["counts"], g["failures"], g["tail"] = steps, counts, failures[:20], tail
     cur = next((s for s in steps if s["state"] == "running"), None)
     g["current"] = cur["name"] if cur else None
-    if running:
+    g["eta_unknown"] = unknown
+    if running and unknown:  # a zero estimate for a 30-minute step would read 100 %
+        g["eta_s"] = g["finish_at"] = g["pct"] = None
+    elif running:
         g["eta_s"] = round(eta)
         g["finish_at"] = now + eta
         g["pct"] = round(100 * g["elapsed"] / (g["elapsed"] + eta)) if eta + g["elapsed"] else 0
@@ -422,6 +449,7 @@ class Reader:
     def __init__(self, repo, now=time.time, proc_table_fn=proc_table, prs=None):
         self.repo = Path(repo)
         self.now, self.proc_table, self.prs = now, proc_table_fn, prs or PRs(repo)
+        self.seen_refs = {}  # {step: (finished, seconds)} seen since start, kept after their worktree is removed
 
     def snapshot(self, wait_prs=False):
         now = self.now()
@@ -439,7 +467,9 @@ class Reader:
             for r in finished_runs(p):
                 recent.append({**r, "checkout": p.name if p != self.repo.resolve() else "main checkout"})
         recent.sort(key=lambda r: r.get("finished") or 0, reverse=True)
-        refs_from = [r for r in recent if r.get("exit") == 0]
+        remember_refs(self.seen_refs, recent)
+        remembered = {"steps": [{"name": n, "state": "passed", "seconds": v} for n, (_, v) in self.seen_refs.items()]}
+        refs_from = [*recent, remembered]
         rows = []
         for p in paths:
             info = git_info(p)
@@ -537,9 +567,15 @@ def render_text(s):
             L.append("  gate: never run")
         elif st == "running":
             c = g["counts"]
-            eta = f", ETA {fmt_dur(g['eta_s'])} (~{fmt_clock(g['finish_at'])})" if g.get("eta_s") is not None else ""
+            if g.get("eta_s") is not None:
+                eta = f", ETA {fmt_dur(g['eta_s'])} (~{fmt_clock(g['finish_at'])})"
+            elif g.get("eta_unknown"):
+                eta = f", ETA unknown (no previous time for {', '.join(g['eta_unknown'])})"
+            else:
+                eta = ""
+            pct = "?" if g["pct"] is None else g["pct"]
             L.append(
-                f"  gate: RUNNING {g['pct']}% {g['current'] or '-'} for {fmt_dur(g['elapsed'])}{eta}  {g['args']}".rstrip()
+                f"  gate: RUNNING {pct}% {g['current'] or '-'} for {fmt_dur(g['elapsed'])}{eta}  {g['args']}".rstrip()
             )
             L.append(
                 f"    {c['passed']} passed, {c['failed']} failed, {c['skipped']} skipped, {c['errors']} errors so far"
