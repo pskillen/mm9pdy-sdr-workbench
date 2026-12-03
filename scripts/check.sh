@@ -71,10 +71,29 @@ step() {
     return "$rc"
 }
 
+usage() {
+    echo "usage: scripts/check.sh [--e2e] [--slow]" >&2
+}
+
+RUN_E2E=0
+RUN_SLOW=0
+for arg in "$@"; do
+    case "$arg" in
+        --e2e) RUN_E2E=1 ;;
+        --slow) RUN_SLOW=1 ;;
+        -h | --help) usage; exit 0 ;;
+        *) usage; exit 2 ;;
+    esac
+done
+
 step ruff-check .venv/bin/ruff check .
 step ruff-format .venv/bin/ruff format --check .
-step unit .venv/bin/pytest -q -m "not e2e and not hardware"
+step unit .venv/bin/pytest -q -n "${GATE_WORKERS:-2}" -m "not e2e and not hardware and not slow"
 
-if [[ "${1:-}" == --e2e ]]; then
+if ((RUN_SLOW)); then
+    step slow .venv/bin/pytest -q -n "${GATE_WORKERS:-2}" -m "slow and not hardware"
+fi
+
+if ((RUN_E2E)); then
     step e2e .venv/bin/pytest -q -m e2e
 fi
