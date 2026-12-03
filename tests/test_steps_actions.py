@@ -187,8 +187,22 @@ def test_confirm_shows_the_argv_and_waits_for_go(tmp_path):
     assert current(engine)["action"]["status"] == "waiting"
     press(engine, "go")
     assert current(engine)["action"]["status"] == "running"
-    with pytest.raises(RunError, match="not waiting"):
-        press(engine, "go")
+    hold = [True]
+    real_drain = engine._drain
+
+    def guarded_drain():
+        if hold[0]:
+            return
+        real_drain()
+
+    engine._drain = guarded_drain
+    try:
+        with pytest.raises(RunError, match="not waiting"):
+            press(engine, "go")
+    finally:
+        hold[0] = False
+        engine._drain = real_drain
+        engine._drain()
     settle(engine, lambda view: view["state"] != "running")
     assert engine.output("a#1")["lines"] == [f"{ref.id} 1", f"{ref.id} 2"]
     assert saved_steps(store, recorder)["a#1"]["status"] == "done"
