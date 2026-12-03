@@ -97,14 +97,19 @@ def test_edits_publish_through_real_worker(tmp_path):
         assert client.put(base + "/keyups/2/analyse-as", json={"base_rev": 1, "analyser": "m17"}).status_code == 202
         wait(2)
         assert load(ref.dir, "summary.json", 2)["keyups"][1]["analyse_as"]["analyser"] == "m17"
-        added = client.post(base + "/manual-keyups", json={"base_rev": 2, "t0": 0.1, "t1": 0.3})
+        chosen = next(row for row in load(ref.dir, "summary.json", 2)["keyups"] if row["n"] == 2)
+        added = client.post(base + "/manual-keyups", json={"base_rev": 2, "t0": chosen["t0"], "t1": chosen["t1"]})
         assert added.status_code == 202
         wait(3)
-        assert any(row.get("manual") == added.json()["manual"] for row in load(ref.dir, "summary.json", 3)["keyups"])
+        covered = load(ref.dir, "summary.json", 3)
+        assert any(row.get("manual") == added.json()["manual"] for row in covered["keyups"])
+        assert not any(row["n"] == 2 for row in covered["keyups"])
+        assert any("Automatic key-up #2 overlaps manual key-up" in note for note in covered["keyup_notices"])
 
         manual_url = base + "/manual-keyups/" + added.json()["manual"]
         assert client.put(manual_url, json={"base_rev": 3, "t0": 0.11, "t1": 0.29}).status_code == 202
         wait(4)
+        assert any(row["n"] == 2 for row in load(ref.dir, "summary.json", 4)["keyups"])
         assert client.request("DELETE", manual_url, json={"base_rev": 4}).status_code == 202
         wait(5)
         assert not any(row.get("manual") for row in load(ref.dir, "summary.json", 5)["keyups"])
@@ -113,3 +118,28 @@ def test_edits_publish_through_real_worker(tmp_path):
         assert client.put(base + "/keyups/2/analyse-as", json={"base_rev": 6, "analyser": None}).status_code == 202
         wait(7)
         assert "analyse_as" not in next(row for row in load(ref.dir, "summary.json", 7)["keyups"] if row["n"] == 2)
+
+
+def test_manual_route_accepts_covering_five_detections(scene):
+    from workbench.analysis.keyup_edits import merge_keyups
+    from workbench.analysis.stream import Detection, window_keyup
+
+    client, ref = scene
+    authorize(client)
+    segments = [(0, 24000)]
+    rows = [window_keyup(n, 0, start, start + 5, segments, 24000) for n, start in enumerate((10, 20, 30, 40, 50), 1)]
+    raw = Detection(24000, 0, 10, 1, segments, rows, total_samples=24000)
+    path = ref.dir / "analysis" / "rev-1" / "summary.json"
+    path.write_text(json.dumps({"keyups": [{"n": row.n, "t0": row.t0, "t1": row.t1} for row in rows]}))
+    lane = client.app.state.wb.analysis
+    lane.submit_manual_edits = Mock(return_value=SimpleNamespace(provisional=False))
+    url = f"/api/runs/{ref.project}/{ref.id}/manual-keyups"
+    response = client.post(url, json={"base_rev": 1, "t0": 0.12, "t1": 0.55})
+    assert response.status_code == 202
+    edits = lane.submit_manual_edits.call_args.kwargs["edits"]
+    merged = merge_keyups(raw, edits)
+    assert [row.n for row in merged.detection.keyups] == [6]
+    assert len(merged.notices) == 5
+    assert all("restore automatic detection" in notice for notice in merged.notices)
+    client.app.state.wb.recording.store.update(ref, keyup_edits=edits.model_dump(mode="json"))
+    assert client.post(url, json={"base_rev": 1, "t0": 0.2, "t1": 0.3}).status_code == 422

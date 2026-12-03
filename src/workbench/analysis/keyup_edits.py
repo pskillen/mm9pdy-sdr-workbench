@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from itertools import pairwise
 from typing import Annotated, Literal
@@ -117,7 +116,6 @@ class KeyupEdits(_Stored):
     def mark(
         self,
         grid: CaptureGrid,
-        detected: Iterable[SampleSpan],
         t0: float,
         t1: float,
         *,
@@ -128,8 +126,6 @@ class KeyupEdits(_Stored):
         span = grid.snap(t0, t1)
         if any(span.overlap(item.span) for item in self.manual if item.id != manual_id):
             raise EditError("The marked span overlaps a manual key-up.")
-        if any(span.overlap(other) for other in detected):
-            raise EditError("The marked span overlaps a detected key-up.")
         saved = ManualKeyup(id=manual_id if manual_id is not None else uuid4().hex, span=span)
         manual = (
             (*self.manual, saved)

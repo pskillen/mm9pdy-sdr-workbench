@@ -34,9 +34,9 @@ def test_mark_snaps_to_the_segment_grid_and_uses_both_gap_flags():
             [{"at_s": 2.1034, "missing_samples": 10_000}, {"at_s": 4.2068, "missing_samples": 10_000}],
         )
     )
-    edits, first = KeyupEdits().mark(grid, [], 1.576, 2.0034)
-    edits, middle = edits.mark(grid, [], 3.159, 3.397)
-    edits, last = edits.mark(grid, [], 4.0068, 4.101)
+    edits, first = KeyupEdits().mark(grid, 1.576, 2.0034)
+    edits, middle = edits.mark(grid, 3.159, 3.397)
+    edits, last = edits.mark(grid, 4.0068, 4.101)
     merged = merge_keyups(det, edits)
     assert first.span == SampleSpan(segment=0, start=158_000, stop=200_000)
     assert middle.span == SampleSpan(segment=1, start=316_340, stop=339_340)
@@ -84,16 +84,15 @@ def test_saved_bounds_must_still_fit_the_original_grid(span, message):
 def test_marks_allow_touching_edges_and_check_other_spans_after_snapping():
     det = detection((0, 30, 60))
     grid = CaptureGrid.from_detection(det)
-    spans = [grid.span(row) for row in det.keyups]
-    edits, first = KeyupEdits().mark(grid, spans, 0.1, 0.301)
-    edits, second = edits.mark(grid, spans, 0.599, 0.8)
-    with pytest.raises(EditError, match="overlaps a detected key-up"):
-        edits.mark(grid, spans, 0.1, 0.306, manual_id=first.id)
+    edits, first = KeyupEdits().mark(grid, 0.1, 0.301)
+    edits, second = edits.mark(grid, 0.599, 0.8)
+    covering, _ = edits.mark(grid, 0.1, 0.306, manual_id=first.id)
+    assert [row.n for row in merge_keyups(det, covering).detection.keyups] == [2, 3]
     with pytest.raises(EditError, match="overlaps a manual key-up"):
-        edits.mark(grid, spans, 0.794, 0.9)
+        edits.mark(grid, 0.794, 0.9)
     with pytest.raises(EditError, match="overlaps a manual key-up"):
-        edits.mark(grid, spans, 0.7, 0.9, manual_id=first.id)
-    edits, moved = edits.mark(grid, spans, 0.6051, 0.81, manual_id=second.id)
+        edits.mark(grid, 0.7, 0.9, manual_id=first.id)
+    edits, moved = edits.mark(grid, 0.6051, 0.81, manual_id=second.id)
     assert moved.id == second.id and moved.span != second.span
     assert edits.manual == (first, moved)
 
@@ -104,8 +103,8 @@ def test_numbering_retains_raw_range_and_manual_ids_across_a_detector_change():
     no_edits = merge_keyups(raw, KeyupEdits())
     assert no_edits.detection is raw
     anchors = no_edits.identities
-    edits, late = KeyupEdits().mark(grid, [identity.span for identity in anchors.values()], 1, 1.1)
-    edits, early = edits.mark(grid, [], 0.4, 0.5)
+    edits, late = KeyupEdits().mark(grid, 1, 1.1)
+    edits, early = edits.mark(grid, 0.4, 0.5)
     edits = edits.choose(early.identity, "nxdn").choose(anchors[2], "p25")
     original = merge_keyups(raw, edits)
     assert [k.n for k in original.detection.keyups] == [1, 4, 2, 3]
@@ -139,7 +138,7 @@ def test_real_threshold_change_suppresses_detection_and_leaves_its_choice_unappl
     assert not missed.keyups
     (detected,) = found.keyups
     anchor = DetectedIdentity(span=CaptureGrid.from_detection(found).span(detected))
-    edits, saved = KeyupEdits().choose(anchor, "fm").mark(CaptureGrid.from_detection(missed), [], 0.6, 0.8)
+    edits, saved = KeyupEdits().choose(anchor, "fm").mark(CaptureGrid.from_detection(missed), 0.6, 0.8)
     initial = merge_keyups(missed, edits)
     assert initial.identities == {1: saved.identity}
     merged = merge_keyups(found, edits)
@@ -179,7 +178,7 @@ def test_versioned_block_persists_under_run_store_transaction_without_rewriting_
     record = store.update(ref, analysis={"current_rev": 1})
     assert "keyup_edits" not in record
     grid = CaptureGrid(RATE, SEGMENTS)
-    edits, saved = KeyupEdits.from_record(record).mark(grid, [], 0.4, 0.5)
+    edits, saved = KeyupEdits.from_record(record).mark(grid, 0.4, 0.5)
     edits = edits.choose(saved.identity, "m17")
     detected = DetectedIdentity(span=grid.snap(0.8, 1.0))
     edits = edits.choose(detected, "p25")
@@ -234,3 +233,18 @@ def test_legacy_bounds_recover_geometry_or_require_reanalysis():
     for t0, t1 in [(2.074, 2.257), (1.99, 2.073), (5.987, 6.017), (0, float("inf")), ("0", 1)]:
         with pytest.raises(EditError, match="Re-analyse this run"):
             grid.legacy_keyup(raw.n, t0, t1)
+
+
+def test_cover_five_detections_and_restore_when_moved_or_removed():
+    raw = detection((0, 10, 20), (0, 30, 40), (0, 50, 60), (0, 70, 80), (0, 90, 100))
+    grid = CaptureGrid.from_detection(raw)
+    edits, manual = KeyupEdits().mark(grid, 0.15, 1.0)
+    merged = merge_keyups(raw, edits)
+    assert [row.n for row in merged.detection.keyups] == [6]
+    assert len(merged.notices) == 5
+    for number, notice in enumerate(merged.notices, 1):
+        assert f"Automatic key-up #{number} overlaps manual key-up #6" in notice
+        assert "Remove the overlapping manual spans to restore automatic detection on the next analysis." in notice
+    moved, _ = edits.mark(grid, 0.3, 1.0, manual_id=manual.id)
+    assert [row.n for row in merge_keyups(raw, moved).detection.keyups] == [1, 6]
+    assert [row.n for row in merge_keyups(raw, edits.remove(manual.identity)).detection.keyups] == [1, 2, 3, 4, 5]

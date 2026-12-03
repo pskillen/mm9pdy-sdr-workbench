@@ -178,7 +178,7 @@ def test_full_worker_accepts_manual_edits_and_routes_the_manual_row_through_anal
     worker.analyse_run(folder, 1)
     det = worker.detect(folder / "iq.u8", 240_000, 50_000)
     grid = CaptureGrid.from_detection(det)
-    edits, saved = KeyupEdits().mark(grid, [grid.span(k) for k in det.keyups], 0.10, 0.30)
+    edits, saved = KeyupEdits().mark(grid, 0.10, 0.30)
     edits = edits.choose(saved.identity, "p25")
     worker.analyse_run(folder, 2, base_rev=1, edits=edits)
     row = _row(folder, 2)

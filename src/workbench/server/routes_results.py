@@ -181,7 +181,7 @@ def _manual(request: Request, body: EditBase, project: str, run: str | None, man
     context = _edit_context(request, project, run, body.base_rev)
     if isinstance(context, JSONResponse):
         return context
-    ref, record, summary = context
+    ref, record, _summary = context
     try:
         edits = KeyupEdits.from_record(record)
         if manual_id is not None and not any(item.id == manual_id for item in edits.manual):
@@ -192,13 +192,7 @@ def _manual(request: Request, body: EditBase, project: str, run: str | None, man
         else:
             iq, rate, _, gaps = worker._capture(ref.dir, record)
             grid = CaptureGrid(rate, tuple(gap_free_segments(iq.stat().st_size // 2, rate, gaps)))
-            geometry = worker._saved_geometry(record, body.base_rev)
-            detected = [
-                grid.span(worker._restore_keyup(grid, geometry, row))
-                for row in summary.get("keyups", [])
-                if not row.get("manual")
-            ]
-            edits, saved = edits.mark(grid, detected, body.t0, body.t1, manual_id=manual_id)
+            edits, saved = edits.mark(grid, body.t0, body.t1, manual_id=manual_id)
     except (EditError, ValidationError, OSError, KeyError, ValueError) as error:
         return _error(str(error) or "Could not read the capture.", 422)
     response = _submitted(
