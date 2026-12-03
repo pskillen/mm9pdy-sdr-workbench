@@ -105,12 +105,15 @@ def test_edits_publish_through_real_worker(tmp_path):
         covered = load(ref.dir, "summary.json", 3)
         assert any(row.get("manual") == added.json()["manual"] for row in covered["keyups"])
         assert not any(row["n"] == 2 for row in covered["keyups"])
+        assert covered["suppressed_keyups"] == [{"t0": chosen["t0"], "t1": chosen["t1"]}]
         assert any("Automatic key-up #2 overlaps manual key-up" in note for note in covered["keyup_notices"])
 
         manual_url = base + "/manual-keyups/" + added.json()["manual"]
         assert client.put(manual_url, json={"base_rev": 3, "t0": 0.11, "t1": 0.29}).status_code == 202
         wait(4)
-        assert any(row["n"] == 2 for row in load(ref.dir, "summary.json", 4)["keyups"])
+        moved = load(ref.dir, "summary.json", 4)
+        assert any(row["n"] == 2 for row in moved["keyups"])
+        assert "suppressed_keyups" not in moved
         assert client.request("DELETE", manual_url, json={"base_rev": 4}).status_code == 202
         wait(5)
         assert not any(row.get("manual") for row in load(ref.dir, "summary.json", 5)["keyups"])

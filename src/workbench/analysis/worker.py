@@ -691,8 +691,15 @@ def analyse_run(
         errors += 1
         det = None
     geometry, notices = None, []
+    suppressed_keyups = []
     if det is not None:
         merged = merge_keyups(det, saved_edits)
+        if saved_edits.manual:
+            suppressed_keyups = [
+                {"t0": round(keyup.t0, 3), "t1": round(keyup.t1, 3)}
+                for keyup in det.keyups
+                if keyup.n not in merged.identities
+            ]
         det = merged.detection
         geometry = _geometry(det)
         if (
@@ -844,6 +851,7 @@ def analyse_run(
             plugin_memory_bytes=plugin_memory_bytes,
             geometry=geometry,
             notices=notices,
+            suppressed_keyups=suppressed_keyups,
             edits=edits,
             evaluate=det is not None,
             base_rev=base_rev,
@@ -873,6 +881,7 @@ def _finalize_analysis(
     plugin_memory_bytes,
     geometry,
     notices,
+    suppressed_keyups,
     edits=None,
     evaluate=True,
     targeted=False,
@@ -914,6 +923,7 @@ def _finalize_analysis(
         "external": ext.summary(),
         "skip_visibility": [name for name in GATED if name in visible],
         **({"keyup_notices": notices} if notices else {}),
+        **({"suppressed_keyups": suppressed_keyups} if suppressed_keyups else {}),
     }
     if targeted:
         # The staged copy already has the original bytes for the carried analyser files.
@@ -1166,6 +1176,7 @@ def analyse_keyup(
             plugin_memory_bytes=plugin_memory_bytes,
             geometry=geometry,
             notices=previous.get("keyup_notices", []),
+            suppressed_keyups=previous.get("suppressed_keyups", []),
             edits=edits,
             targeted=True,
             base_rev=base_rev,

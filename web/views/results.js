@@ -16,6 +16,9 @@ import { ResultsList } from "./results-list.js";
 import { ResultsTabs, RowTiles, StepsTable, TagTable } from "./results-table.js";
 import { RunVerdict } from "./run-verdict.js";
 import { CaptureView } from "./capture-view.js";
+import { Overview } from "./overview.js";
+import { useManualRequest, useMarking } from "./manual-keyups.js";
+import { SpanEditor, SpanFeedback } from "./span-editor.js";
 
 const html = htm.bind(h);
 export function Results({ phone }) {
@@ -103,12 +106,13 @@ export function ReviewPanels({ wanted, phone, idle }) {
     if (job?.status === "error" && editSelection.peek()?.run === job.run) editSelection.value = null;
   }, [job]);
   const chosen = selectedKeyup.value;
+  const edited = editSelection.value;
   useEffect(() => {
     const current = selectedKeyup.peek();
-    const edited = editSelection.peek();
     if (!summary) return;
-    if (edited?.run === wanted.run && edited.rev !== summary.rev) {
-      const row = matchEditedKeyup(edited, summary);
+    if (edited?.run === wanted.run && edited.rev < summary.rev) {
+      const row = edited.removed ? null : matchEditedKeyup(edited, summary);
+      if (row && edited.open && phone && !history.state?.inspector) history.pushState({ inspector: true }, "");
       selectedKeyup.value = row ? { run: edited.run, rev: summary.rev, n: row.n, manual: row.manual, t0: row.t0, t1: row.t1, open: edited.open } : null;
       editSelection.value = null;
     } else if (current && current.run !== wanted.run) {
@@ -117,20 +121,24 @@ export function ReviewPanels({ wanted, phone, idle }) {
       const row = matchKeyup(current, summary);
       selectedKeyup.value = row ? { run: current.run, rev: summary.rev, n: row.n, manual: row.manual, t0: row.t0, t1: row.t1, open: current.open } : null;
     }
-  }, [summary]);
+  }, [summary, edited]);
   const selected = summary && chosen && chosen.run === wanted.run && chosen.rev === summary.rev ? chosen : null;
   const select = useCallback((n) => {
     const current = summaryRef.current;
     const row = current?.keyups.find((keyup) => keyup.n === n);
     if (!row) return;
     // On a phone the open inspector is a step of its own: the browser's Back button returns to the list.
-    if (phoneWidth.matches && !selectedKeyup.peek()?.open) history.pushState({ inspector: true }, "");
+    if (phoneWidth.matches && !history.state?.inspector) history.pushState({ inspector: true }, "");
     selectedKeyup.value = { run: wantedRef.current.run, rev: current.rev, n, manual: row.manual, t0: row.t0, t1: row.t1, open: true };
   }, []);
   const pinEdit = useCallback((row, rev, run) => {
-    editSelection.value = { run, rev, n: row.n, manual: row.manual, open: true };
+    const selection = { run, rev, n: row.n, manual: row.manual, removed: row.removed, open: true };
+    editSelection.value = selection;
+    return selection;
   }, []);
-  const clearEdit = useCallback(() => { editSelection.value = null; }, []);
+  const clearEdit = useCallback((selection) => {
+    if (!selection || selection === editSelection.peek()) editSelection.value = null;
+  }, []);
   const step = useCallback((delta) => {
     const keyups = summaryRef.current?.keyups ?? [];
     const at = keyups.findIndex(({ n }) => n === selectedKeyup.peek()?.n);
@@ -162,6 +170,15 @@ export function ReviewPanels({ wanted, phone, idle }) {
   }, []);
   const inspecting = Boolean(phone && selected?.open);
   const failed = wanted && loaded?.key === wanted.run && loaded.error;
+  const recordingActive = ["starting", "recording", "stopping"].includes(recording?.state);
+  const manualDisabled = editDisabled || recordingActive || Boolean(summary?.provisional);
+  const { request, submit, clearError } = useManualRequest(wanted?.run, summary?.rev, job, manualDisabled, pinEdit, clearEdit);
+  const spanDisabled = manualDisabled || Boolean(request?.pending);
+  const revisionKey = summary ? `${wanted.run}/${summary.rev}` : "";
+  const plotKey = `${revisionKey}/${tabId}/${rowChoice.id}/${selected?.n}/${inspecting}/${phone}`;
+  const mark = useMarking(plotKey, spanDisabled);
+  const plot = { marking: mark.marking, span: mark.span, onPreview: mark.onPreview, onComplete: mark.onComplete };
+  const captureView = ready && html`<${CaptureView} key=${revisionKey} revision=${summary} run=${wanted.run} ...${plot} />`;
   return html`
     <section class="panel results-panel" aria-label="Results" hidden=${inspecting}>
       <div class="panel-head">
@@ -172,13 +189,25 @@ export function ReviewPanels({ wanted, phone, idle }) {
         ${ready && summary.keyup_notices?.length > 0 && html`<div class="revision-notes" role="status"><ul>${summary.keyup_notices.map((note) => html`<li key=${note}>${note}</li>`)}</ul></div>`}
         ${ready && tests && html`<${RunVerdict} summary=${summary} run=${wanted.run} tests=${tests} onSelect=${select} />`}
         ${ready && html`<${RunCards} summary=${summary} run=${wanted.run} />`}
+        ${ready && html`<div class="capture-mark">
+          <button type="button" aria-pressed=${mark.active} disabled=${spanDisabled} onClick=${() => {
+            clearError();
+            if (mark.active) mark.close();
+            else mark.open();
+          }}>Mark key-up</button>
+          ${mark.active && html`<p class="live-muted">Drag or tap twice on a plot, or enter the start and end in seconds.</p>`}
+          <${Overview} key=${revisionKey} revision=${summary} run=${wanted.run} selected=${selected?.n} onSelect=${select} ...${plot} />
+          ${mark.active && html`<${SpanEditor} fields=${mark.fields} onFields=${mark.onFields} onSave=${(span) => submit(null, span)}
+            onCancel=${() => { mark.close(); clearError(); }} revision=${summary} preview=${mark.preview} disabled=${spanDisabled} />`}
+          ${request?.target === null && html`<${SpanFeedback} request=${request} />`}
+        </div>`}
         ${ready && table && html`<${ResultsTabs} tab=${tabId} onTab=${(id) => setTab({ run: wanted.run, id })} keyups=${summary.keyups.length} />`}
         ${ready && table && tabId === "tag" && html`<${TagTable} table=${table} selected=${row ? rowId(table, row) : null} onRow=${chooseRow} />`}
         ${ready && table && tabId === "tag" && row && html`<${RowTiles} table=${table} row=${row} summary=${summary} tests=${tests || null} selected=${selected?.n ?? null} onSelect=${select} />`}
         ${ready && table && tabId === "steps" && html`<${StepsTable} loadSteps=${loadSteps} rev=${summary.rev} />`}
         ${ready && tabId === "all" && html`<${ResultsList} summary=${summary} run=${wanted.run} selected=${selected?.n ?? null} onSelect=${select} showExport=${tests === false}
           only=${row ? row.keyups : null} filter=${row ? filterText(table, row) : null} onClear=${() => setRowChoice({ run: wanted.run, id: null })} />`}
-        ${phone && ready && tabId === "all" && summary.keyups.length === 0 && html`<${CaptureView} revision=${summary} run=${wanted.run} />`}
+        ${phone && ready && !inspecting && (mark.active || summary.keyups.length === 0) && captureView}
         ${failed && html`<p class="live-muted" role="alert">Could not load these results. Use Re-analyse in the run header above.</p>`}
         ${!ready && !failed && html`<p class="live-muted">${idle}</p>`}
       </div>
@@ -189,10 +218,11 @@ export function ReviewPanels({ wanted, phone, idle }) {
         <${CopyRef} watch=${wanted ? [wanted.run] : []} className="copy-in-heading" disabled=${!selected} make=${(runs) => keyupBlock(runFields(runs, wanted.run, summary.rev, Boolean(summary.provisional)), summary.keyups.find((item) => item.n === selected.n))} />
       </div>
       <div class="inspector-body">
-        ${selected
-          ? html`<${Inspector} revision=${summary} run=${wanted.run} n=${selected.n} onBack=${phone ? back : null} onStep=${step} onSelect=${select} editDisabled=${editDisabled} job=${job} onEditQueued=${pinEdit} onEditFailed=${clearEdit} />`
-          : ready && summary.keyups.length === 0
-          ? html`<${CaptureView} revision=${summary} run=${wanted.run} />`
+        ${ready && !phone && (mark.active || (!selected && summary.keyups.length === 0))
+          ? captureView
+          : selected
+          ? html`<${Inspector} revision=${summary} run=${wanted.run} n=${selected.n} onBack=${phone ? back : null} onStep=${step} onSelect=${select} editDisabled=${editDisabled || Boolean(request?.pending)} job=${job} onEditQueued=${pinEdit} onEditFailed=${clearEdit}
+            manualDisabled=${spanDisabled} manualRequest=${request} onManualSubmit=${submit} onManualCancel=${clearError} />`
           : html`<p class="live-muted">${ready ? "Choose a key-up in the list to inspect it." : "Results appear here once they are shown."}</p>`}
       </div>
     </section>`}

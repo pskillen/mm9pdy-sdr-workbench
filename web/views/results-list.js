@@ -5,7 +5,6 @@ import { dmrText, eyeSummaryText, m17Text, preambleTitle, voiceBadges } from "..
 import { supersededText, visibleKeyups } from "../table-model.js";
 import { clipText, isClipped } from "../verdict-model.js";
 import { captureTime } from "./keyup-strip.js";
-import { Overview } from "./overview.js";
 import { VerdictChip } from "./verdicts.js";
 import { decodeModeName, decodeText, decodeOrEyeText, rowDecodeText } from "../decode-model.js";
 export { decodeText, decodeOrEyeText, rowDecodeText } from "../decode-model.js";
@@ -136,7 +135,6 @@ ${" "}· ${keyups.length} ${keyups.length === 1 ? "key-up" : "key-ups"}</p>
     </div>
     ${filter && html`<p class="filter-chip" role="status"><span class="badge">${filter}</span> <button type="button" class="link-button" onClick=${onClear}>Show all key-ups</button></p>`}
     ${restoring && html`<p class="live-muted" role="status">${restoring}</p>`}
-    ${run && html`<${Overview} revision=${summary} run=${run} selected=${selected} onSelect=${onSelect} />`}
     ${!keyups.length && html`<p class="live-muted">No key-ups found in this recording.</p>`}
     <div class="results-scroll" ref=${scroller} tabindex="0" role="group" aria-label="Key-ups. Up and down arrows choose one." onKeyDown=${onKeyDown}>
       <table hidden=${!keyups.length}>
