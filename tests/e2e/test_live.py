@@ -120,8 +120,13 @@ def test_burst_paints_newest_rows_and_moves_down_with_a_current_meter(browser, s
 
         page.wait_for_function(f"() => !({WATERFALL_SIGNAL_JS})()[0]", timeout=6_000)  # the carrier has dropped
         before = first_signal()
-        page.wait_for_timeout(80)  # about 8 rows at the sample clock, well inside the gap before the next burst
-        assert first_signal() - before >= 4
+        # The desktop waterfall is 20 ms per row. Four quiet rows are 80 ms of capture, inside the gap before the
+        # next burst; wait until the picture shows them instead of assuming 80 ms of wall clock was enough.
+        page.wait_for_function(
+            f"(start) => {{ const at = ({WATERFALL_SIGNAL_JS})().indexOf(true); return at >= start + 4; }}",
+            arg=before,
+            timeout=2_000,
+        )
         # ON AIR is held 200 ms after the carrier drops, so the title follows the waterfall by that much.
         expect(status).to_have_text("LISTENING", timeout=6_000)
         assert not errors, errors
