@@ -23,7 +23,9 @@ MIN_S = 0.29
 EDGE_S = 0.05  # dropped from each end: the key-up's rise and fall
 CHANNELS = {"12.5k": 2500.0, "25k": 5000.0}  # the nominal maximum deviation
 DIGITAL_BAUDS = (4800, 2400)
-DIGITAL_LINE = 10.0  # a symbol clock line this far above the median is a digital signal (voice reads up to 8)
+DIGITAL_LINE = 20.0  # strong symbol clock line above the median
+DIGITAL_LINE_LOW = 10.0  # weaker lines count only with little tone-like power
+VOICE_TONE_SHARE = 0.10
 TONE_SHARE = 0.8  # a steady test tone can put a line where a symbol clock would be: it is not digital
 DEAD_FACTOR = 3.0  # the modulation must be this far above what the guard band's noise predicts
 GUARD_TO_BAND = 27.0 / 448.0  # discriminator noise rises as f^2: 30-3000 Hz holds this share of 4-8 kHz
@@ -121,11 +123,15 @@ def _clean(value, digits: int | None = None):
     return round(value, digits) if digits is not None else value
 
 
-def gate(audio: KeyAudio) -> tuple[Skipped | None, np.ndarray]:
+def gate(
+    audio: KeyAudio, *, expect: bool = False, synced_modes: tuple[str, ...] = ()
+) -> tuple[Skipped | None, np.ndarray]:
     """The cheap check: long enough, a steady carrier, modulation above the noise and no symbol clock. Returns (a
     reason to skip or None, the discriminator samples to measure)."""
     edge = int(EDGE_S * audio.rate)
     x = audio.core_freq[: int(MAX_ANALYSED_S * audio.rate)]
+    if not expect and synced_modes:
+        return Skipped(f"{synced_modes[0].upper()} frame sync on this key-up"), x
     if len(x) < MIN_S * audio.rate:
         return Skipped(f"too short ({len(x) / audio.rate:.2f} s)"), x
     bb = audio.bb[audio.a0 : audio.a0 + len(x)]
@@ -138,10 +144,17 @@ def gate(audio: KeyAudio) -> tuple[Skipped | None, np.ndarray]:
         return Skipped("dead carrier (no modulation above the noise)"), x
     if powers["guard"] > modulation:
         return Skipped("too noisy to measure (more noise above the voice band than modulation in it)"), x
-    if dsp.tone_share(x, audio.rate) < TONE_SHARE:
-        for baud in DIGITAL_BAUDS:
-            if dsp.clock_line(x, audio.rate, baud, 10.0) >= DIGITAL_LINE:
-                return Skipped(f"a {baud} Bd symbol clock: a digital signal, not FM voice"), x
+    if not expect:
+        tone_share = dsp.tone_share(x, audio.rate)
+        if tone_share < TONE_SHARE:
+            for baud in DIGITAL_BAUDS:
+                line = dsp.clock_line(x, audio.rate, baud, 10.0)
+                if line >= DIGITAL_LINE:
+                    return Skipped(f"a {baud} Bd symbol clock at least 20 times the median: a digital signal"), x
+                if line >= DIGITAL_LINE_LOW and tone_share < VOICE_TONE_SHARE:
+                    return Skipped(
+                        f"a {baud} Bd symbol clock at least 10 times the median with low tone share: a digital signal"
+                    ), x
     return None, x
 
 
@@ -149,11 +162,13 @@ def run(
     audio: KeyAudio,
     *,
     near_gap: bool = False,
+    expect: bool = False,
+    synced_modes: tuple[str, ...] = (),
     channel: str = "12.5k",
     ctcss_hz: float | None = None,
 ) -> dict | Skipped:
     """Gate the key-up, then measure it. Returns `Skipped` (no result) or the result."""
-    skipped, x = gate(audio)
+    skipped, x = gate(audio, expect=expect, synced_modes=synced_modes)
     if skipped is not None:
         return skipped
     rate = audio.rate
