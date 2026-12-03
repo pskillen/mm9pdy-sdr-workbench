@@ -8,7 +8,7 @@ import {
 import { drawDensity } from "../plots/density.js";
 import { drawXY } from "../plots/xy.js";
 import { voiceUrl } from "../results-cache.js";
-import { AnalyserCard } from "./analyser-card.js";
+import { AnalyserCard, ValuesTable } from "./analyser-card.js";
 import { EnlargeButton, enlargeable } from "./figure-modal.js";
 
 const html = htm.bind(h);
@@ -178,6 +178,7 @@ export function EyePanel({ result, run, rev, n, onRerun }) {
     const notes = result.notes ?? [];
     return card(null, html`
       <p class="live-muted" role="alert">This key-up has no eye figures.</p>
+      ${v.sync === false && html`<${ValuesTable} values=${v} units=${result.units} />`}
       ${notes.length > 0 && html`<ul class="eye-notes">${notes.map((note) => html`<${Note} key=${note} text=${note} />`)}</ul>`}`);
   }
   const figures = !preamble && result.table ? figureRows(result) : null;
@@ -194,6 +195,7 @@ export function EyePanel({ result, run, rev, n, onRerun }) {
   return card(html`<span class="eye-mode">${preamble ? "Preamble" : modeText(v)}${v.protocol ? ` · ${protocolText(v)}` : ""}</span>
     ${voiceBadges(v).map((badge) => html`<span key=${badge.key} class="badge badge-warn" data-badge=${badge.key} title=${badge.title}>${badge.text}</span>`)}`, html`
     ${result.status && result.status !== "ok" && html`<p class="live-muted" role="alert">This analyser reported: ${result.status}.</p>`}
+    ${v.sync === false && html`<${ValuesTable} values=${v} units=${result.units} />`}
     ${!preamble && html`<p class=${"eye-headline" + (closed ? " is-unreliable" : "")}>${headline(v)}</p>`}
     ${dmr && !preamble && html`<p class="eye-help eye-dmr-eyes">${dmrEyesLine(v)}</p>`}
     ${closed && html`<p class="eye-unreliable" role="note"><strong>Unreliable.</strong> ${unreliableReason(result)}</p>`}

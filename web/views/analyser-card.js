@@ -1,4 +1,5 @@
 import htm from "htm";
+import { noFrameSync } from "../decode-model.js";
 import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { drawDensity } from "../plots/density.js";
@@ -191,6 +192,7 @@ export function AnalyserCard({ result, builtin = false, run, rev, lanes = [], co
   const [opened, setOpened] = useState(Boolean(result.status) && result.status !== "ok"); // a compact card that failed opens
   const [tailOpen, setTailOpen] = useState(() => !matchMedia("(max-width: 700px)").matches);
   const status = result.status ?? "ok";
+  const noSync = noFrameSync(result);
   const failed = status === "error" || status === "timeout";
   const stale = status === "stale";
   const verdict = result.verdict;
@@ -217,7 +219,7 @@ export function AnalyserCard({ result, builtin = false, run, rev, lanes = [], co
         : html`<span class=${"badge " + (builtin ? "badge-builtin" : "badge-custom")} title=${builtin ? "Built into the workbench" : "This project's own analyser"}>${builtin ? "built-in" : "custom"}</span>`}
       ${action && result.producer?.name && result.producer.name !== result.name && html`<span class="acard-version">${result.producer.name}</span>`}
       ${result.version && html`<span class="acard-version">v${String(result.version).replace(/^v/, "")}</span>`}
-      <span class=${"badge acard-status " + (status === "ok" ? "badge-on" : stale ? "badge-stale" : "badge-silent")}>${stale ? "STALE" : status}</span>
+      <span class=${"badge acard-status " + (noSync ? "badge-warn" : status === "ok" ? "badge-on" : stale ? "badge-stale" : "badge-silent")}>${noSync ? "no frame sync" : stale ? "STALE" : status}</span>
       ${verdict && html`<span class=${"badge acard-verdict acard-verdict-" + (VERDICTS[verdict.status] ?? "unrated")} title=${verdict.reason}>${verdict.status}</span>
         ${verdict.reason && html`<span class="acard-reason">${verdict.reason}</span>`}`}
       ${extra}`;
