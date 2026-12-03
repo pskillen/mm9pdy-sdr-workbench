@@ -2,6 +2,8 @@ import htm from "htm";
 import { noFrameSync } from "../decode-model.js";
 import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { createAxis } from "../plots/axis.js";
+import { spectrogramLane } from "../plots/lanes.js";
 import { drawDensity } from "../plots/density.js";
 import { drawXY } from "../plots/xy.js";
 import { revisionPath } from "../results-cache.js";
@@ -105,6 +107,28 @@ function XYPlot({ series }) {
   </figure>`;
 }
 
+function SpectrogramPlot({ series }) {
+  const canvas = useRef(null);
+  const draw = (target) => {
+    const axis = createAxis(series.t0, series.t0 + series.rows.length * series.dt);
+    const half = (series.f1 - series.f0) * 0.4;
+    const mount = spectrogramLane(target, axis, series, { ticks: [-half, 0, half] });
+    const scheme = matchMedia("(prefers-color-scheme: dark)");
+    scheme.addEventListener("change", mount.redraw);
+    return { destroy() { scheme.removeEventListener("change", mount.redraw); mount.destroy(); } };
+  };
+  useEffect(() => {
+    if (!canvas.current) return undefined;
+    const mount = draw(canvas.current);
+    return () => mount.destroy();
+  }, [series]);
+  return html`<figure class="acard-plot enlargeable" data-series=${series.name} ...${enlargeable({ title: series.name, kind: "canvas", ratio: 16 / 9, tall: true, draw })}>
+    <figcaption class="eye-title">${series.name}</figcaption>
+    <canvas ref=${canvas} role="img" aria-label=${`${series.name} spectrogram`}></canvas>
+    <${EnlargeButton} title=${series.name} />
+  </figure>`;
+}
+
 function DensityPlot({ entry }) {
   const canvas = useRef(null);
   const draw = (target, extra = {}) => drawDensity(target, entry, { label: `${entry.name} density plot`, plain: true, ...extra });
@@ -186,7 +210,7 @@ export function RerunButton({ name, run, onRerun, state, setState }) {
   }}>${busy ? "Re-running…" : "Re-run"}</button>`;
 }
 
-export function AnalyserCard({ result, builtin = false, run, rev, lanes = [], compact = false, extra = null, label, className = "", onRerun: askRerun, beforeValues, children }) {
+export function AnalyserCard({ result, builtin = false, run, rev, lanes = [], spectrograms = true, compact = false, extra = null, label, className = "", onRerun: askRerun, beforeValues, children }) {
   let onRerun = askRerun;
   const [rerun, setRerun] = useState(null);
   const [opened, setOpened] = useState(Boolean(result.status) && result.status !== "ok"); // a compact card that failed opens
@@ -198,7 +222,7 @@ export function AnalyserCard({ result, builtin = false, run, rev, lanes = [], co
   const verdict = result.verdict;
   const inLanes = new Set(lanes);
   const series = (result.series ?? []).filter((item) => !inLanes.has(item.name));
-  const plots = series.filter((item) => plotted(item));
+  const plots = series.filter((item) => plotted(item) || (spectrograms && item.kind === "spectrogram"));
   const images = result.images ?? [];
   const notes = result.notes ?? [];
   // A tool run as an action (a results file): the same card with an "action" badge, where it came from, its own
@@ -243,7 +267,7 @@ export function AnalyserCard({ result, builtin = false, run, rev, lanes = [], co
       ${action && html`<${Checks} checks=${result.checks} />`}
       ${beforeValues}
       <${ValuesTable} values=${result.values} units=${result.units} />
-      ${plots.length > 0 && html`<div class="acard-plots">${plots.map((item) => html`<${XYPlot} key=${item.name} series=${item} />`)}</div>`}
+      ${plots.length > 0 && html`<div class="acard-plots">${plots.map((item) => html`${item.kind === "spectrogram" ? html`<${SpectrogramPlot} key=${item.name} series=${item} />` : html`<${XYPlot} key=${item.name} series=${item} />`}`)}</div>`}
       ${(result.density ?? []).length > 0 && html`<div class="acard-plots">${result.density.map((entry) => html`<${DensityPlot} key=${entry.name} entry=${entry} />`)}</div>`}
       ${images.length > 0 && html`<${Images} images=${images} run=${run} rev=${rev} />`}
       ${action && html`<${ActionFiles} files=${result.files} run=${run} rev=${rev} />`}

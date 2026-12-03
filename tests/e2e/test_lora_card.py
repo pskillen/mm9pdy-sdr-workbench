@@ -16,6 +16,17 @@ def test_lora_card(browser, tmp_path, viewport):
             errors = watch_errors(page)
             open_shell(page, server)
             inspector_lora_scene(page, server)
+            card = page.locator('[data-analyser="lora"]')
+            canvas = card.locator('[data-series="chirps"] canvas')
+            canvas.wait_for(state="visible")
+            page.wait_for_function(
+                "canvas => canvas.width > 1 && [...canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data].some((v, i) => i % 4 === 3 && v > 0)",
+                arg=canvas.element_handle(),
+            )
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            assert card.locator(".acard-table").evaluate(
+                "el => [...el.querySelectorAll('th, td')].every(cell => cell.scrollWidth <= cell.clientWidth)"
+            )
             assert not errors, errors
         finally:
             page.close()

@@ -4,7 +4,7 @@
 
 The built-in `lora` analyser reads the original-rate IQ for one channel and reports frames with a valid explicit header. Detect requires a valid header; Expect always returns measurements and marks `sync: false` when none is found; Off skips LoRa. Set the mode and optional spreading factor and bandwidth in the [project format](../../reference/project-format.md).
 
-The Inspector's LoRa card holds a row per frame: capture time, sync word, spreading factor, bandwidth, coding rate, length, header and payload CRC checks, carrier offset, SNR and payload preview. The first frame supplies the scalar values and symbol plot. Values also include preamble length, drift, low data rate optimisation, time on air and frame and CRC counts. Payload previews are limited to 64 bytes. Meshtastic's sync word reads `0x2B`. A frame cut off after its header has a null CRC and a note; it is not counted as a CRC failure.
+The Inspector's LoRa card holds a row per frame: capture time, sync word, spreading factor, bandwidth, coding rate, length, header and payload CRC checks, carrier offset, SNR and payload preview. The first frame supplies the scalar values, symbol plot and chirp spectrogram showing the preamble, sync, SFD and start of the data. Values also include preamble length, drift, low data rate optimisation, time on air and frame and CRC counts. The table previews 16 payload bytes; the scalar value previews 64 bytes. Meshtastic's sync word reads `0x2B`. A frame cut off after its header has a null CRC and a note; it is not counted as a CRC failure.
 
 The revision's `lora.json` contains light results and skip reasons; `lora/kNN.json` holds the complete result. See [capturing LoRa](../../guide/lora-capture.md) for settings.
 
