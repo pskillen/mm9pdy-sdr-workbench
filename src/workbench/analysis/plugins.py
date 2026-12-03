@@ -664,7 +664,7 @@ def _accept(block: Block, scope: str, context: dict, key: str, entry: dict, out_
 # --- storing -----------------------------------------------------------------------------------------------------
 
 
-def write_results(rev_dir: Path, block: Block, run: dict) -> dict:
+def write_results(rev_dir: Path, block: Block, run: dict, *, siblings: dict | None = None) -> dict:
     """Write an analyser's results into the revision being built: `plugins/<name>.json` holds a light result per key-up
     (`{"keyups": {n: ...}}`, or `{"capture": ...}`) and the whole result sits in `plugins/<name>/k{nn}.json`, like the
     four-level FSK built-ins', so the shared file stays small however many key-ups there are. Returns the summary row."""
@@ -672,9 +672,7 @@ def write_results(rev_dir: Path, block: Block, run: dict) -> dict:
     folder.mkdir(exist_ok=True)
     (folder / block.name).mkdir(exist_ok=True)
     light: dict[str, dict] = {}
-    counts = {"ok": 0, "error": 0, "timeout": 0}
     for key, result in run["results"].items():
-        counts[result["status"]] = counts.get(result["status"], 0) + 1
         if result["status"] != "ok":
             light[key] = result
             continue
@@ -683,21 +681,48 @@ def write_results(rev_dir: Path, block: Block, run: dict) -> dict:
         (rev_dir / name).write_text(json.dumps(result), encoding="utf-8")
         trimmed = {k: v for k, v in result.items() if k not in ("series", "table", "density")}
         light[key] = {**trimmed, "series": [], "series_file": name}
+    if siblings is not None:
+        light = siblings | light
     body = {"capture": light["capture"]} if "capture" in light else {"keyups": light}
     (folder / f"{block.name}.json").write_text(json.dumps(body), encoding="utf-8")
     row = {
         "status": run["status"],
         "version": block.version,
         "scope": run["scope"],
-        "ok": counts["ok"],
-        "errors": counts["error"],
-        "timeouts": counts["timeout"],
+        "ok": 0,
+        "errors": 0,
+        "timeouts": 0,
         "lanes": list(block.lanes),
         "stale": None,
     }
+    if siblings is not None:
+        return summarize_keyups(row, light)
+    counts = _result_counts(light)
+    row.update(status=run["status"], ok=counts["ok"], errors=counts["error"], timeouts=counts["timeout"])
     if run.get("error"):
         row["error"] = run["error"].splitlines()[0][:300]
     return row
+
+
+def _result_counts(results: dict) -> dict:
+    counts = {"ok": 0, "error": 0, "timeout": 0}
+    for result in results.values():
+        status = result["status"]
+        counts[status] = counts.get(status, 0) + 1
+    return counts
+
+
+def summarize_keyups(row: dict, results: dict) -> dict:
+    """Summarize a per-key-up file with results possibly produced by different versions of the analyser."""
+    counts = _result_counts(results)
+    status = "error" if counts["error"] else "timeout" if counts["timeout"] else "ok"
+    summary = {key: value for key, value in row.items() if key != "error"}
+    summary.update(status=status, ok=counts["ok"], errors=counts["error"], timeouts=counts["timeout"])
+    if status != "ok":
+        reason = next((item.get("error") for item in results.values() if item["status"] != "ok"), None)
+        if reason:
+            summary["error"] = reason.splitlines()[0][:300]
+    return summary
 
 
 # --- self-tests --------------------------------------------------------------------------------------------------
