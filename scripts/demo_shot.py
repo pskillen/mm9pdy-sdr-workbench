@@ -846,6 +846,37 @@ def inspector_fm_scene(page: Page, server: DemoServer) -> None:
     card.scroll_into_view_if_needed()
 
 
+def sample_analog_iq(mode: str) -> np.ndarray:
+    """A generated key-up with padding, for the replay scenes."""
+    from workbench.sdk import synthetic
+
+    if mode == "am":
+        return synthetic.am_voice(1.8, pad=0.65, depth=1.25, amp=38, offset_hz=85, seed=21)
+    return synthetic.ssb_voice(1.8, pad=0.65, sideband="lsb", pauses=False, residual_carrier_dbc=-26, seed=22)
+
+
+def inspector_analog_scene(page: Page, server: DemoServer, mode: str) -> None:
+    results = record_and_show(page, server, 3.5)
+    row = results.locator("tbody tr").first
+    expect(row).to_be_visible(timeout=10_000)
+    row.click()
+    card = page.locator(f".inspector .acard[data-analyser={mode}]")
+    card.locator("summary").click()
+    expect(card.get_by_role("group", name="Demodulated audio")).to_be_visible()
+    expect(card.locator(".acard-plot canvas")).to_have_count(2)
+    cards_drawn(page)
+    card.evaluate("element => element.scrollIntoView({ block: 'start' })")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def inspector_am_scene(page: Page, server: DemoServer) -> None:
+    inspector_analog_scene(page, server, "am")
+
+
+def inspector_ssb_scene(page: Page, server: DemoServer) -> None:
+    inspector_analog_scene(page, server, "ssb")
+
+
 def inspector_p25_scene(page: Page, server: DemoServer) -> None:
     """A synthetic P25 group call with a stand-in P25 voice decoder set: the P25 card's call, frames, eye and BER lines,
     and the Decoded voice row naming IMBE."""
@@ -1760,6 +1791,8 @@ DEMO_SCENES = {
     "decoded": decoded_scene,
     "inspector-fsk": inspector_fsk_scene,
     "inspector-fm": inspector_fm_scene,
+    "inspector-am": inspector_am_scene,
+    "inspector-ssb": inspector_ssb_scene,
     "inspector-p25": inspector_p25_scene,
     "inspector-nxdn": inspector_nxdn_scene,
     "step-prompt": step_prompt_scene,
@@ -1866,6 +1899,13 @@ _DECODER_SCENES = {"inspector-p25": p25_decoder_config, "inspector-nxdn": nxdn_d
 def _scene_iq(scene: str, scratch: Path) -> Path | None:
     if scene in FIXTURE_SCENES or scene in VERDICT_SCENES:
         return _FIXTURE_IQ
+    if scene in ("inspector-am", "inspector-ssb"):
+        from workbench.sdk import synthetic
+
+        mode = scene.removeprefix("inspector-")
+        path = scratch / f"{mode}.u8"
+        np.concatenate([sample_analog_iq(mode), synthetic.noise(3, sigma=0.7, seed=23)]).tofile(path)
+        return path
     if scene in ("eye-dmr", "inspector-dmr"):
         return dmr_iq(scratch / "dmr.u8")
     if scene == "inspector-p25":

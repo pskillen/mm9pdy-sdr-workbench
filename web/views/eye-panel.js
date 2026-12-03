@@ -29,9 +29,8 @@ function Note({ text }) {
 
 const clock = (seconds) => (Number.isFinite(seconds) ? seconds.toFixed(2) : "0.00");
 
-// The Decoded voice row: Play, the time, the level line, warning badges, the sentence on what a reading points at,
-// and the WAV and MP3 downloads. Plays the 8 kHz WAV the analysis wrote; pauses the clip player and is paused by it.
-export function VoiceRow({ row, run, rev, n, analyser }) {
+// Play the stored WAV and pause any other player. The caller supplies the readings and available downloads.
+export function VoiceRow({ row, run, rev, n, analyser, label = "Decoded voice" }) {
   const audio = useRef(null);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
@@ -42,7 +41,8 @@ export function VoiceRow({ row, run, rev, n, analyser }) {
     document.addEventListener("play", onOtherPlay, true);
     return () => document.removeEventListener("play", onOtherPlay, true);
   }, []);
-  if (!row.decoded) return html`<div class="eye-voice" data-voice="none"><strong>Decoded voice</strong><span class="eye-voice-reason">${row.reason}</span></div>`;
+  if (!row.decoded) return html`<div class="eye-voice" data-voice="none"><strong>${label}</strong><span class="eye-voice-reason">${row.reason}</span></div>`;
+  const subject = label.toLowerCase();
   const playable = row.wav && n != null;
   const toggle = () => {
     const element = audio.current;
@@ -52,18 +52,18 @@ export function VoiceRow({ row, run, rev, n, analyser }) {
     if (element.ended) element.currentTime = 0;
     element.play().catch(() => {}); // an interrupted or refused play() is not a lost file: only the element's error event says that
   };
-  const link = (ext, label) => failed
-    ? html`<button type="button" class="button-link" disabled data-download=${ext} title=${REPLACED}>${label}</button>`
-    : html`<a class="button-link" href=${voiceUrl(run, rev, n, ext, true, analyser)} download="" data-download=${ext} title=${`Save the decoded voice as ${label}`}>${label}</a>`;
-  return html`<div class="eye-voice" data-voice="decoded" role="group" aria-label="Decoded voice">
-    <strong class="eye-voice-name">Decoded voice</strong>
-    ${playable && html`<button type="button" class="primary eye-voice-play" disabled=${failed} aria-label=${playing ? "Pause the decoded voice" : "Play the decoded voice"} onClick=${toggle}>${playing ? "❚❚ Pause" : "▶ Play"}</button>
+  const link = (ext, format) => failed
+    ? html`<button type="button" class="button-link" disabled data-download=${ext} title=${REPLACED}>${format}</button>`
+    : html`<a class="button-link" href=${voiceUrl(run, rev, n, ext, true, analyser)} download="" data-download=${ext} title=${`Save the ${subject} as ${format}`}>${format}</a>`;
+  return html`<div class="eye-voice" data-voice="decoded" role="group" aria-label=${label}>
+    <strong class="eye-voice-name">${label}</strong>
+    ${playable && html`<button type="button" class="primary eye-voice-play" disabled=${failed} aria-label=${`${playing ? "Pause" : "Play"} the ${subject}`} onClick=${toggle}>${playing ? "❚❚ Pause" : "▶ Play"}</button>
       <audio ref=${audio} src=${voiceUrl(run, rev, n, "wav", false, analyser)} preload="none"
         onError=${() => { setFailed(true); setPlaying(false); }} onPlay=${() => setPlaying(true)} onPause=${() => setPlaying(false)}
         onEnded=${() => { setPlaying(false); setTime(0); }} onTimeUpdate=${(event) => setTime(event.currentTarget.currentTime)}></audio>`}
-    ${playable && html`<span class="eye-voice-time" aria-label="Decoded voice position">${clock(Math.min(time, row.seconds ?? time))} / ${clock(row.seconds)} s</span>`}
-    <span class="eye-voice-line">${row.line}</span>
-    ${row.badges.map((badge) => html`<span key=${badge.key} class="badge badge-warn" data-badge=${badge.key} title=${badge.title}>${badge.text}</span>`)}
+    ${playable && html`<span class="eye-voice-time" aria-label=${`${label} position`}>${clock(Math.min(time, row.seconds ?? time))} / ${clock(row.seconds)} s</span>`}
+    ${row.line != null && html`<span class="eye-voice-line">${row.line}</span>`}
+    ${row.badges?.map((badge) => html`<span key=${badge.key} class="badge badge-warn" data-badge=${badge.key} title=${badge.title}>${badge.text}</span>`)}
     ${playable && html`<span class="eye-voice-files">
       ${link("wav", "WAV")}
       ${row.mp3Shown && (row.mp3 ? link("mp3", "MP3") : html`<button type="button" class="button-link" disabled title=${row.mp3Why} data-download="mp3">MP3</button>`)}
