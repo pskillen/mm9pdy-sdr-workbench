@@ -16,6 +16,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from workbench.analysis import revs
+from workbench.analysis.builtins import ANALOG_MODES
 from workbench.analysis.verdicts import run_verdict_view
 
 EXPORT_NAMES = ("results.json", "keyups.csv", "power_snr.csv", "table.csv")
@@ -122,6 +123,36 @@ _MODE_COLUMN_VALUES = {
         *_MODE_QUALITY_VALUES,
         "c2_energy_median",
         "c2_lsp1_min_share",
+    ),
+    "am": (
+        "carrier_dbfs",
+        "carrier_offset_hz",
+        "positive_depth_pct",
+        "negative_depth_pct",
+        "mean_abs_depth_pct",
+        "over_modulation",
+        "audio_rms_pct",
+        "audio_bw_hz",
+        "hum_share",
+        "audio_pause_contrast_db",
+        "analysed_s",
+        "voice_file",
+        "voice_seconds",
+    ),
+    "ssb": (
+        "sideband",
+        "sideband_source",
+        "residual_carrier_dbc",
+        "opposite_sideband_suppression_db",
+        "rf_occupied_bw_hz",
+        "audio_low_hz",
+        "audio_high_hz",
+        "mean_power_dbfs",
+        "peak_envelope_dbfs",
+        "crest_factor_db",
+        "analysed_s",
+        "voice_file",
+        "voice_seconds",
     ),
 }
 RUN_FIELDS = ("project", "id", "label", "started", "frequency_hz", "dongle", "workbench")
@@ -259,13 +290,17 @@ def build_results(run_dir: Path, rev: int) -> dict:
     }
 
 
+def _measured_mode(entry: dict, mode: str) -> bool:
+    return bool(entry) and "verdict" not in entry and (mode not in ANALOG_MODES or entry.get("status", "ok") == "ok")
+
+
 def _builtin_columns(results: dict) -> list[tuple[str, str, str]]:
     columns = []
     if any("fsk4" in keyup["values"] for keyup in results["keyups"]):
         columns.extend((column, "fsk4", value) for column, value in FSK4_COLUMNS)
     for mode, values in _MODE_COLUMN_VALUES.items():
         # A historical project could use a mode name for a plug-in.
-        if any(mode in keyup["values"] and "verdict" not in keyup["values"][mode] for keyup in results["keyups"]):
+        if any(_measured_mode(keyup["values"].get(mode, {}), mode) for keyup in results["keyups"]):
             prefix = f"{mode}_"
             columns.extend((prefix + value.removeprefix(prefix), mode, value) for value in values)
     return columns
@@ -309,14 +344,14 @@ def keyups_csv(results: dict) -> str:
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
     builtin = _builtin_columns(results)
-    columns = [*builtin, *_plugin_columns(results, builtin)]
+    plugins = _plugin_columns(results, builtin)
     # Timeline columns only when some key-up has them: a free run's file keeps its old shape.
     with_run = any(keyup.get("step") or keyup.get("superseded") for keyup in results["keyups"])
     typed = sorted({name for keyup in results["keyups"] for name in keyup.get("input", {})})
     writer.writerow(
         [
             *KEYUP_COLUMNS,
-            *(column for column, _, _ in columns),
+            *(column for column, _, _ in (*builtin, *plugins)),
             *(["step", "superseded"] if with_run else []),
             *(f"tag_{name}" for name in tags),
             *(f"input_{name}" for name in typed),
@@ -344,9 +379,15 @@ def keyups_csv(results: dict) -> str:
             judged.get("status"),
             judged.get("reason"),
         ]
-        for _, name, value in columns:
-            item = keyup["values"].get(name, {}).get("values", {}).get(value)
-            row.append(_flag(item) if isinstance(item, bool) else item)
+        for is_builtin, columns in ((True, builtin), (False, plugins)):
+            for _, name, value in columns:
+                entry = keyup["values"].get(name, {})
+                if name in ANALOG_MODES:
+                    applies = _measured_mode(entry, name) if is_builtin else "verdict" in entry
+                    if not applies:
+                        entry = {}
+                item = entry.get("values", {}).get(value)
+                row.append(_flag(item) if isinstance(item, bool) else item)
         if with_run:
             row.extend([keyup.get("step"), _flag(bool(keyup.get("superseded")))])
         row.extend(keyup["tags"].get(name) for name in tags)

@@ -2,6 +2,7 @@ import csv
 import io
 import itertools
 import json
+import wave
 
 import numpy as np
 import pytest
@@ -402,3 +403,121 @@ def test_a_legacy_plugin_named_for_a_mode_still_exports_its_plugin_columns():
     rows = list(csv.reader(io.StringIO(keyups_csv(results))))
     assert rows[0] == [*KEYUP_COLUMNS, "dmr_src"]
     assert rows[1][-1] == "123"
+
+
+def test_analog_csv_keeps_historical_plugin_columns_separate_from_builtin_measurements():
+    from workbench.store.export import keyups_csv
+
+    plugin = {
+        "am": {"status": "ok", "verdict": None, "values": {"carrier_dbfs": 9}},
+        "ssb": {"status": "ok", "verdict": None, "values": {"sideband": "custom"}},
+    }
+    failed = {"am": {"status": "error", "values": {"carrier_dbfs": -8}}}
+    rows = list(csv.reader(io.StringIO(keyups_csv({"keyups": [_keyup_row(1, plugin), _keyup_row(2, failed)]}))))
+    assert rows[0] == [*KEYUP_COLUMNS, "am_carrier_dbfs", "ssb_sideband"]
+    assert rows[1][-2:] == ["9", "custom"]
+    assert rows[2][-2:] == ["", ""]
+
+    actual = {
+        "am": {"status": "ok", "values": {"carrier_dbfs": -22, "over_modulation": False}},
+        "ssb": {"status": "ok", "values": {"sideband": "usb"}},
+    }
+    results = {"keyups": [_keyup_row(1, plugin), _keyup_row(2, failed), _keyup_row(3, actual)]}
+    legacy, error, measured = csv.DictReader(io.StringIO(keyups_csv(results)))
+    assert legacy["am_carrier_dbfs"] == legacy["ssb_sideband"] == error["am_carrier_dbfs"] == ""
+    assert (legacy["am_carrier_dbfs_2"], legacy["ssb_sideband_2"]) == ("9", "custom")
+    assert (measured["am_carrier_dbfs"], measured["am_over_modulation"], measured["ssb_sideband"]) == (
+        "-22",
+        "false",
+        "usb",
+    )
+    assert measured["ssb_residual_carrier_dbc"] == measured["am_carrier_dbfs_2"] == measured["ssb_sideband_2"] == ""
+
+
+def test_analog_exports_and_revision_wav_reads(tmp_path):
+    client = make_client(tmp_path)
+    store = client.app.state.wb.recording.store
+    ref = store.create("default", "free", {"dongle": {"sample_rate": 240_000, "offset_hz": 50_000}})
+    am = synthetic.am_voice(1.8, depth=1.25, amp=38, offset_hz=85, seed=21)
+    ssb = synthetic.ssb_voice(1.8, sideband="lsb", pauses=False, residual_carrier_dbc=-26, seed=22)
+    np.concatenate([am, ssb]).tofile(ref.dir / "iq.u8")
+    store.update(ref, state="stopped")
+    analyse_run(ref.dir, 1)
+    analyse_run(ref.dir, 2, only="am")
+    directory = ref.dir / "analysis" / "rev-1"
+    outside = tmp_path / "outside.wav"
+    outside.write_bytes(b"outside")
+    (directory / "am" / "k09-voice.wav").symlink_to(outside)
+    (directory / "ssb" / "k02-voice.mp3").write_bytes(b"analog playback is WAV only")
+    base = f"/api/runs/{ref.project}/{ref.id}/revs"
+
+    with client:
+        assert client.get(f"{base}/1/voice/1.wav?analyser=am").status_code == 401
+        assert client.get("/api/runs/current/revs/1/voice/2.wav?analyser=ssb").status_code == 401
+        authorize(client)
+        assert client.get(f"{base}/1/voice/1.wav").status_code == 404
+        assert client.get(f"{base}/1/voice/1.wav?analyser=ssb").status_code == 404
+        assert client.get(f"{base}/1/voice/1.wav?analyser=../am").status_code == 422
+        assert client.get(f"{base}/1/voice/9.wav?analyser=am").status_code == 404
+        assert client.get(f"{base}/1/voice/2.mp3?analyser=ssb").status_code == 422
+        for n, mode, other in ((1, "am", "ssb"), (2, "ssb", "am")):
+            query = f"/voice/{n}.wav?analyser={mode}"
+            old = client.get(f"{base}/1{query}")
+            assert old.status_code == 200 and old.headers["content-type"] == "audio/wav"
+            assert old.headers["cache-control"] == "private, max-age=31536000, immutable"
+            assert "content-disposition" not in old.headers
+            with wave.open(io.BytesIO(old.content)) as pcm:
+                assert (pcm.getnchannels(), pcm.getsampwidth(), pcm.getframerate()) == (1, 2, 16_000)
+            current = client.get(f"/api/runs/current/revs/2{query}&download=1")
+            assert current.content == old.content and current.headers["cache-control"] == "no-store"
+            assert current.headers["content-disposition"] == f'attachment; filename="{ref.id}-k{n:02d}-voice.wav"'
+            detail = client.get(f"{base}/1/keyups/{n}").json()
+            assert len(detail["results"][mode]["series"]) == 2
+            assert detail["skipped"][other]
+
+    exported = _results(ref.dir)
+    am_row, ssb_row = exported["keyups"]
+    assert am_row["values"]["am"]["values"]["over_modulation"] is True
+    assert ssb_row["values"]["ssb"]["values"]["sideband"] == "lsb"
+    am_csv, ssb_csv = _rows(ref.dir, "keyups.csv")
+    assert am_csv["am_over_modulation"] == "true" and am_csv["ssb_sideband"] == ""
+    assert ssb_csv["ssb_sideband"] == "lsb" and ssb_csv["am_carrier_dbfs"] == ""
+    assert ssb_csv["ssb_opposite_sideband_suppression_db"] == ""
+
+
+def test_analog_skip_visibility_follows_the_revision_and_enabled_project_intent(tmp_path):
+    with make_client(tmp_path) as client:
+        authorize(client)
+        store = client.app.state.wb.recording.store
+        ref = store.create(
+            "default",
+            "free",
+            {"project_snapshot": {"manifest": {"analysers": {"am": {}, "ssb": {"enabled": False}}}}},
+        )
+        url = f"/api/runs/{ref.project}/{ref.id}/revs"
+        for rev in (1, 2):
+            directory = ref.dir / "analysis" / f"rev-{rev}"
+            directory.mkdir(parents=True)
+            (directory / "levels.json").write_text(json.dumps({"keyups": {"1": {"name": "levels"}}}))
+            (directory / "am.json").write_text(json.dumps({"skipped": {"1": "AM reason."}, "keyups": {}}))
+            (directory / "ssb.json").write_text(
+                json.dumps(
+                    {
+                        "explicit": rev == 2,
+                        "skipped": {"1": "SSB reason."},
+                        "keyups": {"2": {"name": "ssb", "status": "error"}},
+                    }
+                )
+            )
+        assert client.get(f"{url}/1/keyups/1").json()["skipped"] == {"am": "AM reason."}
+        assert client.get(f"{url}/2/keyups/1").json()["skipped"] == {"am": "AM reason.", "ssb": "SSB reason."}
+
+        historical = ref.dir / "analysis" / "rev-3" / "plugins"
+        historical.mkdir(parents=True)
+        for mode in ("am", "ssb"):
+            result = {"name": mode, "source": "plugin", "status": "ok", "values": {"voice_file": "k01-voice.wav"}}
+            (historical / f"{mode}.json").write_text(json.dumps({"keyups": {"1": result}}))
+        old = client.get(f"{url}/3/keyups/1")
+        assert old.headers["cache-control"] == "no-store"
+        assert "skipped" not in old.json()
+        assert all(result["source"] == "plugin" for result in old.json()["results"].values())
