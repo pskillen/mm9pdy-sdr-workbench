@@ -9,23 +9,35 @@ import { Lane } from "./inspector.js";
 const html = htm.bind(h);
 
 const FLOOR_FROM = {
-  capture: "the whole capture",
-  quiet: "the quiet windows only",
-  snr: "none: hot windows came from the SNR",
+  capture: "Floor taken from the whole capture.",
+  quiet: "Floor taken from the quiet windows only: a transmission filled most of the capture.",
+  snr: "Almost nothing was quiet, so the floor is an estimate from power and SNR.",
 };
 
 // Power in dB sits anywhere from below zero to 70 dB: fit the lane to the series' own range, with a little room.
+// A loop, not Math.min(...values): a long capture's series is too many arguments for one call (see plots/envelope.js).
+function extent(series) {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const v of series?.y ?? []) {
+    if (v == null) continue;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  return lo <= hi ? { lo, hi } : null;
+}
+
+// Power in dB sits anywhere from below zero to 70 dB: fit the lane to the series' own range, with a little room.
 function fitted(series) {
-  const values = series.y.filter((v) => v != null);
-  if (!values.length) return { lo: 0, hi: 1 };
-  const lo = Math.floor(Math.min(...values) - 3);
-  const hi = Math.ceil(Math.max(...values) + 3);
+  const range = extent(series);
+  if (!range) return { lo: 0, hi: 1 };
+  const lo = Math.floor(range.lo - 3);
+  const hi = Math.ceil(range.hi + 3);
   return { lo, hi: Math.max(hi, lo + 1) };
 }
 
 function peak(series) {
-  const values = (series?.y ?? []).filter((v) => v != null);
-  return values.length ? Math.max(...values) : null;
+  return extent(series)?.hi ?? null;
 }
 
 // The whole capture on one time axis, from the detector's own series: what the Inspector shows when a revision has
@@ -77,7 +89,7 @@ export function CaptureView({ revision, run }) {
   const top = peak(snr);
   return html`<div class="capture-view">
     <p class="live-muted">The detector's series for the whole capture. A 10 ms window counts as on air when its
-      Power is the threshold above the floor.</p>
+      ${v.floor_from === "snr" ? "SNR is the threshold above the noise's own reading" : "Power is the threshold above the floor"}.</p>
     <div class="tiles capture-tiles">
       ${[
         ["Floor", v.floor_db, "dB"],
@@ -86,9 +98,9 @@ export function CaptureView({ revision, run }) {
         ["Length", total.toFixed(1), "s"],
       ].map(([label, value, unit]) => html`<div class="tile" key=${label}><span class="tile-label">${label}</span><strong>${value}</strong><span class="tile-unit">${unit}</span></div>`)}
     </div>
-    <p class="live-muted">Floor taken from ${FLOOR_FROM[v.floor_from] ?? FLOOR_FROM.capture}.</p>
+    <p class="live-muted">${FLOOR_FROM[v.floor_from] ?? FLOOR_FROM.capture}</p>
     <div class="lanes" ref=${plots} aria-label="Capture lanes on one time axis. Scroll to zoom, drag to pan.">
-      ${snr && html`<${Lane} kind="snr" name="SNR" sub=${`0 … ${traceScale(snr).hi} dB`} canvasRef=${canvases.snr} />`}
+      ${snr && html`<${Lane} kind="snr" name="SNR" sub=${`${Math.round(traceScale(snr).lo)} … ${traceScale(snr).hi} dB`} canvasRef=${canvases.snr} />`}
       ${channel && html`<${Lane} kind="snr" name="In-channel" sub=${`${fitted(channel).lo} … ${fitted(channel).hi} dB`} canvasRef=${canvases.channel} />`}
       ${power && html`<${Lane} kind="snr" name="Power" sub=${`${fitted(power).lo} … ${fitted(power).hi} dB`} canvasRef=${canvases.power} />`}
       ${clip && html`<${Lane} kind="clip" name="Clip" sub="over 1 %" canvasRef=${canvases.clip} />`}
