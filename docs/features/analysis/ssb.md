@@ -20,6 +20,8 @@ detection threshold. The analyser measures each fragment independently. It takes
 trims 20 ms from each end, and requires at least 150 ms after trimming for `auto` or 100 ms for an explicit
 fixed sideband. A nearby recorder gap or duration cap adds a note.
 
+For pauses in speech, see the [detector options](../../../src/workbench/analysis/builtins/detector.md) for joining gaps.
+
 ## Readings
 
 | Value | Meaning |

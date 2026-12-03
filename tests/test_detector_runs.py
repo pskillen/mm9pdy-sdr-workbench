@@ -116,3 +116,27 @@ def test_all_on_air_still_reads_a_sensible_level(make_run, analyse):
     )
     assert detector["values"]["floor_from"] == "snr"
     assert all_levels["1"]["values"]["level_db"] == pytest.approx(lead_levels["1"]["values"]["level_db"], abs=4.0)
+
+
+def test_detector_options_join_fades_and_keep_recorder_segments(tmp_path):
+    from workbench.sdk import synthetic
+
+    rate = 240_000
+    iq = synthetic.am_voice(3.0, pad=0.5, seed=22)
+    raw = np.frombuffer(iq, dtype=np.uint8).copy()
+    for start in (1.2, 2.2):
+        raw[round(start * rate) * 2 : round((start + 0.3) * rate) * 2] = 127
+    path = tmp_path / "iq.u8"
+    path.write_bytes(raw.tobytes())
+
+    def detect(**options):
+        return stream.detect(path, rate, 50_000, **options)
+
+    assert len(detect().keyups) == 3
+    assert len(detect(hang_s=1).keyups) == 1
+    whole = detect(whole_capture=True)
+    assert [(k.t0, k.t1) for k in whole.keyups] == [(0, 4.0)]
+    split = detect(whole_capture=True, gaps=[{"at_s": 2.0, "missing_samples": rate // 10}])
+    assert len(split.keyups) == 2
+    assert split.keyups[0].near_gap and split.keyups[1].after_gap
+    assert len(whole.power[0]) and len(whole.snr[0])

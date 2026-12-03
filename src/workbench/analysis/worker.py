@@ -21,6 +21,7 @@ from pathlib import Path
 from workbench.analysis import (
     analog_options,
     bind,
+    detector_options,
     external,
     keyup_audio,
     keyup_iq,
@@ -680,6 +681,7 @@ def analyse_run(
             rate,
             offset_hz,
             threshold_db=threshold_db,
+            **detector_options.normalize(_options(settings, "detector")),
             upto_bytes=upto_bytes,
             gaps=gaps,
             progress=lambda frac: emit("detect", _DETECT_SHARE * frac),

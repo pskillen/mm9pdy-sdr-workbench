@@ -43,6 +43,8 @@ takes `VERSION` from the source with `ast` and nothing else.
 | `actions?` | `{id: {kind, argv, cwd?, env?, timeout_s?, results?}}` | The allow-list; see below. |
 | `screens?` | `{id: {label, size, ignore?, regions, rows?, hint?, sample?}}` | Your own [screen presets](screen-presets.md), for `screen-log` input fields. Boxes are `[x, y, w, h]` in screen pixels. |
 
+Detector project options are `analysers.detector.options.hang_s` (0.06–10 seconds, default 0.06; joins gaps shorter than this) and `whole_capture` (boolean, default false). `whole_capture: true` uses every complete 10 ms window in each recorder gap-free segment as a key-up, including quiet windows. Recorder gaps still split key-ups and retain their gap flags. The floor and traces are still measured.
+
 `applies` (on a test): `{tags?: {name: value}, steps?: [step id or glob], markers?: [label], scope?: "keyup" | "run"}`.
 `scope: "run"` makes a test judge the run once: a Python test (`SCOPE = "run"`), or a threshold test, which reads the
 run-level values: `input.*` typed with `bind: run`, and the values of a [results action](results-file.md)

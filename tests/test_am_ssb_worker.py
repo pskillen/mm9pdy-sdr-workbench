@@ -114,3 +114,14 @@ def test_an_analog_error_is_isolated(tmp_path, monkeypatch):
     assert load(folder, "am.json")["keyups"]["1"]["status"] == "error"
     assert load(folder, "ssb.json")["keyups"]["1"]["status"] == "ok"
     assert load(folder, "summary.json")["errors"] == 1
+
+
+def test_speech_pauses_joined_by_project_detector_hang(tmp_path):
+    iq = synthetic.ssb_voice(1.6, sideband="lsb", pauses=((0.2, 0.3), (0.5, 0.75), (0.95, 1.35)), seed=23)
+    folder = build_run(tmp_path, iq, manifest={"analysers": {"detector": {"options": {"hang_s": 1}}}})
+    analyse_run(folder, 1)
+    summary = load(folder, "summary.json")
+    assert len(summary["keyups"]) == 1
+    assert summary["keyups"][0]["length_s"] > 1
+    result, _ = whole(folder, analyser="ssb")
+    assert result["1"]["values"]["voice_file"]

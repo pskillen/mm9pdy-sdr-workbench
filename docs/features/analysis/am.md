@@ -12,6 +12,8 @@ carrier with a 300 Hz transition. Voice playback uses a 300 Hz low edge with a 1
 The analyser takes up to the first 60 seconds of a key-up, trims 20 ms from each end and requires at least
 250 ms after trimming. A nearby recorder gap or a duration cap adds a note.
 
+For broadcasts with fades, see the [detector options](../../../src/workbench/analysis/builtins/detector.md) for joining gaps or measuring the whole capture.
+
 ## Readings
 
 | Value | Meaning |

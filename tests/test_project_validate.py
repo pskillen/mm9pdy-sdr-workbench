@@ -543,3 +543,19 @@ def test_hf_project_frequency(tmp_path, hz, errors, warnings):
         assert "noise" in report.warnings[0].message
     if errors:
         assert "between 500 kHz and 1.7 GHz" in report.errors[0].message
+
+
+@pytest.mark.parametrize("options", [{"hang_s": 0.06, "whole_capture": False}, {"hang_s": 10, "whole_capture": True}])
+def test_detector_options_validate(tmp_path, options):
+    folder = copy_project(UV5R, tmp_path / "p")
+    edit_manifest(folder, lambda manifest: manifest["analysers"].update(detector={"options": options}))
+    assert not validate_project(folder).errors
+
+
+@pytest.mark.parametrize(
+    "options", [{"hang_s": True}, {"hang_s": 0.059}, {"hang_s": 10.01}, {"whole_capture": 1}, {"unknown": 1}]
+)
+def test_bad_detector_options_are_rejected(tmp_path, options):
+    folder = copy_project(UV5R, tmp_path / "p")
+    edit_manifest(folder, lambda manifest: manifest["analysers"].update(detector={"options": options}))
+    assert validate_project(folder).errors

@@ -147,14 +147,14 @@ def to_audio(raw: np.ndarray, read_start: int, rate: int, offset_hz: float, lo: 
     return y[first : first + count]
 
 
-def _runs_with_gap_join(hot: np.ndarray) -> list[tuple[int, int]]:
+def _runs_with_gap_join(hot: np.ndarray, gap: int = JOIN_GAP) -> list[tuple[int, int]]:
     """Join hot runs less than JOIN_GAP windows apart, then keep spans with at least MIN_RUN hot windows in total.
 
     Joining comes first because a DMR TDMA burst is only 2 to 3 windows long (27.5 ms on, 32.5 ms off): filtering
     short runs first would discard every burst. Counting hot windows (not span length) keeps isolated noise spikes
     that happen to sit close together from chaining into a key-up unless there are MIN_RUN of them.
     """
-    merged = core._merge(core._runs(hot), gap=JOIN_GAP)
+    merged = core._merge(core._runs(hot), gap=gap)
     return [(a, b) for a, b in merged if int(np.count_nonzero(hot[a:b])) >= MIN_RUN]
 
 
@@ -233,6 +233,8 @@ def detect(
     offset_hz: float,
     *,
     threshold_db: float = 10.0,
+    hang_s: float = 0.06,
+    whole_capture: bool = False,
     upto_bytes: int | None = None,
     gaps: Sequence[dict] = (),
     seconds: float = 5.0,
@@ -275,7 +277,12 @@ def detect(
     keyups: list[KeyUp] = []
     for index, powers in enumerate(power_arrays):
         hot = window_snr[index] >= quiet_base + threshold_db if floor_from == "snr" else powers > hot_level
-        for w0, w1 in _runs_with_gap_join(hot):
+        spans = (
+            [(0, len(powers))]
+            if whole_capture and len(powers)
+            else _runs_with_gap_join(hot, gap=math.ceil(hang_s / WINDOW_S - 1e-9))
+        )
+        for w0, w1 in spans:
             keyups.append(window_keyup(len(keyups) + 1, index, int(w0), int(w1), segments, sample_rate))
     return Detection(
         sample_rate,

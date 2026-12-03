@@ -18,7 +18,7 @@ from pathlib import Path
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
-from workbench.analysis import analog_options, mesh_packets
+from workbench.analysis import analog_options, detector_options, mesh_packets
 from workbench.analysis.builtins import MESH_MODES, MODES, legacy_fsk4_mode, lora
 from workbench.analysis.plugins import NAME as ANALYSER_NAME
 from workbench.analysis.plugins import PluginError, _literals, resolve_reference
@@ -464,8 +464,8 @@ class _Checker:
                         )
                     elif value not in mesh_packets.DECRYPT_CHOICES:
                         self.error(option_path, "Unsupported decrypt setting", "Use `public` or `off`")
-            if name in analog_options.VALIDATORS:
-                validators = analog_options.VALIDATORS[name]
+            if name in analog_options.VALIDATORS or name == "detector":
+                validators = detector_options.VALIDATORS if name == "detector" else analog_options.VALIDATORS[name]
                 for key, value in settings.options.items():
                     option_path = f"{where}.options.{key}"
                     validate = validators.get(key)
