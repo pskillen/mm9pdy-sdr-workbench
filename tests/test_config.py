@@ -247,3 +247,37 @@ def test_resolve_tls(setting, bind, expected):
     from workbench.config import resolve_tls
 
     assert resolve_tls(setting, bind) is expected
+
+
+def test_mesh_keys_config(tmp_path):
+    block = {
+        "meshtastic": [{"name": "home", "key_env": "MT_HOME", "channel": "Home"}],
+        "meshcore": [{"name": "club", "key_env": "MC_CLUB"}],
+        "meshcore_hashtags": ["#scotland"],
+    }
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"mesh_keys": block}))
+    assert load_config(path).mesh_keys == block
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        [],
+        {"other": []},
+        {"meshtastic": {}},
+        {"meshtastic": [{}]},
+        {"meshtastic": [{"name": "Bad", "key_env": "OK"}]},
+        {"meshtastic": [{"name": "ok", "key_env": "bad-var"}]},
+        {"meshtastic": [{"name": "ok", "key_env": "OK", "channel": ""}]},
+        {"meshcore": [{"name": "ok", "key_env": "OK", "channel": "x"}]},
+        {"meshcore": [{"name": "ok", "key_env": "OK"}] * 2},
+        {"meshcore": [{"name": str(i), "key_env": "OK"} for i in range(9)]},
+        {"meshcore_hashtags": ["scotland"]},
+    ],
+)
+def test_bad_mesh_keys_config(tmp_path, block):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"mesh_keys": block}))
+    with pytest.raises(ConfigError, match="mesh_keys"):
+        load_config(path)

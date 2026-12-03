@@ -53,9 +53,11 @@ class AnalysisLane:
         *,
         plugin_memory_bytes: int | None = None,
         voice_decoders: dict | None = None,
+        mesh_keys: dict | None = None,
     ):
         self.store = store
         self.voice_decoders = dict(voice_decoders or {})  # the config's decoders block, read once at server start
+        self.mesh_keys = dict(mesh_keys or {})
         self.plugin_memory_bytes = plugin_memory_bytes
         self.hub = hub
         self._cond = Condition()
@@ -181,6 +183,8 @@ class AnalysisLane:
             argv += ["--plugin-memory-bytes", str(self.plugin_memory_bytes)]
         if self.voice_decoders:
             argv += ["--decoders", json.dumps(self.voice_decoders)]
+        if self.mesh_keys:
+            argv += ["--mesh-keys", json.dumps(self.mesh_keys)]
         self._publish("running", job, phase="detect", frac=0.0)
         stderr_file = tempfile.TemporaryFile("w+")  # noqa: SIM115 - a file, so a chatty worker can never fill a pipe
         process = subprocess.Popen(argv, start_new_session=True, stdout=subprocess.PIPE, stderr=stderr_file, text=True)

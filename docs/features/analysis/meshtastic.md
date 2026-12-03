@@ -10,8 +10,7 @@ disabled independently. [Project settings](../../reference/project-format.md#mes
 Each readable Meshtastic header provides the source and destination IDs, packet ID, hop limits and
 channel hash, including on encrypted packets. Where contents are readable, the analyser identifies
 the application port and reads text, positions, node information and supported telemetry. The default
-public key can open public-channel content. Encrypted direct messages and private channels stay
-unreadable. Set `decrypt` to `off` to leave encrypted public-channel contents unread.
+public key can open public-channel content. Configure your own channel keys in the [workbench config](../../reference/config.md#mesh_keys) to read supported private channel packets; their label is `your key <name>`. Restart the server after changing keys, then re-analyse for a new revision. Encrypted direct messages remain unreadable. Set `decrypt` to `off` to leave channel contents encrypted.
 
 The Inspector lists one row per packet. The first packet provides the scalar readings for project
 tests and CSV. The revision JSON and JSON export carry the parsed packets. Results and exports can

@@ -99,7 +99,7 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   Set up a [voice decoder](docs/guide/voice-decoder.md) to play the decoded audio in the Inspector's NXDN card.
   See [nxdn](docs/features/analysis/nxdn.md).
 - Measure LoRa frames, check CRCs and preview payloads. Read Meshtastic and MeshCore packet headers and supported
-  public-channel contents in the Inspector. [LoRa](docs/features/analysis/lora.md) · [Meshtastic](docs/features/analysis/meshtastic.md) · [MeshCore](docs/features/analysis/meshcore.md) · [Capture guide](docs/guide/lora-capture.md)
+  public-channel contents and configured private or hashtag channels in the Inspector. [LoRa](docs/features/analysis/lora.md) · [Meshtastic](docs/features/analysis/meshtastic.md) · [MeshCore](docs/features/analysis/meshcore.md) · [Capture guide](docs/guide/lora-capture.md)
 - See what you can use: the **Catalog** tab lists the built-in analysers (version, scope, options, every value with
   its unit), the test kinds and expression names, timeline blocks, action kinds, SDK helpers and the results-file
   format, read from the code of this build and filterable. See [catalog](docs/features/catalog/README.md).

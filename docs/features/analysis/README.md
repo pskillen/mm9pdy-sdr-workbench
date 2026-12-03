@@ -158,7 +158,7 @@ hidden on a provisional list) while the run is still recording.
 ## Known gaps
 
 - LoRa has capture and detection limits. [LoRa known gaps](lora.md#known-gaps)
-- Meshtastic and MeshCore await a live receiver check. MeshCore hashtag channels stay encrypted. [Meshtastic](meshtastic.md) · [MeshCore](meshcore.md)
+- Meshtastic and MeshCore await a live receiver check. MeshCore hashtag channels can be read when their names are configured. [Meshtastic](meshtastic.md) · [MeshCore](meshcore.md)
 
 - Project tests run after the analysers (see [tests and verdicts](../tests-and-verdicts/README.md)). A run's own project supplies its decode profiles (project folder first), the `levels`
   options and its own analysers, which run after the built-ins in their own processes; see [plugins](../plugins/README.md)

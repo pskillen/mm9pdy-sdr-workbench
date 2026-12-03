@@ -18,7 +18,18 @@ import sys
 import traceback
 from pathlib import Path
 
-from workbench.analysis import analog_options, bind, external, keyup_audio, keyup_iq, plugins, revs, table, tests_eval
+from workbench.analysis import (
+    analog_options,
+    bind,
+    external,
+    keyup_audio,
+    keyup_iq,
+    mesh_keys,
+    plugins,
+    revs,
+    table,
+    tests_eval,
+)
 from workbench.analysis.builtins import (
     ANALOG_MODES,
     LORA_MODES,
@@ -338,6 +349,8 @@ def _measure_keyup(
     expect=(),
     voice_decoders=None,
     more_options=None,
+    owner_keys=None,
+    key_notes=None,
 ) -> dict[str, dict | fsk4.Skipped]:
     """Run the chosen per-key-up analysers on one key-up. An analyser that raises gets an error result.
     `voice_decoders` is the config's `decoders` block: `{mode: setting}`, each mode's own voice decoder."""
@@ -367,8 +380,12 @@ def _measure_keyup(
             made.update({name: _failure(MODULES[name], error) for name in lora_modes})
         else:
             for name in lora_modes:
-                options = (more_options or {}).get(name, {}) if name in MESH_MODES else {}
+                options = dict((more_options or {}).get(name, {})) if name in MESH_MODES else {}
+                if name in MESH_MODES:
+                    options["extra_keys"] = (owner_keys or {}).get(name, ())
                 attempt(name, MODULES[name].run, key, expect=name in expect, **options)
+                if name in MESH_MODES and isinstance(made[name], dict):
+                    made[name]["notes"].extend((key_notes or {}).get(name, ()))
     wanted = [name for name in _AUDIO_BASED if name in chosen]
     if not wanted:
         return made
@@ -467,9 +484,11 @@ def analyse_run(
     plugin_memory_bytes: int | None = None,
     dmr_decoder: dict | None = None,
     voice_decoders: dict | None = None,
+    mesh_key_block: dict | None = None,
 ) -> dict:
     """`voice_decoders` is the config's `decoders` block (`{mode: setting}`); `dmr_decoder` sets its `dmr` alone."""
     voice_decoders = {**(voice_decoders or {}), **({"dmr": dmr_decoder} if dmr_decoder else {})}
+    owner_keys, key_notes = mesh_keys.load(mesh_key_block or {})
     record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
     project_profiles, project_folder, levels_options = _project_settings(record)
     settings = snapshot_analyser_settings(record)
@@ -489,6 +508,8 @@ def analyse_run(
     }
     for name in MESH_MODES:
         more_options[name] = {"decrypt": _options(settings, name).get("decrypt", "public")}
+    hashtags = _options(settings, "meshcore").get("hashtags", [])
+    more_options["meshcore"]["hashtags"] = [*(mesh_key_block or {}).get("meshcore_hashtags", []), *hashtags]
     for name in ANALOG_MODES:
         more_options[name] = analog_options.normalize(name, _options(settings, name))
     profiles = tuple(profiles) if profiles else project_profiles
@@ -561,6 +582,8 @@ def analyse_run(
                 expect,
                 voice_decoders,
                 more_options,
+                owner_keys,
+                key_notes,
             )
             for name, result in made.items():
                 if isinstance(result, fsk4.Skipped):
@@ -1102,6 +1125,7 @@ def main(argv: list[str] | None = None) -> int:
         metavar="JSON",
         help="the config's decoders block ({mode: {argv, timeout_s}}), read once by the server that starts the worker",
     )
+    parser.add_argument("--mesh-keys", metavar="JSON", help="Config key names and environment variable names")
     parser.add_argument(
         "--profile",
         action="append",
@@ -1147,6 +1171,7 @@ def main(argv: list[str] | None = None) -> int:
             plugin_memory_bytes=args.plugin_memory_bytes,
             dmr_decoder=_decoder_setting(args.dmr_decoder),
             voice_decoders=_decoder_settings(args.decoders),
+            mesh_key_block=json.loads(args.mesh_keys) if args.mesh_keys else {},
         )
     except Exception as error:  # noqa: BLE001
         print(f"Analysis failed: {type(error).__name__}: {error}", file=sys.stderr)

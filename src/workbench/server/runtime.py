@@ -71,6 +71,7 @@ class Workbench:
             LaneHub(self.hub, self.jobs),
             plugin_memory_bytes=cfg.plugin_memory_bytes,
             voice_decoders=cfg.decoders,
+            mesh_keys=cfg.mesh_keys,
         )
         self.recording.on_stopped = self.analysis.request
         # What an action may be given by name (a secret is an environment variable name): read once, here.

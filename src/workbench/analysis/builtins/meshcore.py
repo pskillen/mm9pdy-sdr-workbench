@@ -1,5 +1,6 @@
 """MeshCore packets from the shared LoRa scan. See meshcore.md."""
 
+import hashlib
 from collections.abc import Sequence
 
 from workbench.analysis import mesh_packets
@@ -15,7 +16,10 @@ SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 SUMMARY = "Reads MeshCore routes, adverts and public channel contents."
 
-OPTIONS = (option("decrypt", "choice", "public", "Channel keys to try.", mesh_packets.DECRYPT_CHOICES),)
+OPTIONS = (
+    option("decrypt", "choice", "public", "Channel keys to try.", mesh_packets.DECRYPT_CHOICES),
+    option("hashtags", "list", [], "Public hashtag channel names to try."),
+)
 VALUES = {
     "sync": SYNC_VALUE,
     "meshcore_packets": value("packets", "MeshCore packets found in the key-up."),
@@ -48,9 +52,17 @@ def _row(packet: dict) -> list:
 
 
 def run(
-    key: KeyIQ, *, expect: bool = False, decrypt: str = "public", extra_keys: Sequence[wire.Key] = ()
+    key: KeyIQ,
+    *,
+    expect: bool = False,
+    decrypt: str = "public",
+    extra_keys: Sequence[wire.Key] = (),
+    hashtags: Sequence[str] = (),
 ) -> dict | Skipped:
-    keys = (*wire.PUBLIC_KEYS, *extra_keys) if decrypt == "public" else ()
+    hashtag_keys = tuple(
+        wire.Key(f"{name} (hashtag)", hashlib.sha256(name.encode()).digest()[:16]) for name in hashtags
+    )
+    keys = (*wire.PUBLIC_KEYS, *extra_keys, *hashtag_keys) if decrypt == "public" else ()
     packets, reason = mesh_packets.select(
         key, sync_word=0x12, protocol="MeshCore", expect=expect, parse=lambda payload: wire.parse(payload, keys=keys)
     )

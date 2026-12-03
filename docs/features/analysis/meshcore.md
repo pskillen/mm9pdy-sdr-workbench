@@ -9,8 +9,7 @@ LoRa header. Off disables the analyser. [Project settings](../../reference/proje
 Packet headers carry the route, payload type and path, including for encrypted packets. Adverts carry
 a node name, type, optional position and a signature the analyser checks. The Public channel key opens
 supported group messages. Group text sender names are unverified. Encrypted direct messages, private
-channels and hashtag channels stay unreadable. Set `decrypt` to `off` to leave Public channel contents
-encrypted in the readings too.
+channels can be opened with your own keys in the [workbench config](../../reference/config.md#mesh_keys), labelled `your key <name>`. Restart the server after changing keys, then re-analyse for a new revision. Hashtag channels need no secret: list names such as `#scotland` in the config or the project analyser’s `options.hashtags`; their label is `#scotland (hashtag)`. Set `decrypt` to `off` to leave channel contents encrypted.
 
 The Inspector lists one row per packet. The first packet provides the scalar readings for project
 tests and CSV. The revision JSON and JSON export carry the parsed packets. Results and exports can

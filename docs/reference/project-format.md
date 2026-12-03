@@ -222,3 +222,7 @@ from `analysers.lora.options` even if `analysers.lora.mode` is Off.
 For either analyser, set `options.decrypt` to `public` (the default) to try known public channel keys, or
 `off` to leave encrypted contents unread. Clear headers and MeshCore adverts are still readable with
 decryption Off.
+
+MeshCore also accepts `options.hashtags`, a list of public channel names such as `["#scotland"]`.
+These need no secret. With decryption enabled they are tried alongside configured owner keys and
+hashtags; a matching packet is labelled `#scotland (hashtag)`.

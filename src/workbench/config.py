@@ -50,6 +50,7 @@ class Config:
     decoders: dict = field(
         default_factory=dict
     )  # {"dmr"|"p25"|"nxdn": {"argv": [...], "timeout_s"?}}: the owner's own voice decoders (docs/guide/voice-decoder.md)
+    mesh_keys: dict = field(default_factory=dict)  # Names and environment variable names, never key values.
     config_path: Path | None = None  # where this was read from (not a config key); a running server re-reads it
 
 
@@ -102,6 +103,37 @@ def _validate_anthropic_block(anthropic: object, *, engine: str | None) -> dict:
     return filled
 
 
+def _validate_mesh_keys(block: object) -> dict:
+    _object(block, "mesh_keys", {"meshtastic": None, "meshcore": None, "meshcore_hashtags": None})
+    for protocol in ("meshtastic", "meshcore"):
+        entries = block.get(protocol, [])
+        if not isinstance(entries, list) or len(entries) > 8:
+            raise ConfigError(f"mesh_keys.{protocol} must be a list of at most 8 keys")
+        seen = set()
+        for entry in entries:
+            where = f"mesh_keys.{protocol}"
+            fields = {"name": None, "key_env": None}
+            if protocol == "meshtastic":
+                fields["channel"] = None
+            _object(entry, where, fields)
+            name, env = entry.get("name"), entry.get("key_env")
+            if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", name):
+                raise ConfigError(f"{where}.name must be a lowercase key name")
+            if name in seen:
+                raise ConfigError(f"{where}.name must be unique")
+            seen.add(name)
+            if not isinstance(env, str) or not _KEY_ENV_RE.fullmatch(env):
+                raise ConfigError(f"{where}.key_env must be an environment variable name")
+            if "channel" in entry and (not isinstance(entry["channel"], str) or not entry["channel"]):
+                raise ConfigError(f"{where}.channel must be a non-empty channel name")
+    hashtags = block.get("meshcore_hashtags", [])
+    if not isinstance(hashtags, list) or any(
+        not isinstance(x, str) or len(x) < 2 or not x.startswith("#") for x in hashtags
+    ):
+        raise ConfigError("mesh_keys.meshcore_hashtags must be a list of names starting with #")
+    return block
+
+
 def _validate_auth(cfg: Config) -> None:
     if cfg.auth not in ("token", "cloudflare", "off"):
         raise ConfigError("auth must be token, cloudflare or off")
@@ -151,6 +183,7 @@ def load_config(path: Path | None = None, *, data: Path | None = None) -> Config
         except ValueError as exc:
             raise ConfigError(str(exc)) from None
     _validate_auth(cfg)
+    cfg.mesh_keys = _validate_mesh_keys(cfg.mesh_keys)
     if type(cfg.disk_cap_bytes) is not int or cfg.disk_cap_bytes <= 0:
         raise ConfigError("disk_cap_bytes must be a positive integer")
     if type(cfg.plugin_memory_bytes) is not int or not 64 * 2**20 <= cfg.plugin_memory_bytes <= 64 * 2**30:

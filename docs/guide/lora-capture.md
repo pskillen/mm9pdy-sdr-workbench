@@ -19,7 +19,6 @@ Meshtastic shows node IDs, hops and the application port when readable. MeshCore
 and payload type. A MeshCore advert shows its node name, type and signature check. Sender names on
 MeshCore group text are unverified.
 
-Public channel texts and positions can be included in results and exports. Private channel messages
-and encrypted direct messages remain unreadable. Set the mesh analyser's `options.decrypt` to `off`
+Public channel texts and positions can be included in results and exports. Your own channel keys can open supported private messages. Add key environment variable names to the [workbench config](../reference/config.md#mesh_keys), restart the server and re-analyse. MeshCore hashtag channels need no secret: list their names in the config or in the project’s `analysers.meshcore.options.hashtags`. Encrypted direct messages remain unreadable. Set the mesh analyser's `options.decrypt` to `off`
 to leave public channel ciphertext unread too. The mesh analysers still run with the LoRa card turned
 off. [Project settings](../reference/project-format.md#meshtastic-and-meshcore-options)

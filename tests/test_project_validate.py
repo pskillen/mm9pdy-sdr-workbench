@@ -516,3 +516,13 @@ def test_mesh_decrypt_choices_are_validated(tmp_path, name):
         assert {item.where for item in validate_project(folder).errors} == {
             f"project.json: analysers.{name}.options.{key}" for key in errors
         }
+
+
+@pytest.mark.parametrize(
+    "hashtags,valid", [(["#scotland"], True), (["scotland"], False), ("#scotland", False), (["#"], False)]
+)
+def test_meshcore_hashtags_are_validated(tmp_path, hashtags, valid):
+    folder = copy_project(UV5R, tmp_path / "p")
+    edit_manifest(folder, lambda manifest: manifest["analysers"].update(meshcore={"options": {"hashtags": hashtags}}))
+    errors = [item for item in validate_project(folder).errors if item.where.endswith("meshcore.options.hashtags")]
+    assert bool(errors) is not valid
