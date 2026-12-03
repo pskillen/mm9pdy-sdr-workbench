@@ -1,6 +1,6 @@
 # LoRa analyser
 
-**Status:** In progress: tested on synthetic signals only; a real-radio check is pending.
+**Status:** In progress: decodes real Meshtastic LongFast and MeshCore UK captures; the Inspector view is tested on synthetic signals, and a check on the live bench is pending.
 
 The built-in `lora` analyser reads the original-rate IQ for one channel and reports frames with a valid explicit header. Detect requires a valid header; Expect always returns measurements and marks `sync: false` when none is found; Off skips LoRa. Set the mode and optional spreading factor and bandwidth in the [project format](../../reference/project-format.md).
 
