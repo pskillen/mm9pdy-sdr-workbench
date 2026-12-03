@@ -162,6 +162,40 @@ def test_a_clean_group_call(tmp_path):
     assert (tmp_path / "p25" / "1.frames").stat().st_size == 36 * RECORD
 
 
+def test_confirmed_frames_without_link_control_still_pass_detect_and_expect(tmp_path):
+    headers = [synthetic.p25_frames(1, seed=seed, tgid=1001 + seed)[0] for seed in range(1, 9)]
+    iq = synthetic.p25_voice(frames=headers)
+    measured = measure(tmp_path, iq)
+    expected = measure(tmp_path, iq, expect=True, n=1, frames_dir=tmp_path / "p25")
+    assert measured == expected
+    assert expected["values"]["p25_frames"] == 8
+    assert "p25_src" not in expected["values"] and "p25_lc_ok" not in expected["values"]
+    assert not (tmp_path / "p25").exists()
+
+
+def test_p25_expect_can_find_frames_past_a_rejected_clock(tmp_path):
+    header = synthetic.p25_frames(1)[0]
+    iq = synthetic.p25_voice(frames=[header] * 5)
+    skipped = measure(tmp_path, iq)
+    assert isinstance(skipped, Skipped) and "no 4800 Bd symbol clock" in skipped.reason
+    result = measure(tmp_path, iq, expect=True)
+    assert result["status"] == "ok" and result["values"]["p25_frames"] == 5
+    assert "symbol_rate_hz" not in result["values"]
+    assert any("clock check" in note for note in result["notes"])
+
+
+def test_expect_keeps_confirmed_sync_if_the_raw_eye_fails(tmp_path, monkeypatch):
+    def short_eye(*args, **kwargs):
+        raise ValueError("too short for an eye")
+
+    monkeypatch.setattr(analyser.P25Analyser, "fit_synced_views", short_eye)
+    result = measure(tmp_path, synthetic.p25_voice(1), expect=True)
+    assert result["status"] == "ok" and result["values"]["sync"] is True
+    assert result["values"]["p25_frames"] == 4 and result["values"]["eye_snr_db"] > 6
+    assert {"p25_src", "voice_decoded"}.isdisjoint(result["values"])
+    assert "The raw eye could not be fitted." in result["notes"]
+
+
 def test_the_frames_file_holds_the_voice_bits_that_were_sent(tmp_path):
     frames = synthetic.p25_frames(1, seed=5)
     measure(tmp_path, synthetic.p25_voice(frames=frames), n=1, frames_dir=tmp_path / "p25")

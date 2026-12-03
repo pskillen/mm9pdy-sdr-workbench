@@ -93,13 +93,17 @@ def test_h_of_f_is_not_measured_on_bursts(synthetic_result):
 
 
 def test_m17_rejects_a_dmr_burst_without_a_valid_clock(tmp_path):
-    result = measure(tmp_path, over(4), analyser=m17, explicit=True)
-    # The key-up has no 4800 Bd clock the gate trusts, and only DMR recovers it from burst sync.
-    assert isinstance(result, fsk4.Skipped)
+    iq = over(4)
+    # The key-up has no 4800 Bd clock the gate trusts, and DMR recovers it from burst sync.
+    skipped = measure(tmp_path, iq, analyser=m17)
+    assert isinstance(skipped, fsk4.Skipped) and "4800 Bd" in skipped.reason
+    result = measure(tmp_path, iq, analyser=m17, expect=True, n=1, voice_dir=tmp_path / "m17")
+    assert result["status"] == "ok" and result["values"]["sync"] is False
+    assert not (tmp_path / "m17").exists()
 
 
 def test_dmr_results_only_include_dmr_decode_fields(tmp_path):
-    v = measure(tmp_path, over(4), explicit=True)["values"]
+    v = measure(tmp_path, over(4), expect=True)["values"]
     assert v["protocol"] == "dmr" and {"m17_sync_found", "m17_frames"}.isdisjoint(v)
     assert v["dmr_sync_found"] is True and v["matched_view"] == "rrc0.2"
 

@@ -281,7 +281,7 @@ def _measure_keyup(
     for index, name in enumerate(eye_names):
         options = {"near_gap": keyup.near_gap}
         if name in ("dmr", "m17"):
-            options.update(explicit=name in expect, n=keyup.n, voice_dir=staging.path / name)
+            options.update(expect=name in expect, n=keyup.n, voice_dir=staging.path / name)
         if name == "dmr":
             options.update(frames_dir=staging.path / name, decoder=voice_decoders.get(name))
         attempt(
@@ -303,6 +303,7 @@ def _measure_keyup(
                 frames_dir=staging.path / "p25",
                 voice_dir=staging.path / "p25",
                 decoder=voice_decoders.get("p25"),
+                expect="p25" in expect,
             ),
         )
     if "nxdn" in wanted:
@@ -315,7 +316,7 @@ def _measure_keyup(
                 frames_dir=staging.path / "nxdn",
                 voice_dir=staging.path / "nxdn",
                 decoder=voice_decoders.get("nxdn"),
-                explicit="nxdn" in expect,
+                expect="nxdn" in expect,
             ),
         )
     for name in ANALOG_MODES:

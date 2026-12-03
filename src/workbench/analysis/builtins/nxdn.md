@@ -72,5 +72,6 @@ the reason. Extractable frames from a call with an unread cipher are handed over
   keeps its line down to a far weaker signal.
 - The first 10 s only.
 
-A project with an `analysers.nxdn` entry or a named NXDN re-run can measure the eye and deviation with a valid clock
-when there is no frame sync. The frame and call fields need sync.
+Set `analysers.nxdn.mode` to `expect` or request a named re-run to attempt an eye measurement even when neither clock
+meets the Detect threshold. Expect reports the frame count if it could run the search. See
+[digital diagnostics](fsk4.md#digital-diagnostics).

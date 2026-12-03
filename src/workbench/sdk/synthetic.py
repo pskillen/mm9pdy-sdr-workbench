@@ -663,8 +663,8 @@ def make_keyup(
         result = analyse(keyup, ctx)
 
     `builtins` gives the full set of analysers to run (default `("levels", "fsk2")`). Their values appear as
-    `keyup.values["<name>"]`. A named mode such as `builtins=("levels", "m17")` can measure a valid clock without
-    frame sync. Named AM and SSB follow the same gates as a named rerun. With `builtins="all"`, mode detection
+    `keyup.values["<name>"]`. A named digital mode such as `builtins=("levels", "m17")` uses Expect and
+    can report a diagnostic even when the clock or frame sync search fails. Named AM and SSB follow the same gates as a named rerun. With `builtins="all"`, mode detection
     follows the supplied project settings. Off modes are excluded from both forms.
 
     In `sdr-workbench selftest`, `ctx.project_dir`, `ctx.options`, `ctx.references` and the built-in settings come
@@ -679,7 +679,6 @@ def make_keyup(
     from workbench.analysis import analog_options, keyup_audio
     from workbench.analysis.builtins import (
         MODES,
-        SYNC_MODES_WITH_EXPLICIT_GATE,
         am,
         audio,
         dmr,
@@ -719,7 +718,7 @@ def make_keyup(
         intents[name] = project_intent
         if project_intent != "off" and isinstance(override, dict) and "mode" in override:
             intents[name] = mode_intent(override, named=not automatic)
-    modes = {"dmr": dmr, "m17": m17, "nxdn": nxdn}
+    digital_modes = {"dmr": dmr, "m17": m17, "nxdn": nxdn, "p25": p25}
     analog_modes = {"am": am, "ssb": ssb}
     for name, path in given.items():
         if not path.is_file():
@@ -753,10 +752,8 @@ def make_keyup(
                         key: value for key, value in extra.get("fm", {}).items() if key not in ("mode", "enabled")
                     }
                     result = fm.run(loaded, near_gap=found.near_gap, **fm_options)
-                elif name == "p25":
-                    result = p25.run(loaded, near_gap=found.near_gap)
-                elif name in SYNC_MODES_WITH_EXPLICIT_GATE:
-                    result = modes[name].run(loaded, near_gap=found.near_gap, explicit=intent == "expect")
+                elif name in digital_modes:
+                    result = digital_modes[name].run(loaded, near_gap=found.near_gap, expect=intent == "expect")
                 elif name in analog_modes:
                     result = analog_modes[name].run(
                         loaded,

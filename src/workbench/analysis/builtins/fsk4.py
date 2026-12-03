@@ -12,6 +12,7 @@ from workbench.analysis.declare import units, value
 from workbench.analysis.keyup_audio import KeyAudio
 from workbench.analysis.result import make_result, source_sha256
 from workbench.dsp import fsk4 as dsp
+from workbench.dsp.fm import clock_line
 
 NAME = "fsk4"
 VERSION = "2.0.0"
@@ -20,11 +21,14 @@ SHA256 = source_sha256(__file__)
 
 MAX_ANALYSED_S = 10.0  # analysis never read more than this much of a key-up
 MIN_S = 0.29  # a shorter key-up is not analysed (0.3 s less the detector window rounding: a 0.3 s burst gets in)
+MIN_CLOCK_S = 0.009  # one detector window is enough to sample the clock band for Expect
 RATE_TOLERANCE_HZ = 48.0
 MIN_LINE = 10.0  # how far the 4800 Bd clock line must stand above the spectrum's median
 PREAMBLE_SHARE = 0.10  # under this share of symbols near zero, the key-up is the preamble tone
 MIN_DECISION_SNR_DB = 6.0  # under this matched eye SNR the symbol decisions are not trusted (see `reliability`)
 VIEWS = (("raw", None), ("rrc0.5", 0.5), ("rrc0.2", 0.2))
+NO_EYE = "There were too few usable symbols to fit an eye."
+SYNC_VALUE = value(None, "Whether frame sync was confirmed in an Expect diagnostic.")
 H_BAND = (5.0, 4000.0)
 H_MIN_S = 0.4
 SUMMARY = "Measures the eye, levels, preamble and H(f) of a four-level FSK key-up at 4800 symbols/s."
@@ -121,7 +125,7 @@ def _clean(value, digits: int | None = None):
     return round(value, digits) if digits is not None else value
 
 
-def gate(audio: KeyAudio) -> tuple[Skipped | None, float, float, int]:
+def gate(audio: KeyAudio) -> tuple[Skipped | None, float | None, float, int]:
     """The cheap check on the key-up's 48 kHz discriminator. Returns (a reason to skip or None, symbol rate, clock
     line, samples of the key-up that fall inside the cap)."""
     return _ANALYSER.gate(audio)
@@ -198,26 +202,32 @@ class Fsk4Analyser:
     scope = SCOPE
     units = UNITS
 
-    def select_clocks(self, audio: KeyAudio) -> tuple[Skipped | None, list[tuple[float, float]], int]:
+    def select_clocks(
+        self, audio: KeyAudio, *, expect: bool = False
+    ) -> tuple[Skipped | None, list[tuple[float | None, float]], int]:
         """Check the capped span before passing it to the mode's clock gate."""
         x = audio.core_freq[: int(MAX_ANALYSED_S * audio.rate)]
-        if len(x) < MIN_S * audio.rate:
+        if len(x) < (MIN_CLOCK_S if expect else MIN_S) * audio.rate:
             return Skipped(f"too short ({len(x) / audio.rate:.2f} s)"), [], len(x)
-        skipped, candidates = self.clock_candidates(x, audio.rate)
+        skipped, candidates = self.clock_candidates(x, audio.rate, expect=expect)
         return skipped, candidates, len(x)
 
-    def clock_candidates(self, x: np.ndarray, sample_rate: int) -> tuple[Skipped | None, list[tuple[float, float]]]:
+    def clock_candidates(
+        self, x: np.ndarray, sample_rate: int, *, expect: bool = False
+    ) -> tuple[Skipped | None, list[tuple[float | None, float]]]:
         """Default 4,800 Bd gate. Keep the rejected reading for DMR burst recovery."""
         rate, line = dsp.sym_rate(x, sample_rate)
         candidates = [(rate, line)]
         if abs(rate - dsp.BAUD) > RATE_TOLERANCE_HZ:
+            if expect:
+                candidates = [(None, clock_line(x, sample_rate, dsp.BAUD, RATE_TOLERANCE_HZ))]
             return Skipped(f"no 4800 Bd symbol clock (strongest line {rate:.0f} Hz)"), candidates
         if line < MIN_LINE:
             return Skipped(f"4800 Bd clock line too weak ({line:.0f} x the median, needs {MIN_LINE:.0f})"), candidates
         return None, candidates
 
-    def gate(self, audio: KeyAudio) -> tuple[Skipped | None, float, float, int]:
-        skipped, candidates, n_cap = self.select_clocks(audio)
+    def gate(self, audio: KeyAudio, *, expect: bool = False) -> tuple[Skipped | None, float | None, float, int]:
+        skipped, candidates, n_cap = self.select_clocks(audio, expect=expect)
         rate, line = candidates[0] if candidates else (0.0, 0.0)
         return skipped, rate, line, n_cap
 
@@ -235,9 +245,13 @@ class Fsk4Analyser:
     @staticmethod
     def fit_matched_eye(core: np.ndarray, taps: np.ndarray, *, sps: int = dsp.SPS):
         """A mode's matched eye, whose clock slope is used to look for frame sync."""
+        if len(core) < 40 * sps:
+            return None
         try:
             return dsp.eye(core, None, taps=taps, sps=sps)
-        except ValueError:
+        except ValueError as error:
+            if str(error) != "too short for an eye":
+                raise
             return None
 
     @staticmethod
@@ -268,14 +282,20 @@ class Fsk4Analyser:
         return {name: made[name] for name, _ in VIEWS}
 
     @staticmethod
-    def clock_values(rate, line, offset, matched, analysed_s, *, rate_digits=2) -> dict:
+    def diagnostic_clock(rate, line, offset, analysed_s, *, rate_digits=2) -> dict:
         return {
             "symbol_rate_hz": _clean(rate, rate_digits),
             "symbol_line": _clean(line, 1),
             "carrier_offset_hz": _clean(offset, 1),
-            "symbols": matched["symbols"],
             "analysed_s": _clean(analysed_s, 3),
         }
+
+    def clock_values(self, rate, line, offset, matched, analysed_s, *, rate_digits=2) -> dict:
+        values = self.diagnostic_clock(rate, line, offset, analysed_s, rate_digits=rate_digits)
+        values["symbols"] = matched["symbols"]
+        if rate is None:
+            values.pop("symbol_rate_hz")
+        return values
 
     @staticmethod
     def eye_values(matched: dict, raw: dict) -> dict:
@@ -371,6 +391,8 @@ class Fsk4Analyser:
         return {"name": "histogram", "unit": "symbols", "x_unit": "Hz", "x": centres, "y": counts}
 
     def result(self, values, series, table, density, notes) -> dict:
+        if "sync" in values:  # The digital diagnostics omit unavailable readings.
+            values = {key: reading for key, reading in values.items() if reading is not None}
         return make_result(
             self.name,
             self.version,
@@ -383,6 +405,22 @@ class Fsk4Analyser:
             density=density,
             notes=notes,
         )
+
+    def diagnostic(self, values, notes, say, *, sync=False) -> dict:
+        say(1.0)
+        return self.result({"sync": sync, **values}, None, None, None, notes)
+
+    def short_diagnostic(self, skipped, n_cap, audio, near_gap, say) -> dict:
+        notes = [f"No frame sync search was possible. The signal was {skipped.reason}.", NO_EYE]
+        notes.extend(self.capture_notes(audio.truncated_s is not None, near_gap))
+        return self.diagnostic({"analysed_s": _clean(n_cap / audio.rate, 3)}, notes, say)
+
+    @staticmethod
+    def diagnostic_notes(clock_skip, sync_message) -> list[str]:
+        notes = [sync_message]
+        if clock_skip is not None:
+            notes.append(f"The clock check reported {clock_skip.reason}.")
+        return notes
 
     def finish_synced(self, views, symbols, values, notes, say, *, sps: int = dsp.SPS) -> dict:
         radius = dsp.view_radius(views["raw"][0]["levels_hz"])
@@ -411,12 +449,31 @@ class Fsk4Analyser:
         return self.finish_eye(eye, full, core, say)
 
     def measure_eye(
-        self, full, core, offset, rate, line, analysed_s, capped, near_gap, say, *, instants=None, keep=None
+        self,
+        full,
+        core,
+        offset,
+        rate,
+        line,
+        analysed_s,
+        capped,
+        near_gap,
+        say,
+        *,
+        instants=None,
+        keep=None,
+        expect=False,
     ) -> Eye | Skipped:
         say(0.1)
-        views = self.fit_rrc_views(
-            full if instants is not None else core, self.alpha, say, instants=instants, keep=keep
-        )
+        span = full if instants is not None else core
+        if len(span) < 40 * dsp.SPS or (keep is not None and not keep[16 * dsp.SPS : -16 * dsp.SPS].any()):
+            return Skipped(NO_EYE)
+        try:
+            views = self.fit_rrc_views(span, self.alpha, say, instants=instants, keep=keep)
+        except ValueError as error:
+            if str(error) != "too short for an eye":
+                raise
+            return Skipped(NO_EYE)
         headline = f"rrc{self.alpha}"
         matched, _, symbols = views[headline]
         share = dsp.inner_share(symbols)
@@ -426,18 +483,15 @@ class Fsk4Analyser:
             "mode": "preamble" if preamble else "4fsk",
         }
         clock = self.clock_values(rate, line, offset, matched, analysed_s, rate_digits=3 if instants is not None else 2)
-        values.update(
-            symbol_rate_hz=clock["symbol_rate_hz"],
-            symbol_line=clock["symbol_line"],
-            carrier_offset_hz=clock["carrier_offset_hz"],
-            inner_share=_clean(share, 3),
-            symbols=clock["symbols"],
-            analysed_s=clock["analysed_s"],
-        )
+        values.update(clock, inner_share=_clean(share, 3))
         density = None
         table = None
         notes = self.capture_notes(capped, near_gap, clock_rate=rate)
         if preamble and not tone:
+            if expect:
+                values.pop("mode")
+                values["eye_snr_db"] = _clean(matched["eye_snr_db"], 1)
+                return Eye(values, None, None, [*notes, TWO_LEVEL], [])
             return Skipped(TWO_LEVEL)
         view_radius = dsp.view_radius(views["raw"][0]["levels_hz"])
         if preamble:
@@ -462,7 +516,7 @@ class Fsk4Analyser:
         return Eye(values, table, density, notes, [self.histogram(symbols, view_radius)])
 
     def finish_eye(self, eye: Eye, full, core, say, *, response_skip: str | None = None) -> dict:
-        if eye.values["mode"] == "4fsk" and len(core) >= H_MIN_S * dsp.F4:
+        if eye.values.get("mode") == "4fsk" and len(core) >= H_MIN_S * dsp.F4:
             if response_skip is not None:
                 eye.notes.append(response_skip)
             else:

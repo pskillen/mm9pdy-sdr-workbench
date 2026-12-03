@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from workbench.analysis import voice_hook
-from workbench.analysis.builtins.fsk4 import Fsk4Analyser, Skipped, _clean
+from workbench.analysis.builtins.fsk4 import MIN_CLOCK_S, NO_EYE, SYNC_VALUE, Fsk4Analyser, Skipped, _clean
 from workbench.analysis.declare import units, value
 from workbench.analysis.keyup_audio import KeyAudio
 from workbench.analysis.result import source_sha256
@@ -33,6 +33,7 @@ _LC = "a link control word was read"
 _CRYPTO = "an HDU or LDU2 was read"
 _VOICED = "the key-up has voice frames (LDU1 or LDU2)"
 VALUES = {
+    "sync": SYNC_VALUE,
     "symbol_rate_hz": value("Hz", "Measured symbol clock (4800 on a correct transmitter)."),
     "symbol_line": value("x median", "How far the clock line stands above the spectrum's median."),
     "carrier_offset_hz": value("Hz", "Carrier offset found from the spectral centroid."),
@@ -193,13 +194,11 @@ class P25Analyser(Fsk4Analyser):
         rx = p25.rx_taps(dsp.SPS)
         matched_view = self.fit_matched_eye(core, rx)
         if matched_view is None:
-            return Skipped(NO_SYNC)
+            return None
         slope = matched_view[0]["slope"]
         say(0.3)
         levels, instants = dsp.slice_symbols(full, rx, slope)
         found = p25.inspect(p25.to_dibits(levels))
-        if not found["frames"]:
-            return Skipped(NO_SYNC)
         return matched_view, levels, instants, found
 
     @staticmethod
@@ -238,6 +237,7 @@ class P25Analyser(Fsk4Analyser):
         audio: KeyAudio,
         *,
         near_gap: bool = False,
+        expect: bool = False,
         progress=None,
         n: int | None = None,
         voice_dir: Path | None = None,
@@ -245,19 +245,43 @@ class P25Analyser(Fsk4Analyser):
         decoder: dict | None = None,
     ) -> dict | Skipped:
         say = progress or (lambda frac: None)
-        skipped, rate, line, n_cap = self.gate(audio)
+        skipped, rate, line, n_cap = self.gate(audio, expect=expect)
         if skipped is not None:
-            return skipped
+            if not expect:
+                return skipped
+            if n_cap < MIN_CLOCK_S * audio.rate:
+                return self.short_diagnostic(skipped, n_cap, audio, near_gap, say)
         bb, analysed_s, capped = self.capped_baseband(audio, n_cap)
         say(0.0)
         offset, full, core = self.discriminator(bb)
         setup = self.sync_eye(full, core, say)
-        if isinstance(setup, Skipped):
-            return setup
+        if setup is None:
+            if not expect:
+                return Skipped(NO_EYE)
+            values = self.diagnostic_clock(rate, line, offset, analysed_s)
+            notes = self.diagnostic_notes(skipped, "An eye fit is needed to search for P25 frame sync.")
+            notes.extend([NO_EYE, *self.capture_notes(capped, near_gap)])
+            return self.diagnostic(values, notes, say)
         matched_view, levels, instants, found = setup
+        if not found["frames"] and not expect:
+            return Skipped(NO_SYNC)
         say(0.5)
-        views = self.fit_synced_views(core, matched_view, "c4fm")
         matched, _, symbols = matched_view
+        try:
+            views = self.fit_synced_views(core, matched_view, "c4fm")
+        except ValueError as error:
+            if str(error) != "too short for an eye":
+                raise
+            if not expect:
+                return Skipped(NO_EYE)
+            values = self.diagnostic_clock(rate, line, offset, analysed_s)
+            values.update(p25_frames=len(found["frames"]), eye_snr_db=_clean(matched["eye_snr_db"], 1))
+            sync_note = (
+                "P25 frame sync was found." if found["frames"] else "No P25 frame sync with a valid NID was found."
+            )
+            notes = self.diagnostic_notes(skipped, sync_note)
+            notes.extend(["The raw eye could not be fitted.", *self.capture_notes(capped, near_gap)])
+            return self.diagnostic(values, notes, say, sync=bool(found["frames"]))
         nominal_outer, nominal_inner = p25.NOMINAL_HZ
         values = self.clock_values(rate, line, offset, matched, analysed_s)
         values.update(self.eye_values(matched, views["raw"][0]))
@@ -265,7 +289,15 @@ class P25Analyser(Fsk4Analyser):
         self.add_reliability(values, notes, matched)
         self.add_nominal(values, (nominal_outer, nominal_inner))
         self.compare_nominal(values, matched)
-        self.protocol_results(found, levels, instants, values, notes, say, n, frames_dir, voice_dir, decoder, capped)
+        if found["frames"]:
+            if skipped is not None:
+                notes.extend(self.diagnostic_notes(skipped, "P25 frame sync with a valid NID was found."))
+            self.protocol_results(
+                found, levels, instants, values, notes, say, n, frames_dir, voice_dir, decoder, capped
+            )
+        else:
+            values.update(sync=False, p25_frames=0)
+            notes.extend(self.diagnostic_notes(skipped, "No P25 frame sync with a valid NID was found."))
         return self.finish_synced(views, symbols, values, notes, say)
 
 
@@ -276,6 +308,7 @@ def run(
     audio: KeyAudio,
     *,
     near_gap: bool = False,
+    expect: bool = False,
     progress=None,
     n: int | None = None,
     voice_dir: Path | None = None,
@@ -288,5 +321,12 @@ def run(
     the config's `decoders.p25` (`{"argv", "timeout_s"}`): when it is set and a frames file was written, the owner's
     program decodes the voice from it into `voice_dir` (`k{n:02d}-voice.wav`)."""
     return _ANALYSER.run(
-        audio, near_gap=near_gap, progress=progress, n=n, voice_dir=voice_dir, frames_dir=frames_dir, decoder=decoder
+        audio,
+        near_gap=near_gap,
+        expect=expect,
+        progress=progress,
+        n=n,
+        voice_dir=voice_dir,
+        frames_dir=frames_dir,
+        decoder=decoder,
     )

@@ -27,3 +27,12 @@ curve also carries that flag and the scalar H(f) readings are omitted. With at l
 the analyser estimates H(f) against an ideal alpha 0.5 pulse shape. The response and coherence span 5 Hz to
 4 kHz and the response is normalised at 1 kHz. Different transmitter pulse shaping contributes to this reading.
 The histogram contains 60 bins of matched samples at the symbol instants.
+
+## Digital diagnostics
+
+M17, DMR, NXDN and P25 use their own frame checks in Detect and return a skip reason when a check fails. In Expect
+they try the requested mode over the bounded key-up span, including when the clock check fails. An unconfirmed
+attempt has `status: "ok"` and `values.sync: false`. It includes the measured clock line and eye SNR when available,
+a count when the frame or burst search ran, and notes explaining where the attempt stopped. A short span can have
+only duration and notes. An attempt without confirmed sync leaves call IDs, BER and voice artifacts out. If the
+search confirms sync and a later eye fit fails, the diagnostic carries `values.sync: true` and the confirmed count.

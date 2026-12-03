@@ -9,7 +9,7 @@ from scipy import signal
 
 from workbench.analysis import voice_hook
 from workbench.analysis.builtins import fsk4
-from workbench.analysis.builtins.fsk4 import Fsk4Analyser, Skipped, _clean
+from workbench.analysis.builtins.fsk4 import SYNC_VALUE, Fsk4Analyser, Skipped, _clean
 from workbench.analysis.declare import units, value
 from workbench.analysis.keyup_audio import KeyAudio
 from workbench.analysis.result import source_sha256
@@ -27,6 +27,7 @@ NO_SYNC = "no M17 frame sync"
 _VOICED = "an M17 sync was found"
 _VOICE = voice_hook.VOICE
 VALUES = {
+    "sync": SYNC_VALUE,
     **fsk4.VALUES,
     **fsk4.NOMINAL_VALUES,
     "m17_sync_found": value(None, "True when the M17 decoder found a sync word."),
@@ -172,34 +173,65 @@ class M17Analyser(Fsk4Analyser):
         audio: KeyAudio,
         *,
         near_gap: bool = False,
-        explicit: bool = False,
+        expect: bool = False,
         progress=None,
         n: int | None = None,
         voice_dir: Path | None = None,
     ) -> dict | Skipped:
         say = progress or (lambda frac: None)
-        skipped, rate, line, n_cap = self.gate(audio)
+        skipped, rate, line, n_cap = self.gate(audio, expect=expect)
         if skipped is not None:
-            return skipped
+            if not expect:
+                return skipped
+            if n_cap < fsk4.MIN_CLOCK_S * audio.rate:
+                return self.short_diagnostic(skipped, n_cap, audio, near_gap, say)
         bb, analysed_s, capped = self.capped_baseband(audio, n_cap)
         say(0.0)
         offset, full, core = self.discriminator(bb)
         # M17 searches the discriminator independently of the eye fit, so automatic misses can stop here.
-        decoded, found = _decode(full, analysed_s)
-        if not explicit and not decoded["m17_sync_found"]:
+        searched = len(full) >= 0.04 * dsp.F4
+        decoded, found = _decode(full, analysed_s) if searched else ({"m17_sync_found": False}, None)
+        synced = decoded["m17_sync_found"]
+        if not expect and not synced:
             return Skipped(NO_SYNC)
-        eye = self.measure_eye(full, core, offset, rate, line, analysed_s, capped, near_gap, say)
+        evidence = {"m17_sync_found": synced}
+        if searched:
+            evidence.update(
+                m17_frames=decoded["m17_frames"],
+                m17_frames_expected=decoded["m17_frames_expected"],
+                m17_lsf_frames=decoded["m17_lsf_frames"],
+                m17_stream_frames=decoded["m17_stream_frames"],
+                m17_packet_frames=decoded["m17_packet_frames"],
+                m17_eot=decoded["m17_eot"],
+            )
+        sync_note = (
+            "M17 frame sync was found."
+            if synced
+            else "No M17 frame sync was found."
+            if searched
+            else "The signal was too short to search for M17 frame sync."
+        )
+        eye = self.measure_eye(
+            full, core, offset, rate, line, analysed_s, capped, near_gap, say, expect=expect and not synced
+        )
         if isinstance(eye, Skipped):
-            return eye
+            if not expect:
+                return eye
+            values = self.diagnostic_clock(rate, line, offset, analysed_s) | evidence | {"protocol": NAME}
+            notes = self.diagnostic_notes(skipped, sync_note)
+            notes.extend([eye.reason, *self.capture_notes(capped, near_gap)])
+            return self.diagnostic(values, notes, say, sync=synced)
         values, notes = eye.values, eye.notes
-        values.update(decoded)
+        values.update(decoded if synced else evidence | {"sync": False})
+        if not synced or skipped is not None:
+            notes.extend(self.diagnostic_notes(skipped, sync_note))
         say(0.7)
-        if decoded["m17_sync_found"]:
+        if synced:
             voice_values, voice_notes = _voice(found, n, voice_dir, capped)
             values.update(voice_values)
             notes.extend(voice_notes)
         say(0.8)
-        if values["ber_est"] is not None and (
+        if values.get("ber_est") is not None and (
             values["m17_frames"] < 0.8 * values["m17_frames_expected"] or values["ber_bits"] < 2000
         ):
             notes.append(
@@ -218,10 +250,10 @@ def run(
     audio: KeyAudio,
     *,
     near_gap: bool = False,
-    explicit: bool = False,
+    expect: bool = False,
     progress=None,
     n: int | None = None,
     voice_dir: Path | None = None,
 ) -> dict | Skipped:
     """Measure an M17 key-up and optionally write its decoded voice."""
-    return _ANALYSER.run(audio, near_gap=near_gap, explicit=explicit, progress=progress, n=n, voice_dir=voice_dir)
+    return _ANALYSER.run(audio, near_gap=near_gap, expect=expect, progress=progress, n=n, voice_dir=voice_dir)

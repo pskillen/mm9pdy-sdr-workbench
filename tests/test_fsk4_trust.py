@@ -87,7 +87,9 @@ def test_the_gate_leaves_the_lossy_burst_alone(tmp_path):
 
 
 def test_a_closed_eye_trips_the_gate_and_h_of_f_is_marked_unreliable(tmp_path):
-    result = measure(tmp_path, capture(**CLOSED), analyser=m17, explicit=True)
+    iq = capture(**CLOSED)
+    assert isinstance(measure(tmp_path, iq, analyser=m17), fsk4.Skipped)
+    result = measure(tmp_path, iq, analyser=m17, expect=True)
     v = result["values"]
     assert v["mode"] == "4fsk" and v["m17_frames"] == 0
     assert v["eye_snr_db"] < fsk4.MIN_DECISION_SNR_DB
@@ -168,7 +170,9 @@ def _fixture(tmp_path: Path, name: str) -> np.ndarray:
 def test_real_d890_t5_key_up_is_a_preamble(tmp_path):
     """Real key-up 6 of the D890 take 3: 1.38 s, spectrum peak 2398-2402 Hz. Before this fix it was called 4fsk
     (inner_share 0.48) and no preamble figure was produced."""
-    result = measure(tmp_path, _fixture(tmp_path, "d890-take3-t5"), analyser=m17, explicit=True)
+    iq = _fixture(tmp_path, "d890-take3-t5")
+    assert isinstance(measure(tmp_path, iq, analyser=m17), fsk4.Skipped)
+    result = measure(tmp_path, iq, analyser=m17, expect=True)
     assert not isinstance(result, fsk4.Skipped)
     v = result["values"]
     assert v["mode"] == "preamble"
@@ -181,7 +185,9 @@ def test_real_d890_t5_key_up_is_a_preamble(tmp_path):
 def test_real_d890_closed_eye_burst_is_flagged_and_h_of_f_is_not_a_measurement(tmp_path):
     """Real key-up 3 (first 1.17 s of it; the whole key-up reads 2.9 dB, this part 5.0): 47 % of the symbols are
     wrong against the transmitted table. H(f) read -3.6 dB at 300 Hz before; the true path there is -15 dB."""
-    result = measure(tmp_path, _fixture(tmp_path, "d890-take3-burst"), analyser=m17, explicit=True)
+    iq = _fixture(tmp_path, "d890-take3-burst")
+    assert isinstance(measure(tmp_path, iq, analyser=m17), fsk4.Skipped)
+    result = measure(tmp_path, iq, analyser=m17, expect=True)
     v = result["values"]
     assert v["mode"] == "4fsk" and v["m17_frames"] == 0
     assert v["eye_open"] < 0.1 and 2.0 < v["eye_snr_db"] < fsk4.MIN_DECISION_SNR_DB
@@ -202,11 +208,13 @@ def test_real_open_eye_captures_stay_reliable(tmp_path, name, low):
 
 
 def test_a_closed_eye_leaves_out_the_percentages_off_nominal(tmp_path):
-    closed = measure(tmp_path, capture(**CLOSED), analyser=m17, explicit=True)
+    iq = capture(**CLOSED)
+    assert isinstance(measure(tmp_path, iq, analyser=m17), fsk4.Skipped)
+    closed = measure(tmp_path, iq, analyser=m17, expect=True)
     v = closed["values"]
     assert v["decisions_reliable"] is False and v["nominal_outer_hz"] == 2400.0
     assert "outer_vs_nominal_pct" not in v and "inner_vs_nominal_pct" not in v
-    ok = measure(tmp_path, lab_capture("ideal"), analyser=m17, explicit=True)["values"]
+    ok = measure(tmp_path, lab_capture("ideal"), analyser=m17, expect=True)["values"]
     assert "outer_vs_nominal_pct" in ok and "inner_vs_nominal_pct" in ok
 
 

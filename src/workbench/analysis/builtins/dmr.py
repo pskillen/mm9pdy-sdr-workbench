@@ -10,7 +10,7 @@ import numpy as np
 
 from workbench.analysis import voice_hook
 from workbench.analysis.builtins import fsk4
-from workbench.analysis.builtins.fsk4 import Fsk4Analyser, Skipped, _clean
+from workbench.analysis.builtins.fsk4 import SYNC_VALUE, Fsk4Analyser, Skipped, _clean
 from workbench.analysis.declare import units, value
 from workbench.analysis.keyup_audio import KeyAudio
 from workbench.analysis.result import source_sha256
@@ -27,6 +27,7 @@ NOMINAL = (1944.0, 648.0)
 NO_SYNC = "no DMR burst sync"
 _DMR = "a DMR sync was found"
 VALUES = {
+    "sync": SYNC_VALUE,
     **fsk4.VALUES,
     **fsk4.NOMINAL_VALUES,
     "dmr_sync_found": value(None, "True when the DMR decoder found two or more SYNC patterns on one 30 ms slot grid."),
@@ -223,7 +224,7 @@ class DmrAnalyser(Fsk4Analyser):
         audio: KeyAudio,
         *,
         near_gap: bool = False,
-        explicit: bool = False,
+        expect: bool = False,
         progress=None,
         n: int | None = None,
         voice_dir: Path | None = None,
@@ -231,23 +232,22 @@ class DmrAnalyser(Fsk4Analyser):
         decoder: dict | None = None,
     ) -> dict | Skipped:
         say = progress or (lambda frac: None)
-        skipped, rate, line, n_cap = self.gate(audio)
+        skipped, rate, line, n_cap = self.gate(audio, expect=expect)
         if skipped is not None and not skipped.reason.startswith(CLOCK_REASONS):
-            return skipped
+            return self.short_diagnostic(skipped, n_cap, audio, near_gap, say) if expect else skipped
         bb, analysed_s, capped = self.capped_baseband(audio, n_cap)
         mask, on_air, bursty = dsp.burst_mask(bb)
-        if skipped is not None and not bursty:
+        if skipped is not None and not bursty and not expect:
             return skipped
         say(0.0)
         offset, full, core = self.discriminator(bb)
-        tried = dmr.inspect(full)
-        found = tried if sum(1 for b in tried["bursts"] if b["sync"]) >= 2 else None
-        if skipped is not None:
-            if found is None:
-                return skipped
+        searched = len(full) >= 48 * dsp.SPS
+        bursts = dmr.inspect(full) if searched else None
+        found = bursts if bursts and sum(1 for b in bursts["bursts"] if b["sync"]) >= 2 else None
+        if skipped is not None and found is not None and bursty:
             line = dsp.sym_rate(np.where(mask[:n_cap], audio.core_freq[:n_cap], 0.0), audio.rate)[1]
-        if found is None and not explicit:
-            return Skipped(NO_SYNC)
+        if found is None and not expect:
+            return skipped or Skipped(NO_SYNC)
         if found is not None and found["rate_hz"]:
             rate = found["rate_hz"]  # the SYNC train gives a finer clock reading
         keep = None
@@ -258,20 +258,49 @@ class DmrAnalyser(Fsk4Analyser):
             keep = keep[dsp.TRIM : -dsp.TRIM]
         instants = found["instants"] if found is not None else None
         eye = self.measure_eye(
-            full, core, offset, rate, line, analysed_s, capped, near_gap, say, instants=instants, keep=keep
+            full,
+            core,
+            offset,
+            rate,
+            line,
+            analysed_s,
+            capped,
+            near_gap,
+            say,
+            instants=instants,
+            keep=keep,
+            expect=expect and found is None,
+        )
+        evidence = {"dmr_sync_found": found is not None}
+        if searched:
+            evidence["dmr_bursts"] = len(bursts["bursts"])
+        sync_note = (
+            "DMR burst sync was found."
+            if found is not None
+            else "There were too few sync bursts to confirm DMR burst sync."
+            if searched
+            else "The signal was too short to search for DMR burst sync."
         )
         if isinstance(eye, Skipped):
-            return eye
+            if not expect:
+                return eye
+            values = self.diagnostic_clock(rate, line, offset, analysed_s) | evidence | {"protocol": NAME}
+            notes = self.diagnostic_notes(skipped, sync_note)
+            notes.extend([eye.reason, *self.capture_notes(capped, near_gap)])
+            return self.diagnostic(values, notes, say, sync=found is not None)
         values, notes = eye.values, eye.notes
-        values.update(dmr_sync_found=found is not None, ber_est=None, ber_bits=0, ber_frames=0)
+        values.update(evidence)
         if found is not None:
             notes.append(DMR_VIEW_NOTE)
             self.protocol_results(found, analysed_s, on_air, values, notes, capped, n, frames_dir, voice_dir, decoder)
-        elif keep is not None and eye.table is not None:
-            notes.append(NO_SYNC_BURSTS_NOTE)
+        else:
+            values["sync"] = False
+            notes.extend(self.diagnostic_notes(skipped, sync_note))
+            if keep is not None and eye.table is not None:
+                notes.append(NO_SYNC_BURSTS_NOTE)
         say(0.7)
         say(0.8)
-        if values["ber_est"] is not None:
+        if values.get("ber_est") is not None:
             if values["dmr_burst_share"] is None or values["dmr_burst_share"] < 0.8:
                 notes.append(
                     f"BER covers {values['ber_frames']} of about {values['dmr_bursts_expected']} bursts; the true "
@@ -311,7 +340,7 @@ def run(
     audio: KeyAudio,
     *,
     near_gap: bool = False,
-    explicit: bool = False,
+    expect: bool = False,
     progress=None,
     n: int | None = None,
     voice_dir: Path | None = None,
@@ -322,7 +351,7 @@ def run(
     return _ANALYSER.run(
         audio,
         near_gap=near_gap,
-        explicit=explicit,
+        expect=expect,
         progress=progress,
         n=n,
         voice_dir=voice_dir,

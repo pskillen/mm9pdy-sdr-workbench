@@ -10,7 +10,15 @@ from pathlib import Path
 import numpy as np
 
 from workbench.analysis import voice_hook
-from workbench.analysis.builtins.fsk4 import MIN_LINE, RATE_TOLERANCE_HZ, Fsk4Analyser, Skipped, _clean
+from workbench.analysis.builtins.fsk4 import (
+    MIN_LINE,
+    NO_EYE,
+    RATE_TOLERANCE_HZ,
+    SYNC_VALUE,
+    Fsk4Analyser,
+    Skipped,
+    _clean,
+)
 from workbench.analysis.declare import units, value
 from workbench.analysis.keyup_audio import KeyAudio
 from workbench.analysis.result import source_sha256
@@ -36,6 +44,7 @@ _TRUSTED = "the eye is open enough to trust the decisions"
 _CALL = "a call message (VCALL or TX_REL) was read"
 _VOICED = "an NXDN48 or half-rate NXDN96 key-up has voice frames"
 VALUES = {
+    "sync": SYNC_VALUE,
     "nxdn_rate": value(None, "48 (2400 symbols/s, 6.25 kHz channel) or 96 (4800 symbols/s, 12.5 kHz channel)."),
     "symbol_rate_hz": value("Hz", "Measured symbol clock: the strongest line near 2400 or 4800."),
     "symbol_line": value("x median", "How far the clock line stands above the spectrum's median."),
@@ -161,10 +170,13 @@ class NxdnAnalyser(Fsk4Analyser):
     scope = SCOPE
     units = UNITS
 
-    def clock_candidates(self, x: np.ndarray, sample_rate: int) -> tuple[Skipped | None, list[tuple[int, float]]]:
-        lines = [(rate, clock_line(x, sample_rate, nxdn.SYMBOL_RATE[rate], RATE_TOLERANCE_HZ)) for rate in RATES]
-        found = sorted((item for item in lines if item[1] >= MIN_LINE), key=lambda item: -item[1])
-        return (None, found) if found else (Skipped(NO_CLOCK), [])
+    def clock_candidates(self, x: np.ndarray, sample_rate: int, *, expect: bool = False):
+        lines = sorted(
+            ((rate, clock_line(x, sample_rate, nxdn.SYMBOL_RATE[rate], RATE_TOLERANCE_HZ)) for rate in RATES),
+            key=lambda item: -item[1],
+        )
+        found = [item for item in lines if item[1] >= MIN_LINE]
+        return (None if found else Skipped(NO_CLOCK)), (lines if expect else found)
 
     @staticmethod
     def frame_counts(found, values):
@@ -183,8 +195,8 @@ class NxdnAnalyser(Fsk4Analyser):
             nxdn_messages=dict(sorted(found["messages"].items())),
         )
 
-    def sync_eye(self, full, core, candidates, *, explicit):
-        fallback = Skipped(NO_SYNC)
+    def sync_eye(self, full, core, candidates):
+        fallback = None
         for rate, line in candidates:
             sps = dsp.F4 // nxdn.SYMBOL_RATE[rate]
             rx = nxdn.rx_taps(sps)
@@ -196,7 +208,7 @@ class NxdnAnalyser(Fsk4Analyser):
             setup = rate, line, sps, matched_view, instants, found
             if found is not None:
                 return setup
-            if explicit and isinstance(fallback, Skipped):
+            if fallback is None:
                 fallback = setup
         return fallback
 
@@ -248,31 +260,57 @@ class NxdnAnalyser(Fsk4Analyser):
         *,
         near_gap: bool = False,
         progress=None,
-        explicit: bool = False,
+        expect: bool = False,
         n: int | None = None,
         voice_dir: Path | None = None,
         frames_dir: Path | None = None,
         decoder: dict | None = None,
     ) -> dict | Skipped:
         say = progress or (lambda frac: None)
-        skipped, candidates, n_cap = self.select_clocks(audio)
+        skipped, candidates, n_cap = self.select_clocks(audio, expect=expect)
         if skipped is not None:
-            return skipped
+            if not expect:
+                return skipped
+            if not candidates:
+                return self.short_diagnostic(skipped, n_cap, audio, near_gap, say)
         bb, analysed_s, capped = self.capped_baseband(audio, n_cap)
         say(0.0)
         offset, full, core = self.discriminator(bb)
-        setup = self.sync_eye(full, core, candidates, explicit=explicit)
-        if isinstance(setup, Skipped):
-            return setup
+        setup = self.sync_eye(full, core, candidates)
+        if setup is None:
+            if not expect:
+                return Skipped(NO_EYE)
+            values = self.diagnostic_clock(None, candidates[0][1], offset, analysed_s)
+            notes = self.diagnostic_notes(skipped, "An eye fit is needed to search for NXDN frame sync.")
+            notes.extend([NO_EYE, *self.capture_notes(capped, near_gap)])
+            return self.diagnostic(values, notes, say)
         rate, line, sps, matched_view, instants, found = setup
+        if found is None and not expect:
+            return Skipped(NO_SYNC)
         say(0.5)
-        views = self.fit_synced_views(core, matched_view, "nxdn", sps=sps)
         matched, _, symbols = matched_view
         nominal_outer, nominal_inner = nxdn.NOMINAL_HZ[rate]
         baud = nxdn.SYMBOL_RATE[rate]
         measured = dsp.sym_rate(audio.core_freq[:n_cap], audio.rate)[0]
         if abs(measured - baud) > RATE_TOLERANCE_HZ:  # the strongest line is not the clock: no finer figure
-            measured = float(baud)
+            measured = float(baud) if line >= MIN_LINE else None
+        try:
+            views = self.fit_synced_views(core, matched_view, "nxdn", sps=sps)
+        except ValueError as error:
+            if str(error) != "too short for an eye":
+                raise
+            if not expect:
+                return Skipped(NO_EYE)
+            values = self.diagnostic_clock(measured, line, offset, analysed_s)
+            values.update(
+                nxdn_rate=rate,
+                nxdn_frames=len(found["frames"]) if found else 0,
+                eye_snr_db=_clean(matched["eye_snr_db"], 1),
+            )
+            sync_note = "NXDN frame sync was found." if found else "No NXDN frame sync was found."
+            notes = self.diagnostic_notes(skipped, sync_note)
+            notes.extend(["The raw eye could not be fitted.", *self.capture_notes(capped, near_gap)])
+            return self.diagnostic(values, notes, say, sync=found is not None)
         values = {"nxdn_rate": rate, **self.clock_values(measured, line, offset, matched, analysed_s)}
         values.update(self.eye_values(matched, views["raw"][0]))
         notes = [VIEW_NOTE.format(outer=nominal_outer, inner=nominal_inner), *self.capture_notes(capped, near_gap)]
@@ -282,7 +320,12 @@ class NxdnAnalyser(Fsk4Analyser):
             self.frame_counts(found, values)
         self.compare_nominal(values, matched)
         if found is not None:
+            if skipped is not None:
+                notes.extend(self.diagnostic_notes(skipped, "NXDN frame sync was found."))
             self.protocol_results(rate, found, instants, values, notes, say, n, frames_dir, voice_dir, decoder, capped)
+        else:
+            values.update(sync=False, nxdn_frames=0)
+            notes.extend(self.diagnostic_notes(skipped, "No NXDN frame sync was found."))
         return self.finish_synced(views, symbols, values, notes, say, sps=sps)
 
 
@@ -300,14 +343,14 @@ def run(
     *,
     near_gap: bool = False,
     progress=None,
-    explicit: bool = False,
+    expect: bool = False,
     n: int | None = None,
     voice_dir: Path | None = None,
     frames_dir: Path | None = None,
     decoder: dict | None = None,
 ) -> dict | Skipped:
     """Gate the key-up (a 2400 or 4800 Bd clock, then NXDN frame sync words on a frame grid), then measure it.
-    Returns `Skipped` or the result. With `explicit`, a valid clock can produce an eye without frame sync.
+    Returns `Skipped` or the result. With `expect`, a valid clock can produce an eye without frame sync.
 
     `frames_dir` is where the AMBE+2 frames file goes (`{n}.frames` and `{n}.json`); None writes nothing. `decoder` is
     the config's `decoders.nxdn`: when it is set and a frames file was written, the owner's program decodes the voice
@@ -316,7 +359,7 @@ def run(
         audio,
         near_gap=near_gap,
         progress=progress,
-        explicit=explicit,
+        expect=expect,
         n=n,
         voice_dir=voice_dir,
         frames_dir=frames_dir,

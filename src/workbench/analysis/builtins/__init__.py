@@ -11,9 +11,9 @@ from typing import Literal
 
 NAMES = ("am", "audio", "detector", "dmr", "fm", "fsk2", "fsk4", "levels", "m17", "nxdn", "p25", "spectra", "ssb")
 RRC_EYE_ANALYSERS = ("fsk4", "dmr", "m17")
-SYNC_MODES_WITH_EXPLICIT_GATE = ("dmr", "m17", "nxdn")
+DIGITAL_MODES = ("dmr", "m17", "nxdn", "p25")
 ANALOG_MODES = ("am", "ssb")
-MODES = (*SYNC_MODES_WITH_EXPLICIT_GATE, "p25", "fm", *ANALOG_MODES)
+MODES = (*DIGITAL_MODES, "fm", *ANALOG_MODES)
 ModeIntent = Literal["off", "detect", "expect"]
 LEGACY_FSK4_MODES = {"dmr": "dmr", "m17": "m17", "nxdn96": "nxdn"}
 
@@ -44,7 +44,7 @@ def legacy_explicit_modes(settings: dict) -> set[str]:
     def enabled(entry: object) -> bool:
         return not (isinstance(entry, dict) and entry.get("enabled") is False)
 
-    names = {name for name in SYNC_MODES_WITH_EXPLICIT_GATE if name in settings and enabled(settings[name])}
+    names = {name for name in ("dmr", "m17", "nxdn") if name in settings and enabled(settings[name])}
     for name in ANALOG_MODES:
         entry = settings.get(name)
         if isinstance(entry, dict) and entry.get("enabled", True) is True:
