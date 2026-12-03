@@ -850,6 +850,7 @@ def inspector_fsk_scene(page: Page, server: DemoServer) -> None:
 def inspector_fm_scene(page: Page, server: DemoServer) -> None:
     """The default demo source: open the voice key-up and its fm card (deviation, tone, audio)."""
     results = record_and_show(page, server, 12)
+    expect(results.locator("tbody tr").first.locator("td.decode")).to_contain_text("FM voice")
     inspect_keyup(page, results, results.locator("tbody tr").first)
     card = page.locator('.acard[data-analyser="fm"]')
     card.locator("summary").click()
@@ -894,6 +895,7 @@ def inspector_p25_scene(page: Page, server: DemoServer) -> None:
     results = record_and_show(page, server, 3)
     rows = results.locator("tbody tr")
     expect(rows.first).to_be_visible(timeout=10_000)
+    expect(rows.first.locator("td.decode")).to_contain_text("P25")
     inspect_keyup(page, results, rows.first)
     card = page.get_by_role("region", name="P25", exact=True)
     expect(card.locator("[data-block=p25]")).to_contain_text("group call TG 1001 from 1234567", timeout=15_000)
@@ -909,6 +911,7 @@ def inspector_nxdn_scene(page: Page, server: DemoServer) -> None:
     results = record_and_show(page, server, 3)
     rows = results.locator("tbody tr")
     expect(rows.first).to_be_visible(timeout=10_000)
+    expect(rows.first.locator("td.decode")).to_contain_text("NXDN96")
     inspect_keyup(page, results, rows.first)
     card = page.get_by_role("region", name="NXDN", exact=True)
     expect(card.locator("[data-block=nxdn]")).to_contain_text("NXDN96 · RAN 1", timeout=15_000)
@@ -916,6 +919,20 @@ def inspector_nxdn_scene(page: Page, server: DemoServer) -> None:
     expect(card.locator(".eye-voice-line")).to_contain_text("AMBE+2")
     card.evaluate("element => element.scrollIntoView({ block: 'start' })")
     page.wait_for_timeout(200)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def inspector_expect_scene(page: Page, server: DemoServer) -> None:
+    """An unframed burst measured as NXDN: show its warning and diagnostic values."""
+    server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
+    results = record_and_show(page, server, 3.5)
+    row = results.locator("tbody tr").first
+    expect(row.locator("td.decode")).to_contain_text("NXDN · no frame sync")
+    inspect_keyup(page, results, row)
+    card = page.get_by_role("region", name="NXDN", exact=True)
+    expect(card.locator(".acard-status.badge-warn")).to_have_text("no frame sync")
+    expect(card.locator(".acard-values")).to_be_visible()
+    card.evaluate("element => element.scrollIntoView({ block: 'start' })")
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
@@ -1807,6 +1824,7 @@ DEMO_SCENES = {
     "inspector-ssb": inspector_ssb_scene,
     "inspector-p25": inspector_p25_scene,
     "inspector-nxdn": inspector_nxdn_scene,
+    "inspector-expect": inspector_expect_scene,
     "step-prompt": step_prompt_scene,
     "step-aborted": step_aborted_scene,
     "run-prompt": run_prompt_scene,
@@ -1909,6 +1927,12 @@ _DECODER_SCENES = {"inspector-p25": p25_decoder_config, "inspector-nxdn": nxdn_d
 
 
 def _scene_iq(scene: str, scratch: Path) -> Path | None:
+    if scene == "inspector-expect":
+        from workbench.sdk import synthetic
+
+        path = scratch / "expect.u8"
+        synthetic.fsk4_burst(2.0, 0.3, outer_hz=1944, seed=5).tofile(path)
+        return path
     if scene == "results-no-keyups":
         from workbench.sdk import synthetic
 
@@ -1940,6 +1964,14 @@ def _scene_iq(scene: str, scratch: Path) -> Path | None:
 
 
 def _scene_projects(scene: str, scratch: Path) -> tuple[Path, ...]:
+    if scene == "inspector-expect":
+        folder = scratch / "uv5r-mini-messaging"
+        shutil.copytree(_EXAMPLE_PROJECTS[0], folder, ignore=shutil.ignore_patterns("__pycache__"))
+        manifest = json.loads((folder / "project.json").read_text(encoding="utf-8"))
+        manifest["analysers"].update({mode: {"mode": "off"} for mode in ("m17", "dmr", "p25", "fm", "am", "ssb")})
+        manifest["analysers"]["nxdn"] = {"mode": "expect"}
+        (folder / "project.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        return (folder,)
     if scene == "project-mismatch":  # the UV-5R project, made for a workbench that does not exist yet
         folder = scratch / "uv5r-mini-messaging"
         shutil.copytree(_EXAMPLE_PROJECTS[0], folder, ignore=shutil.ignore_patterns("__pycache__"))

@@ -157,3 +157,8 @@ Browser checks: `tests/e2e/test_inspector.py`; screenshots with `scripts/demo_sh
   centre; the analysis may want a different reference for FSK.
 - Analyser cards, tags and run verdicts are separate features not built yet. See [library](library.md) and
   [compare](compare.md) for their own gaps.
+
+The Decode column and Compare share the revision's preferred mode: confirmed digital sync first, then an
+analogue result, then an Expect diagnostic. A digital diagnostic without frame sync has an amber **no frame sync**
+badge; it does not confirm the transmission's mode. Its Inspector card shows available measurements. Older
+revisions retain their original summaries and display fallback.

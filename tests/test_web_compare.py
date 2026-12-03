@@ -127,3 +127,60 @@ const { plain } = model;
 console.log(JSON.stringify([plain(-0.04, 1), plain(-0.4, 0), plain(-0.6, 0), plain(0, 1)]));
 """)
     assert result == ["0.0", "0", "−1", "0.0"]
+
+
+def test_shared_decode_formatter_uses_mode_details_and_legacy_fallback():
+    script = f'''
+import {{ rowDecodeText }} from "{WEB / "decode-model.js"}";
+const rows = [
+  {{decode: {{sync_found: false}}}},
+  {{decode_mode: {{mode: "fm", values: {{}}}}}},
+  {{decode_mode: {{mode: "nxdn", sync: false, values: {{}}}}}},
+  {{decode_mode: {{mode: "nxdn", values: {{nxdn_rate: 96, nxdn_ran: 1, nxdn_call: "group", nxdn_dst: 10, nxdn_src: 42}}}}}},
+  {{decode_mode: {{mode: "p25", values: {{p25_nac: 659, p25_call: "group", p25_tgid: 1, p25_src: 42, p25_lc_ok: false}}}}}},
+  {{decode_mode: {{mode: "ssb", values: {{sideband: "lsb"}}}}}}
+];
+console.log(JSON.stringify(rows.map(rowDecodeText)));
+'''
+    out = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=False)
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout) == [
+        "no sync",
+        "FM voice",
+        "NXDN · no frame sync",
+        "NXDN96 · RAN 1 · group call to group 10 from 42",
+        "P25 · NAC 0x293 · group call TG 1 from 42 · LC check failed",
+        "LSB",
+    ]
+
+
+def test_fm_decode_distinguishes_tone_and_preserves_old_revisions():
+    script = f'''
+import {{ rowDecodeText }} from "{WEB / "decode-model.js"}";
+const shares = [undefined, 0.7999, 0.8, 1];
+console.log(JSON.stringify(shares.map(tone_share => rowDecodeText({{decode_mode: {{mode: "fm", values: {{tone_share}}}}}}))));
+'''
+    out = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=False)
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout) == ["FM voice", "FM voice", "FM tone", "FM tone"]
+
+
+def test_all_four_digital_diagnostics_get_the_warning_without_changing_failures():
+    script = f'''
+import {{ noFrameSync }} from "{WEB / "decode-model.js"}";
+const modes = ["m17", "dmr", "nxdn", "p25"];
+console.log(JSON.stringify({{
+  diagnostics: modes.map(name => noFrameSync({{name, status: "ok", values: {{sync: false, eye_snr_db: 7}}}})),
+  failed: modes.map(name => noFrameSync({{name, status: "error", values: {{sync: false}}}})),
+  synced: modes.map(name => noFrameSync({{name, status: "ok", values: {{sync: true}}}})),
+  analogue: noFrameSync({{name: "fm", values: {{sync: false}}}}),
+}}));
+'''
+    out = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=False)
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout) == {
+        "diagnostics": [True] * 4,
+        "failed": [False] * 4,
+        "synced": [False] * 4,
+        "analogue": False,
+    }

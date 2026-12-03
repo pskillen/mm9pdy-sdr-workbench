@@ -5,7 +5,7 @@ Use the suppressed-carrier dial frequency as the marked frequency. USB occupies 
 and LSB occupies negative frequencies. If playback pitch is off, check the marked frequency for the next capture.
 
 `analysers.ssb.options.sideband` accepts `auto` (the default), `usb` or `lsb`. Automatic detection requires
-consistent polarity and at least 8 dB of dominance in two thirds of active windows. An enabled project entry
+consistent polarity and at least 8 dB of dominance in two thirds of active windows. A project entry with `mode: expect`
 or `--only ssb` requests the mode explicitly. Explicit `auto` uses a 5 dB margin. Both automatic cases need
 evidence beyond an isolated spectral line. An explicit fixed sideband can measure a steady test tone or weak
 suppression if the requested side has usable energy and the other checks pass. A consistently stronger opposite

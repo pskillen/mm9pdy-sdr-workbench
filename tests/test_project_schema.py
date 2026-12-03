@@ -101,6 +101,27 @@ def test_minimal_manifest_gets_defaults():
     assert manifest.tests == [] and manifest.actions == {} and manifest.timelines == {}
 
 
+def test_mode_settings_round_trip_with_options():
+    analysers = {
+        "nxdn": {"mode": "off"},
+        "p25": {"mode": "expect"},
+        "ssb": {"mode": "detect", "options": {"sideband": "usb"}},
+        "levels": {},
+    }
+    manifest = Manifest.model_validate({**MINIMAL, "analysers": analysers})
+    dumped = manifest.model_dump(exclude_none=True)["analysers"]
+    assert [dumped[name].get("mode") for name in analysers] == ["off", "expect", "detect", None]
+    assert dumped["ssb"]["options"] == {"sideband": "usb"}
+
+
+@pytest.mark.parametrize(
+    ("name", "mode"), [("am", None), ("fm", False), ("dmr", "Expect"), ("levels", "off"), ("own_analyser", "detect")]
+)
+def test_mode_settings_reject_invalid_values_and_unsupported_analysers(name, mode):
+    with pytest.raises(ValidationError, match="mode"):
+        Manifest.model_validate({**MINIMAL, "analysers": {name: {"mode": mode}}})
+
+
 def test_cue_s_is_accepted_on_action_steps_and_refused_elsewhere():
     action = {"id": "s", "block": "action", "action": "send", "text": "Send", "cue_s": 5, "cue_text": "press OK"}
     assert Timeline.model_validate(timeline(action)).steps[0].cue_s == 5

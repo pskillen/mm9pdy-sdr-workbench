@@ -71,12 +71,15 @@ def test_a_stored_summary_row_carries_the_eye_for_analysed_keyups_and_null_for_t
     assert preamble["inner_hz"] is None and preamble["m17_sync_found"] is False
 
 
-def test_full_reanalysis_of_a_legacy_snapshot_keeps_keyups_and_uses_m17_for_the_summary(legacy_scene):
+@pytest.mark.parametrize("expect", [False, True])
+def test_full_reanalysis_of_a_legacy_snapshot_keeps_keyups_and_uses_m17_for_the_summary(legacy_scene, expect):
     folder = legacy_scene
     (folder / "iq.u8").write_bytes(_scene().tobytes())
     record_path = folder / "run.json"
     record = json.loads(record_path.read_text())
     record["project_snapshot"] = {"manifest": {"analysers": {"fsk4": {"options": {"protocol": "m17"}}}}}
+    if expect:
+        record["project_snapshot"]["manifest"]["analysers"]["m17"] = {"mode": "expect"}
     record_path.write_text(json.dumps(record), encoding="utf-8")
     revs.point_run_json(folder, revs.analysis_block(folder, 1, provisional=False, upto_bytes=None, threshold_db=10))
     original = {path.name: path.read_bytes() for path in rev_dir(folder).iterdir()}
@@ -108,7 +111,11 @@ def test_full_reanalysis_of_a_legacy_snapshot_keeps_keyups_and_uses_m17_for_the_
     assert {key: eye[key] for key in stable} == {key: old_rows[1]["eye"][key] for key in stable}
     generic = whole(folder, 2)[0]
     assert "m17_src" not in generic["2"]["values"]
-    assert whole(folder, 2, analyser="m17")[0]["3"]["values"]["m17_sync_found"] is False
+    measured, skipped = whole(folder, 2, analyser="m17")
+    if expect:
+        assert measured["3"]["values"]["m17_sync_found"] is False
+    else:
+        assert "3" not in measured and skipped["3"]
     assert new_rows[2]["eye"] == {key: generic["3"]["values"].get(key) for key in worker.EYE_VALUES}
     assert {path.name: path.read_bytes() for path in rev_dir(folder).iterdir()} == original
     write_export(folder, 1)
@@ -136,7 +143,7 @@ def test_the_keyup_route_returns_the_whole_m17_result(tmp_path):
         summary = client.get(f"{base}/summary").json()
         assert summary["keyups"][0]["eye"]["mode"] == "4fsk"
         assert summary["keyups"][0]["eye"]["m17_src"] == "MM9PDY"
-        assert "skipped" not in client.get(f"{base}/keyups/1").json()
+        assert client.get(f"{base}/keyups/1").json()["skipped"]["fm"] == "M17 frame sync on this key-up"
 
 
 def _keyup_bodies(tmp_path, samples, n=(1,), project=None, projects=()):
@@ -164,7 +171,7 @@ def test_the_keyup_route_says_why_a_keyup_has_no_fsk4_result_when_4fsk_is_in_pla
     assert "fsk4" not in bodies[1]["results"]
     assert bodies[1]["skipped"]["fsk4"].startswith("no 4800 Bd symbol clock")
     assert bodies[1]["skipped"]["m17"].startswith("no 4800 Bd symbol clock")
-    assert "skipped" not in bodies[2]
+    assert bodies[2]["skipped"]["fm"] == "M17 frame sync on this key-up"
 
 
 def test_a_run_with_no_4fsk_anywhere_and_no_fsk4_setup_says_nothing_about_an_eye(tmp_path):
@@ -291,17 +298,22 @@ def test_an_exception_in_fsk4_is_an_error_result_for_that_keyup_and_the_others_s
 @pytest.mark.parametrize(
     ("hint", "mode"), [("dmr", "dmr"), ("m17", "m17"), ("nxdn96", "nxdn"), ("auto", None), ("p25", None)]
 )
-def test_a_legacy_project_hint_only_requests_its_named_mode(tmp_path, hint, mode):
+@pytest.mark.parametrize("expect", [False, True])
+def test_a_legacy_project_hint_defaults_to_detect_unless_a_mode_is_expected(tmp_path, hint, mode, expect):
     manifest = {"analysers": {"fsk4": {"options": {"protocol": hint}}}}
+    expected = mode if expect else None
+    if expected is not None:
+        manifest["analysers"][expected] = {"mode": "expect"}
     folder = analyse_to(tmp_path, synthetic.fsk4_burst(2.0, 0.3, outer_hz=1944.0, seed=5), manifest=manifest)
     assert whole(folder)[0]["1"]["values"]["mode"] == "4fsk"
     for name in ("dmr", "m17", "nxdn"):
         found, skipped = whole(folder, analyser=name)
-        assert (list(found), list(skipped)) == ((["1"], []) if name == mode else ([], ["1"]))
-        if name == mode:
+        assert (list(found), list(skipped)) == ((["1"], []) if name == expected else ([], ["1"]))
+        if name == expected:
             assert found["1"]["values"]["nominal_outer_hz"] == (1944.0 if name == "dmr" else 2400.0)
             if name == "nxdn":
-                assert found["1"]["values"]["nxdn_rate"] == 96 and "nxdn_frames" not in found["1"]["values"]
+                values = found["1"]["values"]
+                assert values["nxdn_rate"] == 96 and values["sync"] is False and values["nxdn_frames"] == 0
             else:
                 assert found["1"]["values"]["protocol"] == mode
 
@@ -339,9 +351,44 @@ def test_a_run_with_no_snapshot_still_works(tmp_path):
     assert whole(folder)[0]["1"]["values"]["mode"] == "4fsk"
 
 
-def test_a_disabled_mode_entry_is_not_an_explicit_request():
-    from workbench.analysis.builtins import explicit_modes
+@pytest.mark.parametrize("entry", [None, False, [], {}, {"enabled": False}, {"enabled": True}, {"mode": ["off"]}])
+def test_legacy_and_malformed_mode_entries_default_to_detect(entry):
+    from workbench.analysis.builtins import mode_intent
 
-    assert explicit_modes({"dmr": {}, "m17": {"enabled": False}}) == {"dmr"}
-    assert explicit_modes({"fsk4": {"enabled": False, "options": {"protocol": "dmr"}}}) == set()
-    assert explicit_modes({"fsk4": {"options": {"protocol": "nxdn96"}}}) == {"nxdn"}
+    assert mode_intent(entry) == "detect"
+    assert mode_intent(entry, named=True) == "expect"
+
+
+def test_off_modes_are_never_run_or_carried_forward(tmp_path):
+    from workbench.analysis.builtins import MODES
+
+    folder = analyse_to(tmp_path, lab_capture())
+    assert (rev_dir(folder) / "m17" / "k01.json").is_file()
+    record_path = folder / "run.json"
+    record = json.loads(record_path.read_text())
+    manifest = {"analysers": {name: {"mode": "off", "enabled": True} for name in MODES}}
+    record_path.write_text(json.dumps({**record, "project_snapshot": {"manifest": manifest}}))
+
+    with pytest.raises(ValueError, match="m17 analyser is off"):
+        analyse_run(folder, 2, only="m17")
+    assert not rev_dir(folder, 2).exists()
+
+    for rev, only in ((2, "levels"), (3, None)):
+        analyse_run(folder, rev, only=only)
+        assert (rev_dir(folder, rev) / "levels.json").is_file()
+        for name in MODES:
+            assert not (rev_dir(folder, rev) / f"{name}.json").exists()
+            assert not (rev_dir(folder, rev) / name).exists()
+
+
+def test_off_mode_is_rejected_before_analyse_is_queued(tmp_path):
+    from tests.test_runs_api import authorize, make_client
+
+    with make_client(tmp_path) as client:
+        authorize(client)
+        wb = client.app.state.wb
+        manifest = {"analysers": {"m17": {"mode": "off"}}}
+        ref = wb.recording.store.create("default", "free", {"project_snapshot": {"manifest": manifest}})
+        response = client.post(f"/api/runs/{ref.project}/{ref.id}/analyse", json={"only": "m17"})
+        assert response.status_code == 409
+        assert response.json()["error"] == "The m17 analyser is off for this run."

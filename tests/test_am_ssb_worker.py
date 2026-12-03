@@ -38,7 +38,7 @@ def test_automatic_modes_offload_plots_and_wavs_and_carry_them_forward(tmp_path)
     assert load(folder, "ssb/k02.json")["values"]["sideband_source"] == "detected"
 
     analyse_run(folder, 2, only="ssb")
-    assert load(folder, "ssb.json", 2)["explicit"] is True
+    assert load(folder, "ssb.json", 2)["expect"] is True
     retest_run(folder, 3)
     for before, after in ((1, 2), (2, 3)):
         previous, current = rev_dir(folder, before), rev_dir(folder, after)
@@ -51,33 +51,33 @@ def test_automatic_modes_offload_plots_and_wavs_and_carry_them_forward(tmp_path)
 
 
 @pytest.mark.parametrize("mode", ["am", "ssb"])
-def test_enabled_project_entries_and_named_reruns_relax_the_gate(tmp_path, mode):
+@pytest.mark.parametrize("settings", [{"enabled": False}, {"enabled": True}, {"mode": "expect", "enabled": False}])
+def test_expect_entries_and_named_reruns_relax_the_gate(tmp_path, mode, settings):
     if mode == "am":
         iq = synthetic.am_voice(0.7, depth=0)
         options = {}
     else:
         iq = synthetic.ssb_voice(0.7, sideband="lsb", tones=((1010, 1),), pauses=False)
         options = {"sideband": "lsb"}
-    for enabled in (False, True):
-        folder = build_run(
-            tmp_path, iq, name=str(enabled), manifest={"analysers": {mode: {"enabled": enabled, "options": options}}}
-        )
-        analyse_run(folder, 1)
-        auto, skipped = whole(folder, analyser=mode)
-        if enabled:
-            assert set(auto) == {"1"} and not skipped
-        else:
-            assert not auto and skipped["1"]
-        assert "explicit" not in load(folder, f"{mode}.json")
-        analyse_run(folder, 2, only=mode)
-        results, skipped = whole(folder, 2, analyser=mode)
-        assert not skipped and load(folder, f"{mode}.json", 2)["explicit"] is True
+    folder = build_run(tmp_path, iq, manifest={"analysers": {mode: {**settings, "options": options}}})
+    analyse_run(folder, 1)
+    auto, skipped = whole(folder, analyser=mode)
+    if settings.get("mode") == "expect":
+        assert set(auto) == {"1"} and not skipped
+        assert load(folder, f"{mode}.json")["expect"] is True
+    else:
+        assert not auto and skipped["1"]
+        assert "expect" not in load(folder, f"{mode}.json")
+    analyse_run(folder, 2, only=mode)
+    results, skipped = whole(folder, 2, analyser=mode)
+    assert not skipped and load(folder, f"{mode}.json", 2)["expect"] is True
+    for result in (*auto.values(), *results.values()):
         if mode == "am":
-            assert "carrier_dbfs" in results["1"]["values"]
-            assert "voice_file" not in results["1"]["values"]
+            assert "carrier_dbfs" in result["values"]
+            assert "voice_file" not in result["values"]
         else:
-            assert results["1"]["values"]["sideband"] == "lsb"
-            assert results["1"]["values"]["sideband_source"] == "project"
+            assert result["values"]["sideband"] == "lsb"
+            assert result["values"]["sideband_source"] == "project"
 
 
 @pytest.mark.parametrize("option", [None, 12, ["audio_bw_hz"], {"audio_bw_hz": True, "sideband": ["lsb"], "n": 9}])

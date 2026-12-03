@@ -1,0 +1,52 @@
+import { dmrText, m17Text } from "./eye-model.js";
+
+// Matches TONE_SHARE in analysis/builtins/fm.py.
+const FM_TONE_SHARE = 0.8;
+
+export function noFrameSync(result) {
+  return (result.status ?? "ok") === "ok" && ["m17", "dmr", "nxdn", "p25"].includes(result.name) && result.values?.sync === false;
+}
+
+export function decodeText(decode) {
+  if (!decode?.sync_found) return "no sync";
+  const parts = [`FSK ${decode.bit_rate_nominal ?? "?"}`, `CRC ${decode.crc_ok ? "ok" : "fail"}`];
+  if (decode.crc_ok && decode.seq != null) parts.push(`seq ${decode.seq}`);
+  return parts.join(" · ");
+}
+
+export function decodeOrEyeText(decode, eye) {
+  if (!decode?.sync_found) {
+    const other = m17Text(eye) ?? dmrText(eye);
+    if (other) return other;
+  }
+  return decodeText(decode);
+}
+
+// Shared by the list and Compare. Only include call evidence that was actually read.
+export function rowDecodeText(row) {
+  const selected = row.decode_mode;
+  if (!selected) return decodeOrEyeText(row.decode, row.eye);
+  const { mode, values: v = {} } = selected;
+  if (selected.sync === false) return `${mode.toUpperCase()} · no frame sync`;
+  if (mode === "fsk2") return decodeText(v);
+  if (mode === "m17") return m17Text(v) ?? "M17";
+  if (mode === "dmr") return dmrText(v) ?? "DMR";
+  if (mode === "nxdn") {
+    const parts = [v.nxdn_rate != null ? `NXDN${v.nxdn_rate}` : "NXDN"];
+    if (v.nxdn_ran != null) parts.push(`RAN ${v.nxdn_ran}`);
+    if (v.nxdn_call) parts.push(`${v.nxdn_call} call to ${v.nxdn_call === "group" ? "group" : "unit"} ${v.nxdn_dst ?? "?"} from ${v.nxdn_src ?? "?"}`);
+    return parts.join(" · ");
+  }
+  if (mode === "p25") {
+    const parts = ["P25"];
+    if (v.p25_nac != null) parts.push(`NAC 0x${v.p25_nac.toString(16).toUpperCase().padStart(3, "0")}`);
+    if (v.p25_call) {
+      parts.push(`${v.p25_call} call ${v.p25_call === "group" ? `TG ${v.p25_tgid ?? "?"}` : `unit ${v.p25_dst ?? "?"}`} from ${v.p25_src ?? "?"}`);
+      parts.push(v.p25_lc_ok === false ? "LC check failed" : v.p25_lc_ok === true ? "LC ok" : "LC unchecked");
+    }
+    return parts.join(" · ");
+  }
+  if (mode === "fm") return v.tone_share >= FM_TONE_SHARE ? "FM tone" : "FM voice";
+  if (mode === "ssb") return v.sideband ? String(v.sideband).toUpperCase() : "SSB";
+  return mode.toUpperCase();
+}

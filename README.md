@@ -188,3 +188,7 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
 
 MIT: see [LICENSE](LICENSE). The bundled browser libraries in `web/vendor/` keep their own licences,
 next to each file.
+
+Projects can set each voice mode to Off, Detect or Expect. Detect checks for the mode; Expect also gives
+no-frame-sync diagnostics where possible. Back up an existing project before changing these settings; see
+[writing a project](docs/guide/writing-a-project.md#choose-which-modes-to-measure).

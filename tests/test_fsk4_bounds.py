@@ -49,7 +49,8 @@ def test_an_analysed_keyup_costs_under_1_5_s_per_second_of_keyup(tmp_path, capsy
 def test_the_cap_limits_what_the_gate_the_eyes_the_decode_and_the_response_read(tmp_path, monkeypatch):
     monkeypatch.setattr(fsk4, "MAX_ANALYSED_S", 1.0)
     audio, _ = _key_audio(tmp_path, synthetic.fsk4_burst(3.0, 2.5, seed=9))
-    result = m17.run(audio, explicit=True)
+    assert isinstance(m17.run(audio), fsk4.Skipped)
+    result = m17.run(audio, expect=True)
     v = result["values"]
     assert v["analysed_s"] == pytest.approx(1.0, abs=0.01)
     assert v["m17_frames_expected"] == 25

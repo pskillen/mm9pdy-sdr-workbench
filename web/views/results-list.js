@@ -7,6 +7,8 @@ import { clipText, isClipped } from "../verdict-model.js";
 import { captureTime } from "./keyup-strip.js";
 import { Overview } from "./overview.js";
 import { VerdictChip } from "./verdicts.js";
+import { decodeText, decodeOrEyeText, rowDecodeText } from "../decode-model.js";
+export { decodeText, decodeOrEyeText, rowDecodeText } from "../decode-model.js";
 
 const html = htm.bind(h);
 
@@ -14,25 +16,14 @@ function number(value, digits = 1, unit = "") {
   return value == null ? "—" : `${value.toFixed(digits)}${unit}`;
 }
 
-// "FSK 1200 · CRC ok · seq 3", "FSK 1200 · CRC fail" or "no sync", with an inferred badge until a profile is verified.
-export function decodeText(decode) {
-  if (!decode?.sync_found) return "no sync";
-  const parts = [`FSK ${decode.bit_rate_nominal ?? "?"}`, `CRC ${decode.crc_ok ? "ok" : "fail"}`];
-  if (decode.crc_ok && decode.seq != null) parts.push(`seq ${decode.seq}`);
-  return parts.join(" · ");
-}
-
-// The Decode text for a summary row: the FSK decode, or the M17 or DMR decode when the FSK decoder found no sync (the
-// list's cell and Compare's Decode row).
-export function decodeOrEyeText(decode, eye) {
-  if (!decode?.sync_found) {
-    const other = m17Text(eye) ?? dmrText(eye);
-    if (other) return other;
+function Decode({ decode, eye, decode_mode }) {
+  if (decode_mode) {
+    const label = rowDecodeText({ decode, eye, decode_mode });
+    if (decode_mode.sync === false) return html`<td class="decode">${decode_mode.mode.toUpperCase()} · <span class="badge badge-warn">no frame sync</span></td>`;
+    const v = decode_mode.values ?? {};
+    const ok = decode_mode.mode === "fsk2" ? v.crc_ok : decode_mode.mode === "m17" ? v.m17_lsf_crc_ok : decode_mode.mode === "dmr" ? v.dmr_lc_ok : false;
+    return html`<td class=${"decode" + (ok ? " decode-ok" : "")}>${label}${decode_mode.mode === "fsk2" && v.inferred && html` <span class="badge badge-inferred">inferred</span>`}</td>`;
   }
-  return decodeText(decode);
-}
-
-function Decode({ decode, eye }) {
   // An M17 key-up the FSK decoder found nothing in reads as its M17 decode (green when the LSF CRC is ok).
   const m17 = !decode?.sync_found ? m17Text(eye) : null;
   if (m17) return html`<td class=${"decode" + (eye.m17_lsf_crc_ok ? " decode-ok" : "")}>${m17}</td>`;
@@ -52,7 +43,7 @@ class ResultRow extends Component {
     return next.row !== this.props.row || next.selected !== this.props.selected || next.onRestore !== this.props.onRestore;
   }
 
-  render({ row: { n, t0, length_s, after_gap, near_gap, values, decode, eye, verdict, superseded, step }, selected, onSelect, onRestore }) {
+  render({ row: { n, t0, length_s, after_gap, near_gap, values, decode, eye, decode_mode, verdict, superseded, step }, selected, onSelect, onRestore }) {
     return html`<tr data-keyup=${n} class=${(values.silent ? "is-silent" : "") + (selected ? " is-selected" : "") + (superseded ? " is-superseded" : "")}
       data-selected=${selected} data-superseded=${superseded ? "true" : undefined} onClick=${() => onSelect(n)}>
       <td class="n-cell">${n}${voiceBadges(eye).length > 0 && html`<div class="n-badges">${voiceBadges(eye).map((badge) => html`<span key=${badge.key} class="badge badge-warn" data-badge=${badge.key} title=${badge.title}>${badge.text}</span>`)}</div>`}</td><td class="minor">${captureTime(t0)}</td><td>${length_s.toFixed(2)}</td>
@@ -62,7 +53,7 @@ class ResultRow extends Component {
           ${onRestore && html`<button type="button" class="restore-button" data-restore=${n} onClick=${(event) => { event.stopPropagation(); onRestore(t0); }}>Restore</button>`}
         </div>`
         : html`<${VerdictChip} status=${verdict?.status ?? null} title=${verdict ? `${verdict.source ?? "no test"}: ${verdict.reason}` : "No verdict"} />`}</td>
-      <${Decode} decode=${decode} eye=${eye} />
+      <${Decode} decode=${decode} eye=${eye} decode_mode=${decode_mode} />
       <td class="minor">${number(values.level_db)}</td><td class="minor">${number(values.snr_db)}</td>
       <td class="minor">${number(values.offset_hz, 0)}</td><td class="minor">${number(values.peak_dev_hz, 0)}</td>
       <td class="minor">${number(values.rms_dev_audio_hz)}</td>

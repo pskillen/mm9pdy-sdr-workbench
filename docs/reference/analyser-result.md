@@ -37,3 +37,7 @@ A project's own analysers store their results under `analysis/rev-N/plugins/` (s
 Capture-scope results are stored as `analysis/rev-N/<name>.json`; key-up results as
 `analysis/rev-N/<name>.json` holding `{"keyups": {"<n>": result}}`. See the
 [analysis feature](../features/analysis/README.md).
+
+For M17, DMR, NXDN and P25 in Expect, an unsynced diagnostic is still `status: "ok"` with
+`values.sync: false`. It is a measurement, not confirmation of the mode; some values may be absent when the
+signal cannot support them. Detect instead records a skip when that mode's own sync is absent.

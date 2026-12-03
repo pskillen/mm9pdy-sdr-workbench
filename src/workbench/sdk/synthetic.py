@@ -663,13 +663,14 @@ def make_keyup(
         result = analyse(keyup, ctx)
 
     `builtins` gives the full set of analysers to run (default `("levels", "fsk2")`). Their values appear as
-    `keyup.values["<name>"]`. A named mode such as `builtins=("levels", "m17")` can measure a valid clock without
-    frame sync. Named AM and SSB follow the same gates as a named rerun. With `builtins="all"`, mode detection
-    follows the gates for the supplied project settings.
+    `keyup.values["<name>"]`. A named digital mode such as `builtins=("levels", "m17")` uses Expect and
+    can report a diagnostic even when the clock or frame sync search fails. Named AM and SSB follow the same gates as a named rerun. With `builtins="all"`, mode detection
+    follows the supplied project settings. Off modes are excluded from both forms.
 
     In `sdr-workbench selftest`, `ctx.project_dir`, `ctx.options`, `ctx.references` and the built-in settings come
     from the project. `options` replaces the custom analyser's options, `builtin_options` replaces settings for
     each built-in you specify, and a named `references` entry replaces the project's reference of the same name.
+    A project's Off setting still applies when its options are replaced.
 
     Raises ValueError when there is no such key-up, a built-in is unknown, or a reference is not a file. The temporary
     capture file lives as long as the key-up."""
@@ -677,16 +678,16 @@ def make_keyup(
 
     from workbench.analysis import analog_options, keyup_audio
     from workbench.analysis.builtins import (
-        EXPLICIT_SYNC_MODES,
+        MODES,
         am,
         audio,
         dmr,
-        explicit_modes,
         fm,
         fsk2,
         fsk4,
         levels,
         m17,
+        mode_intent,
         nxdn,
         p25,
         spectra,
@@ -708,15 +709,16 @@ def make_keyup(
     given = {**project["references"], **{name: Path(path) for name, path in (references or {}).items()}}
     if options is None:
         options = project["options"]
-    extra = {**project["builtin_options"], **(builtin_options or {})}
-    settings = {name: {"options": opts} for name, opts in extra.items()}
-    for name in analog_options.VALIDATORS.keys() & extra.keys():
-        opts = extra[name]
-        settings[name] = {"enabled": opts.get("enabled", True)} if isinstance(opts, dict) else opts
-    explicit = explicit_modes(settings)
-    if not automatic:
-        explicit.update(builtins)
-    modes = {"dmr": dmr, "m17": m17, "nxdn": nxdn}
+    project_options = project["builtin_options"]
+    extra = {**project_options, **(builtin_options or {})}
+    intents = {}
+    for name in MODES:
+        project_intent = mode_intent(project_options.get(name), named=not automatic)
+        override = extra.get(name)
+        intents[name] = project_intent
+        if project_intent != "off" and isinstance(override, dict) and "mode" in override:
+            intents[name] = mode_intent(override, named=not automatic)
+    digital_modes = {"dmr": dmr, "m17": m17, "nxdn": nxdn, "p25": p25}
     analog_modes = {"am": am, "ssb": ssb}
     for name, path in given.items():
         if not path.is_file():
@@ -730,7 +732,17 @@ def make_keyup(
     found = det.keyups[n - 1]
     loaded = None
     values: dict = {}
-    for name in builtins:
+    results: dict = {}
+    ordered = list(builtins)
+    if "fm" in ordered:
+        fm_index = ordered.index("fm")
+        later_digital = [i for i, name in enumerate(ordered) if name in digital_modes and i > fm_index]
+        if later_digital:
+            ordered.insert(max(later_digital), ordered.pop(fm_index))
+    for name in ordered:
+        intent = intents.get(name)
+        if intent == "off":
+            continue
         try:
             if name == "levels":
                 result = levels.run(det, found, path, **extra.get("levels", {}))
@@ -743,16 +755,23 @@ def make_keyup(
                 elif name == "fsk2":
                     result = fsk2.run(loaded, [resolve_profile(profile)], **extra.get("fsk2", {}))
                 elif name == "fm":
-                    result = fm.run(loaded, near_gap=found.near_gap, **extra.get("fm", {}))
-                elif name == "p25":
-                    result = p25.run(loaded, near_gap=found.near_gap)
-                elif name in EXPLICIT_SYNC_MODES:
-                    result = modes[name].run(loaded, near_gap=found.near_gap, explicit=name in explicit)
+                    fm_options = {
+                        key: value for key, value in extra.get("fm", {}).items() if key not in ("mode", "enabled")
+                    }
+                    result = fm.run(
+                        loaded,
+                        near_gap=found.near_gap,
+                        expect=intent == "expect",
+                        synced_modes=fm.confirmed_sync_modes(results),
+                        **fm_options,
+                    )
+                elif name in digital_modes:
+                    result = digital_modes[name].run(loaded, near_gap=found.near_gap, expect=intent == "expect")
                 elif name in analog_modes:
                     result = analog_modes[name].run(
                         loaded,
                         near_gap=found.near_gap,
-                        explicit=name in explicit,
+                        expect=intent == "expect",
                         n=found.n,
                         voice_dir=Path(folder.name) / name,
                         **analog_options.normalize(name, extra.get(name)),
@@ -762,6 +781,7 @@ def make_keyup(
         except Exception as error:  # noqa: BLE001 - as in a run, a built-in that raises gives no values
             warnings.warn(f"built-in {name} failed on this key-up: {type(error).__name__}: {error}", stacklevel=2)
             continue
+        results[name] = result
         if not isinstance(result, fsk4.Skipped):
             values[name] = result["values"]
     record = {

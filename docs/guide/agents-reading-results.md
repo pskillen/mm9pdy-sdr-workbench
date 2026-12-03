@@ -196,3 +196,11 @@ decoded voice of an M17 key-up is `<run>/analysis/rev-<N>/m17/k<nn>-voice.wav` (
 With the pairing token, `GET /api/runs/<project>/<run id>/export/<name>` downloads `results.json`, `keyups.csv`,
 `power_snr.csv`, `iq.u8` or `run.json`. See the [export reference](../reference/export.md) for every column and the
 [decode profile reference](../reference/decode-profile.md) for how frames are decoded.
+
+## Mode intent and revision visibility
+
+A digital Expect diagnostic without frame sync has `status: "ok"` and `values.sync: false`; do not treat it as a
+confirmed mode. Detect instead requires that mode's own sync. In `summary.json`, each key-up's `decode_mode`
+is a compact preferred mode and values, or null; its optional `sync: false` marks a diagnostic. The top-level
+`skip_visibility` list freezes which gate reasons the key-up route exposes. Carried gate files retain their
+previous visibility, and older revisions without this list use historical rules. Legacy `decode` and `eye` remain.

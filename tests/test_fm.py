@@ -50,6 +50,14 @@ def test_voice_with_a_ctcss_tone_reads_its_deviation_and_tone(tmp_path):
     assert result["units"]["peak_dev_hz"] == "Hz"
 
 
+@pytest.mark.parametrize("expect", [False, True])
+def test_tone_share_is_measured_in_detect_and_expect(tmp_path, expect):
+    iq = synthetic.tone_burst(1.0, 0.5, 300.0, 2400.0, 1200.0, amp=50, seed=3)
+    result = measure(tmp_path, iq, expect=expect)
+    assert result["values"]["tone_share"] >= fm.TONE_SHARE
+    assert result["units"]["tone_share"] == "fraction"
+
+
 def test_flags_over_deviation_a_missing_tone_and_hum(tmp_path):
     iq = synthetic.fm_voice(1.5, deviation_hz=3500, hum_hz=800)
     result = measure(tmp_path, iq, ctcss_hz=100.0)
@@ -116,3 +124,93 @@ def test_a_run_writes_fm_json_with_results_and_skipped_reasons(tmp_path):
     values = body["keyups"]["1"]["values"]
     assert values["max_dev_hz"] == 5000 and values["tone_missing"] is False
     assert "2" in load(folder, "fsk4.json")["skipped"]
+
+
+@pytest.mark.parametrize(
+    ("line", "tone", "reason"),
+    [
+        (19.99, 0.10, None),
+        (20.0, 0.10, "at least 20"),
+        (10.0, 0.099, "at least 10"),
+        (9.99, 0.099, None),
+        (20.0, 0.8, None),
+    ],
+)
+def test_clock_gate_boundaries_and_steady_tone(tmp_path, monkeypatch, line, tone, reason):
+    monkeypatch.setattr(dsp, "tone_share", lambda *_: tone)
+    monkeypatch.setattr(dsp, "clock_line", lambda *_: line)
+    result = measure(tmp_path, synthetic.fm_voice(0.7))
+    if reason:
+        assert isinstance(result, Skipped) and reason in result.reason
+    else:
+        assert isinstance(result, dict)
+
+
+def test_sync_precedes_tone_and_expect_bypasses_classification(tmp_path, monkeypatch):
+    monkeypatch.setattr(dsp, "tone_share", lambda *_: 1.0)
+    iq = synthetic.fm_voice(0.7)
+    skipped = measure(tmp_path, iq, synced_modes=("m17",))
+    assert isinstance(skipped, Skipped) and "M17 frame sync" in skipped.reason
+    assert isinstance(measure(tmp_path, iq, synced_modes=("m17",), expect=True), dict)
+    monkeypatch.setattr(dsp, "tone_share", lambda *_: 0.0)
+    monkeypatch.setattr(dsp, "clock_line", lambda *_: 50.0)
+    assert isinstance(measure(tmp_path, iq, expect=True), dict)
+    dead = synthetic.dead_carrier(1.0, 0.5, amp=50, seed=4)
+    assert isinstance(measure(tmp_path, dead, expect=True), Skipped)
+    synced_dead = measure(tmp_path, dead, synced_modes=("dmr",))
+    assert isinstance(synced_dead, Skipped) and "DMR frame sync" in synced_dead.reason
+
+
+@pytest.mark.parametrize("mode", ["m17", "dmr", "nxdn", "p25"])
+def test_worker_passes_only_confirmed_sync_to_fm(tmp_path, monkeypatch, mode):
+    from types import SimpleNamespace
+
+    from workbench.analysis import worker
+
+    audio = object()
+    monkeypatch.setattr(worker.keyup_audio, "load", lambda *_: audio)
+    monkeypatch.setattr(worker, "RRC_EYE_ANALYSERS", ("m17", "dmr"))
+    seen = []
+    monkeypatch.setattr(worker.fm, "run", lambda _audio, **kwargs: seen.append(kwargs) or {"status": "ok"})
+    evidence = {
+        "m17": {"m17_sync_found": True},
+        "dmr": {"dmr_sync_found": True},
+        "nxdn": {"nxdn_frames": 1},
+        "p25": {"p25_frames": 1},
+    }
+    for name in evidence:
+        monkeypatch.setattr(
+            worker.MODULES[name], "run", lambda *_args, **_kwargs: {"status": "ok", "values": {"sync": False}}
+        )
+    monkeypatch.setattr(
+        worker.MODULES[mode], "run", lambda *_args, **_kwargs: {"status": "ok", "values": evidence[mode]}
+    )
+    keyup = SimpleNamespace(n=1, near_gap=False)
+    worker._measure_keyup(
+        None,
+        keyup,
+        None,
+        ("m17", "dmr", "nxdn", "p25", "fm"),
+        SimpleNamespace(path=tmp_path),
+        None,
+        None,
+        lambda *_: None,
+        expect=("fm",),
+    )
+    assert seen[0]["synced_modes"] == (mode,)
+    assert seen[0]["expect"] is True
+
+
+def test_worker_fm_expect_and_named_rerun_bypass_clock(tmp_path, monkeypatch):
+    from workbench.analysis.worker import analyse_run
+
+    monkeypatch.setattr(dsp, "tone_share", lambda *_: 0.0)
+    monkeypatch.setattr(dsp, "clock_line", lambda *_: 30.0)
+    folder = analyse_to(tmp_path, synthetic.fm_voice(0.7))
+    assert "1" in load(folder, "fm.json")["skipped"]
+    analyse_run(folder, 2, only="fm")
+    assert "1" in load(folder, "fm.json", 2)["keyups"]
+    folder2 = analyse_to(
+        tmp_path, synthetic.fm_voice(0.7), name="expect", manifest={"analysers": {"fm": {"mode": "expect"}}}
+    )
+    assert "1" in load(folder2, "fm.json")["keyups"]

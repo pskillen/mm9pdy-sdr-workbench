@@ -3,7 +3,7 @@
 The built-in `am` analyser measures full-carrier AM from the shared 48 kHz complex baseband. Automatic
 detection looks for a persistent carrier within ±500 Hz of the marked frequency, voice-band power on both
 sides, and modulation mostly in phase with the carrier. It checks for evidence of FM, a symbol clock or a
-single sideband. An enabled project entry or `--only am` can also measure a clean idle carrier. It reports
+single sideband. A project entry with `mode: expect` or `--only am` can also measure a clean idle carrier. It reports
 carrier level, offset and measurement duration, with a no-audio note.
 
 Set `analysers.am.options.audio_bw_hz` to change the upper audio filter edge. It defaults to 3000 Hz and

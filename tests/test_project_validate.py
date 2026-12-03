@@ -29,6 +29,26 @@ def test_am_and_ssb_project_options_and_thresholds(tmp_path):
     assert [warning.where for warning in report.warnings] == ["project.json: analysers.ssb"]
 
 
+def test_mode_warning_requires_a_written_legacy_enabled_field(tmp_path):
+    folder = copy_project(UV5R, tmp_path / "p")
+    edit_manifest(
+        folder,
+        lambda manifest: manifest["analysers"].update(
+            m17={},
+            dmr={"enabled": True},
+            nxdn={"enabled": False, "mode": "expect"},
+            p25={"mode": "off"},
+        ),
+    )
+    report = validate_project(folder)
+    assert not report.errors
+    assert [warning.where for warning in report.warnings] == [
+        "project.json: analysers.dmr",
+        "project.json: analysers.nxdn",
+    ]
+    assert all("Remove `enabled`" in warning.fix for warning in report.warnings)
+
+
 def test_bad_am_and_ssb_options_name_the_fields_to_fix(tmp_path):
     folder = copy_project(UV5R, tmp_path / "p")
     edit_manifest(

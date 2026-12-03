@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from tests.decoder_helpers import fake_decoder, setting
-from tests.fsk4_helpers import lab_capture
+from tests.fsk4_helpers import analyse_to, lab_capture, load, rev_dir
 from tests.test_fsk4_trust import CLOSED, capture
 from workbench import decoders
 from workbench.analysis import builtins, keyup_audio
@@ -29,6 +29,7 @@ from workbench.project.schema import BUILTIN_ANALYSERS
 from workbench.sdk import synthetic
 
 FS = 240_000
+DIGITAL = [(m17, "m17_frames"), (dmr, "dmr_bursts"), (nxdn, "nxdn_frames"), (p25, "p25_frames")]
 MODULES = {
     "am": am,
     "audio": audio,
@@ -73,6 +74,7 @@ def _scenes(tmp_path: Path) -> list[Path]:
         _write(tmp_path, "ideal", lab_capture("ideal")),
         _write(tmp_path, "lossy", lab_capture("lossy")),
         _write(tmp_path, "closed", capture(**CLOSED)),
+        _write(tmp_path, "unframed", unframed()),
         _write(tmp_path, "dmr", synthetic.dmr_voice(4)),
         _write(tmp_path, "continuous", synthetic.dmr_voice(10, period="continuous")),
         _write(
@@ -115,14 +117,18 @@ def _emitted(tmp_path: Path) -> dict[str, set[str]]:
                 if not isinstance(result, fsk4.Skipped):
                     seen[path.stem] |= set(result["values"])
             for analyser in (fsk4, m17):
-                opts = {"explicit": True} if analyser is m17 else {}
+                opts = {"expect": True} if analyser is m17 else {}
                 result = analyser.run(heard, **opts)
                 if not isinstance(result, fsk4.Skipped):
                     seen[analyser.NAME] |= set(result["values"])
             if path.stem in ("ideal", "continuous"):
-                result = dmr.run(heard, explicit=True)
+                result = dmr.run(heard, expect=True)
                 if not isinstance(result, fsk4.Skipped):
                     seen["dmr"] |= set(result["values"])
+            if path.stem == "unframed":
+                for analyser, _ in DIGITAL:
+                    result = analyser.run(heard, expect=True)
+                    seen[analyser.NAME] |= set(result["values"])
             if path.stem == "p25":  # with the owner's P25 decoder (a fake one here): the voice values
                 decoder = decoders.validate("p25", setting(fake_decoder(tmp_path, name="fake-p25", record=19), 30))
                 folder = tmp_path / "p25"
@@ -146,6 +152,78 @@ def _emitted(tmp_path: Path) -> dict[str, set[str]]:
                 )
                 seen["dmr"] |= set(result["values"])
     return seen
+
+
+def unframed():
+    return synthetic.fsk4_burst(2.0, 0.3, outer_hz=1944, seed=5)
+
+
+@pytest.fixture
+def unframed_audio(tmp_path):
+    path = _write(tmp_path, "unframed", unframed())
+    det = detect(path, FS, 50_000.0, threshold_db=10.0)
+    return keyup_audio.load(det, det.keyups[0], path)
+
+
+@pytest.mark.parametrize(("analyser", "count"), DIGITAL, ids=[mode.NAME for mode, _ in DIGITAL])
+def test_detect_needs_frame_sync_and_expect_reports_the_completed_search(tmp_path, unframed_audio, analyser, count):
+    skipped = analyser.run(unframed_audio)
+    assert isinstance(skipped, fsk4.Skipped) and "sync" in skipped.reason
+    artifacts = tmp_path / "artifacts"
+    options = {"frames_dir": artifacts} if analyser is not m17 else {}
+    result = analyser.run(unframed_audio, expect=True, n=1, voice_dir=artifacts, **options)
+    values = result["values"]
+    assert result["status"] == "ok" and values["sync"] is False
+    assert values[count] == 0 and values["symbol_line"] >= fsk4.MIN_LINE
+    assert values["eye_snr_db"] is not None and any("sync" in note for note in result["notes"])
+    assert not any(key.startswith(("ber_", "voice_")) or key.endswith(("_src", "_dst", "_call")) for key in values)
+    assert not artifacts.exists()
+
+
+@pytest.mark.parametrize(
+    ("analyser", "capture"),
+    [
+        pytest.param(m17, lab_capture, id="m17"),
+        pytest.param(dmr, synthetic.dmr_voice, id="dmr"),
+        pytest.param(nxdn, synthetic.nxdn_voice, id="nxdn"),
+        pytest.param(p25, synthetic.p25_voice, id="p25"),
+    ],
+)
+def test_expect_keeps_the_confirmed_detect_result(tmp_path, monkeypatch, analyser, capture):
+    # The M17 audio synthesis can vary between calls even with identical frames.
+    monkeypatch.setattr(m17, "_voice", lambda *_: ({}, []))
+    path = _write(tmp_path, analyser.NAME, capture())
+    det = detect(path, FS, 50_000.0, threshold_db=10.0)
+    heard = keyup_audio.load(det, det.keyups[0], path)
+    confirmed = analyser.run(heard)
+    assert not isinstance(confirmed, fsk4.Skipped)
+    assert analyser.run(heard, expect=True) == confirmed
+
+
+@pytest.mark.parametrize(("analyser", "count"), DIGITAL, ids=[mode.NAME for mode, _ in DIGITAL])
+def test_expect_reports_a_clock_reading_when_the_span_cannot_fit_an_eye(analyser, count):
+    t = np.arange(480) / 48_000
+    iq = np.exp(2j * np.pi * 1000 * t).astype(np.complex64)
+    heard = keyup_audio.KeyAudio(iq, 0, 0, len(iq))
+    assert isinstance(analyser.run(heard), fsk4.Skipped)
+    result = analyser.run(heard, expect=True, near_gap=True)
+    assert result["status"] == "ok" and result["values"]["sync"] is False
+    assert "symbol_line" in result["values"]
+    assert {count, "eye_snr_db"}.isdisjoint(result["values"])
+    assert fsk4.NO_EYE in result["notes"] and fsk4.GAP_NOTE in result["notes"]
+
+
+def test_p25_expect_reaches_worker_and_sdk(tmp_path):
+    iq = unframed()
+    manifest = {"analysers": {"p25": {"mode": "expect"}}}
+    run = analyse_to(tmp_path, iq, manifest=manifest)
+    result = load(run, "p25.json")
+    assert result["skipped"] == {}
+    assert result["keyups"]["1"]["status"] == "ok"
+    assert result["keyups"]["1"]["values"]["sync"] is False
+    assert not list((rev_dir(run) / "p25").glob("*.frames"))
+    keyup, _ = synthetic.make_keyup(iq, builtins=("p25",))
+    assert keyup.values["p25"]["sync"] is False
 
 
 def test_every_builtin_emits_exactly_the_values_it_declares(tmp_path):

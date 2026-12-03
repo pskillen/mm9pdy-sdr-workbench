@@ -5,17 +5,22 @@ preamble and H(f). The [Catalog](../../guide/writing-a-project.md) shows the val
 
 ## Update a project
 
-Remove `analysers.fsk4.options.protocol` from `project.json`. Add the applicable entry inside `analysers` when
-you want the mode measured on a valid clock before sync is found. A project can select more than one mode.
+Back up `project.yaml` before editing an existing project. Under `analysers`, set each mode to `mode: off`,
+`mode: detect` or `mode: expect`. Detect is the default and requires the digital mode’s own frame sync; Expect
+requests a diagnostic without sync, and Off excludes the mode. More than one mode can use Expect. Legacy
+`enabled: false` is ignored and now means Detect, so use `mode: off` to turn a mode off.
+
+Remove `analysers.fsk4.options.protocol` from the project. Choose Expect explicitly if you want measurements
+without sync; a bare mode entry uses Detect.
 
 | Old protocol setting | Current setting |
 | --- | --- |
 | `auto` | Remove the option. Each mode checks for its own sync. |
-| `dmr` | `"dmr": {}` |
-| `m17` | `"m17": {}` |
-| `nxdn96` | `"nxdn": {}` |
+| `dmr` | `"dmr": {"mode": "expect"}` |
+| `m17` | `"m17": {"mode": "expect"}` |
+| `nxdn96` | `"nxdn": {"mode": "expect"}` |
 
-Validation warns about the obsolete option. Recognised mode hints still select that mode when a run uses an older
+Validation warns about the obsolete option. Recognised legacy hints do not force measurements without sync when a run uses an older
 project snapshot.
 
 Update the analyser root in threshold tests, table expressions and plug-in lookups. For example,

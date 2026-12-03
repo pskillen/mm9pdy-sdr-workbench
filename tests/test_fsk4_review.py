@@ -44,8 +44,12 @@ def test_a_real_preamble_still_passes_the_tone_check(tmp_path):
 
 def test_a_preamble_says_how_to_get_a_nominal(tmp_path):
     results, _ = whole(analyse_to(tmp_path, lab_capture("ideal"), name="note"))
-    assert any("add `analysers.m17`" in note for note in results["2"]["notes"])
-    manifest = {"analysers": {"m17": {}}}
+    assert any('`analysers.m17.mode` to "expect"' in note for note in results["2"]["notes"])
+    manifest = {"analysers": {"m17": {}, "fsk4": {"options": {"protocol": "m17"}}}}
+    folder = analyse_to(tmp_path, lab_capture("ideal"), name="detect", manifest=manifest)
+    measured, skipped = whole(folder, analyser="m17")
+    assert "2" not in measured and skipped["2"]
+    manifest["analysers"]["m17"]["mode"] = "expect"
     folder = analyse_to(tmp_path, lab_capture("ideal"), name="m17", manifest=manifest)
     v = whole(folder, analyser="m17")[0]["2"]["values"]
     assert v["protocol"] == "m17" and abs(v["outer_vs_nominal_pct"]) < 1.5

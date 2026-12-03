@@ -137,11 +137,16 @@ def test_an_error_in_the_voice_step_does_not_lose_the_eye(tmp_path_factory, monk
     assert v["mode"] == "4fsk" and v["eye_open"] is not None and v["m17_frames"] == 29
 
 
-def test_a_key_up_with_no_m17_sync_gets_no_voice_values(tmp_path):
+@pytest.mark.parametrize("expect", [False, True])
+def test_a_key_up_with_no_m17_sync_gets_no_voice_values(tmp_path, expect):
     from tests.test_fsk4_trust import CLOSED, capture
 
-    folder = analyse_to(tmp_path, capture(**CLOSED), manifest={"analysers": {"m17": {}}})
-    results, _ = whole(folder, analyser="m17")
+    settings = {"mode": "expect"} if expect else {}
+    folder = analyse_to(tmp_path, capture(**CLOSED), manifest={"analysers": {"m17": settings}})
+    results, skipped = whole(folder, analyser="m17")
+    if not expect:
+        assert not results and skipped
+        return
     assert results
     for result in results.values():
         v = result["values"]

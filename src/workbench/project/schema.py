@@ -13,9 +13,18 @@ from __future__ import annotations
 import re
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, model_serializer, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
-from workbench.analysis.builtins import ANALOG_MODES
+from workbench.analysis.builtins import ANALOG_MODES, MODES, ModeIntent
 
 SCHEMA_VERSION = 1
 
@@ -117,12 +126,20 @@ class Marker(Model):
 
 class AnalyserSettings(Model):
     enabled: bool = True
+    mode: ModeIntent | None = None
     options: dict[str, object] = Field(default_factory=dict)
     timeout_s: Annotated[Number, Field(ge=1, le=600)] | None = None
     # Project files the analyser reads, by the name it asks for (`ctx.reference(name)`): a lab table, a known vector.
     references: dict[Name, Annotated[str, StringConstraints(min_length=1, max_length=256)]] = Field(
         default_factory=dict
     )
+
+    @field_validator("mode")
+    @classmethod
+    def _mode_is_set(cls, value: ModeIntent | None) -> ModeIntent:
+        if value is None:
+            raise ValueError("Choose off, detect or expect")
+        return value
 
 
 class Applies(Model):
@@ -283,6 +300,14 @@ class Manifest(Model):
     timelines: dict[ItemId, Text] = Field(default_factory=dict)
     actions: dict[ItemId, Action] = Field(default_factory=dict)
     screens: dict[ItemId, ScreenPreset] = Field(default_factory=dict)
+
+    @field_validator("analysers")
+    @classmethod
+    def _mode_analysers(cls, settings: dict[str, AnalyserSettings]) -> dict[str, AnalyserSettings]:
+        for name, entry in settings.items():
+            if entry.mode is not None and name not in MODES:
+                raise ValueError(f"analysers.{name}.mode is only available for {', '.join(MODES)}")
+        return settings
 
 
 # --- timeline files -------------------------------------------------------------------------------------------

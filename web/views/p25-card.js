@@ -11,8 +11,8 @@ const html = htm.bind(h);
 // the Decoded voice row (the owner's decoder, decoders.p25), then every value, plot and note on demand. Takes the
 // stored result as props and reads no live signal. A failed or stale result is the plain analyser card.
 export function P25Card({ result, run, rev, n, onRerun }) {
-  if ((result.status ?? "ok") !== "ok") {
-    return html`<${AnalyserCard} result=${result} builtin run=${run} rev=${rev} label="P25 analyser" onRerun=${onRerun} />`;
+  if ((result.status ?? "ok") !== "ok" || result.values?.sync === false) {
+    return html`<${AnalyserCard} result=${result} builtin run=${run} rev=${rev} label="P25" onRerun=${onRerun} />`;
   }
   const values = result.values ?? {};
   const { lines, ber, voice } = p25Lines(values);

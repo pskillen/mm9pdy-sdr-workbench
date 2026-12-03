@@ -6,8 +6,9 @@ FSK analyser](fsk4.md) supplies the raw and other filtered views and the reliabi
 
 Automatic detection needs at least two SYNC patterns on a common 30 ms slot grid. For a bursty signal, this
 sync train can satisfy the gate when the gaps obscure the 4800 Bd clock line. The sync train also gives a finer
-estimate of the symbol rate. An `analysers.dmr` project entry or a named re-run also measures a valid clock without
-sync. On a bursty key-up without sync, it trims 1.5 ms ramps from the power envelope before fitting the eye.
+estimate of the symbol rate. Set `analysers.dmr.mode` to `expect` or request a named re-run to attempt a measurement
+even when the clock check fails. On a bursty key-up without sync, Expect trims 1.5 ms ramps from the power envelope
+before fitting the eye. See [digital diagnostics](fsk4.md#digital-diagnostics).
 Synced eyes measure the 132 symbols of each burst. H(f) is available on continuous key-ups and uses alpha 0.2.
 
 The decode reports the SYNC family, colour code, burst counts and link control, including source and destination IDs.

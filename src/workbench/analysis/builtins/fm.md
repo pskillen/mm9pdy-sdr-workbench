@@ -4,12 +4,11 @@ Key-up scope. Measures a key-up that looks like **analog FM voice**: the carrier
 tone or DCS code under the voice, and the audio's bandwidth, hum and signal-to-noise ratio. It casts no verdict: the
 flags are warnings, and a pass or fail is a project's threshold test.
 
-- **Gate.** A cheap check on the key-up's demodulated frequency. A key-up gets **no fm result at all** (the
-  revision's `fm.json` lists it under `skipped`, with the reason) when it is shorter than 0.3 s, when its carrier
-  comes in bursts (DMR), when it has no modulation above the noise (a dead carrier), when there is more noise above
-  the voice band than modulation in it (noise, or a signal under the FM threshold), or when it has a 4800 or 2400 Bd
-  symbol clock (M17, P25, NXDN and other data). A steady test tone is let in even where its line falls on a symbol
-  rate (a 1200 Hz tone looks like a 2400 Bd clock).
+- **Gate.** Detect skips key-ups that are too short, bursty, unmodulated or too noisy. It also steps aside when
+  an enabled digital analyser confirms its frame sync. Otherwise a 4800 or 2400 Bd clock line at least 20 times
+  its median is rejected; a line at least 10 times the median is rejected when tone share is under 0.10. A steady
+  test tone (tone share at least 0.8) bypasses the clock check. The skip reason identifies the rule. Expect bypasses
+  sync and clock classification while retaining the duration, burst, modulation and noise checks.
 - **Method.** On the first 60 s, with 50 ms dropped from each end: the carrier offset is the mean of the
   discriminator. The deviation is read under 4 kHz, so discriminator noise does not set the peak. The voice band is
   300 to 3000 Hz; the sub-audible band is under 300 Hz.
@@ -26,7 +25,7 @@ flags are warnings, and a pass or fail is a project's threshold test.
 
 Always: `carrier_offset_hz`, `peak_dev_hz` (99.5th percentile, tone included), `voice_rms_hz`, `max_dev_hz` (2500
 for the `12.5k` channel option, 5000 for `25k`), `peak_vs_max_pct`, `over_deviation` (the peak is more than 2 % over the maximum), `voice_present`,
-`analysed_s`, `ctcss_found`, `dcs_found`, `audio_bw_hz`, `audio_above_3k_share`, `audio_snr_db`, `hum_share`.
+`analysed_s`, `tone_share` (fraction of 30 Hz to 6 kHz power within 30 Hz of the strongest line), `ctcss_found`, `dcs_found`, `audio_bw_hz`, `audio_above_3k_share`, `audio_snr_db`, `hum_share`.
 
 With a tone: `ctcss_hz`, `ctcss_measured_hz`, `ctcss_dev_hz`. With a code: `dcs_code`, `dcs_inverted`, `dcs_alias`,
 `dcs_dev_hz`. When the project sets the `ctcss_hz` option: `ctcss_expected_hz` and `tone_missing` (true when no
@@ -45,7 +44,6 @@ Series: `deviation` (the peak in blocks of at least 20 ms, against capture time)
 
 ## Known gaps
 
-- Checked on synthetic signals only: no real radio capture has been through it yet.
-- A weak digital signal whose clock line is under 10 times the median passes the gate and is measured as voice.
-  2-FSK data is not turned away either.
+- The voice boundary has been checked on a small number of real voice captures; more recordings are needed.
+- Unconfirmed digital signals may pass the clock and tone checks and be measured as voice.
 - The key-up's audio is the `audio` analyser's clip; fm writes no de-emphasised copy.
