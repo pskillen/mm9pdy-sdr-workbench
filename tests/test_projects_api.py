@@ -113,9 +113,10 @@ def test_selecting_a_project_updates_state_defaults_and_survives_a_restart(tmp_p
             assert chosen.status_code == 200 and chosen.json()["id"] == "dm32-m17-rx"
             while True:
                 update = ws.receive_json()["state"]
-                if "project" in update:
+                project = update.get("project") or {}
+                if project.get("value", {}).get("id") == "dm32-m17-rx":
                     break
-            value = update["project"]["value"]
+            value = project["value"]
             assert value["name"] == "DM32 M17 RX" and value["firmware"]["expects"] == "7c4f06c"
             assert value["frequencies"][0] == {
                 "id": "hotspot",
