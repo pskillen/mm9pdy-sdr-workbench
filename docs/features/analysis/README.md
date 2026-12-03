@@ -93,7 +93,7 @@ is never cut off; `--only` copies the previous clips over when it keeps the prev
 | `dmr` | key-up | 1.0.0 | Burst eyes, signalling, BER and voice frames. [Details](dmr.md) |
 | `m17` | key-up | 1.0.0 | Eyes, callsigns, frames, BER and decoded voice. [Details](m17.md) |
 | `p25` | key-up | 1.0.0 | P25 Phase 1 C4FM: eye and levels against ±1800 / ±600 Hz, NAC, frame counts, call IDs, encryption, BER estimate, the IMBE frames file and, with your own decoder set, the decoded voice; [details](p25.md) |
-| `lora` | key-up | 1.0.0 | LoRa frame measurements, CRC and payload previews; [details](lora.md) |
+| `lora` | key-up | 1.1.0 | LoRa frame measurements, CRC and payload previews; [details](lora.md) |
 | `nxdn` | key-up | 1.1.0 | NXDN48 and NXDN96: eye and levels against the rate's nominal, RAN, frame counts, call type and IDs, cipher type, BER estimate, AMBE+2 frames for NXDN48 and half-rate NXDN96 and, with your own decoder set, decoded voice. [Details](nxdn.md) |
 | `fm` | key-up | 1.0.0 | analog FM voice: carrier offset, peak and RMS deviation, CTCSS tone or DCS code, audio bandwidth, hum and SNR, with over-deviation and missing-tone flags; [details](fm.md) |
 | `am` | key-up | 1.0.0 | Full-carrier AM level, offset, depth, over-modulation and demodulated audio. [Details](am.md) |
@@ -188,13 +188,13 @@ hidden on a provisional list) while the run is still recording.
 
 ## Mode settings and revision summaries
 
-FM, AM, SSB, M17, DMR, NXDN and P25 use Off, Detect or Expect. Detect is the default; each digital mode
+FM, AM, SSB, M17, DMR, NXDN, P25 and LoRa use Off, Detect or Expect. Detect is the default; each digital mode
 requires its own sync. Expect permits a no-sync diagnostic, shown in amber, while Off excludes the mode.
 See [mode migration](mode-migration.md) for backing up and updating a project. Named reruns request Expect
 unless the mode is Off; physical measurement gates still apply.
 
 Each summary row adds `decode_mode: {mode, values, sync?}` or null. Confirmed 2-FSK sync wins first, followed
-by confirmed M17, DMR, NXDN and P25 in that order, then FM, AM and SSB, then no-sync digital diagnostics in
+by confirmed M17, DMR, NXDN, P25 and LoRa in that order, then FM, AM and SSB, then no-sync digital diagnostics in
 the same digital order. The old `decode` and `eye` fields remain for older readers. `skip_visibility` is a list
 of mode names whose stored skip reasons are relevant to the revision; targeted reruns carry the prior policy for
 carried results. Older summaries use historical visibility rules.

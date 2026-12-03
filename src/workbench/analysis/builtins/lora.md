@@ -3,9 +3,9 @@
 The LoRa analyser reads the receive recording at its original sample rate and shifts the channel to baseband. It
 reports spreading factor, bandwidth, coding rate, sync word, frequency offset, drift, SNR, time on air and payload
 CRC. Each frame with a valid header gets a table row with its capture time. The first such frame supplies the
-symbol shift plot, a packed chirp spectrogram and the scalar frame readings. The spectrogram spans up to two
-symbols before the preamble through 24 data symbols after the header, clipped to the available IQ, and uses at most
-240 time rows and 96 frequency columns. The table previews 16 payload bytes; the scalar preview holds 64 bytes.
+symbol shift plot, a packed chirp spectrogram and the scalar frame readings. The spectrogram spans the last four
+preamble chirps, the sync word, the SFD and eight data symbols (about 16 symbols), clipped to the available IQ, with
+12 time rows per symbol and 81 frequency columns across ±0.625 times the bandwidth. The table previews 16 payload bytes; the scalar preview holds 64 bytes.
 Recognised sync words are hexadecimal text.
 
 **Detect** requires a valid explicit header. A preamble with no valid header gives a skip reason that includes the

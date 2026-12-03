@@ -42,8 +42,8 @@ def load(det: Detection, keyup: KeyUp, iq_path: Path, *, scan_options: dict) -> 
 
     size = hi - lo
     if size > _CHUNK_SAMPLES:
-        # A 20 s key-up at 1.024 MS/s takes about 160 MiB as complex64. Keep long spans file-backed
-        # so the scanner can work with them without holding that much extra heap memory.
+        # A 20 s key-up at 1.024 MS/s takes about 160 MiB as complex64. Keep long spans in a temporary
+        # file rather than on the heap; where the temporary directory is tmpfs this still uses RAM.
         with TemporaryFile() as backing:
             iq = np.memmap(backing, dtype=np.complex64, mode="w+", shape=(size,))
     else:

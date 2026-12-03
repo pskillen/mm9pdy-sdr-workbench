@@ -447,7 +447,7 @@ verdicts.
 ## Choose which modes to measure
 
 Before changing an existing project, back up its `project.yaml`. Under `analysers`, set each of FM, AM, SSB,
-M17, DMR, NXDN and P25 to `mode: off`, `mode: detect` or `mode: expect`. For example:
+M17, DMR, NXDN, P25 and LoRa to `mode: off`, `mode: detect` or `mode: expect`. For example:
 
 ```yaml
 analysers:

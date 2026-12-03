@@ -14,3 +14,5 @@ The revision's `lora.json` contains light results and skip reasons; `lora/kNN.js
 - Frames shorter than 50 ms can be missed. Only one channel is analysed per run and a key-up is cut at 20 s. The live waterfall shows only ±25 kHz.
 - With automatic bandwidth on a 250 kHz frequency, narrower fallback searches can decode a MeshCore frame within a Meshtastic channel. Set the bandwidth explicitly to restrict the search.
 - Carrier offset readings can be wrong near a quarter of the channel bandwidth. A real-radio check is pending.
+- No real Meshtastic recording is committed, because the frames seen so far come from other people's nodes. The SX126x sync word (0x2B), SF11, 250 kHz, CR 4/5 and LDRO were checked only against local captures; committed tests cover them with synthetic frames.
+- When no frame has a valid header, the skip reason and the Expect values name the strongest preamble across every spreading factor and bandwidth tried, which can differ from the real settings.
