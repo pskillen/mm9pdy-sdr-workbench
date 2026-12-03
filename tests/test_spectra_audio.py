@@ -167,6 +167,7 @@ def test_a_failing_audio_analyser_is_an_error_result(make_run, monkeypatch):
     assert _load(folder, "summary.json")["errors"] == 2
 
 
+@pytest.mark.slow
 def test_spectrograms_live_in_per_keyup_files_so_memory_and_the_shared_file_stay_flat(make_run, capsys):
     import tracemalloc
 

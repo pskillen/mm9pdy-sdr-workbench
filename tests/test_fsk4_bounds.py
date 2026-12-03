@@ -36,6 +36,7 @@ def _timed(call):
     return time.perf_counter() - start
 
 
+@pytest.mark.slow
 def test_an_analysed_keyup_costs_under_1_5_s_per_second_of_keyup(tmp_path, capsys):
     audio, _keyup = _key_audio(tmp_path, synthetic.fsk4_burst(10.0, 8.0, seed=9))
     _ = audio.freq
@@ -60,6 +61,7 @@ def test_the_cap_limits_what_the_gate_the_eyes_the_decode_and_the_response_read(
     assert max(result["series"][0]["x"]) <= 4000
 
 
+@pytest.mark.slow
 def test_a_10_s_burst_stays_under_300_mb(tmp_path, capsys):
     iq = synthetic.fsk4_burst(10.0, 8.0, seed=9)
     folder = build_run(tmp_path, iq)
@@ -75,6 +77,7 @@ def test_a_10_s_burst_stays_under_300_mb(tmp_path, capsys):
     assert load(folder, "fsk4.json")["keyups"]["1"]["status"] == "ok"
 
 
+@pytest.mark.slow
 def test_a_long_burst_at_1_mega_sample_per_second_stays_under_400_mb_with_the_cap_at_2_s(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(fsk4, "MAX_ANALYSED_S", 2.0)
     fs = 1_024_000
@@ -94,6 +97,7 @@ def test_a_long_burst_at_1_mega_sample_per_second_stays_under_400_mb_with_the_ca
     assert any("first 2 s" in note for note in results["1"]["notes"])
 
 
+@pytest.mark.slow
 def test_120_short_keyups_keep_the_peak_flat_because_results_go_to_their_own_files(tmp_path, capsys):
     pieces = [synthetic.fsk4_burst(0.3, 0.2, seed=30 + i) for i in range(120)]
     folder = build_run(tmp_path, np.concatenate(pieces))
