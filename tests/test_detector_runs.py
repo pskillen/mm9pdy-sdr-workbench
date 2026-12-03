@@ -91,3 +91,28 @@ def test_noise_alone_has_no_keyups(make_run, analyse):
     summary, _, detector = analyse(make_run(iq))
     assert detector["values"]["floor_from"] == "capture"
     assert summary["keyups"] == []
+
+
+def test_a_noise_floor_that_reads_a_few_db_of_snr_is_still_quiet():
+    """A centred channel or the dongle's filter shape can lift the noise-only SNR to about 5 dB (a real M17 run)."""
+    rng = np.random.default_rng(5)
+    snr = np.where(np.arange(1000) < 800, 4.9 + rng.normal(0, 0.8, 1000), 35.0)
+    power = np.where(np.arange(1000) < 800, 1.0, 1000.0)
+    floor, source, base = stream._floor(power, snr)
+    assert source == "capture"
+    assert base == pytest.approx(4.9, abs=1.5)
+    assert floor == pytest.approx(1.0)
+
+
+def test_all_on_air_still_reads_a_sensible_level(make_run, analyse):
+    """With no quiet window the floor is estimated from power and SNR, so level_db is not the signal against itself."""
+    from workbench.sdk import synthetic
+
+    _, lead_levels, _ = analyse(
+        make_run(synthetic.tone_burst(2.0, 0.5, 0.0, 2000.0, 1000.0, amp=50, seed=12), name="lead")
+    )
+    _, all_levels, detector = analyse(
+        make_run(synthetic.tone_burst(2.0, 0.0, 0.0, 2000.0, 1000.0, amp=50, seed=12), name="all")
+    )
+    assert detector["values"]["floor_from"] == "snr"
+    assert all_levels["1"]["values"]["level_db"] == pytest.approx(lead_levels["1"]["values"]["level_db"], abs=4.0)

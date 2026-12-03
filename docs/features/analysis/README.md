@@ -16,7 +16,8 @@ key-up are written out as they are made, so the count of key-ups does not raise 
    yields chunks of at most about 5 s (and 1 M samples), each with a little overlap so filter seams stay clean.
    The audio rate is exactly 48 kHz (`resample_poly`; 240 kS/s and 1.024 MS/s both work).
 2. **Detect.** Power in 10 ms windows, a noise floor at the 20th percentile (of the quiet windows alone when a
-   transmission fills more than three quarters of the capture; see [detector](../../../src/workbench/analysis/builtins/detector.md)), hot runs joined across gaps under 60 ms,
+   transmission fills more than three quarters of the capture; see
+   [detector](../../../src/workbench/analysis/builtins/detector.md)), hot runs joined across gaps under 60 ms,
    then kept when the joined span holds at least 50 ms of hot time (so a DMR TDMA burst train is one key-up). No key-up spans the cut the recorder reported for a gap, and key-ups after the first gap are
    marked `after_gap`. The recorder notices a gap up to a second late, so a key-up ending within a second before a
    cut is marked `near_gap`: its end may be discontinuous.
@@ -168,8 +169,9 @@ hidden on a provisional list) while the run is still recording.
 - `power_snr.csv` times sit on the detector's 20 ms grid, up to 10 ms earlier than the prototype's.
 - The channel width for the offset centroid and the silent threshold are project options (`analysers.levels.options`,
   defaulting to the run's frequency bandwidth, 12.5 kHz, and 10 Hz); the `bandwidth` tag does not set them yet.
-- When almost none of a capture is quiet (under 100 ms by the SNR trace), there is no power floor and hot windows
-  come from the SNR instead, which is less sharp at a key-up's edges.
+- When almost none of a capture is quiet (under 100 ms by the SNR trace), hot windows come from the 20 ms SNR
+  instead, which is less sharp at a key-up's edges, and the floor (and so `level_db`) is an estimate that takes the
+  noise as flat across the baseband.
 - Gaps are located only to the second (see `near_gap`).
 - The phone has no review layout: it keeps its tabs and shows the list on **Results**.
 - A hung worker is stopped after three minutes without a progress line, and a worker orphaned by a killed

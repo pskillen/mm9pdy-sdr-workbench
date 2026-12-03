@@ -33,7 +33,10 @@ JOIN_GAP = 6
 GAP_NOTICE_S = 1.0  # the recorder looks for missing samples once a second
 CONTEXT_WINDOWS = 20
 SNR_NFFT = 4096
-QUIET_SNR_DB = 3.0  # a window whose 20 ms SNR is under this holds no signal
+QUIET_SNR_DB = 3.0  # a window this far above the capture's own noise-only SNR still holds no signal
+QUIET_BASE_MAX_DB = 6.0  # the noise-only SNR baseline is never taken above this (an all-on-air capture has none)
+CHANNEL_HALF_HZ = 6_250.0  # the SNR trace's signal band, against the 15 kHz baseband the power is taken over
+BASEBAND_HALF_HZ = 15_000.0
 QUIET_SHARE = 0.25  # below this share of quiet windows the 20th percentile may land on a transmission
 MIN_QUIET = 10  # quiet windows (100 ms) needed to take the floor from them
 MIN_SECONDS = 0.1
@@ -253,13 +256,13 @@ def detect(
     snr_t0 = SNR_NFFT / 2 / sample_rate
     snr_dt = hop / sample_rate
     window_snr = [_snr_per_window(len(p), s, snr_t0, snr_dt) for p, s in zip(power_arrays, snr_arrays, strict=True)]
-    floor, floor_from = _floor(pooled, np.concatenate(window_snr))
+    floor, floor_from, quiet_base = _floor(pooled, np.concatenate(window_snr))
     hot_level = floor * 10 ** (threshold_db / 10.0)
     keyups: list[KeyUp] = []
     for index, powers in enumerate(power_arrays):
         t_seg = segments[index][0] / sample_rate
         cut = segments[index + 1][0] / sample_rate if index + 1 < len(segments) else None
-        hot = window_snr[index] >= threshold_db if floor_from == "snr" else powers > hot_level
+        hot = window_snr[index] >= quiet_base + threshold_db if floor_from == "snr" else powers > hot_level
         for w0, w1 in _runs_with_gap_join(hot):
             t0, t1 = t_seg + w0 * WINDOW_S, t_seg + w1 * WINDOW_S
             near = cut is not None and bool(t1 > cut - GAP_NOTICE_S)
@@ -291,20 +294,30 @@ def _snr_per_window(nwin: int, snr: np.ndarray, t0: float, dt: float) -> np.ndar
     return out
 
 
-def _floor(power: np.ndarray, snr: np.ndarray) -> tuple[float, str]:
-    """The noise floor in linear power, and where it came from.
+def _floor(power: np.ndarray, snr: np.ndarray) -> tuple[float, str, float]:
+    """The noise floor in linear power, where it came from, and the capture's noise-only SNR baseline in dB.
 
-    The 20th percentile of window power is the floor when at least a quarter of the windows are quiet by the SNR
-    trace (in-channel against the 15-25 kHz side bins, which does not depend on how long anyone transmits). When a
-    transmission fills more of the capture than that, the 20th percentile lands on the transmission and nothing is
-    hot above it, so the floor is the 20th percentile of the quiet windows alone ("quiet"). With almost no quiet
-    windows at all there is no floor to measure, and the caller takes hot windows from the SNR itself ("snr").
+    The SNR trace (in-channel against the 15-25 kHz side bins) does not depend on how long anyone transmits. Its
+    noise-only reading is not exactly 0 dB (the dongle's filter shape and a centred channel lift it a few dB), so the
+    baseline is the trace's 5th percentile, capped at QUIET_BASE_MAX_DB, and a window is quiet under baseline +
+    QUIET_SNR_DB. The 20th percentile of window power is the floor when at least a quarter of the windows are quiet
+    ("capture"). When a transmission fills more than that, the percentile lands on it and nothing is hot above it, so
+    the floor is the 20th percentile of the quiet windows alone ("quiet"). With almost no quiet windows there is no
+    noise to measure ("snr"): the caller takes hot windows from the SNR itself, and the floor is estimated from each
+    window's power and SNR, taking the noise as flat across the 15 kHz baseband.
     """
     capture = max(float(np.percentile(power, 20)), 1e-12)
     known = ~np.isnan(snr)
-    quiet = known & (snr < QUIET_SNR_DB)
-    if not known.any() or quiet.sum() >= QUIET_SHARE * known.sum():
-        return capture, "capture"
+    if not known.any():
+        return capture, "capture", 0.0
+    base = min(float(np.percentile(snr[known], 5)), QUIET_BASE_MAX_DB)
+    quiet = known & (snr < base + QUIET_SNR_DB)
+    if quiet.sum() >= QUIET_SHARE * known.sum():
+        return capture, "capture", base
     if quiet.sum() >= MIN_QUIET:
-        return max(float(np.percentile(power[quiet], 20)), 1e-12), "quiet"
-    return capture, "snr"
+        return max(float(np.percentile(power[quiet], 20)), 1e-12), "quiet", base
+    # P = S + N with S = snr * N_channel and N = N_channel * (baseband / channel): solve for N in each window.
+    ratio = BASEBAND_HALF_HZ / CHANNEL_HALF_HZ
+    linear = 10 ** (snr[known] / 10.0)
+    noise = ratio * power[known] / (linear + ratio)
+    return max(float(np.median(noise)), 1e-12), "snr", base
