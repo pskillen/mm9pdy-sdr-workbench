@@ -14,6 +14,7 @@ import { RunCards } from "./run-cards.js";
 import { ResultsList } from "./results-list.js";
 import { ResultsTabs, RowTiles, StepsTable, TagTable } from "./results-table.js";
 import { RunVerdict } from "./run-verdict.js";
+import { CaptureView } from "./capture-view.js";
 
 const html = htm.bind(h);
 export function Results({ phone }) {
@@ -160,6 +161,7 @@ export function ReviewPanels({ wanted, phone, idle }) {
         ${ready && table && tabId === "steps" && html`<${StepsTable} loadSteps=${loadSteps} rev=${summary.rev} />`}
         ${ready && tabId === "all" && html`<${ResultsList} summary=${summary} run=${wanted.run} selected=${selected?.n ?? null} onSelect=${select} showExport=${tests === false}
           only=${row ? row.keyups : null} filter=${row ? filterText(table, row) : null} onClear=${() => setRowChoice({ run: wanted.run, id: null })} />`}
+        ${phone && ready && tabId === "all" && summary.keyups.length === 0 && html`<${CaptureView} revision=${summary} run=${wanted.run} />`}
         ${failed && html`<p class="live-muted" role="alert">Could not load these results. Use Re-analyse in the run header above.</p>`}
         ${!ready && !failed && html`<p class="live-muted">${idle}</p>`}
       </div>
@@ -172,6 +174,8 @@ export function ReviewPanels({ wanted, phone, idle }) {
       <div class="inspector-body">
         ${selected
           ? html`<${Inspector} revision=${summary} run=${wanted.run} n=${selected.n} onBack=${phone ? back : null} onStep=${step} onSelect=${select} />`
+          : ready && summary.keyups.length === 0
+          ? html`<${CaptureView} revision=${summary} run=${wanted.run} />`
           : html`<p class="live-muted">${ready ? "Choose a key-up in the list to inspect it." : "Results appear here once they are shown."}</p>`}
       </div>
     </section>`}

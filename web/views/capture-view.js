@@ -1,0 +1,98 @@
+import htm from "htm";
+import { h } from "preact";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { attachGestures, createAxis } from "../plots/axis.js";
+import { axisLane, clipLane, traceLane, traceScale } from "../plots/lanes.js";
+import { loadCapture } from "../results-cache.js";
+import { Lane } from "./inspector.js";
+
+const html = htm.bind(h);
+
+const FLOOR_FROM = {
+  capture: "the whole capture",
+  quiet: "the quiet windows only",
+  snr: "none: hot windows came from the SNR",
+};
+
+// Power in dB sits anywhere from below zero to 70 dB: fit the lane to the series' own range, with a little room.
+function fitted(series) {
+  const values = series.y.filter((v) => v != null);
+  if (!values.length) return { lo: 0, hi: 1 };
+  const lo = Math.floor(Math.min(...values) - 3);
+  const hi = Math.ceil(Math.max(...values) + 3);
+  return { lo, hi: Math.max(hi, lo + 1) };
+}
+
+function peak(series) {
+  const values = (series?.y ?? []).filter((v) => v != null);
+  return values.length ? Math.max(...values) : null;
+}
+
+// The whole capture on one time axis, from the detector's own series: what the Inspector shows when a revision has
+// no key-ups, so you can still see what was on air. Takes the revision and run as props; reads no live signal.
+export function CaptureView({ revision, run }) {
+  const rev = revision.rev;
+  const [capture, setCapture] = useState(null);
+  const plots = useRef(null);
+  const canvases = { snr: useRef(null), channel: useRef(null), power: useRef(null), clip: useRef(null), axis: useRef(null) };
+
+  useEffect(() => {
+    let live = true;
+    setCapture(null);
+    loadCapture(run, rev).then((data) => live && setCapture(data), () => live && setCapture({ series: [], values: {} }));
+    return () => { live = false; };
+  }, [run, rev]);
+
+  const series = (name) => capture?.series?.find((s) => s.name === name && typeof s.t0 === "number" && s.y?.length);
+  const snr = series("snr");
+  const channel = series("channel_power");
+  const power = series("power");
+  const clip = series("clip_frac");
+  const total = capture?.values?.seconds;
+  const axis = useMemo(() => (total ? createAxis(0, total, []) : null), [capture]);
+
+  useEffect(() => {
+    if (!axis) return;
+    const lanes = [];
+    const add = (lane) => lane && lanes.push(lane);
+    if (snr) add(traceLane(canvases.snr.current, axis, snr, { unit: snr.unit }));
+    if (channel) add(traceLane(canvases.channel.current, axis, channel, { scale: fitted(channel), unit: channel.unit }));
+    if (power) add(traceLane(canvases.power.current, axis, power, { scale: fitted(power), unit: power.unit }));
+    if (clip) add(clipLane(canvases.clip.current, axis, clip));
+    add(axisLane(canvases.axis.current, axis, 0));
+    const refresh = () => lanes.forEach((lane) => lane.redraw());
+    const scheme = matchMedia("(prefers-color-scheme: dark)");
+    scheme.addEventListener("change", refresh);
+    const detach = attachGestures(plots.current, axis, () => {}, canvases.axis.current);
+    return () => {
+      detach();
+      scheme.removeEventListener("change", refresh);
+      lanes.forEach((lane) => lane.destroy());
+    };
+  }, [axis]);
+
+  if (!capture) return html`<p class="live-muted">Loading the capture…</p>`;
+  if (!total) return html`<p class="live-muted">This revision has no capture series to show.</p>`;
+  const v = capture.values;
+  const top = peak(snr);
+  return html`<div class="capture-view">
+    <p class="live-muted">The detector's series for the whole capture. A 10 ms window counts as on air when its
+      Power is the threshold above the floor.</p>
+    <div class="tiles capture-tiles">
+      ${[
+        ["Floor", v.floor_db, "dB"],
+        ["Threshold", v.threshold_db, "dB"],
+        ["Peak SNR", top == null ? "—" : top.toFixed(1), "dB"],
+        ["Length", total.toFixed(1), "s"],
+      ].map(([label, value, unit]) => html`<div class="tile" key=${label}><span class="tile-label">${label}</span><strong>${value}</strong><span class="tile-unit">${unit}</span></div>`)}
+    </div>
+    <p class="live-muted">Floor taken from ${FLOOR_FROM[v.floor_from] ?? FLOOR_FROM.capture}.</p>
+    <div class="lanes" ref=${plots} aria-label="Capture lanes on one time axis. Scroll to zoom, drag to pan.">
+      ${snr && html`<${Lane} kind="snr" name="SNR" sub=${`0 … ${traceScale(snr).hi} dB`} canvasRef=${canvases.snr} />`}
+      ${channel && html`<${Lane} kind="snr" name="In-channel" sub=${`${fitted(channel).lo} … ${fitted(channel).hi} dB`} canvasRef=${canvases.channel} />`}
+      ${power && html`<${Lane} kind="snr" name="Power" sub=${`${fitted(power).lo} … ${fitted(power).hi} dB`} canvasRef=${canvases.power} />`}
+      ${clip && html`<${Lane} kind="clip" name="Clip" sub="over 1 %" canvasRef=${canvases.clip} />`}
+      <div class="lane lane-axis"><div class="lane-label"><span>s from start</span></div><canvas ref=${canvases.axis} aria-label="Time axis"></canvas></div>
+    </div>
+  </div>`;
+}
