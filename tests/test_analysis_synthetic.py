@@ -236,3 +236,111 @@ def test_keyup_ending_just_before_a_gap_is_flagged_near_gap(make_run, analyse):
     summary, _, detector = analyse(make_run(iq, gaps=[{"at_s": cut_s + 0.1, "missing_samples": 24_000}]))
     assert [k["near_gap"] for k in summary["keyups"]] == [True, False]
     assert detector["table"]["columns"][-1] == "near_gap"
+
+
+def _write_longfast_capture(out, seconds):
+    """A 1.024 MS/s capture with three packets separated by quiet intervals."""
+    rate = 1_024_000
+    cursor = 0
+    for index, start in enumerate((3, 9, 15), 1):
+        sample = start * rate
+        synthetic.noise((sample - cursor) / rate, fs=rate, seed=index).tofile(out)
+        payload = f"LongFast packet {index}".encode()
+        frame = synthetic.lora_packet(payload, fs=rate, rf_hz=250_000, sf=11, bw=250_000, sync_word=0x2B, pad=0)
+        frame.tofile(out)
+        cursor = sample + len(frame) // 2
+    remaining = seconds * rate - cursor
+    while remaining:
+        count = min(remaining, rate)
+        synthetic.noise(count / rate, fs=rate, seed=remaining).tofile(out)
+        remaining -= count
+
+
+def test_three_lora_keyups_at_1_024_msps(make_run, analyse):
+    rate = 1_024_000
+    folder = make_run([], sample_rate=rate, offset_hz=250_000)
+    with (folder / "iq.u8").open("wb") as out:
+        _write_longfast_capture(out, 20)
+    assert (folder / "iq.u8").stat().st_size == 2 * 20 * rate
+    record_path = folder / "run.json"
+    record = json.loads(record_path.read_text())
+    record["project_snapshot"] = {"manifest": {"frequencies": [{"hz": 869525000, "bandwidth_hz": 250_000}]}}
+    record_path.write_text(json.dumps(record))
+    summary, _, _ = analyse(folder)
+    assert [row["t0"] for row in summary["keyups"]] == pytest.approx([3, 9, 15], abs=0.03)
+    root = folder / "analysis/rev-1"
+    measured = json.loads((root / "lora.json").read_text())
+    assert measured["skipped"] == {}
+    assert list(measured["keyups"]) == ["1", "2", "3"]
+    for n, result in measured["keyups"].items():
+        values = result["values"]
+        assert values["lora_crc_ok"] is True
+        assert values["lora_sync_word"] == 0x2B
+        assert values["lora_payload_hex"] == f"LongFast packet {n}".encode().hex()
+        assert result["series"] == []
+        full = json.loads((root / result["series_file"]).read_text())
+        assert full["series"][0]["name"] == "symbols"
+        assert len(full["table"]["rows"]) == 1
+
+    # Measure which other gated analysers claim these key-ups in Detect.
+    claims = {}
+    for name in ("fm", "fsk4", "am", "ssb", "dmr", "m17", "p25", "nxdn"):
+        result = json.loads((root / f"{name}.json").read_text())
+        assert all(row["status"] == "ok" for row in result["keyups"].values())
+        claims[name] = list(result["keyups"])
+    assert claims == {name: [] for name in claims}
+
+
+@pytest.mark.parametrize("name", ["lora-meshcore-public", "lora-meshcore-scotland"])
+def test_real_lora_fixture_through_worker(make_run, name):
+    import gzip
+
+    from tests.conftest import FIXTURES
+
+    metadata = json.loads((FIXTURES / f"{name}.json").read_text())
+    iq = np.frombuffer(gzip.decompress((FIXTURES / f"{name}.u8.gz").read_bytes()), np.uint8)
+    folder = make_run(iq, sample_rate=metadata["sample_rate"], offset_hz=metadata["offset_hz"])
+    # These weak captures need a lower threshold to reach the LoRa analyser.
+    analyse_run(folder, 1, only="lora", threshold_db=6)
+    root = folder / "analysis/rev-1"
+    measured = json.loads((root / "lora.json").read_text())["keyups"]
+    values = [result["values"] for result in measured.values() if result["values"].get("lora_sync_word") == 0x12]
+    assert len(values) == 1
+    assert {key: values[0][f"lora_{key}"] for key in metadata["expected"]} == metadata["expected"]
+
+
+def test_lora_worker_and_sdk_follow_mode_intent(make_run, monkeypatch):
+    from workbench.analysis import keyup_audio, keyup_iq
+
+    iq = synthetic.tone_burst(0.8, 0.4, 300, 2500, 1000)
+    folder = make_run(iq)
+    record_path = folder / "run.json"
+    record = json.loads(record_path.read_text())
+    used_options = []
+    load = keyup_iq.load
+
+    def load_iq(*args, scan_options, **kwargs):
+        used_options.append(scan_options)
+        return load(*args, scan_options=scan_options, **kwargs)
+
+    def unexpected_audio_load(*args, **kwargs):
+        pytest.fail("a LoRa-only run should not use the audio stream")
+
+    monkeypatch.setattr(keyup_iq, "load", load_iq)
+    monkeypatch.setattr(keyup_audio, "load", unexpected_audio_load)
+    analyse_run(folder, 1, only="lora")
+    result = json.loads((folder / "analysis/rev-1/lora.json").read_text())
+    assert result["keyups"]["1"]["values"]["sync"] is False
+    assert used_options == [{"bws": (62_500, 125_000, 250_000), "sfs": (7, 8, 9, 10, 11, 12)}]
+    opts = {"sf": 11, "bw_hz": 125_000}
+    keyup, _ = synthetic.make_keyup(iq, needs=(), builtins=("lora",), builtin_options={"lora": opts})
+    assert keyup.values["lora"]["sync"] is False
+    assert used_options[-1] == {"sfs": (11,), "bws": (125_000,)}
+
+    record["project_snapshot"] = {"manifest": {"analysers": {"lora": {"mode": "off"}}}}
+    record_path.write_text(json.dumps(record))
+    with pytest.raises(ValueError, match="The lora analyser is off"):
+        analyse_run(folder, 2, only="lora")
+    keyup, _ = synthetic.make_keyup(iq, needs=(), builtins=("lora",), builtin_options={"lora": {"mode": "off"}})
+    assert "lora" not in keyup.values
+    assert len(used_options) == 2
