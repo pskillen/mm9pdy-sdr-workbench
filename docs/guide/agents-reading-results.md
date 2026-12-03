@@ -29,7 +29,7 @@ the capture so far)` while a run is still recording.
 
 1. `<run folder>/run.json`: the run's settings and `analysis.current_rev`.
 2. `<revision folder>/summary.json`: `keyups[]` with `n`, `t0` and `t1`.
-3. `<revision folder>/<analyser>.json` (`levels`, `spectra`, `audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `p25`, `nxdn`): `keyups["<n>"]`, and any
+3. `<revision folder>/<analyser>.json` (`levels`, `spectra`, `audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `am`, `ssb`, `p25`, `nxdn`): `keyups["<n>"]`, and any
    `series_file` it names (see "Series files" below).
 
 **Mind the revision.**
@@ -169,6 +169,21 @@ site folder and keeps the current folder off `sys.path`, so a stray `json.py` or
 imported. Say so in the script's header; put its own helper modules next to it and add that folder to `sys.path`
 yourself. `from workbench.sdk import ...` and `workbench.analysis.keyup_audio` are importable there too (the package is
 installed in that environment). The system `python3` has neither numpy nor scipy.
+
+## Read AM or SSB results
+
+Read the mode's revision map, `am.json` or `ssb.json`, for the key-up's result or its reason under
+`skipped`. For a measurement, read its `values`, `units`, `notes` and any `series_file` such as
+`ssb/k02.json`. The [export reference](../reference/export.md#am-and-ssb) maps JSON values to CSV columns.
+
+AM depth is a percentage of fitted carrier amplitude. An explicit idle-carrier reading omits modulation
+fields. SSB leakage values can be absent when a component is below the measurement floor. A blank CSV
+cell conveys an absent value. Read the stored notes for context. SSB figures describe the detected fragment,
+so check the key-up IDs and spans when the same transmission has several rows.
+
+The mode's `voice_file`, when present, names `kNN-voice.wav` in the revision's `am/` or `ssb/` folder.
+Over HTTP use `GET /api/runs/<project>/<run id>/revs/<rev>/voice/<n>.wav?analyser=am` (or `analyser=ssb`).
+This is peak-normalized 16-bit, 16 kHz mono audio. Use the measured values for level comparisons.
 
 ## Other files
 

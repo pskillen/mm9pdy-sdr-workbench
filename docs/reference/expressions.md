@@ -39,7 +39,7 @@ The first name of a REF picks where the value comes from:
 
 | Starts with | Reads | Example |
 | --- | --- | --- |
-| an analyser name | that analyser's `values` for this key-up: a built-in (`levels`, `spectra`, `audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `p25`, `nxdn`), one of the project's own, or the `results.name` of an action | `levels.rms_dev_audio_hz`, `fsk2.fields.seq`, `dmr.dmr_colour_code`, `m17.m17_src` |
+| an analyser name | that analyser's `values` for this key-up: a built-in (`levels`, `spectra`, `audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `am`, `ssb`, `p25`, `nxdn`), one of the project's own, or the `results.name` of an action | `levels.rms_dev_audio_hz`, `fsk2.fields.seq`, `dmr.dmr_colour_code`, `m17.m17_src` |
 | `tags` | the tags in force when the key-up started | `tags.rate` |
 | `input` | the typed values bound to the key-up | `input.rx` |
 
@@ -58,6 +58,12 @@ part is false, else missing if any part is missing; `or` is true if any part is 
 missing. Missing makes the test `unrated`. A value of `null` equals nothing but itself, and an ordered comparison with
 `null` is missing. `==` never coerces: `fsk2.crc_ok == 1` is false for `true`, and `1 == 1.0` is true.
 
+For AM and SSB, a skipped or failed measurement supplies no values. Some successful measurements also omit
+individual fields, such as `am.over_modulation` for an idle carrier or
+`ssb.opposite_sideband_suppression_db` when the mirror is below the measurement floor. A **By tag** count
+adds a key-up only when the expression is true. See the
+[project guide](../guide/writing-a-project.md#grading-am-and-ssb) for threshold examples.
+
 ## Limits
 
 An expression is at most 500 characters and 200 tokens, nested at most 16 levels (parentheses and `abs(`), a number at
@@ -68,6 +74,8 @@ over is a syntax error with a position; nothing can make the parser recurse with
 
 ```
 abs(levels.offset_hz) < 500
+am.over_modulation == false
+ssb.sideband == "usb"
 fsk2.crc_ok == true
 fsk2.crc_ok == true and fsk2.fields.seq >= 0
 (tags.rate == 1200 or tags.rate == 700) and fsk2.crc_ok == true

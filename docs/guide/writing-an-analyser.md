@@ -90,13 +90,19 @@ if __name__ == "__main__":
 `synthetic.make_keyup` detects the key-up in the synthetic capture and hands you the same `keyup` and `ctx` the
 workbench would; `synthetic.fsk_frame(profile, length, seq, bitrate)` builds a 2-FSK frame from a decode profile.
 
+For analog fixtures, use `synthetic.am_voice` to set AM depth and carrier offset and
+`synthetic.ssb_voice` to set USB or LSB, pauses and leakage. Both build repeatable IQ.
+
 ### Built-in values and references in a test
 
 An analyser that reads another analyser's values (`keyup.values["fsk4"]`, `keyup.values["levels"]`) gets them in a test
-only for the built-ins you name. `builtins` takes any of `levels`, `spectra`, `audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `p25` and `nxdn` (the default is
+only for the built-ins you name. `builtins` takes any of `levels`, `spectra`, `audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `am`, `ssb`, `p25` and `nxdn` (the default is
 `levels` and `fsk2`; `builtins="all"` runs every one). The list is the full set that runs, not an addition to the
 default. `builtin_options` gives a built-in its options; specifying `dmr` or `m17` by name lets it measure a valid clock without sync. A built-in that has no result for the key-up (the
-`fsk4` gate turned it away, as it does a voice key-up) is left out, as in a run.
+`fsk4` gate turned it away, as it does a voice key-up) is left out, as in a run. Naming `am` or `ssb` explicitly lets a self-test measure an idle AM carrier or try
+a fixed SSB sideband. For example, pass `builtins=("ssb",), builtin_options={"ssb": {"sideband": "lsb"}}`
+to `make_keyup` with a known LSB tone. With `builtins="all"`, enabled AM and SSB project entries and options
+passed directly in `builtin_options` request explicit gating for those modes.
 
 ```python
 import unittest
