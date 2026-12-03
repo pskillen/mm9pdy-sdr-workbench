@@ -1,7 +1,7 @@
 """Analysis worker: `python -I -m workbench.analysis.worker <run_dir> --rev N [--only NAME] [--upto-bytes B]`.
 
 Prints one JSON progress object per line (`{"phase", "frac"}`), then a last `{"phase": "done", ...}` line. Writes
-`analysis/rev-N/{detector,levels,spectra,audio,fsk2,fsk4,dmr,m17,fm,p25,nxdn,am,ssb,lora,tests,table,summary}.json` and
+`analysis/rev-N/{detector,levels,spectra,audio,fsk2,fsk4,dmr,m17,fm,p25,nxdn,am,ssb,lora,meshtastic,meshcore,tests,table,summary}.json` and
 `clips/` through `revs.write_rev`, then
 rewrites the run's `export/` folder. An analyser that raises gets
 `status: error` with the end of its traceback and never stops the others.
@@ -22,6 +22,7 @@ from workbench.analysis import analog_options, bind, external, keyup_audio, keyu
 from workbench.analysis.builtins import (
     ANALOG_MODES,
     LORA_MODES,
+    MESH_MODES,
     MODES,
     RRC_EYE_ANALYSERS,
     am,
@@ -35,6 +36,8 @@ from workbench.analysis.builtins import (
     levels,
     lora,
     m17,
+    meshcore,
+    meshtastic,
     mode_intent,
     nxdn,
     p25,
@@ -89,6 +92,8 @@ MODULES = {
     "am": am,
     "ssb": ssb,
     "lora": lora,
+    "meshcore": meshcore,
+    "meshtastic": meshtastic,
 }
 DEFAULT_PROFILES = ("bk4819-2fsk@1",)
 SUMMARY_VALUES = ("level_db", "snr_db", "offset_hz", "peak_dev_hz", "rms_dev_audio_hz", "silent", "clip_frac")
@@ -205,6 +210,8 @@ def _preferred_decode(by_name: dict, n: str) -> dict | None:
         "dmr": ("dmr_sync_found", "dmr_call", "dmr_src", "dmr_dst", "dmr_colour_code", "dmr_lc_ok"),
         "nxdn": ("nxdn_rate", "nxdn_ran", "nxdn_call", "nxdn_src", "nxdn_dst"),
         "p25": ("p25_nac", "p25_call", "p25_src", "p25_dst", "p25_tgid", "p25_lc_ok"),
+        "meshtastic": ("meshtastic_from", "meshtastic_to", "meshtastic_port"),
+        "meshcore": ("meshcore_payload", "meshcore_advert_name"),
         "lora": ("lora_sf", "lora_bw_hz", "lora_crc_ok", "lora_frames"),
         "ssb": ("sideband",),
         "fm": ("tone_share",),
@@ -217,7 +224,7 @@ def _preferred_decode(by_name: dict, n: str) -> dict | None:
     def compact(mode, values):
         return {"mode": mode, "values": {key: values[key] for key in fields.get(mode, ()) if key in values}}
 
-    for mode in ("m17", "dmr", "nxdn", "p25", "lora"):
+    for mode in ("m17", "dmr", "nxdn", "p25", *MESH_MODES, "lora"):
         values = result(mode)
         if values is None or values.get("sync") is False:
             continue
@@ -230,7 +237,7 @@ def _preferred_decode(by_name: dict, n: str) -> dict | None:
         values = result(mode)
         if values is not None:
             return compact(mode, values)
-    for mode in ("m17", "dmr", "nxdn", "p25", "lora"):
+    for mode in ("m17", "dmr", "nxdn", "p25", *MESH_MODES, "lora"):
         values = result(mode)
         if values is not None and values.get("sync") is False:
             return {**compact(mode, values), "sync": False}
@@ -351,15 +358,17 @@ def _measure_keyup(
                 det, keyup, iq, progress=lambda frac: step("levels", 0.7 * frac), **(levels_options or {})
             ),
         )
-    if "lora" in chosen:
-        step("lora", 0.7)
-        attempt(
-            "lora",
-            lambda: lora.run(
-                keyup_iq.load(det, keyup, iq, scan_options=(more_options or {}).get("lora", {})),
-                expect="lora" in expect,
-            ),
-        )
+    lora_modes = [name for name in LORA_MODES if name in chosen]
+    if lora_modes:
+        step(lora_modes[0], 0.7)
+        try:
+            key = keyup_iq.load(det, keyup, iq, scan_options=(more_options or {}).get("lora", {}))
+        except Exception as error:  # noqa: BLE001
+            made.update({name: _failure(MODULES[name], error) for name in lora_modes})
+        else:
+            for name in lora_modes:
+                options = (more_options or {}).get(name, {}) if name in MESH_MODES else {}
+                attempt(name, MODULES[name].run, key, expect=name in expect, **options)
     wanted = [name for name in _AUDIO_BASED if name in chosen]
     if not wanted:
         return made
@@ -478,6 +487,8 @@ def analyse_run(
             bandwidth_hint=levels_options.get("bandwidth_hz"),
         ),
     }
+    for name in MESH_MODES:
+        more_options[name] = {"decrypt": _options(settings, name).get("decrypt", "public")}
     for name in ANALOG_MODES:
         more_options[name] = analog_options.normalize(name, _options(settings, name))
     profiles = tuple(profiles) if profiles else project_profiles
@@ -881,14 +892,14 @@ def _carry_folder(run_dir: Path, staging: Path, folder: str) -> None:
 def _offload_series(result: dict, staging: revs.Staging, n: int, folder: str = "spectra") -> dict:
     """Write a key-up's full result (a spectra result is ~285 KB, an fsk4 result holds its density) to
     `<folder>/k{n:02d}.json` and keep only a light copy in the shared file: `series_file` instead of `series`, and no
-    `density` or `table`, so memory and the shared file stay flat as key-ups pile up. `GET .../keyups/{n}` puts the
+    `density`, `table` or mesh `packets`, so memory and the shared file stay flat as key-ups pile up. `GET .../keyups/{n}` puts the
     whole result back."""
     if result.get("status") != "ok":
         return result
     (staging.path / folder).mkdir(exist_ok=True)
     name = f"{folder}/k{n:02d}.json"
     (staging.path / name).write_text(json.dumps(result), encoding="utf-8")
-    light = {key: value for key, value in result.items() if key not in ("density", "table")}
+    light = {key: value for key, value in result.items() if key not in ("density", "table", "packets")}
     if folder in ("fsk4", "dmr", "m17"):
         light["units"] = {}  # the whole result has them; this keeps the light copy under 2.5 KB
     return {**light, "series": [], "series_file": name}

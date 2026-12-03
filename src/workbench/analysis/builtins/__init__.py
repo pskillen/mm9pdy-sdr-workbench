@@ -20,6 +20,8 @@ NAMES = (
     "levels",
     "lora",
     "m17",
+    "meshcore",
+    "meshtastic",
     "nxdn",
     "p25",
     "spectra",
@@ -28,7 +30,8 @@ NAMES = (
 RRC_EYE_ANALYSERS = ("fsk4", "dmr", "m17")
 DIGITAL_MODES = ("dmr", "m17", "nxdn", "p25")
 ANALOG_MODES = ("am", "ssb")
-LORA_MODES = ("lora",)
+MESH_MODES = ("meshtastic", "meshcore")
+LORA_MODES = ("lora", *MESH_MODES)
 MODES = (*DIGITAL_MODES, "fm", *ANALOG_MODES, *LORA_MODES)
 ModeIntent = Literal["off", "detect", "expect"]
 LEGACY_FSK4_MODES = {"dmr": "dmr", "m17": "m17", "nxdn96": "nxdn"}

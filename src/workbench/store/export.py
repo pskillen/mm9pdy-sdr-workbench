@@ -16,8 +16,9 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from workbench.analysis import revs
-from workbench.analysis.builtins import ANALOG_MODES
+from workbench.analysis.builtins import ANALOG_MODES, LORA_MODES, MESH_MODES, meshcore, meshtastic
 from workbench.analysis.verdicts import run_verdict_view
+from workbench.store.paths import PathError, inside
 
 EXPORT_NAMES = ("results.json", "keyups.csv", "power_snr.csv", "table.csv")
 DOWNLOADS = (*EXPORT_NAMES, "iq.u8", "run.json")
@@ -134,6 +135,8 @@ _MODE_COLUMN_VALUES = {
         "lora_frames_crc_failed",
         "lora_payload_hex",
     ),
+    "meshtastic": tuple(meshtastic.VALUES),
+    "meshcore": tuple(meshcore.VALUES),
     "m17": (
         *_MODE_EYE_VALUES,
         "m17_sync_found",
@@ -207,7 +210,7 @@ def _keyup_files(directory: Path) -> dict[str, dict]:
     order = {
         f"{name}.json": index
         for index, name in enumerate(
-            ("levels", "spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn", "am", "ssb", "lora")
+            ("levels", "spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn", "am", "ssb", *LORA_MODES)
         )
     }
     for path in sorted(directory.glob("*.json"), key=lambda p: (order.get(p.name, len(order)), p.name)):
@@ -257,9 +260,19 @@ def build_results(run_dir: Path, rev: int) -> dict:
         for found in per_keyup.values():
             result = found.get(n)
             if isinstance(result, dict) and "name" in result:
-                values[result["name"]] = {"values": result.get("values", {}), "status": result.get("status", "ok")}
+                name = result["name"]
+                entry = {"values": result.get("values", {}), "status": result.get("status", "ok")}
                 if result.get("source") == "plugin":
-                    values[result["name"]]["verdict"] = result.get("verdict")
+                    entry["verdict"] = result.get("verdict")
+                elif name in MESH_MODES and isinstance(result.get("series_file"), str):
+                    relative = Path(result["series_file"])
+                    try:
+                        full = _load(directory, str(inside(directory, relative)))
+                    except PathError:
+                        full = None
+                    if isinstance(full, dict) and isinstance(full.get("packets"), list):
+                        entry["packets"] = full["packets"]
+                values[name] = entry
         keyups.append(
             {
                 "n": row["n"],
