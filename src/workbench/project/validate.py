@@ -507,9 +507,7 @@ class _Checker:
         try:
             limit = digital_options.validate_limit(value)
         except ValueError as error:
-            self.error(
-                where, str(error), f"Give a number of seconds {digital_options.DURATION_RANGE}, or remove the option"
-            )
+            self.error(where, str(error), f"Give a number {digital_options.DURATION_RANGE}, or remove the option")
             return
         if timeout is not None and limit >= timeout:
             self.warn(
