@@ -27,7 +27,7 @@ fixed sideband. A nearby recorder gap or duration cap adds a note.
 | `sideband`, `sideband_source` | `usb` or `lsb`, and `detected` for automatic selection or `project` for an explicit fixed selection. |
 | `residual_carrier_dbc` | Power of a persistent line within 150 Hz of the dial, relative to wanted sideband power in dBc. |
 | `opposite_sideband_suppression_db` | Wanted-to-mirrored sideband power ratio in dB. Both leakage readings subtract estimated noise power. A component that cannot be resolved leaves an absent reading and an Inspector note. |
-| `rf_occupied_bw_hz` | Width in Hz of the central 99% of measured noise-corrected in-channel RF power, including resolved carrier and mirror power. |
+| `rf_occupied_bw_hz` | Width in Hz of the central 99% of measured noise-corrected in-channel RF power, including resolved carrier and mirror power. Only spectrum bins clearly above the noise count, so a weak, broad signal near the noise floor reads narrower than it is (this also applies to the audio edges); compare widths on strong captures. |
 | `audio_low_hz`, `audio_high_hz` | The 0.5th and 99.5th percentile edges of wanted power in positive audio Hz. If the filter limits a bandwidth measurement, the affected reading is omitted and a note explains why. |
 | `mean_power_dbfs`, `peak_envelope_dbfs`, `crest_factor_db` | Mean and 99.9th-percentile wanted complex power in dBFS relative to 127.5² IQ counts, and their difference in dB. Compare power at fixed receiver gain. |
 | `analysed_s`, `voice_file`, `voice_seconds` | Measured duration in seconds, plus the WAV basename and playback duration when a WAV was written. |

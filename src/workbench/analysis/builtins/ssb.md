@@ -19,7 +19,7 @@ the steady level characteristic of FM and FSK, symbol clocks, and bilateral modu
 | `sideband`, `sideband_source` | Measured sideband (`usb` or `lsb`) and how it was chosen (`detected` or `project`). |
 | `residual_carrier_dbc` | Persistent line within 150 Hz of the dial, measured as power relative to the wanted sideband. |
 | `opposite_sideband_suppression_db` | Ratio of wanted power to mirrored-band power. The carrier and mirrored-band readings subtract the estimated noise floor. A component below the measurement floor has an explanatory note and no numeric reading. |
-| `rf_occupied_bw_hz` | Width of the central 99% of noise-corrected RF power in the wanted band, any resolved opposite band and any resolved carrier. |
+| `rf_occupied_bw_hz` | Width of the central 99% of noise-corrected RF power in the wanted band, any resolved opposite band and any resolved carrier. Bins below the noise threshold are left out, so it reads narrow for a weak, broad signal near the noise floor. |
 | `audio_low_hz`, `audio_high_hz` | The 0.5th and 99.5th percentile frequency of wanted-sideband power, expressed as positive audio frequencies. Significant energy at a filter edge makes the affected bandwidth readings unavailable. |
 | `mean_power_dbfs`, `peak_envelope_dbfs`, `crest_factor_db` | Mean and 99.9th-percentile wanted complex power relative to 127.5² IQ counts, and their difference in dB. Compare power at fixed receiver gain. |
 | `analysed_s` | Duration used for measurement. The first 60 seconds are eligible. The analyser trims 20 ms at each end, leaving at least 150 ms for automatic sideband selection or at least 100 ms for a fixed explicit sideband. |
