@@ -89,8 +89,8 @@ export function CaptureView({ revision, run, marking, span, onPreview, onComplet
   const v = capture.values;
   const top = peak(snr);
   return html`<div class="capture-view">
-    <p class="live-muted">The detector's series for the whole capture. A 10 ms window counts as on air when its
-      ${v.floor_from === "snr" ? "SNR is the threshold above the noise's own reading" : "Power is the threshold above the floor"}.</p>
+    <p class="live-muted">The detector's series for the whole capture. A 10 ms window counts as on air when
+      its ${v.floor_from === "snr" ? "SNR is the threshold above the noise's own reading" : "Power is the threshold above the floor"}.</p>
     <div class="tiles capture-tiles">
       ${[
         ["Floor", v.floor_db, "dB"],
