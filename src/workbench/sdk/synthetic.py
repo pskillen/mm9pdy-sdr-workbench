@@ -234,6 +234,40 @@ def fm_voice(
     return _fm_iq(deviation, on, rf_hz, snr_db, rng, fs)
 
 
+def am_voice(
+    seconds_on: float,
+    pad: float = 0.5,
+    *,
+    depth: float = 0.65,
+    tones: tuple[tuple[float, float], ...] = ((713.0, 0.6), (1279.0, 0.3), (2143.0, 0.1)),
+    pauses: bool = True,
+    offset_hz: float = 0.0,
+    amp: float = 40.0,
+    snr_db: float = 32.0,
+    fs: int = 240_000,
+    rf_hz: float = 50_000.0,
+    seed: int = 1,
+) -> np.ndarray:
+    """Full-carrier AM with seeded phase and noise, and optional pauses in the audio.
+
+    Each (frequency, weight) pair contributes weight times a cosine. Depth scales the sum,
+    so one unit-weight tone has the requested peak depth. Depth 0 sends only the carrier.
+    The carrier flips phase when the signed envelope goes below zero. Choose amp and depth
+    to keep the peak within the IQ range. SNR is carrier power divided by complex noise power.
+    """
+    rng = np.random.default_rng(seed)
+    t = np.arange(round(seconds_on * fs)) / fs
+    modulation = np.zeros(len(t))
+    for hz, weight in tones:
+        modulation += weight * np.cos(2 * np.pi * hz * t)
+    if pauses:
+        modulation *= np.clip(10 * (0.6 + np.sin(4 * np.pi * t)), 0, 1)
+    carrier = np.exp(1j * (2 * np.pi * (rf_hz + offset_hz) * t + rng.uniform(-np.pi, np.pi)))
+    samples = np.pad(amp * (1 + depth * modulation) * carrier, round(pad * fs))
+    sigma = amp * 10 ** (-snr_db / 20) / np.sqrt(2)
+    return to_u8(samples + _noise(len(samples), sigma, rng))
+
+
 def fsk4_burst(
     seconds_on: float,
     pad: float,
