@@ -293,6 +293,7 @@ def build_results(run_dir: Path, rev: int) -> dict:
                     else None
                 ),
                 "votes": judged_row.get("votes", []),
+                **{field: row[field] for field in ("manual", "identity", "analyse_as") if field in row},
             }
         )
     analysers = []
@@ -382,11 +383,15 @@ def keyups_csv(results: dict) -> str:
     plugins = _plugin_columns(results, builtin)
     # Timeline columns only when some key-up has them: a free run's file keeps its old shape.
     with_run = any(keyup.get("step") or keyup.get("superseded") for keyup in results["keyups"])
+    with_manual = any(keyup.get("manual") for keyup in results["keyups"])
+    with_choice = any(keyup.get("analyse_as") for keyup in results["keyups"])
     typed = sorted({name for keyup in results["keyups"] for name in keyup.get("input", {})})
     writer.writerow(
         [
             *KEYUP_COLUMNS,
             *(column for column, _, _ in (*builtin, *plugins)),
+            *(["manual"] if with_manual else []),
+            *(["analyse_as"] if with_choice else []),
             *(["step", "superseded"] if with_run else []),
             *(f"tag_{name}" for name in tags),
             *(f"input_{name}" for name in typed),
@@ -423,6 +428,10 @@ def keyups_csv(results: dict) -> str:
                         entry = {}
                 item = entry.get("values", {}).get(value)
                 row.append(_flag(item) if isinstance(item, bool) else item)
+        if with_manual:
+            row.append(keyup.get("manual"))
+        if with_choice:
+            row.append((keyup.get("analyse_as") or {}).get("analyser"))
         if with_run:
             row.extend([keyup.get("step"), _flag(bool(keyup.get("superseded")))])
         row.extend(keyup["tags"].get(name) for name in tags)

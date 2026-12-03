@@ -11,7 +11,7 @@ from tests.test_results_api import _poll
 from tests.test_runs_api import authorize, make_client, wait_for_run
 from workbench.analysis.worker import analyse_run
 from workbench.sdk import synthetic
-from workbench.store.export import EXPORT_NAMES, KEYUP_COLUMNS
+from workbench.store.export import EXPORT_NAMES, KEYUP_COLUMNS, build_results, keyups_csv
 
 KEYUPS_HEADER = "n,t0_s,length_s,marker,level_db,snr_db,offset_hz,peak_dev_hz,rms_dev_audio_hz,silent,clip_frac,fsk_crc_ok,fsk_text,verdict,verdict_reason"
 
@@ -52,6 +52,23 @@ def _results(folder):
 
 def _rows(folder, name):
     return list(csv.DictReader(io.StringIO((folder / "export" / name).read_text(encoding="utf-8"))))
+
+
+def test_edit_provenance_is_exported_conditionally(exported):
+    summary_path = exported / "analysis" / "rev-1" / "summary.json"
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    summary["keyups"][0].update(
+        manual="manual-1",
+        identity={"kind": "manual", "id": "manual-1"},
+        analyse_as={"identity": {"kind": "manual", "id": "manual-1"}, "analyser": "p25"},
+    )
+    summary_path.write_text(json.dumps(summary), encoding="utf-8")
+    results = build_results(exported, 1)
+    assert results["keyups"][0]["manual"] == "manual-1"
+    assert results["keyups"][0]["analyse_as"]["analyser"] == "p25"
+    rows = list(csv.DictReader(io.StringIO(keyups_csv(results))))
+    assert (rows[0]["manual"], rows[0]["analyse_as"]) == ("manual-1", "p25")
+    assert (rows[1]["manual"], rows[1]["analyse_as"]) == ("", "")
 
 
 def test_the_three_files_exist_after_analysis(exported):
