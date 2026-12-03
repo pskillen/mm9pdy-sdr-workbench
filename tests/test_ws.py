@@ -1,7 +1,7 @@
 import asyncio
 import time
 from importlib.util import find_spec
-from threading import Thread
+from threading import Event, Thread
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -84,12 +84,26 @@ def test_worker_updates_are_coalesced(client, bearer):
     hub = client.app.state.wb.hub
 
     def publish():
-        for number in range(50):
-            hub.publish_state("meter", {"number": number})
-            time.sleep(0.001)
-        hub.publish_state("other", {"enabled": True})
-        # Place a marker after the coalescing timer has had time to fire.
-        time.sleep(0.2)
+        # Apply every update on the hub's loop before the coalesce timer is due. A thread that sleeps between
+        # publish_state calls loses revisions when the loop is busy (two updates collapse into one set) and can
+        # also outrun the 100 ms window, so the client sees more than the coalesced pair.
+        applied = Event()
+
+        def burst():
+            for number in range(50):
+                hub._set_state("meter", {"number": number})
+            hub._set_state("other", {"enabled": True})
+            applied.set()
+
+        hub._loop.call_soon_threadsafe(burst)
+        assert applied.wait(2)
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            if hub._flush is None and not hub._state._dirty:
+                break
+            time.sleep(0.01)
+        else:
+            raise AssertionError("the coalesced state was not sent")
         hub.publish("test_done", {})
 
     with client.websocket_connect(_WS, headers=bearer) as socket:
