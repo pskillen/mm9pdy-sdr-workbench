@@ -28,7 +28,7 @@ HERE = Path(__file__).resolve().parent
 # The main checkout: worktrees live under <main>/.claude/worktrees/<name>, and so may this file.
 DEFAULT_REPO = Path(str(HERE.parents[1]).split("/.claude/worktrees/")[0])
 REPO_NAME = "mm9pdy-sdr-workbench"
-GATE_STEPS = ["ruff-check", "ruff-format", "unit"]  # then "e2e" when check.sh got --e2e
+GATE_STEPS = ["ruff-check", "ruff-format", "unit"]  # then "slow" for --slow and "e2e" for --e2e, in that order
 PR_TTL = 300
 HISTORY_TTL = 300
 STATE_ENV = "CI_WATCH_STATE"
@@ -416,11 +416,12 @@ def remember_refs(seen, runs):
     return seen
 
 
-LONG_STEPS = ("unit", "e2e")  # with no estimate for one of these the gate's ETA is unknown, not zero
+LONG_STEPS = ("unit", "slow", "e2e")  # with no estimate for one of these the gate's ETA is unknown, not zero
 
 
 def expected_steps(args):
-    return GATE_STEPS + (["e2e"] if "--e2e" in (args or "").split() else [])
+    flags = (args or "").split()
+    return GATE_STEPS + [name for name in ("slow", "e2e") if f"--{name}" in flags]
 
 
 def gate_state(path, now, recent_runs, alive=pid_alive, history=None):

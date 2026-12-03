@@ -19,6 +19,7 @@ It runs on the owner's computer and serves a desktop browser or a phone on the l
 ```bash
 uv venv --python 3.14 .venv && uv pip install --python .venv/bin/python -e '.[dev,reader]'
 scripts/check.sh
+scripts/check.sh --slow
 scripts/check.sh --e2e
 ```
 
@@ -31,8 +32,10 @@ PNGs and the 390 px phone PNG to check the theme, layout and clipping before han
 
 Run a focused check with `.venv/bin/pytest -q tests/<file>`. The default gate runs
 `.venv/bin/ruff check .`, `.venv/bin/ruff format --check .` and
-`.venv/bin/pytest -q -m "not e2e and not hardware"`. The `--e2e` flag adds
-`.venv/bin/pytest -q -m e2e`.
+`.venv/bin/pytest -q -n "${GATE_WORKERS:-2}" -m "not e2e and not hardware and not slow"`.
+`GATE_WORKERS` sets the xdist worker count (default 2). Seven bounded-memory and cost checks are marked `slow`; the
+`--slow` flag adds `.venv/bin/pytest -q -n "${GATE_WORKERS:-2}" -m "slow and not hardware"` after unit.
+The `--e2e` flag adds `.venv/bin/pytest -q -m e2e` (serial, unchanged).
 
 Use branches named `feat/<phase-or-topic>-<slug>` or `fix/<slug>`. Write conventional commits.
 Stage each build checkpoint by file and run its focused checks before committing. Use `gh` for PRs.

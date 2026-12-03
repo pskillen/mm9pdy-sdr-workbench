@@ -393,5 +393,13 @@ class CheckSh(unittest.TestCase):
         self.assertEqual((g["state"], g["counts"]["failed"]), ("failed", 1))
 
 
+class ExpectedSteps(unittest.TestCase):
+    def test_the_gate_flags_add_slow_then_e2e(self):
+        base = ["ruff-check", "ruff-format", "unit"]
+        self.assertEqual(cw.expected_steps(""), base)
+        self.assertEqual(cw.expected_steps("--e2e"), base + ["e2e"])
+        self.assertEqual(cw.expected_steps("--e2e --slow"), base + ["slow", "e2e"])
+
+
 if __name__ == "__main__":
     unittest.main()

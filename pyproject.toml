@@ -22,7 +22,7 @@ dependencies = [
 
 [project.optional-dependencies]
 reader = ["anthropic", "Pillow"]
-dev = ["pytest", "httpx", "ruff", "playwright", "anthropic", "Pillow"]
+dev = ["pytest", "pytest-xdist", "httpx", "ruff", "playwright", "anthropic", "Pillow"]
 
 [project.scripts]
 sdr-workbench = "workbench.cli:main"
@@ -39,7 +39,9 @@ target-version = "py312"  # formatting target only; the runtime floor is require
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+testpaths = ["tests", "tools"]
 markers = [
     "e2e: end-to-end checks that need a live server or browser",
     "hardware: checks that need an RTL-SDR dongle",
+    "slow: bounded-memory and cost checks, run with scripts/check.sh --slow and on main",
 ]

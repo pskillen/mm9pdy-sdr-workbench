@@ -73,6 +73,7 @@ def test_no_keyup_spans_a_gap_in_the_middle_of_a_burst(make_run, analyse):
     assert detector["values"]["gaps"] == 1
 
 
+@pytest.mark.slow
 def test_two_minutes_run_in_bounded_memory(tmp_path, make_run, capsys):
     folder = make_run(np.zeros(0, np.uint8), name="long")
     with open(folder / "iq.u8", "wb") as out:
@@ -195,6 +196,7 @@ def test_profiling_capture_smoke(make_run, analyse):
     assert summary["errors"] == 0
 
 
+@pytest.mark.slow
 def test_a_long_keyup_at_1_024_msps_is_measured_whole_in_bounded_memory(make_run, capsys):
     fs = 1_024_000
     folder = make_run(np.zeros(0, np.uint8), sample_rate=fs, name="longkeyup")
