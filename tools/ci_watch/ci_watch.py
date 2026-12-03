@@ -7,8 +7,8 @@
 
 It reads the tmp/gate/ folder each instrumented check.sh run writes in its checkout, `git` metadata of each checkout,
 `/proc` (to find check.sh and pytest runs that are not instrumented, and the machine's memory and load) and, cached for
-five minutes, `gh pr list`. It never starts, kills or changes a gate, never signals a process, never fetches and never
-writes a file. Stdlib only. Every URL the page uses is relative, so it works under a path prefix such as /ci/sdr/.
+five minutes, `gh pr list`. It never starts, kills or changes a gate, never signals a process, never fetches and writes
+no file of any checkout. Its one write is its own small state file of step times (see README.md). Stdlib only. Every URL the page uses is relative, so it works under a path prefix such as /ci/sdr/.
 See README.md.
 """
 
@@ -30,6 +30,8 @@ DEFAULT_REPO = Path(str(HERE.parents[1]).split("/.claude/worktrees/")[0])
 REPO_NAME = "mm9pdy-sdr-workbench"
 GATE_STEPS = ["ruff-check", "ruff-format", "unit"]  # then "e2e" when check.sh got --e2e
 PR_TTL = 300
+HISTORY_TTL = 300
+STATE_ENV = "CI_WATCH_STATE"
 RECENT = 15
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -308,6 +310,83 @@ class PRs:
         return self.by_branch
 
 
+# ---------------------------------------------------------------- stored step times
+def default_state_file():
+    """The monitor's own memory of step times, outside every checkout so a removed worktree takes none of it."""
+    if os.environ.get(STATE_ENV):
+        return Path(os.environ[STATE_ENV])
+    base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+    return Path(base) / "sdr-ci-watch" / "step-times.json"
+
+
+def load_step_times(path):
+    """{step: (finished, seconds)} from the state file; a missing or damaged file, or a bad entry, is skipped."""
+    out = {}
+    data = read_json(path) if path else None
+    steps = (data or {}).get("steps")
+    for name, v in (steps if isinstance(steps, dict) else {}).items():
+        try:
+            finished, seconds = float(v["finished"]), float(v["seconds"])
+        except (TypeError, KeyError, ValueError):
+            continue
+        if finished > 0 and seconds >= 0:
+            out[str(name)] = (finished, seconds)
+    return out
+
+
+def save_step_times(path, seen):
+    """Write the state file atomically (temp file in the same folder, then rename). Returns an error text or None;
+    a failure is logged and never stops the monitor."""
+    if not path:
+        return None
+    tmp = None
+    try:
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+        body = {"steps": {n: {"finished": f, "seconds": v} for n, (f, v) in sorted(seen.items())}}
+        tmp.write_text(json.dumps(body, indent=1) + "\n")
+        os.replace(tmp, path)
+        return None
+    except OSError as e:
+        print(f"ci_watch: cannot write {path}: {e}", file=sys.stderr, flush=True)
+        try:
+            if tmp:
+                tmp.unlink()
+        except OSError:
+            pass
+        return f"{path}: {e}"
+
+
+def jobq_history(exe=None):
+    """Whole-run wall times of the newest passed `scripts/check.sh` jobs labelled sdr-gate*: {"plain": s, "e2e": s}.
+    Rougher than per-step times (it includes a run's own pauses); empty without jobq."""
+    exe = exe or shutil.which("jobq") or str(Path.home() / ".local" / "bin" / "jobq")
+    if not os.access(exe, os.X_OK):
+        return {}
+    try:
+        jobs = json.loads(run([exe, "history", "-n", "300", "--json"], timeout=8))
+    except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+        return {}
+    out, best = {}, {}
+    for j in jobs if isinstance(jobs, list) else []:
+        cmd = [str(c) for c in j.get("cmd") or []]
+        wall = j.get("wall_s")
+        if (
+            not str(j.get("label") or "").startswith("sdr-gate")
+            or j.get("exit") != 0
+            or not isinstance(wall, (int, float))
+            or wall <= 0
+            or not any(os.path.basename(c) == "check.sh" for c in cmd)
+        ):
+            continue
+        kind = "e2e" if "--e2e" in cmd else "plain"
+        fin = j.get("finished_at") or 0
+        if kind not in best or fin > best[kind]:
+            best[kind], out[kind] = fin, wall
+    return out
+
+
 # ---------------------------------------------------------------- gate state
 def step_refs(last, recent_runs):
     """Seconds each step took last time it passed: this checkout's last.json, else the newest run anywhere in which
@@ -328,8 +407,10 @@ def remember_refs(seen, runs):
         finished = run_.get("finished") or 0
         for s in run_.get("steps") or []:
             name, seconds = s.get("name"), s.get("seconds")
-            if s.get("state") != "passed" or seconds is None:
+            if s.get("state") != "passed" or not isinstance(seconds, (int, float)):
                 continue
+            if not finished:
+                continue  # a run with no end says nothing about how long a step takes
             if name not in seen or finished > seen[name][0]:
                 seen[name] = (finished, seconds)
     return seen
@@ -342,7 +423,7 @@ def expected_steps(args):
     return GATE_STEPS + (["e2e"] if "--e2e" in (args or "").split() else [])
 
 
-def gate_state(path, now, recent_runs, alive=pid_alive):
+def gate_state(path, now, recent_runs, alive=pid_alive, history=None):
     gdir = Path(path) / "tmp" / "gate"
     rj = read_json(gdir / "run.json")
     if not rj:
@@ -409,7 +490,14 @@ def gate_state(path, now, recent_runs, alive=pid_alive):
     cur = next((s for s in steps if s["state"] == "running"), None)
     g["current"] = cur["name"] if cur else None
     g["eta_unknown"] = unknown
-    if running and unknown:  # a zero estimate for a 30-minute step would read 100 %
+    whole = (history or {}).get("e2e" if "--e2e" in g["args"].split() else "plain")
+    if running and unknown and whole:  # no per-step time anywhere: the last whole run's wall time, a rougher guide
+        eta = max(whole - g["elapsed"], 60)
+        g["eta_rough"], g["eta_unknown"] = True, []
+        g["eta_s"] = round(eta)
+        g["finish_at"] = now + eta
+        g["pct"] = round(100 * g["elapsed"] / (g["elapsed"] + eta))
+    elif running and unknown:  # a zero estimate for a 30-minute step would read 100 %
         g["eta_s"] = g["finish_at"] = g["pct"] = None
     elif running:
         g["eta_s"] = round(eta)
@@ -446,10 +534,22 @@ def finished_runs(path):
 
 # ---------------------------------------------------------------- reader
 class Reader:
-    def __init__(self, repo, now=time.time, proc_table_fn=proc_table, prs=None):
+    def __init__(
+        self, repo, now=time.time, proc_table_fn=proc_table, prs=None, state_file=None, history_fn=jobq_history
+    ):
         self.repo = Path(repo)
         self.now, self.proc_table, self.prs = now, proc_table_fn, prs or PRs(repo)
-        self.seen_refs = {}  # {step: (finished, seconds)} seen since start, kept after their worktree is removed
+        self.state_file = Path(state_file) if state_file else default_state_file()
+        # {step: (finished, seconds)}: what the state file held at start, then what was seen; it outlives a worktree
+        self.seen_refs = load_step_times(self.state_file)
+        self.saved = dict(self.seen_refs)
+        self.history_fn, self.history, self.history_at = history_fn, {}, 0.0
+
+    def whole_runs(self, now):
+        """jobq's whole-run wall times, looked up at most every five minutes."""
+        if now - self.history_at > HISTORY_TTL:
+            self.history, self.history_at = self.history_fn(), now
+        return self.history
 
     def snapshot(self, wait_prs=False):
         now = self.now()
@@ -468,6 +568,11 @@ class Reader:
                 recent.append({**r, "checkout": p.name if p != self.repo.resolve() else "main checkout"})
         recent.sort(key=lambda r: r.get("finished") or 0, reverse=True)
         remember_refs(self.seen_refs, recent)
+        if self.seen_refs != self.saved:
+            err = save_step_times(self.state_file, self.seen_refs)
+            if err:
+                out["errors"].append(f"cannot save step times: {err}")
+            self.saved = dict(self.seen_refs)  # a failed write is reported once per change, not on every poll
         remembered = {"steps": [{"name": n, "state": "passed", "seconds": v} for n, (_, v) in self.seen_refs.items()]}
         refs_from = [*recent, remembered]
         rows = []
@@ -476,7 +581,7 @@ class Reader:
             row = {"path": str(p), "name": p.name if p != self.repo.resolve() else "main checkout", **info}
             pr = prs.get(info["branch"])
             row["pr"] = {k: pr[k] for k in ("number", "title", "url")} if pr else None
-            row["gate"] = gate_state(p, now, refs_from)
+            row["gate"] = gate_state(p, now, refs_from, history=self.whole_runs(now))
             by_path[str(p)] = row
             rows.append(row)
         # Processes outside an instrumented run: a check.sh or pytest whose pid the checkout's run.json does not own.
@@ -568,7 +673,8 @@ def render_text(s):
         elif st == "running":
             c = g["counts"]
             if g.get("eta_s") is not None:
-                eta = f", ETA {fmt_dur(g['eta_s'])} (~{fmt_clock(g['finish_at'])})"
+                rough = " (rough: from jobq's last whole run)" if g.get("eta_rough") else ""
+                eta = f", ETA {fmt_dur(g['eta_s'])} (~{fmt_clock(g['finish_at'])}){rough}"
             elif g.get("eta_unknown"):
                 eta = f", ETA unknown (no previous time for {', '.join(g['eta_unknown'])})"
             else:
@@ -668,10 +774,11 @@ def main(argv=None):
     ap.add_argument(
         "--repo", default=str(DEFAULT_REPO), help="the main checkout (worktrees are under .claude/worktrees)"
     )
+    ap.add_argument("--state-file", default=None, help=f"step-time memory (default: ${STATE_ENV}, else XDG state dir)")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8707, help="serve: port (the live copy uses 9707)")
     a = ap.parse_args(argv)
-    r = Reader(a.repo)
+    r = Reader(a.repo, state_file=a.state_file)
     if a.mode == "serve":
         serve(r, a.host, a.port)
     elif a.mode == "json":
