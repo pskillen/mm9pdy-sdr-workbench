@@ -25,7 +25,7 @@ flags are warnings, and a pass or fail is a project's threshold test.
 
 Always: `carrier_offset_hz`, `peak_dev_hz` (99.5th percentile, tone included), `voice_rms_hz`, `max_dev_hz` (2500
 for the `12.5k` channel option, 5000 for `25k`), `peak_vs_max_pct`, `over_deviation` (the peak is more than 2 % over the maximum), `voice_present`,
-`analysed_s`, `ctcss_found`, `dcs_found`, `audio_bw_hz`, `audio_above_3k_share`, `audio_snr_db`, `hum_share`.
+`analysed_s`, `tone_share` (fraction of 30 Hz to 6 kHz power within 30 Hz of the strongest line), `ctcss_found`, `dcs_found`, `audio_bw_hz`, `audio_above_3k_share`, `audio_snr_db`, `hum_share`.
 
 With a tone: `ctcss_hz`, `ctcss_measured_hz`, `ctcss_dev_hz`. With a code: `dcs_code`, `dcs_inverted`, `dcs_alias`,
 `dcs_dev_hz`. When the project sets the `ctcss_hz` option: `ctcss_expected_hz` and `tone_missing` (true when no

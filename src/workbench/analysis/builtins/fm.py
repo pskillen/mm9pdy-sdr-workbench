@@ -84,6 +84,7 @@ VALUES = {
     "over_deviation": value(
         None, "True when the peak deviation is more than 2 % above the nominal maximum. A warning, not a verdict."
     ),
+    "tone_share": value("fraction", "Share of 30 Hz to 6 kHz power within 30 Hz of the strongest line."),
     "voice_present": value(None, "False when the voice band holds under 30 Hz RMS: only a tone is modulating."),
     "analysed_s": value("s", "How much of the key-up was analysed (at most 60 s)."),
     "ctcss_found": value(None, "True when a steady sub-audible tone was found."),
@@ -207,6 +208,7 @@ def run(
         "peak_vs_max_pct": _clean(100 * peak / max_dev, 1),
         "over_deviation": bool(peak > OVER_MARGIN * max_dev),
         "voice_present": bool(voice_rms >= NO_VOICE_RMS_HZ),
+        "tone_share": _clean(dsp.tone_share(x, rate), 4),
         "analysed_s": _clean(len(x) / rate + 2 * EDGE_S, 3),
     }
     if values["over_deviation"]:

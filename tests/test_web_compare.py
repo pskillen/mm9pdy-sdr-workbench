@@ -154,6 +154,17 @@ console.log(JSON.stringify(rows.map(rowDecodeText)));
     ]
 
 
+def test_fm_decode_distinguishes_tone_and_preserves_old_revisions():
+    script = f'''
+import {{ rowDecodeText }} from "{WEB / "decode-model.js"}";
+const shares = [undefined, 0.7999, 0.8, 1];
+console.log(JSON.stringify(shares.map(tone_share => rowDecodeText({{decode_mode: {{mode: "fm", values: {{tone_share}}}}}}))));
+'''
+    out = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=False)
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout) == ["FM voice", "FM voice", "FM tone", "FM tone"]
+
+
 def test_all_four_digital_diagnostics_get_the_warning_without_changing_failures():
     script = f'''
 import {{ noFrameSync }} from "{WEB / "decode-model.js"}";

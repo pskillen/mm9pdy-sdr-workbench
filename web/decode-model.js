@@ -1,5 +1,8 @@
 import { dmrText, m17Text } from "./eye-model.js";
 
+// Matches TONE_SHARE in analysis/builtins/fm.py.
+const FM_TONE_SHARE = 0.8;
+
 export function noFrameSync(result) {
   return (result.status ?? "ok") === "ok" && ["m17", "dmr", "nxdn", "p25"].includes(result.name) && result.values?.sync === false;
 }
@@ -43,7 +46,7 @@ export function rowDecodeText(row) {
     }
     return parts.join(" · ");
   }
-  if (mode === "fm") return "FM voice";
+  if (mode === "fm") return v.tone_share >= FM_TONE_SHARE ? "FM tone" : "FM voice";
   if (mode === "ssb") return v.sideband ? String(v.sideband).toUpperCase() : "SSB";
   return mode.toUpperCase();
 }

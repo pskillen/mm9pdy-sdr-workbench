@@ -165,7 +165,7 @@ def test_the_results_list_has_an_eye_column_and_the_m17_decode(browser, take3_se
         decode = rows.nth(0).locator("td.decode")
         expect(decode).to_contain_text("M17 MM9PDY → @ALL")
         expect(decode).to_have_class(re.compile("decode-ok"))
-        expect(rows.nth(1).locator("td.decode")).to_contain_text("no sync")
+        expect(rows.nth(1).locator("td.decode")).to_contain_text("FM tone")
         assert not errors, errors
     finally:
         page.close()

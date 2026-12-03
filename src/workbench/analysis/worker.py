@@ -189,6 +189,7 @@ def _preferred_decode(by_name: dict, n: str) -> dict | None:
         "nxdn": ("nxdn_rate", "nxdn_ran", "nxdn_call", "nxdn_src", "nxdn_dst"),
         "p25": ("p25_nac", "p25_call", "p25_src", "p25_dst", "p25_tgid", "p25_lc_ok"),
         "ssb": ("sideband",),
+        "fm": ("tone_share",),
     }
 
     def result(mode):

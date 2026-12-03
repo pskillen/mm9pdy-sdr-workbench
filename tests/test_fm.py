@@ -50,6 +50,14 @@ def test_voice_with_a_ctcss_tone_reads_its_deviation_and_tone(tmp_path):
     assert result["units"]["peak_dev_hz"] == "Hz"
 
 
+@pytest.mark.parametrize("expect", [False, True])
+def test_tone_share_is_measured_in_detect_and_expect(tmp_path, expect):
+    iq = synthetic.tone_burst(1.0, 0.5, 300.0, 2400.0, 1200.0, amp=50, seed=3)
+    result = measure(tmp_path, iq, expect=expect)
+    assert result["values"]["tone_share"] >= fm.TONE_SHARE
+    assert result["units"]["tone_share"] == "fraction"
+
+
 def test_flags_over_deviation_a_missing_tone_and_hum(tmp_path):
     iq = synthetic.fm_voice(1.5, deviation_hz=3500, hum_hz=800)
     result = measure(tmp_path, iq, ctcss_hz=100.0)

@@ -3,7 +3,7 @@
 The built-in `fm` analyser (key-up scope) measures a transmission that looks like **analog FM voice**, the kind an
 amateur handheld sends in a 12.5 or 25 kHz channel. It reports the carrier offset, the peak and RMS deviation, the
 CTCSS tone or DCS code under the voice, and the audio's bandwidth, hum and signal-to-noise ratio. It runs on every
-key-up beside the other analysers and gives no result for one that is not FM voice. The code is
+key-up beside the other analysers and also measures steady tones that pass its gate. The code is
 `src/workbench/analysis/builtins/fm.py` and `src/workbench/dsp/fm.py`; the analyser's own page in the Catalog
 (`builtins/fm.md`) lists every value.
 
@@ -30,6 +30,8 @@ A key-up turned away is listed with its reason under `skipped` in the revision's
   channel's nominal maximum (2.5 kHz for `12.5k`, 5 kHz for `25k`) and `over_deviation` flags a peak more than 2 % above it.
 - **CTCSS and DCS.** See the analyser's page for the tests. A tone is named by the standard tone within 1 Hz; a DCS
   code is given with the code it would be at the other polarity, because the two are the same signal.
+- **Tone share.** `tone_share` is the fraction of power from 30 Hz to 6 kHz within 30 Hz of the strongest line.
+  The Decode column shows FM tone at 0.8 or above and FM voice below it; older results without the value show FM voice.
 - **Audio.** `audio_bw_hz` (99 % of the power between 300 Hz and 6 kHz lies under it), `audio_above_3k_share`,
   `audio_snr_db` (the loudest tenth of 20 ms blocks over the quietest tenth: speech against the noise in its
   pauses) and `hum_share` (the share of the audio power under 300 Hz, the tone left out).
