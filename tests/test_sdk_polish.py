@@ -25,6 +25,8 @@ def test_make_keyup_runs_m17_when_it_is_named_and_not_otherwise():
 
 def test_make_keyup_matches_the_worker_for_m17_values(tmp_path):
     """The values a test sees are the ones a run stores for the same key-up."""
+    # Codec 2's random phase runs on within a process, so on a warm xdist worker the voice levels drift past the
+    # tolerances below. Run it in a fresh process there until a decode no longer depends on what ran before it.
     if os.getenv("PYTEST_XDIST_WORKER"):
         env = {key: value for key, value in os.environ.items() if not key.startswith("PYTEST_XDIST")}
         subprocess.run(
