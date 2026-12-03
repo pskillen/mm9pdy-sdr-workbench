@@ -205,6 +205,144 @@ class State(unittest.TestCase):
         self.assertEqual(cw.step_refs(None, [failed_later]), {"unit": 600})
 
 
+E2E_STEPS = [
+    {"name": "ruff-check", "state": "passed", "started": 1000, "seconds": 2, "exit": 0},
+    {"name": "ruff-format", "state": "passed", "started": 1002, "seconds": 1, "exit": 0},
+    {"name": "unit", "state": "passed", "started": 1003, "seconds": 900, "exit": 0},
+    {"name": "e2e", "state": "running", "started": 1903},
+]
+
+
+class Stored(unittest.TestCase):
+    """Step times kept in the monitor's own state file, and the jobq whole-run fallback."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.state = self.tmp / "state" / "step-times.json"
+        (self.tmp / "repo").mkdir()
+
+    def reader(self, history=None):
+        return cw.Reader(
+            self.tmp / "repo",
+            now=lambda: 3000,
+            proc_table_fn=dict,
+            prs=type("P", (), {"get": lambda s, wait=False: {}})(),
+            state_file=self.state,
+            history_fn=lambda: history or {},
+        )
+
+    def test_stored_time_is_the_last_fallback_after_the_worktree_is_gone(self):
+        wt = self.tmp / "repo"
+        (wt / "tmp" / "gate").mkdir(parents=True)
+        done = {"finished": 2000, "exit": 0, "steps": [{"name": "e2e", "state": "passed", "seconds": 1800}]}
+        (wt / "tmp" / "gate" / "run.json").write_text(json.dumps(done))
+        self.reader().snapshot()  # learns e2e = 1800 and writes it
+        self.assertEqual(cw.load_step_times(self.state), {"e2e": (2000.0, 1800.0)})
+        shutil.rmtree(wt / "tmp")  # the worktree is removed, the service restarts
+        r = self.reader()
+        self.assertEqual(r.seen_refs, {"e2e": (2000.0, 1800.0)})
+        gdir = write_run(self.tmp / "other", args="--e2e", steps=E2E_STEPS)
+        (gdir / "e2e.log").write_text("." * 10)
+        g = cw.gate_state(
+            self.tmp / "other",
+            2100,
+            [{"steps": [{"name": "e2e", "state": "passed", "seconds": 1800}]}],
+            alive=lambda p: True,
+        )
+        self.assertEqual(g["eta_unknown"], [])
+        self.assertAlmostEqual(g["eta_s"], 1800 - 197, delta=5)
+
+    def test_failed_cut_short_and_unfinished_steps_are_never_learned(self):
+        seen = {}
+        cut = {"finished": 2000, "exit": 130, "steps": [{"name": "e2e", "state": "failed", "seconds": 40}]}
+        open_run = {"finished": None, "steps": [{"name": "unit", "state": "passed", "seconds": 5}]}
+        no_time = {"finished": 2000, "steps": [{"name": "unit", "state": "passed", "seconds": None}]}
+        cw.remember_refs(seen, [cut, open_run, no_time])
+        self.assertEqual(seen, {})
+        self.assertEqual(cw.step_refs(cut, [open_run]), {"unit": 5})  # the per-checkout fallbacks are unchanged
+
+    def test_a_cut_short_run_does_not_overwrite_the_stored_time(self):
+        cw.save_step_times(self.state, {"e2e": (1000.0, 2400.0)})
+        wt = self.tmp / "repo"
+        (wt / "tmp" / "gate").mkdir(parents=True)
+        cut = {"finished": 2500, "exit": 130, "steps": [{"name": "e2e", "state": "failed", "seconds": 40}]}
+        (wt / "tmp" / "gate" / "run.json").write_text(json.dumps(cut))
+        self.reader().snapshot()
+        self.assertEqual(cw.load_step_times(self.state), {"e2e": (1000.0, 2400.0)})
+
+    def test_unwritable_state_file_is_reported_and_the_monitor_carries_on(self):
+        blocker = self.tmp / "blocker"
+        blocker.write_text("a file where a folder should be")
+        self.state = blocker / "step-times.json"
+        wt = self.tmp / "repo"
+        (wt / "tmp" / "gate").mkdir(parents=True)
+        done = {"finished": 2000, "exit": 0, "steps": [{"name": "unit", "state": "passed", "seconds": 600}]}
+        (wt / "tmp" / "gate" / "run.json").write_text(json.dumps(done))
+        r = self.reader()
+        s = r.snapshot()
+        self.assertTrue(any("cannot save step times" in e for e in s["errors"]))
+        self.assertEqual(r.seen_refs["unit"], (2000, 600))  # still used in memory
+        self.assertEqual(r.snapshot()["errors"], [])  # not repeated on every poll
+
+    def test_damaged_state_file_is_ignored(self):
+        self.state.parent.mkdir(parents=True)
+        self.state.write_text('{"steps": {"unit": {"finished": "x"}, "e2e": 5, "ok": {"finished": 9, "seconds": 7}}}')
+        self.assertEqual(cw.load_step_times(self.state), {"ok": (9.0, 7.0)})
+        self.state.write_text("not json")
+        self.assertEqual(cw.load_step_times(self.state), {})
+
+    def test_state_file_location(self):
+        old = {k: os.environ.get(k) for k in (cw.STATE_ENV, "XDG_STATE_HOME")}
+        self.addCleanup(
+            lambda: [os.environ.pop(k, None) if v is None else os.environ.update({k: v}) for k, v in old.items()]
+        )
+        os.environ.pop(cw.STATE_ENV, None)
+        os.environ["XDG_STATE_HOME"] = "/x/state"
+        self.assertEqual(cw.default_state_file(), Path("/x/state/sdr-ci-watch/step-times.json"))
+        os.environ[cw.STATE_ENV] = "/y/t.json"
+        self.assertEqual(cw.default_state_file(), Path("/y/t.json"))
+
+    def test_jobq_whole_run_is_a_rough_last_resort(self):
+        gdir = write_run(self.tmp, args="--e2e", steps=E2E_STEPS)
+        (gdir / "e2e.log").write_text("." * 10)
+        plain = cw.gate_state(self.tmp, 3400, [], alive=lambda p: True)
+        self.assertIsNone(plain["eta_s"])
+        g = cw.gate_state(self.tmp, 3400, [], alive=lambda p: True, history={"e2e": 4080, "plain": 900})
+        self.assertTrue(g["eta_rough"])
+        self.assertEqual(g["eta_unknown"], [])
+        self.assertEqual(g["eta_s"], 4080 - 2400)
+        row = {"name": "wt", "branch": "b", "head": "abcdef0", "subject": "s", "pr": None, "gate": g, "procs": []}
+        text = cw.render_text(
+            {"now": 3400, "errors": [], "headroom": cw.headroom(), "checkouts": [row], "recent": [], "jobq": []}
+        )
+        self.assertIn("rough: from jobq's last whole run", text)
+        # a per-step time beats it
+        g2 = cw.gate_state(
+            self.tmp,
+            3400,
+            [{"steps": [{"name": "e2e", "state": "passed", "seconds": 2000}]}],
+            alive=lambda p: True,
+            history={"e2e": 4080},
+        )
+        self.assertFalse(g2.get("eta_rough"))
+
+    def test_jobq_history_picks_newest_passed_gate_runs(self):
+        jobs = [
+            {"label": "sdr-gate-a", "exit": 0, "wall_s": 3000, "finished_at": 10, "cmd": ["scripts/check.sh", "--e2e"]},
+            {"label": "sdr-gate-b", "exit": 0, "wall_s": 4000, "finished_at": 20, "cmd": ["scripts/check.sh", "--e2e"]},
+            {"label": "sdr-gate-c", "exit": 130, "wall_s": 70, "finished_at": 30, "cmd": ["scripts/check.sh", "--e2e"]},
+            {"label": "sdr-gate-d", "exit": 0, "wall_s": 800, "finished_at": 5, "cmd": ["scripts/check.sh"]},
+            {"label": "sdr-gate-e", "exit": 0, "wall_s": 9, "finished_at": 50, "cmd": ["pytest", "-q"]},
+            {"label": "other", "exit": 0, "wall_s": 9, "finished_at": 60, "cmd": ["scripts/check.sh"]},
+        ]
+        fake = self.tmp / "jobq"
+        fake.write_text("#!/bin/sh\ncat <<'EOF'\n" + json.dumps(jobs) + "\nEOF\n")
+        fake.chmod(0o755)
+        self.assertEqual(cw.jobq_history(str(fake)), {"e2e": 4000, "plain": 800})
+        self.assertEqual(cw.jobq_history(str(self.tmp / "missing")), {})
+
+
 @unittest.skipUnless(shutil.which("bash"), "needs bash")
 class CheckSh(unittest.TestCase):
     """The real scripts/check.sh against fake ruff and pytest: tmp/gate/ is written and exit codes are kept."""

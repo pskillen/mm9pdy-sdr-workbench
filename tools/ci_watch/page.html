@@ -65,7 +65,7 @@ function gate(r){
   let h='<div class="track"><div class="fill '+fc+'" style="width:'+(g.state=='running'?(g.pct??0):100)+'%"></div></div>';
   if(g.state=='running'){
     const eta=g.pct==null?'ETA <b>unknown</b> <span class=mut>(no previous time for '+e(g.eta_unknown.join(', '))+')</span>'
-      :'ETA <b>'+d(g.eta_s)+'</b>, done ~<b>'+hm(g.finish_at)+'</b>'+(g.eta_partial?' <span class=mut>(partial estimate)</span>':'');
+      :'ETA <b>'+d(g.eta_s)+'</b>, done ~<b>'+hm(g.finish_at)+'</b>'+(g.eta_rough?' <span class=warn>(rough: from the last whole run, no step times)</span>':g.eta_partial?' <span class=mut>(partial estimate)</span>':'');
     h+='<div><b>'+(g.pct==null?'?':g.pct)+' %</b> &middot; now <b>'+e(g.current||'-')+'</b> &middot; elapsed '+d(g.elapsed)+' &middot; '+eta+'</div>';
   }else{
     const w=g.state=='passed'?'PASSED':g.state=='stopped'?'STOPPED (the script died)':'FAILED (exit '+e(g.exit)+')';
