@@ -102,3 +102,18 @@ def test_inspector_lora_scene_runs_on_both_layouts(browser, tmp_path):
                 assert not errors, errors
             finally:
                 page.close()
+
+
+@pytest.mark.parametrize("scene", ["analyse-as", "manual-cover"])
+def test_keyup_edit_scenes_on_both_layouts(browser, tmp_path, scene):
+    with start_server(demo_iq=demo_shot._scene_iq(scene, tmp_path)) as server:
+        for viewport in ({"width": 1440, "height": 900}, {"width": 390, "height": 844}):
+            phone = viewport["width"] == 390
+            page = browser.new_page(viewport=viewport, is_mobile=phone, has_touch=phone)
+            try:
+                errors = watch_errors(page)
+                open_shell(page, server)
+                demo_shot.FIXTURE_SCENES[scene](page, server)
+                assert not errors, errors
+            finally:
+                page.close()
