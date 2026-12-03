@@ -90,7 +90,7 @@ def test_the_demo_frame_shows_its_decode_and_the_export_menu(browser, server):
         open_shell(page, server)
         decoded_scene(page, server)
         results = page.get_by_role("region", name="Results", exact=True)
-        assert results.locator("td.decode", has_text="FM voice").count() >= 1
+        assert results.locator("td.decode", has_text="FM tone").count() >= 1
         results.locator(".export-menu summary").click()
         link = results.locator(".export-menu a", has_text="keyups.csv")
         assert link.get_attribute("href").endswith("/export/keyups.csv")
