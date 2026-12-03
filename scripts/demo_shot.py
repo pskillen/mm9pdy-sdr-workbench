@@ -292,6 +292,17 @@ def analysed_scene(page: Page, server: DemoServer) -> None:
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
+def no_keyups_scene(page: Page, server: DemoServer) -> None:
+    """Record noise alone: no key-ups, so the page shows the detector's series for the whole capture."""
+    results = record_and_show(page, server, 3)
+    expect(results.get_by_text("No key-ups found in this recording.", exact=False)).to_be_visible(timeout=10_000)
+    view = page.locator(".capture-view")
+    expect(view).to_be_visible()
+    expect(view.locator(".lane canvas")).to_have_count(5)
+    expect(page.locator(".overview")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 def decoded_scene(page: Page, server: DemoServer) -> None:
     """Record the default demo source (a voice burst, then a 1200 bit/s 44-byte frame) for 12 s and show the decode."""
     results = record_and_show(page, server, 12)
@@ -1752,6 +1763,7 @@ LIVE_SCENES = {
 }
 FIXTURE_SCENES = {
     "analysed": analysed_scene,
+    "results-no-keyups": no_keyups_scene,
     "inspector-voice": inspector_voice_scene,
     "inspector-dead": inspector_dead_scene,
     "runs-library": runs_library_scene,
@@ -1897,6 +1909,12 @@ _DECODER_SCENES = {"inspector-p25": p25_decoder_config, "inspector-nxdn": nxdn_d
 
 
 def _scene_iq(scene: str, scratch: Path) -> Path | None:
+    if scene == "results-no-keyups":
+        from workbench.sdk import synthetic
+
+        path = scratch / "noise.u8"
+        synthetic.noise(6, sigma=0.7, seed=31).tofile(path)
+        return path
     if scene in FIXTURE_SCENES or scene in VERDICT_SCENES:
         return _FIXTURE_IQ
     if scene in ("inspector-am", "inspector-ssb"):
