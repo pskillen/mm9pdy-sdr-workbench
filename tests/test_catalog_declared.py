@@ -225,7 +225,7 @@ def test_detect_needs_frame_sync_and_expect_reports_the_completed_search(tmp_pat
 )
 def test_expect_keeps_the_confirmed_detect_result(tmp_path, monkeypatch, analyser, capture):
     # The M17 audio synthesis can vary between calls even with identical frames.
-    monkeypatch.setattr(m17, "_voice", lambda *_: ({}, []))
+    monkeypatch.setattr(m17, "_voice", lambda *_, **__: ({}, []))
     path = _write(tmp_path, analyser.NAME, capture())
     det = detect(path, FS, 50_000.0, threshold_db=10.0)
     heard = keyup_audio.load(det, det.keyups[0], path)
@@ -314,7 +314,9 @@ def test_declared_options_are_arguments_of_run():
             assert option["name"] in accepted, (
                 f"{name} declares option {option['name']} that {entrypoint.__name__}() does not take"
             )
+    assert fsk4.OPTIONS == ()
+    for analyser in (dmr, m17, nxdn, p25):
+        assert [option["name"] for option in analyser.OPTIONS] == ["max_analysed_s"]
     for analyser in (fsk4, dmr, m17):
-        assert analyser.OPTIONS == ()
         assert "protocol" not in inspect.signature(analyser.run).parameters
     assert {"protocol", "dmr_sync_found", "m17_sync_found", "ber_est", "voice_decoded"}.isdisjoint(fsk4.VALUES)
