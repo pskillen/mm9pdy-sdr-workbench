@@ -49,5 +49,8 @@ spectrum. `results.json` holds the values under `keyups[].values.fm`, and expres
 - A weak digital signal whose clock line is under 10 times the median passes the gate and is measured as voice;
   2-FSK data is not turned away.
 - A steady 2400 Hz tone (the M17 preamble alone) is measured as a test tone.
+- The standard lists the tone and code are named from (50 CTCSS tones, 104 DCS codes) have not been checked
+  against a published source. A tone missing from the list is still measured (`ctcss_measured_hz`) but
+  `ctcss_hz` is null, with a note; a DCS code missing from it is not found at all.
 - No audio is written: the `audio` analyser's clip is the key-up's sound, without de-emphasis.
 - The results list has no FM column and the CSV no FM columns.
