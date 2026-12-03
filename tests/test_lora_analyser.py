@@ -47,6 +47,13 @@ def test_detect_loads_full_rate_and_decodes(tmp_path, rate, offset, sf, bw, sync
     assert len(chirps["rows"]) <= 240 and len(chirps["rows"][0]) <= 96
     assert len(json.dumps(chirps)) < 100_000
     assert chirps["t0"] >= key.t0
+    # The plot covers the channel symmetrically and spans about 16 symbols around the sync word.
+    assert chirps["f0"] == pytest.approx(-chirps["f1"]) and chirps["f1"] == pytest.approx(0.625 * bw)
+    symbol_s = (1 << sf) / bw
+    frame = key.lora_scan.frames[0]
+    sync_t = key.t0 + frame.t0_s + frame.preamble_symbols * symbol_s
+    assert chirps["t0"] == pytest.approx(sync_t - 4 * symbol_s, abs=symbol_s / 4)
+    assert len(chirps["rows"]) * chirps["dt"] == pytest.approx(16.25 * symbol_s, rel=0.1)
 
 
 @pytest.mark.parametrize(

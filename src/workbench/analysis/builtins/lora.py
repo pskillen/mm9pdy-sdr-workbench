@@ -2,6 +2,8 @@
 
 import math
 
+import numpy as np
+
 from workbench.analysis.builtins.fsk4 import SYNC_VALUE, Skipped
 from workbench.analysis.declare import option, units, value
 from workbench.analysis.keyup_iq import KeyIQ
@@ -93,21 +95,32 @@ def _row(frame: LoraFrame, t0: float) -> list:
     ]
 
 
+_CHIRP_FFT = 128  # zero-padded FFT length at twice the bandwidth: 80 columns across ±0.625 × bandwidth
+_CHIRP_ROWS_PER_SYMBOL = 12
+
+
 def _chirps(key: KeyIQ, frame: LoraFrame) -> dict | None:
+    """Spectrogram from the last four preamble chirps to eight symbols into the data, so each chirp is visible."""
     symbol_s = (1 << frame.sf) / frame.bw_hz
-    start = max(0, int((frame.t0_s - 2 * symbol_s) * key.rate))
-    end = min(len(key.iq), math.ceil((frame.t0_s + (frame.preamble_symbols + 4.25 + 8 + 24) * symbol_s) * key.rate))
+    sync_s = frame.t0_s + frame.preamble_symbols * symbol_s
+    start = max(0, int((sync_s - 4 * symbol_s) * key.rate))
+    end = min(len(key.iq), math.ceil((sync_s + (2 + 2.25 + 8) * symbol_s) * key.rate))
     samples = _resample(key.iq[start:end], key.rate, frame.bw_hz)
     rate = 2 * frame.bw_hz
-    nfft = min(256, len(samples))
-    if nfft < 2:
+    # A window near sqrt(symbol length) balances time and frequency smearing of a chirp.
+    nwin = min(_CHIRP_FFT, 1 << round(math.log2(2 * math.sqrt(1 << frame.sf))))
+    if len(samples) < nwin:
         return None
-    hop = max(1, math.ceil((len(samples) - nfft) / 219))
-    spec = core.spectrogram(samples, rate, nfft, hop, lambda f: abs(f) <= 0.625 * frame.bw_hz)
-    if spec is None:
-        return None
-    packed = core.pack(spec, cols=96)
-    return make_spectrogram("chirps", key.t0 + start / key.rate, hop / rate, **packed)
+    hop = max(1, (2 << frame.sf) // _CHIRP_ROWS_PER_SYMBOL)
+    window = np.hanning(nwin).astype(np.float32)
+    frames = np.lib.stride_tricks.sliding_window_view(samples, nwin)[::hop] * window
+    spec = np.fft.fftshift(np.fft.fft(frames, _CHIRP_FFT, axis=1), axes=1)
+    freqs = np.fft.fftshift(np.fft.fftfreq(_CHIRP_FFT, 1 / rate))
+    keep = np.abs(freqs) <= 0.625 * frame.bw_hz
+    power = 10 * np.log10(np.abs(spec[:, keep]) ** 2 + 1e-9)
+    packed = core.pack((power, freqs[keep]), cols=int(keep.sum()))
+    t0 = key.t0 + start / key.rate + (nwin / 2) / rate
+    return make_spectrogram("chirps", t0, hop / rate, **packed)
 
 
 def run(key: KeyIQ, *, expect: bool = False) -> dict | Skipped:

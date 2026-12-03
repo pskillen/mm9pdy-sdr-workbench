@@ -141,7 +141,7 @@ export function spectrogramLane(canvas, axis, series, { ticks = [], unit = 1000,
       // Skip a label that would sit on its neighbour (the phone's short audio lane).
       if (Math.abs(lastY - y) < 18) return;
       lastY = y;
-      const text = `${f > 0 && f0 < 0 ? "+" : f < 0 ? "−" : ""}${Math.abs(f / unit)} ${suffix}`;
+      const text = `${f > 0 && f0 < 0 ? "+" : f < 0 ? "−" : ""}${Number(Math.abs(f / unit).toPrecision(4))} ${suffix}`;
       label(ctx, text, 3, Math.min(Math.max(y - 7, 1), height - 15), style);
     });
   });
