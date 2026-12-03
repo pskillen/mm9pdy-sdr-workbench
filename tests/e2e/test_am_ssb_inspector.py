@@ -5,7 +5,6 @@ import pytest
 from playwright.sync_api import expect
 
 from scripts.demo_shot import open_shell, record_and_show, sample_analog_iq, start_server, watch_errors
-from workbench.sdk import synthetic
 
 pytestmark = pytest.mark.e2e
 DESKTOP = {"width": 1440, "height": 900}
@@ -15,7 +14,10 @@ PHONE = {"width": 390, "height": 844}
 @pytest.fixture(scope="module")
 def analog_server(tmp_path_factory):
     iq = tmp_path_factory.mktemp("analog-inspector") / "analog.u8"
-    np.concatenate([sample_analog_iq("am"), sample_analog_iq("ssb"), synthetic.noise(3, seed=24)]).tofile(iq)
+    am = sample_analog_iq("am")
+    # End in the samples' own quiet (their first half second, six times): separately generated noise sits above
+    # their floor and is detected as a third key-up when the looping recorder runs past one pass.
+    np.concatenate([am, sample_analog_iq("ssb"), np.tile(am[:240_000], 6)]).tofile(iq)
     with start_server(demo_iq=iq) as server:
         yield server
 
