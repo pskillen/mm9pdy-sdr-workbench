@@ -90,9 +90,9 @@ export function Overview({ revision, run, selected, onSelect }) {
   if (!total) return null;
   return html`<div class="overview" role="group" aria-label="Capture overview">
     <canvas ref=${canvas}></canvas>
-    ${keyups.map(({ n, t0, t1 }) => html`<button type="button" key=${n} class=${"overview-span" + (n === selected ? " is-selected" : "")}
+    ${keyups.map(({ n, t0, t1, manual }) => html`<button type="button" key=${n} class=${"overview-span" + (n === selected ? " is-selected" : "") + (t0 / total > 0.75 ? " near-end" : "")}
       style=${`left:${(t0 / total) * 100}%;width:max(8px, ${((t1 - t0) / total) * 100}%)`}
-      aria-label=${`Key-up ${n}`} aria-pressed=${n === selected} title=${`Key-up ${n}`} onClick=${() => onSelect(n)}></button>`)}
+      aria-label=${`Key-up ${n}${manual ? ", manual" : ""}`} aria-pressed=${n === selected} title=${`Key-up ${n}${manual ? " · manual" : ""}`} onClick=${() => onSelect(n)}>${manual && html`<span class="badge">manual</span>`}</button>`)}
     <span class="overview-scale">0 s</span><span class="overview-scale overview-end">${total.toFixed(0)} s</span>
   </div>`;
 }

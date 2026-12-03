@@ -2,9 +2,10 @@ import htm from "htm";
 import { h } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { matchKeyup } from "../match.js";
+import { editBlocked, matchEditedKeyup } from "../analyse-as-model.js";
 import { loadSummary, loadTable, loadTests } from "../results-cache.js";
 import { filterText, findRow, rowId } from "../table-model.js";
-import { analysisJob, selectedKeyup, shownResults } from "../state.js";
+import { analysisJob, editSelection, selectedKeyup, serverState, shownResults } from "../state.js";
 import { phoneWidth } from "../ws.js";
 import { useCapture } from "./freerun.js";
 import { keyupBlock, runBlock } from "../id-model.js";
@@ -39,6 +40,9 @@ export function Results({ phone }) {
 // The Results and Inspector panels for one analysis revision: `wanted` is `{run: "project/id", rev}` or null, `idle`
 // the sentence to show while there is nothing to list. The bench follows its own run; the Runs view opens any run.
 export function ReviewPanels({ wanted, phone, idle }) {
+  const job = analysisJob.value;
+  const recording = serverState.value.recording?.value;
+  const editDisabled = editBlocked(recording, job, wanted?.run);
   const [loaded, setLoaded] = useState(null);
   useEffect(() => {
     if (!wanted) {
@@ -95,15 +99,23 @@ export function ReviewPanels({ wanted, phone, idle }) {
   tableRef.current = table;
 
   // The selection follows a Show to the new revision; it never changes on its own before that.
+  useEffect(() => {
+    if (job?.status === "error" && editSelection.peek()?.run === job.run) editSelection.value = null;
+  }, [job]);
   const chosen = selectedKeyup.value;
   useEffect(() => {
-    const now = selectedKeyup.peek();
-    if (!summary || !now) return;
-    if (now.run !== wanted.run) {
+    const current = selectedKeyup.peek();
+    const edited = editSelection.peek();
+    if (!summary) return;
+    if (edited?.run === wanted.run && edited.rev !== summary.rev) {
+      const row = matchEditedKeyup(edited, summary);
+      selectedKeyup.value = row ? { run: edited.run, rev: summary.rev, n: row.n, manual: row.manual, t0: row.t0, t1: row.t1, open: edited.open } : null;
+      editSelection.value = null;
+    } else if (current && current.run !== wanted.run) {
       selectedKeyup.value = null;
-    } else if (now.rev !== summary.rev) {
-      const row = matchKeyup(now, summary);
-      selectedKeyup.value = row ? { run: now.run, rev: summary.rev, n: row.n, t0: row.t0, t1: row.t1, open: now.open } : null;
+    } else if (current && current.rev !== summary.rev) {
+      const row = matchKeyup(current, summary);
+      selectedKeyup.value = row ? { run: current.run, rev: summary.rev, n: row.n, manual: row.manual, t0: row.t0, t1: row.t1, open: current.open } : null;
     }
   }, [summary]);
   const selected = summary && chosen && chosen.run === wanted.run && chosen.rev === summary.rev ? chosen : null;
@@ -113,8 +125,12 @@ export function ReviewPanels({ wanted, phone, idle }) {
     if (!row) return;
     // On a phone the open inspector is a step of its own: the browser's Back button returns to the list.
     if (phoneWidth.matches && !selectedKeyup.peek()?.open) history.pushState({ inspector: true }, "");
-    selectedKeyup.value = { run: wantedRef.current.run, rev: current.rev, n, t0: row.t0, t1: row.t1, open: true };
+    selectedKeyup.value = { run: wantedRef.current.run, rev: current.rev, n, manual: row.manual, t0: row.t0, t1: row.t1, open: true };
   }, []);
+  const pinEdit = useCallback((row, rev, run) => {
+    editSelection.value = { run, rev, n: row.n, manual: row.manual, open: true };
+  }, []);
+  const clearEdit = useCallback(() => { editSelection.value = null; }, []);
   const step = useCallback((delta) => {
     const keyups = summaryRef.current?.keyups ?? [];
     const at = keyups.findIndex(({ n }) => n === selectedKeyup.peek()?.n);
@@ -153,6 +169,7 @@ export function ReviewPanels({ wanted, phone, idle }) {
         <${CopyRef} watch=${wanted ? [wanted.run] : []} disabled=${!summary} make=${(runs) => runBlock(runFields(runs, wanted.run, summary.rev, Boolean(summary.provisional)))} />
       </div>
       <div class="results-body">
+        ${ready && summary.keyup_notices?.length > 0 && html`<div class="revision-notes" role="status"><ul>${summary.keyup_notices.map((note) => html`<li key=${note}>${note}</li>`)}</ul></div>`}
         ${ready && tests && html`<${RunVerdict} summary=${summary} run=${wanted.run} tests=${tests} onSelect=${select} />`}
         ${ready && html`<${RunCards} summary=${summary} run=${wanted.run} />`}
         ${ready && table && html`<${ResultsTabs} tab=${tabId} onTab=${(id) => setTab({ run: wanted.run, id })} keyups=${summary.keyups.length} />`}
@@ -173,7 +190,7 @@ export function ReviewPanels({ wanted, phone, idle }) {
       </div>
       <div class="inspector-body">
         ${selected
-          ? html`<${Inspector} revision=${summary} run=${wanted.run} n=${selected.n} onBack=${phone ? back : null} onStep=${step} onSelect=${select} />`
+          ? html`<${Inspector} revision=${summary} run=${wanted.run} n=${selected.n} onBack=${phone ? back : null} onStep=${step} onSelect=${select} editDisabled=${editDisabled} job=${job} onEditQueued=${pinEdit} onEditFailed=${clearEdit} />`
           : ready && summary.keyups.length === 0
           ? html`<${CaptureView} revision=${summary} run=${wanted.run} />`
           : html`<p class="live-muted">${ready ? "Choose a key-up in the list to inspect it." : "Results appear here once they are shown."}</p>`}
