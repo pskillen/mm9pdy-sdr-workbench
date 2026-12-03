@@ -1,6 +1,9 @@
 """The SDK's self-test helpers: `make_keyup` with built-ins and references, and the project's references in a self-test."""
 
 import json
+import os
+import subprocess
+import sys
 
 import pytest
 from fsk4_helpers import lab_capture
@@ -22,6 +25,21 @@ def test_make_keyup_runs_m17_when_it_is_named_and_not_otherwise():
 
 def test_make_keyup_matches_the_worker_for_m17_values(tmp_path):
     """The values a test sees are the ones a run stores for the same key-up."""
+    if os.getenv("PYTEST_XDIST_WORKER"):
+        env = {key: value for key, value in os.environ.items() if not key.startswith("PYTEST_XDIST")}
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "-q",
+                f"{__file__}::test_make_keyup_matches_the_worker_for_m17_values",
+            ],
+            env=env,
+            check=True,
+        )
+        return
+
     from fsk4_helpers import analyse_to, load
 
     iq = lab_capture("ideal")
