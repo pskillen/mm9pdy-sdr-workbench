@@ -31,7 +31,7 @@ takes `VERSION` from the source with `ast` and nothing else.
 | `name`, `description?` | text | |
 | `workbench` | version range, e.g. `">=1.0,<2"` | Tested against the release part of the running version (`0.1.0.dev0` counts as `0.1.0`). Outside the range the project loads **read-only**. |
 | `firmware?` | `{name, expects, commit?, note?}` | Shown on the page, copied into every `run.json`; `{firmware}` in a template is `expects`. Recorded, never checked by the workbench. |
-| `frequencies[]` | `{id, label, hz, bandwidth_hz}` | At least one; ids unique; 24 MHz to 1.7 GHz. The first is the one runs start on. |
+| `frequencies[]` | `{id, label, hz, bandwidth_hz}` | At least one; ids unique; 500 kHz to 1.7 GHz. The first is the one runs start on. |
 | `dongle?` | `{gain_db, digital_agc?, ppm?, sample_rate?, offset_hz?}` | Overrides the config's dongle defaults for runs under this project. See below. |
 | `tags?` | `{name: {values: [...]} or {pattern: "regex"}}` | Names are `^[a-z][a-z0-9_]*$` and must not be a placeholder name. `bandwidth` is reserved: numeric Hz `values` only. |
 | `markers?` | `[{key: "1".."9", label, tags?: {name: value}}]` | Keys unique; marker tags must be declared. |
@@ -177,7 +177,7 @@ Errors:
 
 - JSON that does not parse, a wrong `schema`, an unknown key, a wrong type or value anywhere in `project.json` or a
   timeline file (every problem in a file is listed at once);
-- duplicate ids (frequencies, marker keys, tests, steps, results columns); a frequency outside 24 MHz to 1.7 GHz;
+- duplicate ids (frequencies, marker keys, tests, steps, results columns); a frequency outside 500 kHz to 1.7 GHz;
 - `sample_rate` outside the dongle's ranges, `ppm` outside -200 to 200, gain outside 0 to 50;
 - a tag value that is not declared (in `set-tags`, markers or `applies`), an undeclared tag in `group_by`;
   `bandwidth` with a pattern or non-numeric value; a tag named like a placeholder;

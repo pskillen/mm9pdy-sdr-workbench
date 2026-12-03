@@ -11,6 +11,9 @@ from workbench.paths import default_config_path, default_data_dir
 from workbench.public_url import parse_cloudflare_team, parse_public_url
 from workbench.reader import ENGINES
 
+FREQUENCY_RANGE = (500_000.0, 1_700_000_000.0)
+HF_UPPER_HZ = 24_000_000.0
+
 ALLOWED_CLAUDE_MODELS = frozenset({"claude-sonnet-5-5", "claude-opus-5-5"})
 _KEY_ENV_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -261,7 +264,7 @@ def coerce_frequency(value) -> float:
         freq = float(value)
         if freq < 10_000:
             freq *= 1e6
-        if not 24e6 < freq < 1.7e9:
+        if not FREQUENCY_RANGE[0] <= freq <= FREQUENCY_RANGE[1]:
             raise ValueError("frequency out of range")
         return freq
     return parse_frequency(str(value))
@@ -280,6 +283,6 @@ def parse_frequency(text: str) -> float:
     value = float(s) * mul
     if mul == 1.0 and value < 10_000:
         value *= 1e6
-    if not 24e6 < value < 1.7e9:
+    if not FREQUENCY_RANGE[0] <= value <= FREQUENCY_RANGE[1]:
         raise ValueError("frequency out of range")
     return value

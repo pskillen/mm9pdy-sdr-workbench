@@ -526,3 +526,20 @@ def test_meshcore_hashtags_are_validated(tmp_path, hashtags, valid):
     edit_manifest(folder, lambda manifest: manifest["analysers"].update(meshcore={"options": {"hashtags": hashtags}}))
     errors = [item for item in validate_project(folder).errors if item.where.endswith("meshcore.options.hashtags")]
     assert bool(errors) is not valid
+
+
+@pytest.mark.parametrize(
+    ("hz", "errors", "warnings"), [(7_150_000, 0, 1), (24_500_000, 0, 0), (400_000, 1, 0), (1_800_000_000, 1, 0)]
+)
+def test_hf_project_frequency(tmp_path, hz, errors, warnings):
+    folder = copy_project(UV5R, tmp_path / "p")
+    edit_manifest(folder, lambda manifest: manifest["frequencies"][0].update(hz=hz))
+    report = validate_project(folder)
+    assert len(report.errors) == errors
+    assert len(report.warnings) == warnings
+    if warnings:
+        assert report.warnings[0].where == "project.json: frequencies[0].hz"
+        assert "built-in upconverter" in report.warnings[0].message
+        assert "noise" in report.warnings[0].message
+    if errors:
+        assert "between 500 kHz and 1.7 GHz" in report.errors[0].message

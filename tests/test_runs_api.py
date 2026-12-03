@@ -297,3 +297,11 @@ def test_stop_during_a_free_start_finishes_the_run_once_and_leaves_recording_usa
         assert again.status_code == 200, again.text
         wait_for_run(client, lambda run: run and run["rec"] and run["rec"]["samples"] > 0)
         assert client.post("/api/runs/current/stop").status_code == 204
+
+
+def test_free_run_frequency_model_accepts_hf_and_rejects_below_range():
+    from pydantic import ValidationError
+
+    assert RunRequest(frequency=7.15).frequency == 7_150_000
+    with pytest.raises(ValidationError, match="between 500 kHz and 1.7 GHz"):
+        RunRequest(frequency="400k")

@@ -22,6 +22,7 @@ from workbench.analysis import analog_options, mesh_packets
 from workbench.analysis.builtins import MESH_MODES, MODES, legacy_fsk4_mode, lora
 from workbench.analysis.plugins import NAME as ANALYSER_NAME
 from workbench.analysis.plugins import PluginError, _literals, resolve_reference
+from workbench.config import FREQUENCY_RANGE, HF_UPPER_HZ
 from workbench.profiles import ProfileError, load_profile, resolve_profile
 from workbench.project import expr
 from workbench.project.loader import MANIFEST, Problem, Project, compatibility, read_project
@@ -42,7 +43,6 @@ from workbench.screen_presets import PresetError, preset_problems, preset_warnin
 from workbench.store.paths import PathError, inside
 
 RATE_RANGES = ((225_001, 300_000), (900_001, 3_200_000))
-FREQUENCY_RANGE = (24e6, 1.7e9)
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish"}
 
 
@@ -202,11 +202,17 @@ class _Checker:
         self.duplicates(f"{MANIFEST}: frequencies", "frequencies", [item.id for item in self.manifest.frequencies])
         low, high = FREQUENCY_RANGE
         for index, item in enumerate(self.manifest.frequencies):
-            if not low < item.hz < high:
+            if not low <= item.hz <= high:
                 self.error(
                     f"{MANIFEST}: frequencies[{index}].hz",
-                    f"{item.hz:g} Hz is outside what the dongle can tune (24 MHz to 1.7 GHz)",
+                    f"{item.hz:g} Hz is outside what the dongle can tune; enter a frequency between 500 kHz and 1.7 GHz",
                     "Give the frequency in hertz, for example 433400000",
+                )
+            elif item.hz < HF_UPPER_HZ:
+                self.warn(
+                    f"{MANIFEST}: frequencies[{index}].hz",
+                    "HF below 24 MHz needs a dongle with a built-in upconverter; other dongles record noise",
+                    "Use an HF-capable dongle with a built-in upconverter",
                 )
 
     def dongle(self) -> None:

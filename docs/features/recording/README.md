@@ -38,6 +38,10 @@ The disk cap defaults to 10 GiB across all projects. The recorder stops at the e
 maximum length, the disk cap and the space available on the project's runs filesystem when the run starts, with 2 MB reserved
 for overhead. Use the estimate next to **Sample rate** to see how many minutes fit at that rate.
 
+## HF (below 24 MHz)
+
+HF needs an HF-capable dongle with a built-in upconverter; other dongles record noise. A capable dongle switches to HF automatically, with no workbench setting. HF reception on such a dongle is weaker than on a dedicated HF receiver. For SSB, enter the suppressed-carrier dial frequency.
+
 ## Recording errors
 
 The band shows **NOT RECORDING**, and the Run card explains the error. The Dongle panel shows the source and

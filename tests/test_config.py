@@ -54,7 +54,7 @@ def test_config_and_data_override(tmp_path):
         ({"dongle": {"gain": 18}}, "gain"),
         ({"port": True}, "port"),
         ({"recorder": "other"}, "recorder"),
-        ({"default_frequency_hz": "10M"}, "default_frequency_hz"),
+        ({"default_frequency_hz": "400k"}, "default_frequency_hz"),
     ],
 )
 def test_invalid_config_names_key(tmp_path, values, key):
@@ -205,7 +205,7 @@ def test_coerce_frequency():
     assert coerce_frequency(433.4) == 433.4e6
     assert coerce_frequency(433_400_000) == 433_400_000
     with pytest.raises(ValueError):
-        coerce_frequency("10M")
+        coerce_frequency("400k")
 
 
 @pytest.mark.parametrize("text", ["433.4M", "433400kHz", " 433.4 ", "433400000"])
@@ -281,3 +281,22 @@ def test_bad_mesh_keys_config(tmp_path, block):
     path.write_text(json.dumps({"mesh_keys": block}))
     with pytest.raises(ConfigError, match="mesh_keys"):
         load_config(path)
+
+
+@pytest.mark.parametrize("value", [7.15, "7.15", "7.15M", "7150k", 7_150_000])
+def test_hf_frequency_coercion(value):
+    assert coerce_frequency(value) == 7_150_000
+
+
+@pytest.mark.parametrize("value", ["7.15", "7.15M", "7150k", "7150000"])
+def test_hf_frequency_parsing(value):
+    assert parse_frequency(value) == 7_150_000
+
+
+def test_frequency_limits():
+    assert coerce_frequency("10M") == 10e6
+    assert coerce_frequency("500k") == 500_000
+    assert coerce_frequency("1700M") == 1.7e9
+    for value in ("400k", "1800M", 10_000):
+        with pytest.raises(ValueError):
+            coerce_frequency(value)
