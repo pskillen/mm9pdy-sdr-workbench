@@ -1,0 +1,9 @@
+{
+  "source": "all-modes/20261202-185047-free/iq.u8",
+  "what": "key-up 5, DM-32UV NXDN96 half-rate voice",
+  "trim_start_s": 44.25,
+  "trim_end_s": 45.75,
+  "sample_rate": 240000,
+  "offset_hz": 60000,
+  "frequency_hz": 433400000.0
+}

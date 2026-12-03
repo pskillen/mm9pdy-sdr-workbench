@@ -9,11 +9,10 @@ from pathlib import Path
 import numpy as np
 
 from workbench.analysis import voice_hook
-from workbench.analysis.builtins import fsk4 as eye4
-from workbench.analysis.builtins.fsk4 import Skipped, _clean
+from workbench.analysis.builtins.fsk4 import Fsk4Analyser, Skipped, _clean
 from workbench.analysis.declare import units, value
 from workbench.analysis.keyup_audio import KeyAudio
-from workbench.analysis.result import make_result, source_sha256
+from workbench.analysis.result import source_sha256
 from workbench.dsp import fsk4 as dsp
 from workbench.dsp import p25
 
@@ -183,6 +182,96 @@ def _frame_values(found: dict, total_dibits: int) -> tuple[dict, list[str]]:
     return values, notes
 
 
+class P25Analyser(Fsk4Analyser):
+    name = NAME
+    version = VERSION
+    sha256 = SHA256
+    scope = SCOPE
+    units = UNITS
+
+    def sync_eye(self, full, core, say):
+        rx = p25.rx_taps(dsp.SPS)
+        matched_view = self.fit_matched_eye(core, rx)
+        if matched_view is None:
+            return Skipped(NO_SYNC)
+        slope = matched_view[0]["slope"]
+        say(0.3)
+        levels, instants = dsp.slice_symbols(full, rx, slope)
+        found = p25.inspect(p25.to_dibits(levels))
+        if not found["frames"]:
+            return Skipped(NO_SYNC)
+        return matched_view, levels, instants, found
+
+    @staticmethod
+    def protocol_results(found, levels, instants, values, notes, say, n, frames_dir, voice_dir, decoder, capped):
+        frame_values, frame_notes = _frame_values(found, len(levels))
+        values.update(frame_values)
+        notes.extend(frame_notes)
+        errors, bits, counted = found["ber"]
+        values.update(ber_est=_clean(errors / bits, 5) if bits else None, ber_bits=bits, ber_frames=counted)
+        if values["p25_frame_share"] is not None and values["p25_frame_share"] < 0.8:
+            notes.append(
+                f"BER covers {counted} of about {values['p25_frames_expected']} frames; the true rate is higher."
+            )
+        elif bits < 2000:
+            notes.append(f"BER covers only {bits} bits, so the rate is coarse.")
+        say(0.7)
+        voice = voice_frames(found["frames"], instants)
+        if voice is not None:
+            values["p25_imbe_frames"] = voice["frames"]
+            if frames_dir is not None and n:
+                write_frames(voice, n, frames_dir)
+                if values.get("p25_encrypted"):
+                    note = ENCRYPTED_NOTE.format(algid=values["p25_algid"])
+                    notes.append(note)
+                    if decoder:
+                        values.update(voice_decoded=False, voice_reason=ENCRYPTED_REASON)
+                elif decoder:
+                    voice_values, voice_notes = voice_hook.decode(
+                        "p25", decoder, frames_dir / f"{n}.frames", n, voice_dir, capped
+                    )
+                    values.update(voice_values)
+                    notes.extend(voice_notes)
+
+    def run(
+        self,
+        audio: KeyAudio,
+        *,
+        near_gap: bool = False,
+        progress=None,
+        n: int | None = None,
+        voice_dir: Path | None = None,
+        frames_dir: Path | None = None,
+        decoder: dict | None = None,
+    ) -> dict | Skipped:
+        say = progress or (lambda frac: None)
+        skipped, rate, line, n_cap = self.gate(audio)
+        if skipped is not None:
+            return skipped
+        bb, analysed_s, capped = self.capped_baseband(audio, n_cap)
+        say(0.0)
+        offset, full, core = self.discriminator(bb)
+        setup = self.sync_eye(full, core, say)
+        if isinstance(setup, Skipped):
+            return setup
+        matched_view, levels, instants, found = setup
+        say(0.5)
+        views = self.fit_synced_views(core, matched_view, "c4fm")
+        matched, _, symbols = matched_view
+        nominal_outer, nominal_inner = p25.NOMINAL_HZ
+        values = self.clock_values(rate, line, offset, matched, analysed_s)
+        values.update(self.eye_values(matched, views["raw"][0]))
+        notes = [VIEW_NOTE, *self.capture_notes(capped, near_gap, clock_rate=rate)]
+        self.add_reliability(values, notes, matched)
+        self.add_nominal(values, (nominal_outer, nominal_inner))
+        self.compare_nominal(values, matched)
+        self.protocol_results(found, levels, instants, values, notes, say, n, frames_dir, voice_dir, decoder, capped)
+        return self.finish_synced(views, symbols, values, notes, say)
+
+
+_ANALYSER = P25Analyser()
+
+
 def run(
     audio: KeyAudio,
     *,
@@ -198,138 +287,6 @@ def run(
     `frames_dir` is where the IMBE frames file goes (`{n}.frames` and `{n}.json`); None writes nothing. `decoder` is
     the config's `decoders.p25` (`{"argv", "timeout_s"}`): when it is set and a frames file was written, the owner's
     program decodes the voice from it into `voice_dir` (`k{n:02d}-voice.wav`)."""
-    say = progress or (lambda frac: None)
-    skipped, rate, line, n_cap = eye4.gate(audio)
-    if skipped is not None:
-        return skipped
-    capped = n_cap < len(audio.core_freq) or audio.truncated_s is not None
-    bb = audio.bb[audio.a0 : audio.a0 + min(n_cap + 1, audio.a1 - audio.a0)]
-    analysed_s = len(bb) / audio.rate
-    say(0.0)
-    offset, full = dsp.front_end(bb)
-    core = full[dsp.TRIM : -dsp.TRIM]
-    rx = p25.rx_taps(dsp.SPS)
-    try:
-        matched_view = dsp.eye(core, None, taps=rx)
-    except ValueError:
-        return Skipped(NO_SYNC)
-    slope = matched_view[0]["slope"]
-    say(0.3)
-    levels, instants = dsp.slice_symbols(full, rx, slope)
-    found = p25.inspect(p25.to_dibits(levels))
-    if not found["frames"]:
-        return Skipped(NO_SYNC)
-    say(0.5)
-    views = {"raw": dsp.eye(core, None, slope), "c4fm": matched_view}
-    matched, _, symbols = matched_view
-    reliable, reason = eye4.reliability(matched["eye_snr_db"])
-    nominal_outer, nominal_inner = p25.NOMINAL_HZ
-    values: dict = {
-        "symbol_rate_hz": _clean(rate, 2),
-        "symbol_line": _clean(line, 1),
-        "carrier_offset_hz": _clean(offset, 1),
-        "symbols": matched["symbols"],
-        "analysed_s": _clean(analysed_s, 3),
-        "outer_hz": _clean(matched["outer_hz"], 1),
-        "inner_hz": _clean(matched["inner_hz"], 1),
-        "ratio": _clean(matched["ratio"], 4),
-        "eye_snr_db": _clean(matched["eye_snr_db"], 1),
-        "eye_open": _clean(matched["eye_open"], 3),
-        "eye_open_raw": _clean(views["raw"][0]["eye_open"], 3),
-        "decisions_reliable": reliable,
-        "decisions_reason": reason,
-        "nominal_outer_hz": nominal_outer,
-        "nominal_inner_hz": nominal_inner,
-    }
-    notes: list[str] = [VIEW_NOTE]
-    if capped:
-        notes.append(f"Only the first {eye4.MAX_ANALYSED_S:g} s of the key-up was analysed.")
-    if near_gap:
-        notes.append(eye4.GAP_NOTE)
-    if abs(rate - dsp.BAUD) > 0.1:
-        notes.append(f"The symbol clock reads {rate:.2f} Hz, not 4800: the transmitter or the dongle clock is off.")
-    if reason:
-        notes.append(reason)
-    else:
-        values["outer_vs_nominal_pct"] = _clean((matched["outer_hz"] / nominal_outer - 1) * 100, 1)
-        values["inner_vs_nominal_pct"] = _clean((matched["inner_hz"] / nominal_inner - 1) * 100, 1)
-    frame_values, frame_notes = _frame_values(found, len(levels))
-    values.update(frame_values)
-    notes.extend(frame_notes)
-    errors, bits, counted = found["ber"]
-    values.update(ber_est=_clean(errors / bits, 5) if bits else None, ber_bits=bits, ber_frames=counted)
-    if values["p25_frame_share"] is not None and values["p25_frame_share"] < 0.8:
-        notes.append(f"BER covers {counted} of about {values['p25_frames_expected']} frames; the true rate is higher.")
-    elif bits < 2000:
-        notes.append(f"BER covers only {bits} bits, so the rate is coarse.")
-    say(0.7)
-    voice = voice_frames(found["frames"], instants)
-    if voice is not None:
-        values["p25_imbe_frames"] = voice["frames"]
-        if frames_dir is not None and n:
-            write_frames(voice, n, frames_dir)
-            if values.get("p25_encrypted"):
-                note = ENCRYPTED_NOTE.format(algid=values["p25_algid"])
-                notes.append(note)
-                if decoder:
-                    values.update(voice_decoded=False, voice_reason=ENCRYPTED_REASON)
-            elif decoder:
-                voice_values, voice_notes = voice_hook.decode(
-                    "p25", decoder, frames_dir / f"{n}.frames", n, voice_dir, capped
-                )
-                values.update(voice_values)
-                notes.extend(voice_notes)
-    radius = dsp.view_radius(views["raw"][0]["levels_hz"])
-    density, rows = [], []
-    for name, (info, g, _) in views.items():
-        density.append(
-            {
-                "name": name,
-                "x0": -1.0,
-                "dx": 1 / dsp.SPS,
-                "y0": -radius,
-                "dy": 2 * radius / dsp.DENSITY_ROWS,
-                "counts": dsp.eye_density(g, info["instants"], radius),
-            }
-        )
-        rows.append(
-            [
-                name,
-                _clean(info["outer_hz"], 1),
-                _clean(info["inner_hz"], 1),
-                _clean(info["ratio"], 4),
-                _clean(info["eye_snr_db"], 1),
-                _clean(info["eye_open"], 3),
-                *(_clean(v, 1) for v in info["levels_hz"]),
-            ]
-        )
-    table = {
-        "columns": [
-            "view",
-            "outer_hz",
-            "inner_hz",
-            "ratio",
-            "eye_snr_db",
-            "eye_open",
-            "level_m3_hz",
-            "level_m1_hz",
-            "level_p1_hz",
-            "level_p3_hz",
-        ],
-        "rows": rows,
-    }
-    centres, counts = dsp.histogram(symbols, radius)
-    series = [{"name": "histogram", "unit": "symbols", "x_unit": "Hz", "x": centres, "y": counts}]
-    say(1.0)
-    return make_result(
-        NAME,
-        VERSION,
-        SHA256,
-        SCOPE,
-        values=values,
-        units={key: unit for key, unit in UNITS.items() if key in values},
-        series=series,
-        table=table,
-        density=density,
-        notes=notes,
+    return _ANALYSER.run(
+        audio, near_gap=near_gap, progress=progress, n=n, voice_dir=voice_dir, frames_dir=frames_dir, decoder=decoder
     )

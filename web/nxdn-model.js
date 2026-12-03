@@ -5,7 +5,6 @@ import { fixed } from "./eye-model.js";
 const num = (value) => typeof value === "number" && Number.isFinite(value);
 
 export const NXDN_VOICE = "Voice not decoded: NXDN voice is AMBE+2, which the workbench does not decode. Set up a decoder: see Voice decoder in the guide.";
-export const NXDN96_VOICE = "Voice not handled: NXDN96 voice frames are not written or decoded; the eye, levels and call are measured.";
 export const NXDN_BER_TITLE = "Counted from the bits the codes corrected in the parts the NXDN spec protects: the frame sync word, the LICH and the SACCH and FACCH1 blocks whose CRC passed. The voice bits are not counted, and frames that were not found are left out, so a poor link reads low: compare the frame count with the expected.";
 
 function callText(v) {
@@ -21,7 +20,7 @@ function cipherText(v) {
   return `encrypted (${v.nxdn_cipher}, key ${v.nxdn_key_id ?? "?"})`;
 }
 
-export function nxdnLines(values) {
+export function nxdnLines(values, notes = []) {
   const v = values ?? {};
   const rate = num(v.nxdn_rate) ? `NXDN${v.nxdn_rate}` : "NXDN";
   const ran = num(v.nxdn_ran) ? `RAN ${v.nxdn_ran}` : null;
@@ -46,7 +45,11 @@ export function nxdnLines(values) {
     ber = `FEC BER ≈ ${fixed(v.ber_est * 100, 2)} % (${fixed(Math.round(v.ber_est * v.ber_bits), 0, true)} of ${fixed(v.ber_bits, 0, true)} bits, ${v.ber_frames} frames: sync, LICH, SACCH, FACCH1; the voice bits are not counted; a lower bound)`;
   }
   let voice = null;
-  if (v.nxdn_rate === 96) voice = NXDN96_VOICE;
-  else if ((v.nxdn_voice_frames ?? 0) > 0 && v.voice_decoded === undefined) voice = NXDN_VOICE;
+  if ((v.nxdn_voice_frames ?? 0) > 0 && v.voice_decoded === undefined) voice = NXDN_VOICE;
+  else if (v.nxdn_rate === 96 && v.voice_decoded === undefined) {
+    voice = notes.find((note) => note.startsWith("Voice not handled: NXDN96") ||
+      note.startsWith("Voice not extracted: the NXDN96") ||
+      note.startsWith("NXDN96 voice is not handled:")) ?? null;
+  }
   return { lines, ber, voice };
 }

@@ -21,7 +21,8 @@ const html = htm.bind(h);
 const MARGIN_S = 0.2;
 // The server keeps the two newest revisions; an older one on screen can lose its files.
 export { REPLACED };
-const BUILTIN_CARDS = ["fm", "levels", "spectra", "audio"]; // fsk2 is the Decode card, fsk4 the Eye card, p25 and nxdn their own
+const BUILTIN_CARDS = ["fm", "levels", "spectra", "audio"];
+const EYE_CARDS = ["dmr", "m17", "fsk4"];
 const SKIPS_INPUT = new Set(["INPUT", "TEXTAREA", "SELECT", "BUTTON", "SUMMARY", "A"]);
 
 function number(value, digits = 1) {
@@ -237,8 +238,9 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect }) {
         <div class="playhead-layer" aria-hidden="true"><div class="playhead" ref=${playhead} hidden></div></div>
       </div>
       <${DecodePanel} result=${results.fsk2} run=${run} rev=${rev} onRerun=${rerun} />
-      ${results.fsk4 && html`<${EyePanel} result=${results.fsk4} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`}
-      ${!results.fsk4 && loaded.data.skipped?.fsk4 && html`<${EyeSkipped} reason=${loaded.data.skipped.fsk4} />`}
+      ${EYE_CARDS.map((name) => results[name]
+        ? html`<${EyePanel} key=${`${key}/${name}`} result=${results[name]} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`
+        : loaded.data.skipped?.[name] && html`<${EyeSkipped} key=${name} name=${name} reason=${loaded.data.skipped[name]} />`)}
       ${results.p25 && html`<${P25Card} result=${results.p25} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`}
       ${results.nxdn && html`<${NxdnCard} result=${results.nxdn} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`}
       <section class="analysers" aria-label="Analysers">

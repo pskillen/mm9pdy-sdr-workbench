@@ -843,7 +843,7 @@ dialog form { margin: 0; }
 }
 .decode-notes { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 12px; }
 
-/* Eye card (fsk4): three density eyes, the figures, the symbol histogram, H(f) and the M17 decode. */
+/* Shared four-level FSK figures and mode details. */
 .eye-panel { scroll-margin-top: 8px; container-type: inline-size; }
 .eye-panel .acard-body > * { margin: 0; min-width: 0; }
 .eye-mode { color: var(--muted); font-weight: 500; }

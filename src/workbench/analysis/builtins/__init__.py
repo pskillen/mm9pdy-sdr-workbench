@@ -8,7 +8,32 @@ from __future__ import annotations
 import importlib
 from pathlib import Path
 
-NAMES = ("audio", "detector", "fm", "fsk2", "fsk4", "levels", "nxdn", "p25", "spectra")
+NAMES = ("audio", "detector", "dmr", "fm", "fsk2", "fsk4", "levels", "m17", "nxdn", "p25", "spectra")
+RRC_EYE_ANALYSERS = ("fsk4", "dmr", "m17")
+EXPLICIT_SYNC_MODES = ("dmr", "m17", "nxdn")
+LEGACY_FSK4_MODES = {"dmr": "dmr", "m17": "m17", "nxdn96": "nxdn"}
+
+
+def legacy_fsk4_mode(protocol: object) -> str | None:
+    return LEGACY_FSK4_MODES.get(protocol) if isinstance(protocol, str) else None
+
+
+def explicit_modes(settings: dict) -> set[str]:
+    """Which modes a project asks to measure even when there is no frame sync."""
+
+    def enabled(entry: object) -> bool:
+        return not (isinstance(entry, dict) and entry.get("enabled") is False)
+
+    names = {name for name in EXPLICIT_SYNC_MODES if name in settings and enabled(settings[name])}
+    fsk4 = settings.get("fsk4") or {}
+    if isinstance(fsk4, dict) and enabled(fsk4):
+        options = fsk4.get("options")
+        legacy = legacy_fsk4_mode(options.get("protocol")) if isinstance(options, dict) else None
+        if legacy is not None:
+            names.add(legacy)
+    return names
+
+
 FOLDER = Path(__file__).resolve().parent
 SCOPE_WORDS = {"keyup": "key-up", "capture": "capture"}
 

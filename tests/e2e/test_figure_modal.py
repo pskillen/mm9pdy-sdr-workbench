@@ -127,13 +127,12 @@ def test_the_eye_cards_figures_open_larger_and_the_phone_gets_a_full_screen_moda
         try:
             errors = watch_errors(page)
             open_shell(page, server)
-            open_eye_keyup(page, server, 0, canvases=5)
-            card = page.get_by_role("region", name="Eye diagram")
+            card = open_eye_keyup(page, server, 0, canvases=5)
             response = card.locator("figure.eye-plot", has_text="H(f)")
             small = width(response.locator("canvas"))
-            page.get_by_role("button", name="Enlarge H(f), the FM path").click()
+            card.get_by_role("button", name="Enlarge H(f), the FM path").click()
             expect(modal(page).get_by_role("heading", name="H(f), the FM path")).to_be_visible()
-            expect(modal(page)).to_contain_text("fsk4 · key-up")
+            expect(modal(page)).to_contain_text("m17 · key-up")
             page.wait_for_function(DRAWN_JS)
             assert width(modal(page).locator("canvas")) > small * 1.5
             # Three eyes, the histogram and H(f): five figures, stepped in page order.
@@ -148,8 +147,8 @@ def test_the_eye_cards_figures_open_larger_and_the_phone_gets_a_full_screen_moda
         phone = browser.new_page(viewport=PHONE, is_mobile=True, has_touch=True)
         try:
             open_shell(phone, server)
-            open_eye_keyup(phone, server, 0, canvases=3)
-            phone.get_by_role("button", name="Enlarge H(f), the FM path").click()
+            card = open_eye_keyup(phone, server, 0, canvases=3)
+            card.get_by_role("button", name="Enlarge H(f), the FM path").click()
             expect(modal(phone)).to_be_visible()
             box = modal(phone).bounding_box()
             assert box["width"] >= PHONE["width"] - 1 and box["height"] >= PHONE["height"] - 1, box

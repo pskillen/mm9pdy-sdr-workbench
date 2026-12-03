@@ -75,16 +75,13 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
 - Keep and find your runs: **Runs** lists every run with its label, notes, length, key-ups and size, with a gauge
   against the disk cap. Search, rename, open a past run in Results and the Inspector, re-analyse it with progress,
   download its files, and delete one (asked first) or clear all (type `delete all`).
-- Measure 4-level FSK (M17, DMR, NXDN96): each key-up with a 4800 symbol/s clock gets eye levels, the outer to
-  inner deviation ratio, eye opening and SNR, an M17 decode (callsigns, CRC) with the decoder's bit error estimate, and
-  the FM path's response, written to the export. An M17 key-up's **voice** is decoded with the system Codec 2 library
-  to an 8 kHz WAV, with four level readings (loudness, bass share, and two read from the Codec 2 frames) that
-  flag quiet or bass-heavy speech, as a warning and never a verdict. A key-up that is only the M17 preamble reads its level in a mode of
-  its own.  See [fsk4](docs/features/analysis/fsk4.md). The Inspector draws the three eyes, the levels, the M17 decode
-  and H(f) in an Eye card, the results list shows the eye figure and the M17 callsigns, and Compare lists the eye
-  figures. A DMR key-up is decoded too: SYNC, colour code, LC, group or private call and IDs, burst counts and a BER
-  estimate reach `results.json`, the CSV and project tests, with the eyes measured over the bursts only; the voice
-  frames are written undecoded (see [DMR frames file](docs/reference/dmr-frames.md)), and hand to your own decoder when you set one ([voice decoder](docs/guide/voice-decoder.md), [config](docs/reference/config.md)). The Eye card shows the DMR call, burst counts and FEC BER, and the results list the DMR call. See [checking a 4FSK, M17 or DMR transmitter](docs/guide/m17-eye.md).
+- Measure 4-level FSK with the [generic Eye card](docs/features/analysis/fsk4.md) and dedicated
+  [DMR](docs/features/analysis/dmr.md) and [M17](docs/features/analysis/m17.md) cards. The mode cards add
+  signalling, nominal deviation and BER to the eye figures. M17 adds decoded voice and speech level readings.
+  DMR writes [voice frames](docs/reference/dmr-frames.md) and can play the audio from
+  [your configured decoder](docs/guide/voice-decoder.md). The results list and Compare use the stored mode
+  readings. See [checking a transmitter](docs/guide/m17-eye.md) and
+  [updating a project that used the combined Eye card](docs/features/analysis/mode-migration.md).
 - Measure analog FM voice: each FM voice key-up gets its carrier offset, peak and RMS deviation, the CTCSS tone or
   DCS code it carries, and the audio's bandwidth, hum and SNR, with warnings for over-deviation and a missing tone.
   Digital key-ups, dead carriers and noise get no FM result. See [fm](docs/features/analysis/fm.md).
@@ -95,9 +92,9 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   [p25](docs/features/analysis/p25.md).
 - Measure NXDN: each NXDN48 or NXDN96 key-up gets its eye and levels against the rate's nominal (±1050 / ±350 Hz or
   ±2400 / ±800 Hz), the RAN, frame counts, the call's type and unit or group IDs, the cipher type and a BER estimate.
-  NXDN48's AMBE+2 voice frames are written undecoded ([NXDN frames file](docs/reference/nxdn-frames.md)) and hand to
-  your own decoder when you set one ([voice decoder](docs/guide/voice-decoder.md)); the Inspector's NXDN card plays
-  what it wrote. See [nxdn](docs/features/analysis/nxdn.md).
+  NXDN48 and half-rate NXDN96 voice frames go to an [AMBE+2 frames file](docs/reference/nxdn-frames.md).
+  Set up a [voice decoder](docs/guide/voice-decoder.md) to play the decoded audio in the Inspector's NXDN card.
+  See [nxdn](docs/features/analysis/nxdn.md).
 - See what you can use: the **Catalog** tab lists the built-in analysers (version, scope, options, every value with
   its unit), the test kinds and expression names, timeline blocks, action kinds, SDK helpers and the results-file
   format, read from the code of this build and filterable. See [catalog](docs/features/catalog/README.md).

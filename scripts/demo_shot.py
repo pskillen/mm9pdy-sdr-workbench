@@ -19,7 +19,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 import numpy as np
-from playwright.sync_api import Page, Response, expect, sync_playwright
+from playwright.sync_api import Locator, Page, Response, expect, sync_playwright
 
 _ROOT = Path(__file__).resolve().parents[1]
 
@@ -862,13 +862,14 @@ def inspector_p25_scene(page: Page, server: DemoServer) -> None:
 
 
 def inspector_nxdn_scene(page: Page, server: DemoServer) -> None:
-    """A synthetic NXDN48 group call with a stand-in NXDN voice decoder set: the NXDN card's call, frames, eye and BER
+    """A synthetic half-rate NXDN96 group call with a stand-in voice decoder: the NXDN card's call, frames, eye and BER
     lines, and the Decoded voice row naming AMBE+2."""
     results = record_and_show(page, server, 3)
     rows = results.locator("tbody tr")
     expect(rows.first).to_be_visible(timeout=10_000)
     inspect_keyup(page, results, rows.first)
     card = page.get_by_role("region", name="NXDN", exact=True)
+    expect(card.locator("[data-block=nxdn]")).to_contain_text("NXDN96 · RAN 1", timeout=15_000)
     expect(card.locator("[data-block=nxdn]")).to_contain_text("group call to group 100 from 1234", timeout=15_000)
     expect(card.locator(".eye-voice-line")).to_contain_text("AMBE+2")
     card.evaluate("element => element.scrollIntoView({ block: 'start' })")
@@ -879,7 +880,7 @@ def inspector_nxdn_scene(page: Page, server: DemoServer) -> None:
 # For each canvas of the open eye card that is on screen: whether real data has been drawn on it. Eyes sit on the
 # deep-navy floor, so a drawn one has many distinct colours in its middle third; the histogram and H(f) sit on the
 # card, so a drawn one has marks (non-transparent pixels) beyond its frame.
-EYES_DRAWN_JS = """() => [...document.querySelectorAll(".inspector .eye-panel canvas")].filter((canvas) => canvas.offsetParent !== null).map((canvas) => {
+EYES_DRAWN_JS = """(analyser = "m17") => [...document.querySelectorAll(`.inspector .eye-panel[data-analyser="${analyser}"] canvas`)].filter((canvas) => canvas.offsetParent !== null).map((canvas) => {
   const { width, height } = canvas;
   if (width < 4 || height < 4) return false;
   const data = canvas.getContext("2d").getImageData(0, 0, width, height).data;
@@ -894,11 +895,11 @@ EYES_DRAWN_JS = """() => [...document.querySelectorAll(".inspector .eye-panel ca
 })"""
 
 
-def wait_for_eyes(page: Page, count: int) -> None:
+def wait_for_eyes(page: Page, count: int, analyser: str = "m17") -> None:
     """Wait until the eye card shows `count` canvases and each has been drawn."""
     page.wait_for_function(
-        f"count => {{ const drawn = ({EYES_DRAWN_JS})(); return drawn.length === count && drawn.every(Boolean); }}",
-        arg=count,
+        f"([count, analyser]) => {{ const drawn = ({EYES_DRAWN_JS})(analyser); return drawn.length === count && drawn.every(Boolean); }}",
+        arg=[count, analyser],
         timeout=10_000,
     )
 
@@ -924,47 +925,49 @@ def take3_iq(path: Path, *, lossy: bool = False, closed: bool = False) -> Path:
     return path
 
 
-def open_eye_keyup(page: Page, server: DemoServer, index: int, *, seconds: float = 5.2, canvases: int) -> None:
+def open_eye_keyup(
+    page: Page, server: DemoServer, index: int, *, seconds: float = 5.2, canvases: int, analyser: str = "m17"
+) -> Locator:
     """Record, show the results, open row `index` and wait for the eye card with `canvases` drawn canvases."""
     results = record_and_show(page, server, seconds)
     rows = results.locator("tbody tr")
     expect(rows.first).to_be_visible(timeout=10_000)
     inspect_keyup(page, results, rows.nth(index))
-    card = page.get_by_role("region", name="Eye diagram")
+    card = page.locator(f".inspector .eye-panel[data-analyser={analyser}]")
     card.scroll_into_view_if_needed()
     expect(card).to_be_visible(timeout=10_000)
-    wait_for_eyes(page, canvases)
+    wait_for_eyes(page, canvases, analyser)
     dismiss_toast(page)
     card.evaluate("element => element.scrollIntoView({ block: 'start' })")
     page.evaluate("document.fonts.ready.then(() => true)")
     page.wait_for_timeout(300)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    return card
 
 
 def eye_take3_scene(page: Page, server: DemoServer) -> None:
     """The synthetic take-3: key-up 1 is the ideal M17 burst. Three open eyes, ±2402 / ±803, MM9PDY → @ALL."""
     open_eye_keyup(page, server, 0, canvases=5 if page.viewport_size["width"] > 700 else 3)
-    expect(page.get_by_role("region", name="Eye diagram")).to_contain_text("MM9PDY → @ALL")
+    expect(page.get_by_role("region", name="M17", exact=True)).to_contain_text("MM9PDY → @ALL")
 
 
 def eye_closed_scene(page: Page, server: DemoServer) -> None:
     """The same capture through a high-passing audio path: the eye is shut, the card says so and greys H(f)."""
-    open_eye_keyup(page, server, 0, canvases=5 if page.viewport_size["width"] > 700 else 3)
-    card = page.get_by_role("region", name="Eye diagram")
+    card = open_eye_keyup(page, server, 0, canvases=5 if page.viewport_size["width"] > 700 else 3, analyser="fsk4")
     expect(card).to_contain_text("The eye is too closed to trust the symbol decisions")
     expect(card).to_contain_text("not a measurement")
 
 
 def eye_preamble_scene(page: Page, server: DemoServer) -> None:
     """The same capture, key-up 2: the preamble alone, with the T5 reading rule."""
-    open_eye_keyup(page, server, 1, canvases=1)
+    open_eye_keyup(page, server, 1, canvases=1, analyser="fsk4")
     expect(page.get_by_role("region", name="Eye diagram")).to_contain_text("RMS or Matched")
 
 
 def eye_real_scene(page: Page, server: DemoServer) -> None:
     """The real M17 ECHO burst (an M17 radio): the raw eye opens wider than the matched one, and the card says so."""
     open_eye_keyup(page, server, 0, canvases=5 if page.viewport_size["width"] > 700 else 3)
-    expect(page.get_by_role("region", name="Eye diagram")).to_contain_text("shape its symbols")
+    expect(page.get_by_role("region", name="M17", exact=True)).to_contain_text("shape its symbols")
 
 
 def _show_voice_row(page: Page) -> None:
@@ -996,13 +999,20 @@ def eye_voice_fault_scene(page: Page, server: DemoServer) -> None:
 
 def eye_dmr_scene(page: Page, server: DemoServer) -> None:
     """A slice of the owner's DM-32UV speech over, as DMR: the DMR block, the burst line and the FEC BER."""
-    open_eye_keyup(page, server, 0, seconds=1.8, canvases=4 if page.viewport_size["width"] > 700 else 2)
-    card = page.get_by_role("region", name="Eye diagram")
+    card = open_eye_keyup(
+        page, server, 0, seconds=1.8, canvases=4 if page.viewport_size["width"] > 700 else 2, analyser="dmr"
+    )
     expect(card.locator("[data-block=dmr]")).to_contain_text("group call 2357910 → TG 9")
     expect(card.locator(".eye-m17-head")).to_have_count(1)
     card.locator("[data-block=dmr]").evaluate("element => element.scrollIntoView({ block: 'center' })")
     page.wait_for_timeout(200)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def inspector_m17_scene(page: Page, server: DemoServer) -> None:
+    """The committed M17 ECHO capture with its dedicated mode card."""
+    card = open_eye_keyup(page, server, 0, canvases=5 if page.viewport_size["width"] > 700 else 3)
+    expect(card.locator("[data-block=m17]")).to_contain_text("ECHO")
 
 
 def project_chip_scene(page: Page, server: DemoServer) -> None:
@@ -1618,8 +1628,8 @@ RESULTS_SCENES = {
 
 def figure_modal_scene(page: Page, server: DemoServer) -> None:
     """The take-3 eye card with its H(f) figure open in the figure modal, drawn at the modal's size."""
-    open_eye_keyup(page, server, 0, canvases=5 if page.viewport_size["width"] > 700 else 3)
-    page.get_by_role("button", name="Enlarge H(f), the FM path").click()
+    card = open_eye_keyup(page, server, 0, canvases=5 if page.viewport_size["width"] > 700 else 3)
+    card.get_by_role("button", name="Enlarge H(f), the FM path").click()
     dialog = page.get_by_role("dialog")
     expect(dialog.get_by_role("heading", name="H(f), the FM path")).to_be_visible()
     page.wait_for_function(
@@ -1737,6 +1747,8 @@ EYE_SCENES = {
     "eye-voice": eye_voice_scene,
     "eye-voice-fault": eye_voice_fault_scene,
     "eye-dmr": eye_dmr_scene,
+    "inspector-dmr": eye_dmr_scene,
+    "inspector-m17": inspector_m17_scene,
     "figure-modal": figure_modal_scene,
     "figure-modal-zoom": figure_modal_zoom_scene,
 }  # each on its own capture: the synthetic take-3, or the real M17 ECHO burst
@@ -1828,11 +1840,15 @@ def p25_decoder_config(scratch: Path) -> dict:
     return {"decoders": {"p25": setting(fake_decoder(scratch, name="stand-in-p25", record=19), 30)}}
 
 
-def nxdn_iq(path: Path) -> Path:
-    """A synthetic NXDN48 group call (to group 100 from 1234, RAN 1) at the demo's +50 kHz, built from the spec."""
+def nxdn_iq(path: Path, rate: int = 48) -> Path:
+    """A synthetic NXDN group call (to group 100 from 1234, RAN 1) at the demo's +50 kHz."""
     from workbench.sdk import synthetic
 
-    synthetic.nxdn_voice(4, offset_hz=150, snr_db=30, pad=0.6).tofile(path)
+    frames = synthetic.nxdn_frames(4, seed=3, mode=2 if rate == 96 else 0)
+    if rate == 96:
+        header, *voice, release = frames
+        frames = [frame for voice_frame in voice for frame in (header, voice_frame)] + [release]
+    synthetic.nxdn_voice(rate=rate, frames=frames, offset_hz=150, snr_db=30, pad=0.6).tofile(path)
     return path
 
 
@@ -1850,13 +1866,13 @@ _DECODER_SCENES = {"inspector-p25": p25_decoder_config, "inspector-nxdn": nxdn_d
 def _scene_iq(scene: str, scratch: Path) -> Path | None:
     if scene in FIXTURE_SCENES or scene in VERDICT_SCENES:
         return _FIXTURE_IQ
-    if scene == "eye-dmr":
+    if scene in ("eye-dmr", "inspector-dmr"):
         return dmr_iq(scratch / "dmr.u8")
     if scene == "inspector-p25":
         return p25_iq(scratch / "p25.u8")
     if scene == "inspector-nxdn":
-        return nxdn_iq(scratch / "nxdn.u8")
-    if scene in ("eye-real", "eye-voice"):
+        return nxdn_iq(scratch / "nxdn.u8", rate=96)
+    if scene in ("eye-real", "eye-voice", "inspector-m17"):
         return _ECHO_IQ
     if scene == "eye-voice-fault":
         return fault_iq(scratch / "fault.u8")

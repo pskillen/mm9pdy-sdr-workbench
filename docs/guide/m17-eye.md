@@ -1,13 +1,13 @@
 # Checking a 4FSK, M17 or DMR transmitter
 
-How to read the **Eye** card for a radio sending 4-level FSK at 4800 symbols/s (M17, DMR and the like). The card's
+How to read the **Eye**, **M17** and **DMR** cards for a radio sending 4-level FSK at 4800 symbols/s (M17, DMR and the like). The card's
 details are in [the eye card](../features/results-review/eye-panel.md); this page is the bench routine. A DMR radio
 has [its own section](#checking-a-dmr-transmitter) at the end.
 
 ## Record
 
 1. Set the frequency, a sample rate of **240 kS/s** and a gain that keeps **clip under 1 %** (the band shows CLIP).
-2. Start a free run (or a run from your project; set the project's `analysers.fsk4.options.protocol` to `m17` if you
+2. Start a free run (or a run from your project; add `analysers.m17` to the project if you
    want the preamble compared with M17's nominal levels).
 3. Key each burst as **its own key press**, at least half a second apart: a full transmission, then the next at
    another power, then a preamble-only press. Each press becomes its own key-up.
@@ -23,7 +23,8 @@ check). On a phone the Eye column is hidden; the callsigns stay.
 
 ## Open a key-up
 
-Tap a row. Under the lanes and the decode panel is the **Eye** card.
+Tap a row. For an M17 transmission, the **M17** card under the lanes and decode panel shows the mode readings.
+The generic **Eye** card shows the four-level FSK measurements.
 
 - **Read the matched figures.** Outer and inner are read through the M17 receive filter (the middle eye, **RRC α
   0.5**), scaled so an ideal M17 signal reads **±2400 / ±800 Hz**, with a ratio of 0.333. The raw eye reads higher
@@ -55,9 +56,9 @@ The eye and the bit errors say nothing about how the voice sounds: a radio can t
 quiet, bass-only speech. For a key-up with an M17 voice the workbench decodes the speech and reads four values
 (loudness, bass share, and two read from the Codec 2 frames), and flags **quiet** (under -36 dBFS), **bass-heavy**
 (over 70 % under 300 Hz) and **silent** speech as warnings. They are in `results.json` and `keyups.csv` (see
-[reading results](agents-reading-results.md#reading-an-m17-key-ups-voice)), the 8 kHz WAV is in the revision's `fsk4/`
+[reading results](agents-reading-results.md#reading-an-m17-key-ups-voice)), the 8 kHz WAV is in the revision's `m17/`
 folder (and an MP3 beside it when the LAME library is installed), and a project can warn on them
-([writing a project](writing-a-project.md#tests)). The Eye card has a **Decoded voice** row under the M17 lines: press
+([writing a project](writing-a-project.md#tests)). The M17 card has a **Decoded voice** row under the M17 lines: press
 **Play** to listen, read the level line (loudness, share under 300 Hz, Codec 2 energy), and save the **WAV** or **MP3**.
 A **quiet voice**, **bass-heavy voice** or **silent voice** badge (amber: a warning, not a failure) also shows on the
 card, in the Inspector header and in the results list, with a sentence on what it usually points at. Without the
@@ -85,10 +86,10 @@ has none, and its Eye column reads "—".
 
 A direct-mode DMR radio sends **bursts** of 27.5 ms, 60 ms apart, with the carrier off between them. The workbench
 lets such a key-up in by its SYNC patterns, decodes it and measures the eyes over the bursts only. Record as above
-(240 kS/s, clip under 1 %), key one over per press, and leave `analysers.fsk4.options.protocol` at `auto` or set it to
-`dmr`. Open the key-up and read the **Eye** card, whose mode chip says "4FSK 4800 Bd · DMR bursts":
+(240 kS/s, clip under 1 %), key one over per press, and let sync select DMR automatically. Add `analysers.dmr` to measure a valid clock without sync.
+Open the key-up and read the **DMR** card, whose mode chip says "4FSK 4800 Bd · DMR bursts":
 
-- **The DMR block** replaces the M17 lines. Its first line is the call: "DMR · MS sourced · CC 1 · group call 2357910 →
+- **The DMR block** starts with the call: "DMR · MS sourced · CC 1 · group call 2357910 →
   TG 9 · LC header ok" says which SYNC family (MS sourced, BS sourced, TDMA direct slot 1 or 2), the colour code and the
   IDs, and where they came from: **LC header ok** or **LC terminator ok** (the link control passed its Reed-Solomon
   check), **from the embedded LC** (a late entry: no header was heard, so the IDs come from the control data spread
@@ -115,13 +116,15 @@ are over the bursts only, which is what makes that comparison meaningful.
 **Test lines for a DMR project** (see [writing a project](writing-a-project.md#grading-dmr)):
 
 ```json
-{"id": "dmr-sync", "kind": "threshold", "pass": "fsk4.dmr_sync_found == true",
+{"id": "dmr-sync", "kind": "threshold", "pass": "dmr.dmr_sync_found == true",
  "why": "No DMR sync: the radio is not sending DMR, or the signal is too poor to read"},
-{"id": "low-ber", "kind": "threshold", "pass": "fsk4.ber_est <= 0.01", "warn": "fsk4.ber_est <= 0.05",
+{"id": "low-ber", "kind": "threshold", "pass": "dmr.ber_est <= 0.01", "warn": "dmr.ber_est <= 0.05",
  "why": "Bits corrected in the sync, slot type, LC and EMB (not the voice); a clean bench link corrects almost nothing"},
-{"id": "colour-code", "kind": "threshold", "pass": "fsk4.dmr_colour_code == 1",
+{"id": "colour-code", "kind": "threshold", "pass": "dmr.dmr_colour_code == 1",
  "why": "The channel is set to colour code 1"}
 ```
 
 Screenshots: `scripts/demo_shot.py eye-dmr --out <dir>` takes the card on a slice of that DM-32UV speech over
 (desktop light and dark, phone).
+
+For old project settings and stored Eye cards, see [DMR and M17 migration](../features/analysis/mode-migration.md).

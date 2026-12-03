@@ -183,7 +183,7 @@ def test_the_voice_hook_gives_the_voice_values_for_each_mode(tmp_path, mode):
     declared = voice_hook.values_declared(mode)
     extra = {"voice_frames_skipped", "c2_energy_median", "c2_lsp1_min_share"}
     assert set(values) - extra <= set(declared)
-    assert (extra <= set(values)) == (mode == "dmr")  # fsk4's own readings stay for DMR, and only there
+    assert (extra <= set(values)) == (mode == "dmr")  # Historical DMR results carry these extra fields.
 
 
 def test_the_voice_hook_turns_every_failure_into_a_reason(tmp_path):

@@ -55,10 +55,22 @@ def load(folder: Path, name: str, rev: int = 1):
     return json.loads((rev_dir(folder, rev) / name).read_text(encoding="utf-8"))
 
 
-def whole(folder: Path, rev: int = 1) -> tuple[dict[str, dict], dict[str, str]]:
-    """Every fsk4 result of a revision, whole (an offloaded result is read from its own file), and the skipped map."""
-    body = load(folder, "fsk4.json", rev)
+def whole(folder: Path, rev: int = 1, *, analyser: str = "fsk4") -> tuple[dict[str, dict], dict[str, str]]:
+    """Every result of an analyser in a revision, whole (an offloaded result is read from its own file), and the skipped map."""
+    body = load(folder, f"{analyser}.json", rev)
     found = {}
     for n, result in body["keyups"].items():
         found[n] = load(folder, result["series_file"], rev) if result.get("series_file") else result
     return found, body.get("skipped", {})
+
+
+def legacy_fsk4(root: Path, scene: str) -> Path:
+    """An export fixture with scalar results and summary rows captured before the analyser split."""
+    path = Path(__file__).parent / "fixtures" / "analysis" / "legacy-fsk4.json"
+    captured = json.loads(path.read_text(encoding="utf-8"))[scene]
+    folder = build_run(root, [], name=f"legacy-{scene}")
+    directory = rev_dir(folder)
+    directory.mkdir(parents=True)
+    (directory / "fsk4.json").write_text(json.dumps(captured["fsk4"]), encoding="utf-8")
+    (directory / "summary.json").write_text(json.dumps({"keyups": captured["keyups"]}), encoding="utf-8")
+    return folder

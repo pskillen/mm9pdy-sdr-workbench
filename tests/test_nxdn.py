@@ -3,7 +3,10 @@ rates, the gate, the reliability note, the frames file and the owner's decoder (
 
 from __future__ import annotations
 
+import gzip
 import json
+from hashlib import sha256
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -20,6 +23,7 @@ from workbench.dsp import nxdn
 from workbench.sdk import synthetic
 
 FS = 240_000
+IQ = Path(__file__).parent / "fixtures" / "iq"
 # The frame scrambler as an independent implementation tabulates it: 48 bytes XORed over the 384-bit frame.
 SCRAMBLER_TABLE = bytes.fromhex(
     "00000082a0888a00a2a8828a820220088a20aaa28208228aaa0828882828000a02822028822aaa202280a88a08a0aa02"
@@ -124,7 +128,10 @@ def test_bit_errors_are_corrected_and_counted_and_noise_has_no_grid():
 @pytest.mark.parametrize(("rate", "baud", "outer"), [(48, 2400, 1050), (96, 4800, 2400)])
 def test_a_clean_call_at_each_rate(tmp_path, rate, baud, outer):
     result = measure(
-        tmp_path, synthetic.nxdn_voice(3, rate=rate, ran=7, offset_hz=200), n=1, frames_dir=tmp_path / "nxdn"
+        tmp_path,
+        synthetic.nxdn_voice(3, rate=rate, ran=7, offset_hz=200, mode=2 if rate == 96 else 0),
+        n=1,
+        frames_dir=tmp_path / "nxdn",
     )
     v = result["values"]
     assert v["nxdn_rate"] == rate and v["symbol_rate_hz"] == pytest.approx(baud, abs=1)
@@ -137,12 +144,11 @@ def test_a_clean_call_at_each_rate(tmp_path, rate, baud, outer):
     assert v["nxdn_messages"] == {"TX_REL": 2, "VCALL": 2} and v["ber_est"] == 0
     assert [d["name"] for d in result["density"]] == ["raw", "nxdn"]
     assert len(result["density"][0]["counts"][0]) == 80
-    if rate == 48:
-        assert v["nxdn_voice_frames"] == 48 and "voice_decoded" not in v
-        described = json.loads((tmp_path / "nxdn" / "1.json").read_text())
-        assert described["format"] == "nxdn-ambe72-v1" and described["frames"] == 48 and described["erasures"] == 0
-    else:
-        assert "nxdn_voice_frames" not in v and any("NXDN96" in note for note in result["notes"])
+    assert all(d["x0"] == -1.0 and d["dx"] == 1 / 40 for d in result["density"])
+    assert v["nxdn_voice_frames"] == 48 and "voice_decoded" not in v
+    described = json.loads((tmp_path / "nxdn" / "1.json").read_text())
+    assert described["format"] == "nxdn-ambe72-v1" and described["frames"] == 48 and described["erasures"] == 0
+    assert described["rate"] == rate
 
 
 def test_the_frames_file_holds_the_descrambled_voice_bits(tmp_path):
@@ -249,11 +255,12 @@ def test_a_failing_decoder_leaves_the_rest_of_the_result(tmp_path):
     assert v["voice_decoded"] is False and "NXDN voice decoder" in v["voice_reason"] and v["nxdn_src"] == 1234
 
 
-def test_a_ciphered_call_is_held_back_and_one_whose_cipher_was_not_read_is_decoded(tmp_path):
+@pytest.mark.parametrize(("rate", "mode"), [(48, 0), (96, 2)])
+def test_a_ciphered_call_is_held_back_and_one_whose_cipher_was_not_read_is_decoded(tmp_path, rate, mode):
     decoder = decoders.validate("nxdn", setting(fake_decoder(tmp_path, name="fake-nxdn"), 30))
     secret = measure(
         tmp_path,
-        synthetic.nxdn_voice(2, cipher=2),
+        synthetic.nxdn_voice(2, rate=rate, mode=mode, cipher=2),
         n=1,
         frames_dir=tmp_path / "secret",
         voice_dir=tmp_path / "secret",
@@ -263,13 +270,15 @@ def test_a_ciphered_call_is_held_back_and_one_whose_cipher_was_not_read_is_decod
     assert v["nxdn_cipher"] == "des" and v["voice_decoded"] is False and "encrypted" in v["voice_reason"]
     assert (tmp_path / "secret" / "1.frames").is_file() and not (tmp_path / "secret" / "k01-voice.wav").exists()
     assert any("encrypted (des)" in note for note in secret["notes"])
-    without = measure(tmp_path, synthetic.nxdn_voice(2, cipher=2), n=1, frames_dir=tmp_path / "plain")
+    without = measure(
+        tmp_path, synthetic.nxdn_voice(2, rate=rate, mode=mode, cipher=2), n=1, frames_dir=tmp_path / "plain"
+    )
     assert "voice_decoded" not in without["values"] and any("encrypted" in note for note in without["notes"])
     # No VCALL heard (no header, each superframe lost a SACCH): only the TX_REL names the call, without a cipher.
-    frames = synthetic.nxdn_frames(2, cipher=2, header=False)
+    frames = synthetic.nxdn_frames(2, mode=mode, cipher=2, header=False)
     unread = measure(
         tmp_path,
-        synthetic.nxdn_voice(frames=frames, drop=(0, 4)),
+        synthetic.nxdn_voice(rate=rate, frames=frames, drop=(0, 4)),
         n=1,
         frames_dir=tmp_path / "unread",
         voice_dir=tmp_path / "unread",
@@ -280,7 +289,44 @@ def test_a_ciphered_call_is_held_back_and_one_whose_cipher_was_not_read_is_decod
     assert u["voice_decoded"] is True and (tmp_path / "unread" / "k01-voice.wav").is_file()
 
 
-def test_nxdn96_voice_gets_no_frames_file_and_no_decoder_run(tmp_path):
+def test_nxdn96_half_rate_preserves_vch_and_fills_only_lost_voice_slots(tmp_path):
+    rng = np.random.default_rng(11)
+    voice = rng.integers(0, 2, (5, 4, 72), dtype=np.uint8)
+    sacch = nxdn.sacch_encode(np.zeros(26, np.uint8))
+    lich = nxdn.lich_bits(2, 2, 3, False)
+    header, release = synthetic.nxdn_frames(0, mode=2)
+    frames = []
+    for vch in voice:
+        left, right = vch.reshape(2, 144)
+        frames.extend([header, ("V", nxdn.frame_dibits(lich, sacch, (left, right)))])
+    frames.append(release)
+    decoder = decoders.validate("nxdn", setting(fake_decoder(tmp_path, name="fake-nxdn"), 30))
+    folder = tmp_path / "nxdn"
+    result = measure(
+        tmp_path,
+        synthetic.nxdn_voice(rate=96, frames=frames, drop=(5, 6)),  # one voice frame and one FACCH1
+        n=1,
+        frames_dir=folder,
+        voice_dir=folder,
+        decoder=decoder,
+    )
+    expected = b"".join(
+        b"\x01" + bytes(9) if index == 2 else b"\x00" + packed.tobytes()
+        for index, frame in enumerate(np.packbits(voice, axis=-1))
+        for packed in frame
+    )
+    assert (folder / "1.frames").read_bytes() == expected
+    described = json.loads((folder / "1.json").read_text())
+    assert (described["frames"], described["erasures"], described["rate"], described["frame_ms"]) == (20, 4, 96, 20)
+    assert described["format"] == "nxdn-ambe72-v1"
+    assert described["t0"] == pytest.approx(0.045, abs=0.01)  # after the first 40 ms FACCH1 frame
+    v = result["values"]
+    assert v["voice_decoded"] is True and v["voice_codec"] == 2450 and v["nxdn_voice_frames"] == 20
+    assert v["voice_frames"] == 16 and v["voice_frames_missing"] == 4 and v["voice_s"] == pytest.approx(0.4)
+    assert (folder / "k01-voice.wav").is_file()
+
+
+def test_nxdn96_full_rate_gets_a_note_and_no_frames_or_decoder_run(tmp_path):
     decoder = decoders.validate("nxdn", setting(fake_decoder(tmp_path, name="fake-nxdn"), 30))
     folder = tmp_path / "nxdn"
     result = measure(
@@ -289,7 +335,23 @@ def test_nxdn96_voice_gets_no_frames_file_and_no_decoder_run(tmp_path):
     v = result["values"]
     assert v["nxdn_rate"] == 96 and "nxdn_voice_frames" not in v and "voice_decoded" not in v
     assert not folder.exists() or not any(folder.iterdir())
-    assert any("NXDN96" in note for note in result["notes"])
+    assert any("NXDN96 full-rate voice" in note for note in result["notes"])
+
+
+def test_dm32_nxdn96_matches_the_independent_voice_extraction(tmp_path):
+    """The cut starts before key-up 5. Its 40 records match records 0–39 of the independent extraction's
+    nxdn96-185047-k05.frames. The SHA-256 below is over those first 400 bytes of the 1,600-byte reference."""
+    name = "nxdn96-dm32-short"
+    spec = json.loads((IQ / f"{name}.json").read_text())
+    iq = np.frombuffer(gzip.decompress((IQ / f"{name}.u8.gz").read_bytes()), np.uint8)
+    run = analyse_to(tmp_path, iq, sample_rate=spec["sample_rate"], offset_hz=spec["offset_hz"], only="nxdn")
+    values = load(run, "nxdn/k01.json")["values"]
+    assert values["nxdn_rate"] == 96 and values["nxdn_voice_frames"] == 40
+    sidecar = load(run, "nxdn/1.json")
+    assert sidecar["format"] == "nxdn-ambe72-v1" and sidecar["erasures"] == 0 and sidecar["rate"] == 96
+    data = (rev_dir(run) / "nxdn" / "1.frames").read_bytes()
+    assert len(data) == 400
+    assert sha256(data).hexdigest() == "864cd06eda446b363726c8b8b7ab280831e03583854b5010c54810a4b6534769"
 
 
 def test_a_run_writes_nxdn_json_the_whole_result_and_the_frames(tmp_path):

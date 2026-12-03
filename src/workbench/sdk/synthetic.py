@@ -489,7 +489,7 @@ def nxdn_frames(superframes: int = 2, *, seed: int = 1, **call) -> list[tuple[st
     """The frames of one NXDN conventional voice call as `(label, 192 dibits)`, built from the NXDN common air
     interface: a header frame (H: VCALL in both FACCH1 halves), `superframes` of four voice frames (V) and a release
     frame (R). `call` is `workbench.dsp.nxdn.build_call`'s options: `ran`, `src`, `dst`, `individual`, `cipher`,
-    `key`, `header` and `release`."""
+    `key`, `mode` (voice option), `header` and `release`."""
     from workbench.dsp import nxdn
 
     return nxdn.build_call(superframes, rng=np.random.default_rng(seed), **call)
@@ -541,7 +541,7 @@ def nxdn_voice(
 # JSON `{"project_dir", "references": {name: path}, "options": {...}, "builtin_options": {name: {...}}}`, set by
 # `sdr-workbench selftest` from the project's own `analysers` settings.
 SELFTEST_ENV = "WORKBENCH_SELFTEST"
-BUILTINS = ("levels", "spectra", "audio", "fsk2", "fsk4", "fm", "p25", "nxdn")
+BUILTINS = ("levels", "spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn")
 
 
 def _selftest_context() -> dict:
@@ -580,32 +580,40 @@ def make_keyup(
         keyup, ctx = synthetic.make_keyup(iq)
         result = analyse(keyup, ctx)
 
-    `builtins` names the built-in analysers whose values fill `keyup.values`, each as `keyup.values["<name>"]` the way
-    a run has it: any of "levels", "spectra", "audio", "fsk2", "fsk4", "fm", "p25" and "nxdn" (default `("levels", "fsk2")`). An analyser
-    that reads `keyup.values["fsk4"]` passes `builtins=("levels", "fsk4")`. A built-in that gives no result for the
-    key-up (the fsk4 gate turned it away, or it raised) is left out, as in a run. The list is the full set that runs,
-    not an addition to the default; `builtins="all"` runs every one. `builtin_options` gives a built-in its options,
-    for example `{"fsk4": {"protocol": "m17"}}`.
+    `builtins` gives the full set of analysers to run (default `("levels", "fsk2")`). Their values appear as
+    `keyup.values["<name>"]`. A named mode such as `builtins=("levels", "m17")` can measure a valid clock without
+    frame sync. With `builtins="all"`, mode detection follows the same sync gates as a run.
 
-    Inside `sdr-workbench selftest` the test sees what a run of the project would: `ctx.project_dir` is the project
-    folder, `ctx.options` is the analyser's `options` and `ctx.references` its checked `references`, and the built-ins
-    get their `analysers.<name>.options` (`fsk4` `protocol`, `levels` `silent_rms_hz`), so a test calls
-    `ctx.reference("table")` without knowing the folder layout. What you pass wins: `options` replaces the project's
-    options, `builtin_options` replaces a built-in's options one built-in at a time, and `references` is merged over
-    the project's (a name you give replaces that name).
+    In `sdr-workbench selftest`, `ctx.project_dir`, `ctx.options`, `ctx.references` and the built-in settings come
+    from the project. `options` replaces the custom analyser's options, `builtin_options` replaces settings for
+    each built-in you specify, and a named `references` entry replaces the project's reference of the same name.
 
     Raises ValueError when there is no such key-up, a built-in is unknown, or a reference is not a file. The temporary
     capture file lives as long as the key-up."""
     import tempfile
 
     from workbench.analysis import keyup_audio
-    from workbench.analysis.builtins import audio, fm, fsk2, fsk4, levels, nxdn, p25, spectra
+    from workbench.analysis.builtins import (
+        EXPLICIT_SYNC_MODES,
+        audio,
+        dmr,
+        explicit_modes,
+        fm,
+        fsk2,
+        fsk4,
+        levels,
+        m17,
+        nxdn,
+        p25,
+        spectra,
+    )
     from workbench.analysis.stream import detect
     from workbench.profiles import resolve_profile
     from workbench.sdk import harness
     from workbench.sdk.types import AUDIO_RATE, Context
 
-    if builtins == "all":
+    automatic = builtins == "all"
+    if automatic:
         builtins = BUILTINS
     unknown = [name for name in builtins if name not in BUILTINS]
     if unknown:
@@ -616,6 +624,10 @@ def make_keyup(
     if options is None:
         options = project["options"]
     extra = {**project["builtin_options"], **(builtin_options or {})}
+    explicit = explicit_modes({name: {"options": opts} for name, opts in extra.items()})
+    if not automatic:
+        explicit.update(builtins)
+    modes = {"dmr": dmr, "m17": m17, "nxdn": nxdn}
     for name, path in given.items():
         if not path.is_file():
             raise ValueError(f"reference {name!r}: {path} is not a file")
@@ -644,10 +656,10 @@ def make_keyup(
                     result = fm.run(loaded, near_gap=found.near_gap, **extra.get("fm", {}))
                 elif name == "p25":
                     result = p25.run(loaded, near_gap=found.near_gap)
-                elif name == "nxdn":
-                    result = nxdn.run(loaded, near_gap=found.near_gap)
+                elif name in EXPLICIT_SYNC_MODES:
+                    result = modes[name].run(loaded, near_gap=found.near_gap, explicit=name in explicit)
                 else:
-                    result = fsk4.run(loaded, near_gap=found.near_gap, **extra.get("fsk4", {}))
+                    result = fsk4.run(loaded, near_gap=found.near_gap)
         except Exception as error:  # noqa: BLE001 - as in a run, a built-in that raises gives no values
             warnings.warn(f"built-in {name} failed on this key-up: {type(error).__name__}: {error}", stacklevel=2)
             continue

@@ -194,6 +194,27 @@ def test_without_a_results_table_the_table_groups_by_every_tag_a_keyup_carries()
     assert len(found["rows"]) == 3
 
 
+def test_mode_counts_use_result_expressions_and_decoded_still_counts_fsk_crc():
+    rows = [_keyup(1, 1.0, {"radio": "A"}, crc=False), _keyup(2, 2.0, {"radio": "B"}, crc=False)]
+    rows.append(_keyup(3, 3.0, {"radio": "A"}))
+    results = {
+        "dmr": {"1": {"status": "ok", "values": {"dmr_sync_found": True}}},
+        "m17": {"2": {"status": "ok", "values": {"m17_lsf_crc_ok": True}}},
+    }
+    config = {
+        "group_by": ["radio"],
+        "columns": [
+            "decoded",
+            {"id": "dmr_sync", "label": "DMR sync", "count": "dmr.dmr_sync_found == true"},
+            {"id": "m17_crc", "label": "M17 CRC", "count": "m17.m17_lsf_crc_ok == true"},
+        ],
+    }
+    found = table.build_table({}, {"rev": 1, "keyups": rows}, {}, config, results)
+    measures = ("decoded", "dmr_sync", "m17_crc")
+    assert [tuple(row["cells"][key] for key in measures) for row in found["rows"]] == [(1, 1, 0), (0, 0, 1)]
+    assert tuple(found["totals"]["cells"][key] for key in measures) == (1, 1, 1)
+
+
 def test_a_free_run_has_no_group_by_and_no_rows():
     found = table.build_table({}, {"rev": 1, "keyups": [_keyup(1, 1.0, {})]}, {"keyups": {"1": _vote("pass")}})
     assert found["group_by"] == [] and found["totals"]["cells"]["on_air"] == 1

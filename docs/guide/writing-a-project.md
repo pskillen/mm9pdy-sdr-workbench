@@ -278,21 +278,23 @@ If `pass` holds, the key-up passes; else if `warn` holds it warns; else it fails
 test `unrated` with the reason, never a fail. Names read an analyser's values (`levels.rms_dev_audio_hz`,
 `fsk2.fields.seq`), the tags (`tags.rate`) or typed answers (`input.rx`). See [expressions](../reference/expressions.md).
 
-**Grading M17 voice.** `fsk4` reports how loud and how bassy the decoded voice is, and what the Codec 2 frames
-say about the encoder's input (see [fsk4](../features/analysis/fsk4.md#decoded-voice)). These tests use **warn lines
+See [DMR and M17 migration](../features/analysis/mode-migration.md) to update tests and tables that used the combined `fsk4` result.
+
+**Grading M17 voice.** `m17` reports how loud and how bassy the decoded voice is, and what the Codec 2 frames
+say about the encoder's input (see [M17 decoded voice](../features/analysis/m17.md#decoded-voice)). These tests use **warn lines
 only**: they pass a healthy voice and warn on anything else that decoded, and never fail, because a quiet or bassy
-voice is something to look at, not a verdict. The `warn` line `fsk4.voice_decoded == true` is true for every
+voice is something to look at, not a verdict. The `warn` line `m17.voice_decoded == true` is true for every
 key-up whose voice was decoded, so a key-up that misses the `pass` line gets a warn with the readings shown. With no
 M17 voice (or no Codec 2 library) the values are absent and the test is `unrated`.
 
 ```json
 {"id": "m17-voice-level", "kind": "threshold", "applies": {"tags": {"kind": "voice"}},
- "pass": "fsk4.voice_silent == false and fsk4.voice_rms_dbfs >= -30 and fsk4.voice_low_share <= 0.5",
- "warn": "fsk4.voice_decoded == true",
+ "pass": "m17.voice_silent == false and m17.voice_rms_dbfs >= -30 and m17.voice_low_share <= 0.5",
+ "warn": "m17.voice_decoded == true",
  "why": "Decoded M17 speech about -20 dBFS and 15 % under 300 Hz is healthy; quieter than -30 dBFS or over 50 % bass is worth a look (mic gain, DC offset, rumble)"},
 {"id": "m17-encoder-input", "kind": "threshold", "applies": {"tags": {"kind": "voice"}},
- "pass": "fsk4.c2_energy_median >= 14 and fsk4.c2_lsp1_min_share <= 0.8",
- "warn": "fsk4.voice_decoded == true",
+ "pass": "m17.c2_energy_median >= 14 and m17.c2_lsp1_min_share <= 0.8",
+ "warn": "m17.voice_decoded == true",
  "why": "Codec 2 energy median under 14 means the encoder got a quiet signal; the first LSP at its minimum in most frames is a DC offset on the encoder input"}
 ```
 
@@ -337,35 +339,35 @@ any other key-up has none, so each test's `warn` line keeps it out of the verdic
 | The right group and radio | `nxdn.nxdn_dst == 100 and nxdn.nxdn_src == 1234` |
 | In the clear | `nxdn.nxdn_cipher == "none"` |
 
-<a id="grading-dmr"></a>**Grading DMR.** A DMR key-up's `fsk4` values are `fsk4.dmr_*` (see [fsk4](../features/analysis/fsk4.md#dmr))
-and the eye and BER values read DMR's own way: `fsk4.eye_open` is the RRC α 0.2 view over the bursts only, and
-`fsk4.ber_est` counts the corrections in the SYNC, slot type, BPTC payload, EMB and embedded LC (not the voice bits) and
+<a id="grading-dmr"></a>**Grading DMR.** A DMR key-up has `dmr.dmr_*` signalling values (see [DMR analysis](../features/analysis/dmr.md))
+and the eye and BER values read DMR's own way: `dmr.eye_open` is the RRC α 0.2 view over the bursts only, and
+`dmr.ber_est` counts the corrections in the SYNC, slot type, BPTC payload, EMB and embedded LC (not the voice bits) and
 is empty without bursts, which leaves the test `unrated`. The ones a bench test usually wants:
 
 | Want | Expression |
 | --- | --- |
-| A DMR signal at all | `fsk4.dmr_sync_found == true` |
-| Colour code | `fsk4.dmr_colour_code == 1` |
-| Caller and talkgroup | `fsk4.dmr_src == 2357910` and `fsk4.dmr_dst == 9` |
-| Link control read from a header or terminator | `fsk4.dmr_lc_ok == true` |
-| Bursts not lost | `fsk4.dmr_burst_share >= 0.95` (the value is a ratio because expressions have no arithmetic) |
-| Symbol clock | `fsk4.symbol_rate_hz >= 4795 and fsk4.symbol_rate_hz <= 4805` |
-| Deviation within ETSI's 10 % | `abs(fsk4.outer_vs_nominal_pct) <= 10` |
-| Eye open, BER | `fsk4.eye_open >= 0.5` (warn at 0.3), `fsk4.ber_est <= 0.01` (warn at 0.05) |
+| A DMR signal at all | `dmr.dmr_sync_found == true` |
+| Colour code | `dmr.dmr_colour_code == 1` |
+| Caller and talkgroup | `dmr.dmr_src == 2357910` and `dmr.dmr_dst == 9` |
+| Link control read from a header or terminator | `dmr.dmr_lc_ok == true` |
+| Bursts not lost | `dmr.dmr_burst_share >= 0.95` (the value is a ratio because expressions have no arithmetic) |
+| Symbol clock | `dmr.symbol_rate_hz >= 4795 and dmr.symbol_rate_hz <= 4805` |
+| Deviation within ETSI's 10 % | `abs(dmr.outer_vs_nominal_pct) <= 10` |
+| Eye open, BER | `dmr.eye_open >= 0.5` (warn at 0.3), `dmr.ber_est <= 0.01` (warn at 0.05) |
 
 ```json
-{"id": "dmr-sync", "kind": "threshold", "pass": "fsk4.dmr_sync_found == true",
+{"id": "dmr-sync", "kind": "threshold", "pass": "dmr.dmr_sync_found == true",
  "why": "No DMR sync: the radio is not sending DMR, or the signal is too poor to read"},
-{"id": "low-ber", "kind": "threshold", "pass": "fsk4.ber_est <= 0.01", "warn": "fsk4.ber_est <= 0.05",
+{"id": "low-ber", "kind": "threshold", "pass": "dmr.ber_est <= 0.01", "warn": "dmr.ber_est <= 0.05",
  "why": "Bits corrected in the sync, slot type, LC and EMB (not the voice); a clean bench link corrects almost nothing"},
-{"id": "bursts", "kind": "threshold", "pass": "fsk4.dmr_burst_share >= 0.95", "warn": "fsk4.dmr_burst_share >= 0.8",
+{"id": "bursts", "kind": "threshold", "pass": "dmr.dmr_burst_share >= 0.95", "warn": "dmr.dmr_burst_share >= 0.8",
  "why": "Bursts the decoder could not read are lost speech at the receiver"}
 ```
 
 On a key-up with no DMR the `dmr_*` values other than `dmr_sync_found` are absent, so those tests are `unrated`, not
 failed. `dmr_sync_found` itself is written when `protocol` is `auto` or `dmr` (false on a key-up with no SYNC, so
 `dmr_sync_found == true` fails there); under `protocol: m17` it is absent and that test is `unrated`. On a closed eye
-`outer_vs_nominal_pct` is absent too, so the deviation test is `unrated`. The Eye card and the results list read the same values: the call, colour code and BER you test are the ones on
+`outer_vs_nominal_pct` is absent too, so the deviation test is `unrated`. The DMR card and the results list read the same values: the call, colour code and BER you test are the ones on
 screen.
 
 A **python test** is for a check that needs another key-up: `tests/<name>.py` with a sidecar `.md`, and a `check`

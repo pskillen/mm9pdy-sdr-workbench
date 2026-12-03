@@ -25,7 +25,7 @@ def analyse(keyup, ctx):  # SCOPE = "capture": analyse(capture, ctx)
 
 The file needs a sidecar `analysers/<name>.md` (what it measures and what it returns). The name is the file name:
 lowercase letters, digits and `_`, starting with a letter, and never a built-in name (`detector`, `levels`, `spectra`,
-`audio`, `fsk2`, `fsk4`, `fm`, `p25`, `nxdn`). Files starting with `_` and `*_test.py` are not analysers. Nothing in `analysers/` is imported
+`audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `p25`, `nxdn`). Files starting with `_` and `*_test.py` are not analysers. Nothing in `analysers/` is imported
 by anything but the analyser's own process: **import only the standard library, numpy, scipy and `workbench.sdk`**.
 Anything else is "missing module x". An analyser that needs its own environment is a results-writing action, not an
 analyser.
@@ -72,11 +72,11 @@ you.
   `(keyup, ctx)` for the first key-up the workbench detects in them, exactly as a run would. Used by self-tests.
   `make_keyup(iq, n=1, options=None, references=None, builtins=("levels", "fsk2"), builtin_options=None, ...)`:
   `builtins` names the built-in analysers whose values fill `keyup.values` (`levels`, `spectra`, `audio`, `fsk2`,
-  `fsk4`; a built-in with no result for the key-up is left out, as in a run), `builtin_options` gives them options
-  (`{"fsk4": {"protocol": "m17"}}`), and `references` is `{name: path}` for `ctx.reference`. Under
+  `fsk4`, `dmr`, `m17`, `fm`, `p25`, `nxdn`). A built-in with no result is left out.
+  Selecting `dmr` or `m17` by name also measures a valid clock without sync. `builtin_options` gives built-ins options and `references` is `{name: path}` for `ctx.reference`. Under
   `sdr-workbench selftest` the references default to the analyser's `analysers.<name>.references` and
   `ctx.project_dir` is the project folder, `ctx.options` is the analyser's `options` and the built-ins get the
-  project's `fsk4` `protocol` and `levels` `silent_rms_hz`. What a test passes wins (`references` is merged over the
+  project's mode selections and options such as `levels` `silent_rms_hz`. What a test passes wins (`references` is merged over the
   project's); `builtins="all"` runs every built-in, and the list form is the full set, not an addition.
 
 ## What `analyse` returns

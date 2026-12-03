@@ -166,6 +166,7 @@ def build_call(
     individual: bool = False,
     cipher: int = 0,
     key: int = 0,
+    mode: int = 0,
     header: bool = True,
     release: bool = True,
     rng: np.random.Generator | None = None,
@@ -174,7 +175,7 @@ def build_call(
     halves), `superframes` of four voice frames (the SACCH carries the VCALL in four parts; four random 72-bit voice
     frames each) and a release frame (TX_REL). Labels are H, V and R."""
     rng = rng or np.random.default_rng(1)
-    fields = {"src": src, "dst": dst, "call": 4 if individual else 1, "cipher": cipher, "key": key}
+    fields = {"src": src, "dst": dst, "call": 4 if individual else 1, "cipher": cipher, "key": key, "mode": mode}
     call = message(0x01, **fields)
 
     def sacch(structure: int, part: np.ndarray) -> np.ndarray:

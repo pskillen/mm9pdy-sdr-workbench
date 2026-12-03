@@ -18,6 +18,7 @@ from pathlib import Path
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
+from workbench.analysis.builtins import legacy_fsk4_mode
 from workbench.analysis.plugins import NAME as ANALYSER_NAME
 from workbench.analysis.plugins import PluginError, _literals, resolve_reference
 from workbench.profiles import ProfileError, load_profile, resolve_profile
@@ -423,19 +424,22 @@ class _Checker:
                             f"`fm` has no option {key!r}",
                             "Use `channel` or `ctcss_hz`",
                         )
-            if name == "fsk4":
+            if name in ("fsk4", "dmr", "m17"):
                 for key, value in settings.options.items():
-                    if key != "protocol":
+                    if name == "fsk4" and key == "protocol":
+                        mode = legacy_fsk4_mode(value)
+                        if mode:
+                            fix = f"Remove this option and add `analysers.{mode}` to measure that mode explicitly"
+                        elif value == "auto":
+                            fix = "Remove this option. The built-in mode analysers gate automatically"
+                        else:
+                            fix = "Remove this option. Available mode analysers include `dmr`, `m17`, `nxdn` and `p25`"
+                        self.warn(f"{where}.options.{key}", f"The fsk4 protocol option {value!r} is obsolete", fix)
+                    else:
                         self.error(
                             f"{where}.options.{key}",
-                            f"`fsk4` has no option {key!r}",
-                            "Use `protocol`",
-                        )
-                    elif value not in ("auto", "m17", "dmr", "nxdn96"):
-                        self.error(
-                            f"{where}.options.{key}",
-                            f"protocol {value!r} is not one fsk4 knows",
-                            "Use `auto`, `m17`, `dmr` or `nxdn96`",
+                            f"`{name}` has no option {key!r}",
+                            "Remove this option",
                         )
 
     def applies(self, where: str, applies) -> None:

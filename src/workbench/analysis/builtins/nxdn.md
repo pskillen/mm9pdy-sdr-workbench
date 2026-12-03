@@ -1,4 +1,4 @@
-# nxdn 1.0.0
+# nxdn 1.1.0
 
 Key-up scope. Measures a key-up that is **NXDN**, at either rate: NXDN48 (2400 symbols/s in a 6.25 kHz channel,
 nominal +-1050 and +-350 Hz) or NXDN96 (4800 symbols/s, +-2400 and +-800 Hz). It reports the eye and the four levels
@@ -22,7 +22,7 @@ decoder when one is set. It casts no verdict.
   marks). Then: the **LICH** (RF channel type, functional channel, option, direction and a parity bit), the
   **SACCH** (de-interleaved, a punctured rate 1/2 convolutional code, CRC-6: the RAN and 18 bits of message) and,
   where the LICH says a half of the frame is signalling, the **FACCH1** (the same code, CRC-12: a VCALL or TX_REL
-  with the call type, source, destination, cipher type and key ID). Four SACCHs of a superframe are put together
+  with the call type, voice option, source, destination, cipher type and key ID). Four SACCHs of a superframe are put together
   into the same call message, so the IDs are read from a call whose header was missed.
 - **Can the decisions be trusted?** As in `fsk4`: under 6 dB of eye SNR `decisions_reliable` is false, with the
   plain reason as a note, and the figures against the nominal are left out.
@@ -48,24 +48,22 @@ covers.
 
 ## Voice
 
-An NXDN48 voice frame carries four 72-bit AMBE+2 frames (20 ms each), the same vocoder frame as DMR. They are
-written, undecoded and descrambled, to `nxdn/{n}.frames` with a description in `nxdn/{n}.json` (`nxdn_voice_frames`
-counts them; see docs/reference/nxdn-frames.md). **The workbench does not decode them.** When the owner names a
+NXDN48 and half-rate NXDN96 (voice option 2) carry four 72-bit AMBE+2 records (20 ms each) per voice RF frame. At
+half-rate NXDN96 the alternating FACCH1 frames take no audio time, and each lost voice RF frame yields four
+erasures. The descrambled records go to `nxdn/{n}.frames` with a description in `nxdn/{n}.json` (`nxdn_voice_frames`
+counts them, see docs/reference/nxdn-frames.md). When the owner names a
 decoder in the workbench config (`decoders.nxdn`, see docs/guide/voice-decoder.md) it is run on the file and its WAV
 is read like M17 voice: `voice_decoded`, `voice_reason`, `voice_decoder`, `voice_decoder_sha256`, `voice_codec`
 (2450, AMBE+2), `voice_s`, `voice_frames`, `voice_frames_missing`, the level readings and flags, `voice_file` and
 `voice_mp3_file` (`nxdn/k{n:02d}-voice.wav`). A call read as ciphered (`nxdn_cipher` not `none`) is not handed to the
 decoder: its file is still written, as cipher text, with a note, and with a decoder set `voice_decoded` is false with
-the reason. A call whose cipher was not read (no VCALL heard, only a TX_REL) is handed over. An NXDN96 key-up gets a
-note saying its voice is not handled and no frames file.
+the reason. Extractable frames from a call with an unread cipher are handed over.
 
 ## Known gaps
 
-- Checked on synthetic signals built from the spec only; no real NXDN radio has been through it. The scrambler was
-  checked against an independent implementation's table; the FSW, LICH, SACCH and FACCH1 codes, interleaves and
-  message layouts were not cross-checked.
-- NXDN96 voice is not written to a frames file (its full-rate vocoder frame is a different size); the eye, levels
-  and call decode work at both rates.
+- A real half-rate NXDN96 capture from a DM-32UV matches the voice records from an independent extraction. The
+  other checks use synthetic calls.
+- Full-rate NXDN96 voice is unsupported. NXDN96 needs a readable half-rate voice option to extract voice.
 - The nominal deviations are read at the receive filter's symbol instants.
 - Trunking control channels (RCCH), UDCH and FACCH2 data and the call-type and cipher code points beyond those
   named above are not decoded.
@@ -73,3 +71,6 @@ note saying its voice is not handled and no frames file.
   wide open (about 29 dB of eye SNR), so a weak NXDN48 signal is skipped as "no clock" rather than measured. NXDN96
   keeps its line down to a far weaker signal.
 - The first 10 s only.
+
+A project with an `analysers.nxdn` entry or a named NXDN re-run can measure the eye and deviation with a valid clock
+when there is no frame sync. The frame and call fields need sync.

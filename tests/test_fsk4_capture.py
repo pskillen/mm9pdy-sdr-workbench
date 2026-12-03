@@ -9,9 +9,9 @@ from tests.fsk4_helpers import analyse_to, rev_dir, whole
 IQ = Path(__file__).parent / "fixtures" / "iq"
 
 
-def _measure(tmp_path_factory, name):
+def _measure(tmp_path_factory, name, *, analyser="m17"):
     folder = analyse_to(tmp_path_factory.mktemp(name), IQ / f"{name}.u8", name=name)
-    results, skipped = whole(folder)
+    results, skipped = whole(folder, analyser=analyser)
     return folder, results, skipped
 
 

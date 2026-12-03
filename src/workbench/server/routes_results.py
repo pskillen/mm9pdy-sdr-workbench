@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.responses import FileResponse, JSONResponse, StreamingResponse
 
 from workbench.analysis import external, plugins, revs
+from workbench.analysis.builtins import RRC_EYE_ANALYSERS, explicit_modes
 from workbench.analysis.verdicts import run_verdict_view
 from workbench.server.auth import STRICT_CSP
 from workbench.store.export import DOWNLOADS, write_export
@@ -137,10 +138,13 @@ def keyup(
     if isinstance(ref, JSONResponse):
         return ref
     results = {}
+    gates = {}
     root = revs.rev_dir(ref.dir, rev)
     for path in sorted(root.glob("*.json")):
         body = _read(ref, rev, path.name)
         found = body.get("keyups") if isinstance(body, dict) else None
+        if path.stem in RRC_EYE_ANALYSERS and isinstance(body, dict):
+            gates[path.stem] = body
         if isinstance(found, dict) and isinstance(found.get(str(n)), dict):
             results[found[str(n)].get("name", path.stem)] = _with_series(ref, rev, found[str(n)])
     own = {}
@@ -156,28 +160,37 @@ def keyup(
     if not results:
         return _error("That revision is not available", 404)
     body: dict = {"n": n, "results": results}
-    # A key-up the fsk4 gate turned away has no fsk4 result: say why, so the page can show a line about it. Only
-    # when 4FSK is in play (the project sets up `fsk4`, or another key-up of the revision got an eye): a 2-FSK or
-    # voice project is not told about an eye it never wanted.
-    if "fsk4" not in results:
-        gate = _read(ref, rev, "fsk4.json")
-        why = (gate.get("skipped") or {}).get(str(n)) if isinstance(gate, dict) else None
-        if isinstance(why, str) and (gate.get("keyups") or _project_sets_up_fsk4(ref)):
-            body["skipped"] = {"fsk4": why}
+    # Only show skip reasons for a mode the project named or that measured another key-up in this revision.
+    settings = _project_analysers(ref)
+    requested = explicit_modes(settings) | set(settings)
+    skipped = {}
+    for name, gate in gates.items():
+        if name in results:
+            continue
+        why = (gate.get("skipped") or {}).get(str(n))
+        if isinstance(why, str) and (gate.get("keyups") or name in requested):
+            skipped[name] = why
+    if skipped:
+        body["skipped"] = skipped
     # A project's own analysers can go stale after the revision was made, so what they say is never cached.
     return JSONResponse(body, headers=_NO_STORE if own else _headers(project))
 
 
-def _project_sets_up_fsk4(ref: RunRef) -> bool:
-    """Whether the run's project snapshot has an enabled `analysers.fsk4` entry (options such as `protocol`)."""
+def _project_analysers(ref: RunRef) -> dict:
+    """The analyser entries in the run's project snapshot."""
     try:
-        record = json.loads((ref.dir / "run.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return False
+        path = inside(ref.dir, Path("run.json"))
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, PathError):
+        return {}
     snap = record.get("project_snapshot")
     manifest = snap.get("manifest") if isinstance(snap, dict) else None
-    entry = ((manifest or {}).get("analysers") or {}).get("fsk4")
-    return isinstance(entry, dict) and entry.get("enabled", True) is not False
+    settings = manifest.get("analysers") if isinstance(manifest, dict) else None
+    if not isinstance(settings, dict):
+        return {}
+    return {
+        name: entry for name, entry in settings.items() if isinstance(entry, dict) and entry.get("enabled") is not False
+    }
 
 
 def _fingerprints(ref: RunRef) -> dict | None:
@@ -355,15 +368,24 @@ def clip(
     return FileResponse(path, media_type="audio/wav", headers=_headers(project))
 
 
-VOICE_FOLDERS = ("fsk4", "p25", "nxdn")
+VOICE_FOLDERS = ("fsk4", "p25", "nxdn", "dmr", "m17")
+VoiceAnalyser = Literal["fsk4", "p25", "nxdn", "dmr", "m17"]
 
 
-def _voice_file(request: Request, rev: str, n: int, project: str, run: str | None, download: int, ext: str):
+def _voice_file(
+    request: Request,
+    rev: int,
+    n: int,
+    project: str,
+    run: str | None,
+    download: int,
+    ext: str,
+    analyser: VoiceAnalyser | None,
+):
     ref = _resolve(request, project, run)
     if isinstance(ref, JSONResponse):
         return ref
-    # The M17 voice is in fsk4/ with DMR's; P25 and NXDN write theirs beside their own frames files.
-    for folder in VOICE_FOLDERS:
+    for folder in (analyser,) if analyser else VOICE_FOLDERS:
         try:
             path = inside(revs.rev_dir(ref.dir, rev), Path(folder) / f"k{n:02d}-voice.{ext}")
         except PathError:
@@ -386,10 +408,11 @@ def voice(
     project: str = "current",
     run: str | None = None,
     download: int = 0,
+    analyser: VoiceAnalyser | None = None,
 ):
-    """The decoded M17 voice of key-up `n` (8 kHz mono WAV, made at analysis time). `?download=1` makes the browser
+    """The decoded voice of key-up `n` (8 kHz mono WAV, made at analysis time). `?download=1` makes the browser
     save it as `<run id>-k03-voice.wav`."""
-    return _voice_file(request, rev, n, project, run, download, "wav")
+    return _voice_file(request, rev, n, project, run, download, "wav", analyser)
 
 
 @router.get("/api/runs/current/revs/{rev}/voice/{n}.mp3")
@@ -401,9 +424,10 @@ def voice_mp3(
     project: str = "current",
     run: str | None = None,
     download: int = 0,
+    analyser: VoiceAnalyser | None = None,
 ):
-    """The decoded M17 voice as an MP3 (made at analysis time, only when libmp3lame is installed: else a 404)."""
-    return _voice_file(request, rev, n, project, run, download, "mp3")
+    """The decoded voice as an MP3 (made at analysis time, when an MP3 is available)."""
+    return _voice_file(request, rev, n, project, run, download, "mp3", analyser)
 
 
 @router.get("/api/runs/current/export/{name}")

@@ -1,6 +1,6 @@
 """The decoded voice of a digital key-up whose frames the owner's own decoder reads (`decoders.<mode>` in the
 workbench config): run it on the key-up's frames file and read what it wrote like M17 voice. One call for every mode
-that hands over a frames file of its own (`dmr` in `fsk4`; `p25` and `nxdn` in their analysers).
+that hands over a frames file of its own (`dmr`, `p25` and `nxdn`).
 
     decode(mode, setting, frames_file, n, voice_dir, capped) -> (values, notes)
 
@@ -15,14 +15,20 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
+
 from workbench import decoders
+from workbench.analysis.builtins import fsk4
 from workbench.analysis.declare import value
+from workbench.dsp import voice as voice_levels
+from workbench.store import mp3
+from workbench.store.wav import write_wav
 
 # voice_codec on each mode: the voice's bit rate, never 3200 (that one gives the Codec 2-only readings).
 RATES = {"dmr": 2450, "p25": 7200, "nxdn": 2450}
 CODECS = {"dmr": "AMBE+2", "p25": "IMBE", "nxdn": "AMBE+2"}
-# The keys of `fsk4`'s voice values that only it declares: other modes' results leave them out.
-FSK4_ONLY = ("voice_frames_skipped", "c2_energy_median", "c2_lsp1_min_share")
+# Historical DMR results also carry these fields.
+CODEC2_VALUES = ("voice_frames_skipped", "c2_energy_median", "c2_lsp1_min_share")
 
 DECODER = "a voice decoder is set for the mode and the key-up has voice frames"
 VOICE = "the voice was decoded"
@@ -55,16 +61,97 @@ def values_declared(mode: str) -> dict:
         "voice_quiet": value(None, "True when voice_rms_dbfs is under -36 dBFS. A warning, not a verdict.", VOICE),
         "voice_bass_heavy": value(None, "True when voice_low_share is over 0.7. A warning, not a verdict.", VOICE),
         "voice_file": value(None, "The decoded voice's WAV (8 kHz mono) in the revision folder.", VOICE),
-        "voice_mp3_file": value(None, "The decoded voice's MP3, or null without libmp3lame.", VOICE),
+        "voice_mp3_file": value(None, "The decoded voice's MP3, or null when an MP3 could not be made.", VOICE),
     }
+
+
+def one_line(error: Exception) -> str:
+    return " ".join(str(error).split())[:160] or type(error).__name__
+
+
+def frame_notes(frames: int, missing: int, skipped: int, capped: bool) -> list[str]:
+    """The notes about which frames the decoded voice covers (the web card reads the first by its wording)."""
+    notes = []
+    if missing:
+        notes.append(
+            f"{missing} of {frames + missing} voice frames were missing: they are silent in the decoded audio."
+        )
+    if skipped:
+        notes.append(
+            f"{skipped} authentication and signature frames of a signed stream were left out of the decoded audio."
+        )
+    if capped:
+        notes.append(f"The decoded voice covers the first {fsk4.MAX_ANALYSED_S:g} s of the key-up.")
+    return notes
+
+
+def measure_voice(
+    pcm: np.ndarray,
+    slots: list[bytes | None],
+    rate: int,
+    counts: tuple[int, int, int],
+    n: int | None,
+    voice_dir: Path | None,
+    capped: bool,
+) -> tuple[dict, list[str]]:
+    """The values and notes of decoded audio, whoever decoded it: the readings, the flags, the 8 kHz WAV
+    (`voice_dir/k{n:02d}-voice.wav`, when both are given) and its MP3. `counts` is (frames, missing, skipped);
+    `rate` is the codec's, and only 3200 gives the Codec 2-only readings."""
+    frames, missing, skipped = counts
+    read = voice_levels.measure(pcm, slots, rate)
+    marks = voice_levels.flags(read)
+    rounding = {
+        "voice_s": 3,
+        "voice_active_share": 3,
+        "voice_rms_dbfs": 1,
+        "voice_peak_dbfs": 1,
+        "voice_low_share": 3,
+        "c2_energy_median": 1,
+        "c2_lsp1_min_share": 3,
+    }
+    values = {
+        "voice_decoded": True,
+        "voice_reason": None,
+        "voice_codec": rate,
+        "voice_frames": frames,
+        "voice_frames_missing": missing,
+        "voice_frames_skipped": skipped,
+        **{key: fsk4._clean(read[key], digits) for key, digits in rounding.items()},
+        **marks,
+        "voice_file": None,
+        "voice_mp3_file": None,
+    }
+    mp3_ready, mp3_why = mp3.available()
+    mp3_note = None if mp3_ready else mp3_why
+    if voice_dir is not None and n:
+        voice_dir.mkdir(parents=True, exist_ok=True)
+        name = f"k{n:02d}-voice.wav"
+        write_wav(voice_dir / name, pcm, voice_levels.RATE)
+        values["voice_file"] = f"{voice_dir.name}/{name}"
+        if mp3_ready:
+            try:
+                (voice_dir / f"k{n:02d}-voice.mp3").write_bytes(mp3.encode(pcm, voice_levels.RATE))
+                values["voice_mp3_file"] = f"{voice_dir.name}/k{n:02d}-voice.mp3"
+            except Exception as error:  # noqa: BLE001  the WAV is enough: say why there is no MP3
+                mp3_note = f"MP3 not made: {one_line(error)}"
+    notes = frame_notes(frames, missing, skipped, capped)
+    sentence = voice_levels.hint(read, marks)
+    if sentence:
+        notes.append(sentence)
+    if mp3_note:
+        notes.append(mp3_note)
+    return values, notes
+
+
+def _last_line(text: str) -> str:
+    lines = [line for line in text.splitlines() if line.strip()]
+    return " ".join(lines[-1].split())[:200] if lines else ""
 
 
 def decode(
     mode: str, setting: dict, frames_file: Path, n: int, voice_dir: Path | None, capped: bool
 ) -> tuple[dict, list[str]]:
     """Hand a key-up's frames file to the owner's decoder for `mode`. Returns (values, notes)."""
-    from workbench.analysis.builtins import fsk4  # here: fsk4 calls this too
-
     who = {
         "voice_decoder": decoders.program_name(setting),
         "voice_decoder_sha256": decoders.program_sha256(setting),
@@ -74,16 +161,16 @@ def decode(
         slots = decoded.slots
         missing = sum(slot is None for slot in slots)
         counts = (len(slots) - missing, missing, 0)
-        values, notes = fsk4._voiced(decoded.pcm, slots, RATES[mode], counts, n, voice_dir, capped)
+        values, notes = measure_voice(decoded.pcm, slots, RATES[mode], counts, n, voice_dir, capped)
     except decoders.DecoderError as error:
         # The card's row already says why: the note adds what the decoder printed, or says it again when it printed nothing.
-        note = f"The decoder's last error output: {fsk4._last_line(error.stderr)}" if error.stderr else str(error)
+        note = f"The decoder's last error output: {_last_line(error.stderr)}" if error.stderr else str(error)
         return {"voice_decoded": False, "voice_reason": str(error), **who}, [note]
     except Exception as error:  # noqa: BLE001
-        reason = f"The {decoders.MODES[mode]['label']} voice could not be read back: {fsk4._one_line(error)}"
+        reason = f"The {decoders.MODES[mode]['label']} voice could not be read back: {one_line(error)}"
         return {"voice_decoded": False, "voice_reason": reason, **who}, [reason]
     if mode != "dmr":
-        for key in FSK4_ONLY:
+        for key in CODEC2_VALUES:
             values.pop(key, None)
     if decoded.note:
         notes.append(decoded.note)

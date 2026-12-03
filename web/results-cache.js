@@ -73,7 +73,10 @@ export function clipUrl(run, rev, n) {
   return `${revisionPath(run, rev)}/clips/${n}.wav`;
 }
 
-// The decoded M17 voice of key-up `n`: `ext` is "wav" or "mp3"; `download` makes the browser save it.
-export function voiceUrl(run, rev, n, ext = "wav", download = false) {
-  return `${revisionPath(run, rev)}/voice/${n}.${ext}${download ? "?download=1" : ""}`;
+// New DMR and M17 cards select their own files. Older voice URLs still use the server's default lookup.
+export function voiceUrl(run, rev, n, ext = "wav", download = false, analyser) {
+  const query = new URLSearchParams();
+  if (download) query.set("download", "1");
+  if (analyser) query.set("analyser", analyser);
+  return `${revisionPath(run, rev)}/voice/${n}.${ext}${query.size ? `?${query}` : ""}`;
 }
