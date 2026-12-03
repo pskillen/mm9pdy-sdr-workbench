@@ -97,11 +97,19 @@ def test_every_block_type_has_its_buttons_and_up_next_above_the_fold(desktop):
 def _key(page, card, key, button):
     """Press a shortcut once the card can take it. The card ignores keys while its previous command is in flight (its
     buttons are disabled then), and the new step's text shows a moment before that command's answer arrives, so the
-    step being visible is not enough: wait for the button the key stands for to be enabled."""
+    step being visible is not enough: wait for the button the key stands for to be enabled. The card clears
+    data-keys-ready while the new step's keys are unbound and sets it in the effect that registers them."""
     expect(_button(card, button)).to_be_enabled(timeout=10_000)
-    # A step registers its keys in an effect, which Preact runs after the paint that showed its buttons: let it run.
-    page.evaluate("new Promise((done) => requestAnimationFrame(() => setTimeout(done, 50)))")
+    expect(card.locator(".rstep-body")).to_have_attribute("data-keys-ready", "")
     page.keyboard.press(key)
+
+
+def test_keys_are_unmarked_until_the_step_registers_them(desktop):
+    page, errors = desktop
+    expect(page.locator("[data-keys-ready]")).to_have_count(0)
+    card = _start(page)
+    expect(card.locator(".rstep-body")).to_have_attribute("data-keys-ready", "")
+    assert not _unexpected(errors), errors
 
 
 def test_enter_s_and_r_press_the_card_and_typing_in_a_field_is_left_alone(desktop):
