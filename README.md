@@ -98,6 +98,7 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   NXDN48 and half-rate NXDN96 voice frames go to an [AMBE+2 frames file](docs/reference/nxdn-frames.md).
   Set up a [voice decoder](docs/guide/voice-decoder.md) to play the decoded audio in the Inspector's NXDN card.
   See [nxdn](docs/features/analysis/nxdn.md).
+- LoRa frame measurements, CRC and payload previews: [LoRa](docs/features/analysis/lora.md) and [capture guide](docs/guide/lora-capture.md).
 - See what you can use: the **Catalog** tab lists the built-in analysers (version, scope, options, every value with
   its unit), the test kinds and expression names, timeline blocks, action kinds, SDK helpers and the results-file
   format, read from the code of this build and filterable. See [catalog](docs/features/catalog/README.md).

@@ -1,0 +1,16 @@
+# LoRa analyser
+
+**Status:** In progress: tested on synthetic signals only; a real-radio check is pending.
+
+The built-in `lora` analyser reads the original-rate IQ for one channel and reports frames with a valid explicit header. Detect requires a valid header; Expect always returns measurements and marks `sync: false` when none is found; Off skips LoRa. Set the mode and optional spreading factor and bandwidth in the [project format](../../reference/project-format.md).
+
+The Inspector's LoRa card holds a row per frame: capture time, sync word, spreading factor, bandwidth, coding rate, length, header and payload CRC checks, carrier offset, SNR and payload preview. The first frame supplies the scalar values and symbol plot. Values also include preamble length, drift, low data rate optimisation, time on air and frame and CRC counts. Payload previews are limited to 64 bytes. Meshtastic's sync word reads `0x2B`. A frame cut off after its header has a null CRC and a note; it is not counted as a CRC failure.
+
+The revision's `lora.json` contains light results and skip reasons; `lora/kNN.json` holds the complete result. See [capturing LoRa](../../guide/lora-capture.md) for settings.
+
+## Known gaps
+
+- Detection needs about +10 dB SNR in the LoRa channel; the key-up detector can miss short narrow bursts at its default 10 dB threshold. Two real MeshCore fixtures needed 6 dB.
+- Frames shorter than 50 ms can be missed. Only one channel is analysed per run and a key-up is cut at 20 s. The live waterfall shows only ±25 kHz.
+- With automatic bandwidth on a 250 kHz frequency, narrower fallback searches can decode a MeshCore frame within a Meshtastic channel. Set the bandwidth explicitly to restrict the search.
+- Carrier offset readings can be wrong near a quarter of the channel bandwidth. A real-radio check is pending.

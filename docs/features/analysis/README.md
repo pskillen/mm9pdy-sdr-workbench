@@ -28,7 +28,7 @@ key-up are written out as they are made, so the count of key-ups does not raise 
    See [DMR](dmr.md) for the TDMA gate and [M17](m17.md) for its sync check. `fm` gates on analog FM voice
    (see [fm](fm.md)). The AM and SSB gates independently check the complex baseband. [AM](am.md) · [SSB](ssb.md)
    `p25` needs the 4800 Bd clock and then a P25 frame sync (see [p25](p25.md)). `nxdn` needs a 2400 or 4800 Bd
-   clock and then NXDN frame sync words on a frame grid (see [nxdn](nxdn.md)).
+   clock and then NXDN frame sync words on a frame grid (see [nxdn](nxdn.md)). `lora` reads original-rate IQ and requires a valid LoRa header in Detect (see [LoRa](lora.md)).
 4. **Export.** The worker rewrites the run's `export/` folder as its last step (see
    [export](../../reference/export.md)).
 
@@ -63,6 +63,8 @@ pointed at. Revisions are immutable.
 | `am/kNN-voice.wav`, `ssb/kNN-voice.wav` | Demodulated 16-bit, 16 kHz mono PCM, when available. |
 | `fm.json` | `{keyups: {"1": result, ...}, skipped: {"2": "dead carrier (no modulation above the noise)", ...}}`: whole results for the key-ups that pass the `fm` gate, and the reason for each one that does not |
 | `p25.json` | Like `fsk4.json`: light results for the key-ups that pass the `p25` gate (no `density` or `table`; `series_file` names the whole one) and the reason for each one under `skipped` |
+| `lora.json` | Light LoRa results and skip reasons |
+| `lora/k01.json` | A key-up's complete LoRa result, including its frame table and symbol series |
 | `nxdn.json` | Like `p25.json`: light results for the key-ups that pass the `nxdn` gate and the reason for each one under `skipped` |
 | `nxdn/k01.json`, `nxdn/1.frames`, `nxdn/1.json`, `nxdn/k01-voice.wav` | A key-up's whole `nxdn` result, its NXDN48 or half-rate NXDN96 AMBE+2 frames and description ([NXDN frames file](../../reference/nxdn-frames.md)) and, with an NXDN voice decoder set, decoded audio |
 | `p25/k01.json`, `p25/1.frames`, `p25/1.json`, `p25/k01-voice.wav` | A key-up's whole `p25` result, its IMBE frames file and description ([P25 frames file](../../reference/p25-frames.md)) and, with a P25 voice decoder set, the voice it decoded |
@@ -91,6 +93,7 @@ is never cut off; `--only` copies the previous clips over when it keeps the prev
 | `dmr` | key-up | 1.0.0 | Burst eyes, signalling, BER and voice frames. [Details](dmr.md) |
 | `m17` | key-up | 1.0.0 | Eyes, callsigns, frames, BER and decoded voice. [Details](m17.md) |
 | `p25` | key-up | 1.0.0 | P25 Phase 1 C4FM: eye and levels against ±1800 / ±600 Hz, NAC, frame counts, call IDs, encryption, BER estimate, the IMBE frames file and, with your own decoder set, the decoded voice; [details](p25.md) |
+| `lora` | key-up | 1.0.0 | LoRa frame measurements, CRC and payload previews; [details](lora.md) |
 | `nxdn` | key-up | 1.1.0 | NXDN48 and NXDN96: eye and levels against the rate's nominal, RAN, frame counts, call type and IDs, cipher type, BER estimate, AMBE+2 frames for NXDN48 and half-rate NXDN96 and, with your own decoder set, decoded voice. [Details](nxdn.md) |
 | `fm` | key-up | 1.0.0 | analog FM voice: carrier offset, peak and RMS deviation, CTCSS tone or DCS code, audio bandwidth, hum and SNR, with over-deviation and missing-tone flags; [details](fm.md) |
 | `am` | key-up | 1.0.0 | Full-carrier AM level, offset, depth, over-modulation and demodulated audio. [Details](am.md) |
@@ -148,6 +151,8 @@ phone the level, SNR, offset and RMS columns are hidden to make room for the dec
 hidden on a provisional list) while the run is still recording.
 
 ## Known gaps
+
+- LoRa has capture and detection limits; see [LoRa known gaps](lora.md#known-gaps).
 
 - Project tests run after the analysers (see [tests and verdicts](../tests-and-verdicts/README.md)). A run's own project supplies its decode profiles (project folder first), the `levels`
   options and its own analysers, which run after the built-ins in their own processes; see [plugins](../plugins/README.md)

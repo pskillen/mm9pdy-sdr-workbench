@@ -36,7 +36,7 @@ takes `VERSION` from the source with `ast` and nothing else.
 | `tags?` | `{name: {values: [...]} or {pattern: "regex"}}` | Names are `^[a-z][a-z0-9_]*$` and must not be a placeholder name. `bandwidth` is reserved: numeric Hz `values` only. |
 | `markers?` | `[{key: "1".."9", label, tags?: {name: value}}]` | Keys unique; marker tags must be declared. |
 | `decode_profiles?` | `["name@version"]` | Default `["bk4819-2fsk@1"]`. Resolved project, then shared, then built in. |
-| `analysers?` | `{name: {mode?, enabled?, options?, timeout_s?, references?}}` | `name` is a built-in (`detector`, `levels`, `spectra`, `audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `am`, `ssb`, `p25`, `nxdn`) or a file in `analysers/`. For FM, AM, SSB, M17, DMR, NXDN and P25, `mode` selects `off`, `detect` or `expect` (default `detect`). Other built-ins always run. Legacy `enabled` is ignored for built-ins and produces a warning; `enabled: false` on a mode means Detect, not Off. Custom analysers use `enabled`. `timeout_s` 1 to 600. |
+| `analysers?` | `{name: {mode?, enabled?, options?, timeout_s?, references?}}` | `name` is a built-in (`detector`, `levels`, `spectra`, `audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `am`, `ssb`, `p25`, `nxdn`, `lora`) or a file in `analysers/`. For FM, AM, SSB, M17, DMR, NXDN, P25 and LoRa, `mode` selects `off`, `detect` or `expect` (default `detect`). Other built-ins always run. Legacy `enabled` is ignored for built-ins and produces a warning; `enabled: false` on a mode means Detect, not Off. Custom analysers use `enabled`. `timeout_s` 1 to 600. |
 | `tests?` | list | `{id, kind: "threshold", applies?, pass, warn?, why?}` or `{id, kind: "python", file, applies?}`. Expressions are parsed and evaluated: see [expressions](expressions.md) and [python tests](python-tests.md). |
 | `results_table?` | `{group_by: [tag...], columns: [...]}` | One table row per combination of the `group_by` tags. Columns: `sent`, `on_air`, `decoded`, `verdict`, or `{id, label, count}` where `count` is an [expression](expressions.md) counting the row's key-ups it holds for (`input.rx == "Good"`; a missing value does not count). Without it the table groups by every tag a key-up carries. See [results table](../features/timelines/results-table.md). |
 | `timelines?` | `{id: "timelines/x.json"}` | Paths stay inside the project folder. |
@@ -207,3 +207,7 @@ A run under a project writes into `run.json`: `project_snapshot` (the manifest, 
 `project_hash`. Editing the folder afterwards changes nothing for that run. Block files are `project.json`, the
 timeline files, `analysers/*.py` and `*.md`, python tests and their sidecars, and `decode-profiles/*.json`; the
 `README.md` is not one.
+
+### LoRa options
+
+`analysers.lora.mode` is `off`, `detect` (default), or `expect`. `options.sf` is `auto` or 7–12; `options.bw_hz` is `auto`, 62500, 125000, 250000 or 500000. Auto tries the frequency bandwidth hint first, then 62500, 125000 and 250000 Hz. The sample rate must be at least twice the searched bandwidth.
