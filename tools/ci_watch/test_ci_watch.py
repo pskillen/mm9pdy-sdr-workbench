@@ -180,6 +180,18 @@ class State(unittest.TestCase):
             {"now": 3400, "errors": [], "headroom": cw.headroom(), "checkouts": [row], "recent": [], "jobq": []}
         )
         self.assertIn("RUNNING ?% e2e", text)
+        self.assertIn("ETA unknown (no previous time for e2e)", text)
+
+    def test_remembered_time_is_not_replaced_by_an_older_run(self):
+        seen = {}
+        newer = {"finished": 2000, "steps": [{"name": "unit", "state": "passed", "seconds": 900}]}
+        older = {"finished": 1000, "steps": [{"name": "unit", "state": "passed", "seconds": 300}]}
+        cw.remember_refs(seen, [newer, older])
+        self.assertEqual(seen["unit"], (2000, 900))
+        cw.remember_refs(seen, [older])  # the newer run's worktree was removed
+        self.assertEqual(seen["unit"], (2000, 900))
+        cw.remember_refs(seen, [{"finished": 3000, "steps": [{"name": "unit", "state": "passed", "seconds": 950}]}])
+        self.assertEqual(seen["unit"], (3000, 950))
 
     def test_a_step_that_passed_in_a_failed_run_still_gives_its_time(self):
         failed_later = {

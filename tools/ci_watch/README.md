@@ -30,7 +30,7 @@ Each run of `scripts/check.sh` writes `tmp/gate/` in the checkout it runs in (gi
 
 The ETA for a pytest step comes from the `[ NN%]` markers in its log once past 5 %, else from the step's time in
 `last.json` (or, with no `last.json`, the newest run in any checkout where that step passed, even if a later step
-failed); steps still to come add their last time. The page remembers step times it has seen while it runs, so a
+failed); steps still to come add their last time. The page remembers the newest time it has seen for each step while it runs, so a
 removed worktree's times still count until it restarts. A ruff step with no earlier time makes it a "partial
 estimate". A `unit` or `e2e` step with neither a percentage nor an earlier time makes the ETA unknown: the page
 shows `? %` and names the step, rather than counting it as zero and reading 100 %.

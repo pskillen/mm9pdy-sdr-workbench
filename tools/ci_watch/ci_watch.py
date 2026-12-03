@@ -320,6 +320,21 @@ def step_refs(last, recent_runs):
     return refs
 
 
+def remember_refs(seen, runs):
+    """Update `seen` ({step: (finished, seconds)}) with each step's time from the newest run in which it passed.
+
+    An older surviving run never replaces a newer time remembered from a run whose worktree has since gone."""
+    for run_ in runs:
+        finished = run_.get("finished") or 0
+        for s in run_.get("steps") or []:
+            name, seconds = s.get("name"), s.get("seconds")
+            if s.get("state") != "passed" or seconds is None:
+                continue
+            if name not in seen or finished > seen[name][0]:
+                seen[name] = (finished, seconds)
+    return seen
+
+
 LONG_STEPS = ("unit", "e2e")  # with no estimate for one of these the gate's ETA is unknown, not zero
 
 
@@ -434,7 +449,7 @@ class Reader:
     def __init__(self, repo, now=time.time, proc_table_fn=proc_table, prs=None):
         self.repo = Path(repo)
         self.now, self.proc_table, self.prs = now, proc_table_fn, prs or PRs(repo)
-        self.seen_refs = {}  # step times from runs seen since start, kept after their worktree is removed
+        self.seen_refs = {}  # {step: (finished, seconds)} seen since start, kept after their worktree is removed
 
     def snapshot(self, wait_prs=False):
         now = self.now()
@@ -452,8 +467,8 @@ class Reader:
             for r in finished_runs(p):
                 recent.append({**r, "checkout": p.name if p != self.repo.resolve() else "main checkout"})
         recent.sort(key=lambda r: r.get("finished") or 0, reverse=True)
-        self.seen_refs.update(step_refs(None, recent))
-        remembered = {"steps": [{"name": n, "state": "passed", "seconds": v} for n, v in self.seen_refs.items()]}
+        remember_refs(self.seen_refs, recent)
+        remembered = {"steps": [{"name": n, "state": "passed", "seconds": v} for n, (_, v) in self.seen_refs.items()]}
         refs_from = [*recent, remembered]
         rows = []
         for p in paths:
@@ -552,7 +567,12 @@ def render_text(s):
             L.append("  gate: never run")
         elif st == "running":
             c = g["counts"]
-            eta = f", ETA {fmt_dur(g['eta_s'])} (~{fmt_clock(g['finish_at'])})" if g.get("eta_s") is not None else ""
+            if g.get("eta_s") is not None:
+                eta = f", ETA {fmt_dur(g['eta_s'])} (~{fmt_clock(g['finish_at'])})"
+            elif g.get("eta_unknown"):
+                eta = f", ETA unknown (no previous time for {', '.join(g['eta_unknown'])})"
+            else:
+                eta = ""
             pct = "?" if g["pct"] is None else g["pct"]
             L.append(
                 f"  gate: RUNNING {pct}% {g['current'] or '-'} for {fmt_dur(g['elapsed'])}{eta}  {g['args']}".rstrip()
