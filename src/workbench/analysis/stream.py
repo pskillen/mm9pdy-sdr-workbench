@@ -167,6 +167,17 @@ class KeyUp:
         return self.t1 - self.t0
 
 
+def window_keyup(
+    n: int, segment: int, w0: int, w1: int, segments: Sequence[tuple[int, int]], sample_rate: int
+) -> KeyUp:
+    """Build a key-up on the segment's grid with the recorder's gap flags."""
+    base = segments[segment][0] / sample_rate
+    cut = segments[segment + 1][0] / sample_rate if segment + 1 < len(segments) else None
+    t0, t1 = base + w0 * WINDOW_S, base + w1 * WINDOW_S
+    near_gap = cut is not None and t1 > cut - GAP_NOTICE_S
+    return KeyUp(n, t0, t1, segment > 0, segment, w0, w1, near_gap)
+
+
 @dataclass
 class Detection:
     sample_rate: int
@@ -260,13 +271,9 @@ def detect(
     hot_level = floor * 10 ** (threshold_db / 10.0)
     keyups: list[KeyUp] = []
     for index, powers in enumerate(power_arrays):
-        t_seg = segments[index][0] / sample_rate
-        cut = segments[index + 1][0] / sample_rate if index + 1 < len(segments) else None
         hot = window_snr[index] >= quiet_base + threshold_db if floor_from == "snr" else powers > hot_level
         for w0, w1 in _runs_with_gap_join(hot):
-            t0, t1 = t_seg + w0 * WINDOW_S, t_seg + w1 * WINDOW_S
-            near = cut is not None and bool(t1 > cut - GAP_NOTICE_S)
-            keyups.append(KeyUp(len(keyups) + 1, t0, t1, index > 0, index, int(w0), int(w1), near))
+            keyups.append(window_keyup(len(keyups) + 1, index, int(w0), int(w1), segments, sample_rate))
     return Detection(
         sample_rate,
         offset_hz,
