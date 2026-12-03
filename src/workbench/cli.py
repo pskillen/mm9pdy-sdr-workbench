@@ -8,7 +8,7 @@ from pathlib import Path
 import segno
 
 from workbench import decoders, tls
-from workbench.analysis import plugins
+from workbench.analysis import analog_options, plugins
 from workbench.analysis.builtins import EXPLICIT_SYNC_MODES
 from workbench.config import Config, ConfigError, load_config, resolve_tls
 from workbench.paths import default_config_path
@@ -249,6 +249,12 @@ def _builtin_options(project) -> dict:
     for name in EXPLICIT_SYNC_MODES:
         if name in project.manifest.analysers:
             found[name] = {}
+    for name in analog_options.VALIDATORS:
+        settings = project.manifest.analysers.get(name)
+        if settings is not None:
+            found[name] = analog_options.normalize(name, settings.options)
+            if not settings.enabled:
+                found[name]["enabled"] = False  # carried to the SDK alongside the mode options
     return found
 
 

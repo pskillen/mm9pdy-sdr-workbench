@@ -19,7 +19,7 @@ from tests.fsk4_helpers import lab_capture
 from tests.test_fsk4_trust import CLOSED, capture
 from workbench import decoders
 from workbench.analysis import builtins, keyup_audio
-from workbench.analysis.builtins import audio, detector, dmr, fm, fsk2, fsk4, levels, m17, nxdn, p25, spectra
+from workbench.analysis.builtins import am, audio, detector, dmr, fm, fsk2, fsk4, levels, m17, nxdn, p25, spectra, ssb
 from workbench.analysis.declare import OPTION_TYPES
 from workbench.analysis.result import SCOPES
 from workbench.analysis.stream import detect
@@ -30,6 +30,7 @@ from workbench.sdk import synthetic
 
 FS = 240_000
 MODULES = {
+    "am": am,
     "audio": audio,
     "detector": detector,
     "fm": fm,
@@ -41,6 +42,7 @@ MODULES = {
     "nxdn": nxdn,
     "p25": p25,
     "spectra": spectra,
+    "ssb": ssb,
 }
 # Declared values no scene here can make an analyser emit, and why. Empty means every declared value was seen.
 NOT_REACHED: dict[str, set[str]] = {}
@@ -87,6 +89,8 @@ def _scenes(tmp_path: Path) -> list[Path]:
             ),
         ),
         _write(tmp_path, "nxdn", np.concatenate([synthetic.nxdn_voice(2), synthetic.nxdn_voice(1, rate=96, cipher=3)])),
+        _write(tmp_path, "am", synthetic.am_voice(1.25)),
+        _write(tmp_path, "ssb", synthetic.ssb_voice(1.05, pauses=False, mirror_dbc=-17, residual_carrier_dbc=-19)),
     ]
 
 
@@ -105,6 +109,11 @@ def _emitted(tmp_path: Path) -> dict[str, set[str]]:
             result = fm.run(heard, ctcss_hz=88.5)
             if not isinstance(result, fsk4.Skipped):
                 seen["fm"] |= set(result["values"])
+            if path.stem in ("am", "ssb"):
+                analyser = MODULES[path.stem]
+                result = analyser.run(heard, n=keyup.n, voice_dir=tmp_path / path.stem)
+                if not isinstance(result, fsk4.Skipped):
+                    seen[path.stem] |= set(result["values"])
             for analyser in (fsk4, m17):
                 opts = {"explicit": True} if analyser is m17 else {}
                 result = analyser.run(heard, **opts)

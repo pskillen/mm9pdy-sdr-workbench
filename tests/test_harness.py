@@ -8,9 +8,12 @@ import numpy as np
 import pytest
 from plugin_helpers import IQ, detection, make_project, run_direct, with_project
 
+from tests.project_helpers import UV5R, copy_project, edit_manifest
 from workbench.analysis import plugins, revs
 from workbench.analysis.worker import analyse_run
-from workbench.sdk import SdkError, smooth_mean, verdict
+from workbench.cli import _builtin_options
+from workbench.project import read_project
+from workbench.sdk import SdkError, smooth_mean, synthetic, verdict
 
 
 def stored(rev_dir, name, n):
@@ -32,6 +35,35 @@ def keyup_count():
 
 def test_the_fixture_has_two_keyups(keyup_count):
     assert keyup_count == 2
+
+
+def test_sdk_named_analog_modes_follow_explicit_gates():
+    carrier = synthetic.am_voice(0.7, depth=0)
+    automatic, _ = synthetic.make_keyup(carrier, builtins="all")
+    named, _ = synthetic.make_keyup(carrier, builtins=("am",))
+    assert "am" not in automatic.values
+    assert "carrier_dbfs" in named.values["am"]
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_sdk_all_honors_project_sideband_and_enabled_setting(tmp_path, monkeypatch, enabled):
+    folder = copy_project(UV5R, tmp_path / "project")
+    edit_manifest(
+        folder,
+        lambda manifest: manifest["analysers"].update(
+            ssb={"enabled": enabled, "options": {"sideband": "lsb", "audio_bw_hz": 1800}}
+        ),
+    )
+    project, problems = read_project(folder)
+    assert project is not None, problems
+    monkeypatch.setenv(synthetic.SELFTEST_ENV, json.dumps({"builtin_options": _builtin_options(project)}))
+    iq = synthetic.ssb_voice(0.7, sideband="lsb", tones=((1010, 1),), pauses=False)
+    automatic, _ = synthetic.make_keyup(iq, builtins="all")
+    named, ctx = synthetic.make_keyup(iq, builtins=("ssb",))
+    assert ("ssb" in automatic.values) is enabled
+    values = named.values["ssb"]
+    assert values["sideband"] == "lsb" and values["sideband_source"] == "project"
+    assert (ctx.run_dir / "ssb" / values["voice_file"]).is_file()
 
 
 def test_an_ok_plugin_returns_every_kind_of_output(tmp_path):
@@ -83,7 +115,21 @@ def test_the_worker_stores_a_light_result_and_the_whole_one_beside_it(tmp_path, 
     # the built-ins' values were handed over
     assert whole["values"]["has_levels"] is True
     # the built-in results are all there beside it
-    for name in ("detector", "levels", "spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn"):
+    for name in (
+        "detector",
+        "levels",
+        "spectra",
+        "audio",
+        "fsk2",
+        "fsk4",
+        "dmr",
+        "m17",
+        "fm",
+        "p25",
+        "nxdn",
+        "am",
+        "ssb",
+    ):
         assert (rev_dir / f"{name}.json").is_file()
 
 

@@ -8,9 +8,10 @@ from __future__ import annotations
 import importlib
 from pathlib import Path
 
-NAMES = ("audio", "detector", "dmr", "fm", "fsk2", "fsk4", "levels", "m17", "nxdn", "p25", "spectra")
+NAMES = ("am", "audio", "detector", "dmr", "fm", "fsk2", "fsk4", "levels", "m17", "nxdn", "p25", "spectra", "ssb")
 RRC_EYE_ANALYSERS = ("fsk4", "dmr", "m17")
 EXPLICIT_SYNC_MODES = ("dmr", "m17", "nxdn")
+ANALOG_MODES = ("am", "ssb")
 LEGACY_FSK4_MODES = {"dmr": "dmr", "m17": "m17", "nxdn96": "nxdn"}
 
 
@@ -19,12 +20,16 @@ def legacy_fsk4_mode(protocol: object) -> str | None:
 
 
 def explicit_modes(settings: dict) -> set[str]:
-    """Which modes a project asks to measure even when there is no frame sync."""
+    """Which modes a project explicitly asks to measure."""
 
     def enabled(entry: object) -> bool:
         return not (isinstance(entry, dict) and entry.get("enabled") is False)
 
     names = {name for name in EXPLICIT_SYNC_MODES if name in settings and enabled(settings[name])}
+    for name in ANALOG_MODES:
+        entry = settings.get(name)
+        if isinstance(entry, dict) and entry.get("enabled", True) is True:
+            names.add(name)
     fsk4 = settings.get("fsk4") or {}
     if isinstance(fsk4, dict) and enabled(fsk4):
         options = fsk4.get("options")

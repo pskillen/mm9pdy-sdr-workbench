@@ -18,6 +18,7 @@ from pathlib import Path
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
+from workbench.analysis import analog_options
 from workbench.analysis.builtins import legacy_fsk4_mode
 from workbench.analysis.plugins import NAME as ANALYSER_NAME
 from workbench.analysis.plugins import PluginError, _literals, resolve_reference
@@ -424,6 +425,18 @@ class _Checker:
                             f"`fm` has no option {key!r}",
                             "Use `channel` or `ctcss_hz`",
                         )
+            if name in analog_options.VALIDATORS:
+                validators = analog_options.VALIDATORS[name]
+                for key, value in settings.options.items():
+                    option_path = f"{where}.options.{key}"
+                    validate = validators.get(key)
+                    if validate is None:
+                        self.error(option_path, f"`{name}` has no option {key!r}", "Remove this option")
+                    else:
+                        try:
+                            validate(value)
+                        except ValueError as error:
+                            self.error(option_path, str(error), "Use a supported value or remove the option")
             if name in ("fsk4", "dmr", "m17"):
                 for key, value in settings.options.items():
                     if name == "fsk4" and key == "protocol":

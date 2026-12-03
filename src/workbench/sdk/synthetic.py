@@ -623,7 +623,7 @@ def nxdn_voice(
 # JSON `{"project_dir", "references": {name: path}, "options": {...}, "builtin_options": {name: {...}}}`, set by
 # `sdr-workbench selftest` from the project's own `analysers` settings.
 SELFTEST_ENV = "WORKBENCH_SELFTEST"
-BUILTINS = ("levels", "spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn")
+BUILTINS = ("levels", "spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn", "am", "ssb")
 
 
 def _selftest_context() -> dict:
@@ -664,7 +664,8 @@ def make_keyup(
 
     `builtins` gives the full set of analysers to run (default `("levels", "fsk2")`). Their values appear as
     `keyup.values["<name>"]`. A named mode such as `builtins=("levels", "m17")` can measure a valid clock without
-    frame sync. With `builtins="all"`, mode detection follows the same sync gates as a run.
+    frame sync. Named AM and SSB follow the same gates as a named rerun. With `builtins="all"`, mode detection
+    follows the gates for the supplied project settings.
 
     In `sdr-workbench selftest`, `ctx.project_dir`, `ctx.options`, `ctx.references` and the built-in settings come
     from the project. `options` replaces the custom analyser's options, `builtin_options` replaces settings for
@@ -674,9 +675,10 @@ def make_keyup(
     capture file lives as long as the key-up."""
     import tempfile
 
-    from workbench.analysis import keyup_audio
+    from workbench.analysis import analog_options, keyup_audio
     from workbench.analysis.builtins import (
         EXPLICIT_SYNC_MODES,
+        am,
         audio,
         dmr,
         explicit_modes,
@@ -688,6 +690,7 @@ def make_keyup(
         nxdn,
         p25,
         spectra,
+        ssb,
     )
     from workbench.analysis.stream import detect
     from workbench.profiles import resolve_profile
@@ -706,10 +709,15 @@ def make_keyup(
     if options is None:
         options = project["options"]
     extra = {**project["builtin_options"], **(builtin_options or {})}
-    explicit = explicit_modes({name: {"options": opts} for name, opts in extra.items()})
+    settings = {name: {"options": opts} for name, opts in extra.items()}
+    for name in analog_options.VALIDATORS.keys() & extra.keys():
+        opts = extra[name]
+        settings[name] = {"enabled": opts.get("enabled", True)} if isinstance(opts, dict) else opts
+    explicit = explicit_modes(settings)
     if not automatic:
         explicit.update(builtins)
     modes = {"dmr": dmr, "m17": m17, "nxdn": nxdn}
+    analog_modes = {"am": am, "ssb": ssb}
     for name, path in given.items():
         if not path.is_file():
             raise ValueError(f"reference {name!r}: {path} is not a file")
@@ -740,6 +748,15 @@ def make_keyup(
                     result = p25.run(loaded, near_gap=found.near_gap)
                 elif name in EXPLICIT_SYNC_MODES:
                     result = modes[name].run(loaded, near_gap=found.near_gap, explicit=name in explicit)
+                elif name in analog_modes:
+                    result = analog_modes[name].run(
+                        loaded,
+                        near_gap=found.near_gap,
+                        explicit=name in explicit,
+                        n=found.n,
+                        voice_dir=Path(folder.name) / name,
+                        **analog_options.normalize(name, extra.get(name)),
+                    )
                 else:
                     result = fsk4.run(loaded, near_gap=found.near_gap)
         except Exception as error:  # noqa: BLE001 - as in a run, a built-in that raises gives no values

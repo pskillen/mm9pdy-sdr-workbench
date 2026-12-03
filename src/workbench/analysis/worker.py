@@ -1,7 +1,8 @@
 """Analysis worker: `python -I -m workbench.analysis.worker <run_dir> --rev N [--only NAME] [--upto-bytes B]`.
 
 Prints one JSON progress object per line (`{"phase", "frac"}`), then a last `{"phase": "done", ...}` line. Writes
-`analysis/rev-N/{detector,levels,spectra,audio,fsk2,fsk4,dmr,m17,fm,p25,nxdn,tests,table,summary}.json` and `clips/` through `revs.write_rev`, then
+`analysis/rev-N/{detector,levels,spectra,audio,fsk2,fsk4,dmr,m17,fm,p25,nxdn,am,ssb,tests,table,summary}.json` and
+`clips/` through `revs.write_rev`, then
 rewrites the run's `export/` folder. An analyser that raises gets
 `status: error` with the end of its traceback and never stops the others.
 """
@@ -17,9 +18,11 @@ import sys
 import traceback
 from pathlib import Path
 
-from workbench.analysis import bind, external, keyup_audio, plugins, revs, table, tests_eval
+from workbench.analysis import analog_options, bind, external, keyup_audio, plugins, revs, table, tests_eval
 from workbench.analysis.builtins import (
+    ANALOG_MODES,
     RRC_EYE_ANALYSERS,
+    am,
     audio,
     detector,
     dmr,
@@ -32,6 +35,7 @@ from workbench.analysis.builtins import (
     nxdn,
     p25,
     spectra,
+    ssb,
 )
 from workbench.analysis.result import make_result
 from workbench.analysis.stream import detect
@@ -39,7 +43,7 @@ from workbench.profiles import ProfileError, resolve_profile
 from workbench.project.loader import discover_analysers
 from workbench.store.export import nearest_marker, write_export
 
-PER_KEYUP = ("levels", "spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn")
+PER_KEYUP = ("levels", "spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn", *ANALOG_MODES)
 GATED = (
     "fsk4",
     "dmr",
@@ -47,9 +51,10 @@ GATED = (
     "fm",
     "p25",
     "nxdn",
+    *ANALOG_MODES,
 )  # analysers whose gate can turn a key-up away: their file lists those under `skipped`
 ANALYSERS = ("detector", *PER_KEYUP)
-_AUDIO_BASED = ("spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn")
+_AUDIO_BASED = ("spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn", *ANALOG_MODES)
 MODULES = {
     "detector": detector,
     "levels": levels,
@@ -62,6 +67,8 @@ MODULES = {
     "fm": fm,
     "p25": p25,
     "nxdn": nxdn,
+    "am": am,
+    "ssb": ssb,
 }
 DEFAULT_PROFILES = ("bk4819-2fsk@1",)
 SUMMARY_VALUES = ("level_db", "snr_db", "offset_hz", "peak_dev_hz", "rms_dev_audio_hz", "silent", "clip_frac")
@@ -305,6 +312,18 @@ def _measure_keyup(
                 explicit="nxdn" in explicit,
             ),
         )
+    for name in ANALOG_MODES:
+        if name in wanted:
+            attempt(
+                name,
+                MODULES[name].run,
+                loaded,
+                near_gap=keyup.near_gap,
+                explicit=name in explicit,
+                n=keyup.n,
+                voice_dir=staging.path / name,
+                **(more_options or {}).get(name, {}),
+            )
     return made
 
 
@@ -328,10 +347,14 @@ def analyse_run(
     voice_decoders = {**(voice_decoders or {}), **({"dmr": dmr_decoder} if dmr_decoder else {})}
     record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
     project_profiles, project_folder, levels_options = _project_settings(record)
-    explicit = explicit_modes(_analyser_settings(record))
+    settings = _analyser_settings(record)
+    explicit = explicit_modes(settings)
     if only is not None:
         explicit.add(only)
     more_options = {"fm": _fm_options(record)}
+    for name in ANALOG_MODES:
+        entry = settings.get(name)
+        more_options[name] = analog_options.normalize(name, entry.get("options") if isinstance(entry, dict) else None)
     profiles = tuple(profiles) if profiles else project_profiles
     project_dir = project_dir if project_dir is not None else project_folder
     rate = int(record["dongle"]["sample_rate"])
@@ -414,6 +437,8 @@ def analyse_run(
             files[f"{name}.json"] = {"keyups": results[name]}
             if name in GATED:
                 files[f"{name}.json"]["skipped"] = skipped[name]
+            if name in ANALOG_MODES and only == name:
+                files[f"{name}.json"]["explicit"] = True
         for name in PER_KEYUP:
             if name in chosen:
                 continue
@@ -702,9 +727,18 @@ _FOLDERS = {
     "m17": "m17",
     "p25": "p25",
     "nxdn": "nxdn",
+    **{name: name for name in ANALOG_MODES},
 }
 # analysers whose whole result goes to `<folder>/k{n:02d}.json`
-_OFFLOAD = {"spectra": "spectra", "fsk4": "fsk4", "dmr": "dmr", "m17": "m17", "p25": "p25", "nxdn": "nxdn"}
+_OFFLOAD = {
+    "spectra": "spectra",
+    "fsk4": "fsk4",
+    "dmr": "dmr",
+    "m17": "m17",
+    "p25": "p25",
+    "nxdn": "nxdn",
+    **{name: name for name in ANALOG_MODES},
+}
 
 
 def _carry_folder(run_dir: Path, staging: Path, folder: str) -> None:
