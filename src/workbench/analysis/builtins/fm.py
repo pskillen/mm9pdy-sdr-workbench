@@ -18,6 +18,24 @@ VERSION = "1.0.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 
+
+def confirmed_sync_modes(results: dict) -> tuple[str, ...]:
+    """Return digital modes with confirmed frame sync in gate priority order."""
+    synced = []
+    for name in ("m17", "dmr", "nxdn", "p25"):
+        result = results.get(name)
+        if not isinstance(result, dict) or result.get("status") != "ok":
+            continue
+        values = result.get("values", {})
+        if values.get("sync") is False:
+            continue
+        if values.get("sync") is True or (
+            values.get(f"{name}_sync_found") is True if name in ("m17", "dmr") else values.get(f"{name}_frames", 0) > 0
+        ):
+            synced.append(name)
+    return tuple(synced)
+
+
 MAX_ANALYSED_S = 60.0
 MIN_S = 0.29
 EDGE_S = 0.05  # dropped from each end: the key-up's rise and fall

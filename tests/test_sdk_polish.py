@@ -187,3 +187,35 @@ def test_a_selftest_with_a_reference_that_is_not_there_fails_with_the_reason(tmp
     folder = _project_with_reference(tmp_path, "data/missing.txt")
     assert run(tmp_path, "selftest", str(folder)) == 1
     assert "reference table" in capsys.readouterr().out
+
+
+def test_fm_expect_measures_a_signal_detect_skips(monkeypatch):
+    from workbench.dsp import fm as dsp
+
+    monkeypatch.setattr(dsp, "tone_share", lambda *_: 0.0)
+    monkeypatch.setattr(dsp, "clock_line", lambda *_: 30.0)
+    iq = synthetic.fm_voice(0.7)
+    detected, _ = synthetic.make_keyup(iq, builtins="all")
+    named, _ = synthetic.make_keyup(iq, builtins=("fm",))
+    expected, _ = synthetic.make_keyup(iq, builtins="all", builtin_options={"fm": {"mode": "expect"}})
+    assert "fm" not in detected.values
+    assert "fm" in named.values and "fm" in expected.values
+
+
+def test_all_passes_confirmed_digital_sync_to_fm(monkeypatch):
+    from workbench.analysis.builtins import fm
+    from workbench.analysis.builtins.fsk4 import Skipped
+
+    original = fm.run
+    seen = []
+
+    def record(*args, **kwargs):
+        result = original(*args, **kwargs)
+        seen.append((kwargs, result))
+        return result
+
+    monkeypatch.setattr(fm, "run", record)
+    keyup, _ = synthetic.make_keyup(lab_capture("ideal"), builtins="all")
+    assert "m17" in keyup.values and "fm" not in keyup.values
+    assert seen[0][0]["synced_modes"] == ("m17",)
+    assert isinstance(seen[0][1], Skipped) and "M17 frame sync" in seen[0][1].reason

@@ -102,7 +102,7 @@ default. `builtin_options` gives a built-in its options; specifying `dmr` or `m1
 `fsk4` gate turned it away, as it does a voice key-up) is left out, as in a run. Naming `am` or `ssb` explicitly lets a self-test measure an idle AM carrier or try
 a fixed SSB sideband. For example, pass `builtins=("ssb",), builtin_options={"ssb": {"sideband": "lsb"}}`
 to `make_keyup` with a known LSB tone. With `builtins="all"`, enabled AM and SSB project entries and options
-passed directly in `builtin_options` request explicit gating for those modes.
+passed directly in `builtin_options` request explicit gating for those modes. FM uses the same Detect and Expect gates as a run: naming FM or setting its mode to `expect` requests measurement, while Detect skips a key-up with confirmed digital frame sync.
 
 ```python
 import unittest

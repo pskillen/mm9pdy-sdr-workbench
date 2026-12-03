@@ -732,7 +732,14 @@ def make_keyup(
     found = det.keyups[n - 1]
     loaded = None
     values: dict = {}
-    for name in builtins:
+    results: dict = {}
+    ordered = list(builtins)
+    if "fm" in ordered:
+        fm_index = ordered.index("fm")
+        later_digital = [i for i, name in enumerate(ordered) if name in digital_modes and i > fm_index]
+        if later_digital:
+            ordered.insert(max(later_digital), ordered.pop(fm_index))
+    for name in ordered:
         intent = intents.get(name)
         if intent == "off":
             continue
@@ -751,7 +758,13 @@ def make_keyup(
                     fm_options = {
                         key: value for key, value in extra.get("fm", {}).items() if key not in ("mode", "enabled")
                     }
-                    result = fm.run(loaded, near_gap=found.near_gap, **fm_options)
+                    result = fm.run(
+                        loaded,
+                        near_gap=found.near_gap,
+                        expect=intent == "expect",
+                        synced_modes=fm.confirmed_sync_modes(results),
+                        **fm_options,
+                    )
                 elif name in digital_modes:
                     result = digital_modes[name].run(loaded, near_gap=found.near_gap, expect=intent == "expect")
                 elif name in analog_modes:
@@ -768,6 +781,7 @@ def make_keyup(
         except Exception as error:  # noqa: BLE001 - as in a run, a built-in that raises gives no values
             warnings.warn(f"built-in {name} failed on this key-up: {type(error).__name__}: {error}", stacklevel=2)
             continue
+        results[name] = result
         if not isinstance(result, fsk4.Skipped):
             values[name] = result["values"]
     record = {

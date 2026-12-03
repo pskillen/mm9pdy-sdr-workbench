@@ -390,27 +390,13 @@ def _measure_keyup(
             ),
         )
     if "fm" in wanted:
-        synced = []
-        for name in ("m17", "dmr", "nxdn", "p25"):
-            result = made.get(name)
-            if not isinstance(result, dict) or result.get("status") != "ok":
-                continue
-            values = result.get("values", {})
-            if values.get("sync") is False:
-                continue
-            if values.get("sync") is True or (
-                values.get(f"{name}_sync_found") is True
-                if name in ("m17", "dmr")
-                else values.get(f"{name}_frames", 0) > 0
-            ):
-                synced.append(name)
         attempt(
             "fm",
             lambda: fm.run(
                 loaded,
                 near_gap=keyup.near_gap,
                 expect="fm" in expect,
-                synced_modes=tuple(synced),
+                synced_modes=fm.confirmed_sync_modes(made),
                 **(more_options or {}).get("fm", {}),
             ),
         )
