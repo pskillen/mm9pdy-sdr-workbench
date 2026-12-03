@@ -69,3 +69,6 @@ phone stack) and `tests/test_web_compare.py`. Screenshots: `scripts/demo_shot.py
 - A is not marked as "the reference" anywhere except by its position, and the table has no tolerance or
   pass and fail.
 - The page does not follow a run being replaced by a newer revision; reopen the address or pick again.
+
+Decode uses the same preferred-mode summary and amber no-frame-sync warning as the results list. Older
+revisions use their stored fallback fields.

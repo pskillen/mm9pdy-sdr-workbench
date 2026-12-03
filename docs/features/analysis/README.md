@@ -53,7 +53,7 @@ pointed at. Revisions are immutable.
 
 | File in `rev-N/` | Content |
 | --- | --- |
-| `summary.json` | `{rev, provisional, upto_bytes, keyups: [{n, t0, t1, length_s, after_gap, near_gap, values, decode, eye, tags, step, marker, superseded, input}], errors}` for lists; the last five are bound from the run's timeline keys (see [timelines](../timelines/README.md): tags in force when the key-up started, the active step uid, the nearest marker, whether a redo set it aside, the typed input that covers its time); `decode` is a short `fsk2` summary or null, `eye` a short sync-confirmed `m17` or `dmr` summary with a generic `fsk4` fallback (mode, outer and inner deviation, ratio, eye opening and SNR, protocol, M17 source, destination and CRC, BER estimate, preamble levels, the voice flags and level readings) or null |
+| `summary.json` | `{rev, provisional, upto_bytes, keyups: [{n, t0, t1, length_s, after_gap, near_gap, values, decode, decode_mode, eye, tags, step, marker, superseded, input}], errors}` for lists; the last five are bound from the run's timeline keys (see [timelines](../timelines/README.md): tags in force when the key-up started, the active step uid, the nearest marker, whether a redo set it aside, the typed input that covers its time); `decode` is a short `fsk2` summary or null, `eye` a short sync-confirmed `m17` or `dmr` summary with a generic `fsk4` fallback (mode, outer and inner deviation, ratio, eye opening and SNR, protocol, M17 source, destination and CRC, BER estimate, preamble levels, the voice flags and level readings) or null |
 | `tests.json`, `table.json` | The votes and the computed run verdict; the [results table](../timelines/results-table.md) grouped by the project's tags. Both are rewritten by a tests-only pass |
 | `detector.json` | One [analyser result](../../reference/analyser-result.md): floor, threshold, key-up table, `power`, `snr`, `channel_power` and `clip_frac` series |
 | `levels.json`, `spectra.json`, `audio.json`, `fsk2.json` | `{keyups: {"1": result, ...}}`, one analyser result per key-up number. In `spectra.json` each result has `series: []` and a `series_file` |
@@ -131,8 +131,8 @@ shows its current revision on load.
 | `GET .../revs/{rev}/voice/{n}.wav`, `.mp3` | The decoded voice or demodulated audio. Use `?analyser=am` or `?analyser=ssb` on the WAV route for those modes. An absent file returns 404. `?download=1` saves it as `<run id>-k03-voice.wav`. |
 | `GET /api/runs/{project}/{id}/export/{name}` | a download (`Content-Disposition: attachment`): `results.json`, `keyups.csv`, `power_snr.csv`, `table.csv`, `iq.u8` or `run.json`; any other name is 404 |
 
-The key-up route gives a stored AM or SSB gate reason in `skipped` when the mode was enabled in the run's
-project snapshot, requested by a named rerun, or measured successfully elsewhere in that revision.
+The key-up route exposes relevant gate reasons in `skipped` using the revision’s frozen `skip_visibility` list.
+Carried results retain their previous visibility; older revisions without the list use historical rules.
 
 The runs library (`GET /api/runs`, rename, delete, clear, `GET /api/disk`) is in
 [results review](../results-review/library.md). `current` replaces `{project}/{id}` for the active or latest run. Revision responses are immutable
@@ -162,7 +162,7 @@ hidden on a provisional list) while the run is still recording.
 - The generic eye is 4800 Bd only. DMR and M17 measure up to 10 s per key-up. See the [Inspector cards](../results-review/eye-panel.md).
 - AM and SSB have been checked on synthetic signals. See the real-radio checklists for [AM](am.md#real-radio-checklist)
   and [SSB](ssb.md#real-radio-checklist).
-- `fm` has only been checked on synthetic signals, lets a weak digital signal through as voice and writes no audio of its own (see its [known gaps](fm.md#known-gaps)); the Inspector shows it as a plain analyser card.
+- `fm` can let weak unsynced digital signals through as voice and writes no audio of its own (see its [known gaps](fm.md#known-gaps)); its voice threshold has a small real-voice sample.
 - `p25` has only been checked on synthetic signals; two spec constants are not cross-checked, and the voice path has only run against a stand-in decoder (see its [known gaps](p25.md#known-gaps)). The Inspector shows it as a P25 card with the Decoded voice row.
 - `nxdn` handles half-rate NXDN96 voice, with a real-capture test against an independent extraction. Full-rate
   voice is unsupported. See [known gaps](nxdn.md#known-gaps).
@@ -180,3 +180,16 @@ hidden on a provisional list) while the run is still recording.
 - `keyups/{n}` returns every analyser file in the revision that holds a `keyups` map, and each of the project's own
   analysers' whole result from `plugins/`.
 - A mid-run revision is replaced, not appended to: each Show swaps the whole list.
+
+## Mode settings and revision summaries
+
+FM, AM, SSB, M17, DMR, NXDN and P25 use Off, Detect or Expect. Detect is the default; each digital mode
+requires its own sync. Expect permits a no-sync diagnostic, shown in amber, while Off excludes the mode.
+See [mode migration](mode-migration.md) for backing up and updating a project. Named reruns request Expect
+unless the mode is Off; physical measurement gates still apply.
+
+Each summary row adds `decode_mode: {mode, values, sync?}` or null. Confirmed 2-FSK sync wins first, followed
+by confirmed M17, DMR, NXDN and P25 in that order, then FM, AM and SSB, then no-sync digital diagnostics in
+the same digital order. The old `decode` and `eye` fields remain for older readers. `skip_visibility` is a list
+of mode names whose stored skip reasons are relevant to the revision; targeted reruns carry the prior policy for
+carried results. Older summaries use historical visibility rules.

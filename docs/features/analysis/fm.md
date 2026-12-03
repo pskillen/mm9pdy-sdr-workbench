@@ -17,8 +17,10 @@ The gate works on the key-up's 48 kHz discriminator signal and costs a few spect
 | the carrier comes in bursts | the power envelope's 5th and 95th percentiles are more than 10 dB apart (a DMR direct-mode over) |
 | dead carrier | the power from 30 Hz to 3 kHz is under three times what the noise between 4 and 8 kHz predicts for it (discriminator noise rises as the square of the frequency) |
 | too noisy to measure | there is more power between 4 and 8 kHz than from 30 Hz to 3 kHz: noise alone, or a signal under the FM threshold |
-| a 4800 or 2400 Bd symbol clock | the clock line of the squared derivative stands 10 times above the median within 10 Hz of either rate (M17, P25, NXDN, continuous DMR), unless 80 % of the power sits within 30 Hz of one line: a steady test tone |
+| confirmed digital frame sync | Detect steps aside when M17, DMR, NXDN or P25 confirms its own sync on the key-up |
+| a 4800 or 2400 Bd symbol clock | In Detect, a clock line at least 20 times the median is rejected; from 10 times up to 20 times it is rejected when tone share is below 0.10. A steady tone (at least 80 % of power within 30 Hz of one line) bypasses this clock check |
 
+Expect bypasses sync and clock classification, but still requires sufficient length and a measurable signal.
 A key-up turned away is listed with its reason under `skipped` in the revision's `fm.json`.
 
 ## What is measured
@@ -44,8 +46,7 @@ spectrum. `results.json` holds the values under `keyups[].values.fm`, and expres
 
 ## Known gaps
 
-- Checked on synthetic signals only (shaped noise for the voice, a spec-built tone and DCS code): the real-radio
-  check is pending, and the thresholds above may move when it is done.
+- The voice threshold has only a small real-voice sample; revisit it as more recordings become available.
 - A weak digital signal whose clock line is under 10 times the median passes the gate and is measured as voice;
   2-FSK data is not turned away.
 - A steady 2400 Hz tone (the M17 preamble alone) is measured as a test tone.

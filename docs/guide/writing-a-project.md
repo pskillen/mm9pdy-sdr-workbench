@@ -443,3 +443,24 @@ prompts, timers, inputs, set-tags and analyse steps run, and the Bench offers ea
 `check` and `action` steps are read and validated but do not run yet, so a project can be written ahead of them.
 Project tests run after every analysis, and the Results list, the Inspector, the Runs list and the export show their
 verdicts.
+
+## Choose which modes to measure
+
+Before changing an existing project, back up its `project.yaml`. Under `analysers`, set each of FM, AM, SSB,
+M17, DMR, NXDN and P25 to `mode: off`, `mode: detect` or `mode: expect`. For example:
+
+```yaml
+analysers:
+  fm:
+    mode: detect
+  nxdn:
+    mode: expect
+  p25:
+    mode: off
+```
+
+Detect is the default: digital modes need their own frame sync. Expect asks for a diagnostic even without sync;
+the result is marked **no frame sync**, and available measurements depend on the signal. Several modes can use
+Expect. Off leaves the mode out. Older `enabled: false` settings are ignored and leave the mode in Detect; replace
+them with `mode: off` if you want it off. A bare mode entry also uses Detect. See
+[mode migration](../features/analysis/mode-migration.md).

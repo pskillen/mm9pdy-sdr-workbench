@@ -161,3 +161,7 @@ columns such as `rx_good,rx_bad,rx_drop`, `verdict`). One row per table row, in 
 appeared, then a last row whose first tag cell is `total`. A tag a key-up lacked reads `—`. Counts are numbers and `verdict` is
 `pass`, `unrated`, `warn` or `fail`. Superseded key-ups are in no count. The file is absent for a revision made before
 tables existed and for none else; a run with no group-by tag has a header that starts with `row` and only the totals row (`total`). Text that a spreadsheet would read as a formula gets a leading `'`, as in `keyups.csv`.
+
+Expect may produce a digital result with `status: "ok"` and `values.sync: false`; this is a diagnostic, not
+frame-sync confirmation. The revision summary's `decode_mode` and `skip_visibility` fields are described in
+[analysis](../features/analysis/README.md#mode-settings-and-revision-summaries).

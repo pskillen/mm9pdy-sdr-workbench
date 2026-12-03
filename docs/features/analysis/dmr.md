@@ -2,8 +2,8 @@
 
 The built-in `dmr` analyser measures a DMR key-up and supplies the Inspector's **DMR** card.
 Automatic runs require at least two SYNC patterns on a common 30 ms grid. That grid can satisfy
-the gate on TDMA bursts whose gaps obscure the 4800 Bd clock. Add `analysers.dmr` or request a
-named re-run to measure a valid clock before sync is found.
+the gate on TDMA bursts whose gaps obscure the 4800 Bd clock. Set `analysers.dmr.mode` to `expect` or request a
+named re-run for diagnostics before sync is found.
 
 The headline [eye measurements](fsk4.md) are from the α 0.2 view, with nominal ±1944 / ±648 Hz.
 The result is stored in `dmr.json`, with figures in `dmr/kNN.json`. On separable voice bursts the

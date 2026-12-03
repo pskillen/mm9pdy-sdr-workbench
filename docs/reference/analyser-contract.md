@@ -77,9 +77,9 @@ you.
   `make_keyup(iq, n=1, options=None, references=None, builtins=("levels", "fsk2"), builtin_options=None, ...)`:
   `builtins` names the built-in analysers whose values fill `keyup.values` (`levels`, `spectra`, `audio`, `fsk2`,
   `fsk4`, `dmr`, `m17`, `fm`, `am`, `ssb`, `p25`, `nxdn`). A built-in with no result is left out.
-  Selecting `dmr` or `m17` by name also measures a valid clock without sync. Naming `am` or `ssb` requests it
-  explicitly, as in a named rerun. With `builtins="all"`, enabled AM and SSB project entries and options passed
-  directly in `builtin_options` request explicit gating for those modes. Conditional values appear only
+  Selecting a mode by name requests Expect, as in a named rerun. With `builtins="all"`, project mode settings
+  apply. Off modes are excluded in either form; `builtin_options` can override a mode setting unless it is Off.
+  Conditional values appear only
   when measurable. `references` is `{name: path}` for `ctx.reference`. Under `sdr-workbench selftest`,
   references default to the analyser's `analysers.<name>.references` and
   `ctx.project_dir` is the project folder, `ctx.options` is the analyser's `options` and the built-ins get the

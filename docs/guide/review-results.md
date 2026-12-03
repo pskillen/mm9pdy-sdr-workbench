@@ -71,3 +71,10 @@ tab; tap a key-up for the Inspector full width and **Back** to return. In Compar
 [Run a guided run](guided-run.md). For the Inspector and key-up flags in full see
 [the browser reference](browser.md#inspect-a-key-up); to read results without a browser see
 [reading results](agents-reading-results.md). To make an analyser see [writing an analyser](writing-an-analyser.md).
+
+## Mode and sync
+
+The Decode column shows the strongest available mode summary: confirmed digital sync first, then analogue,
+then an Expect diagnostic. An amber **no frame sync** badge means the mode was requested for measurement but
+its frame sync was not found. Open the Inspector to see the measurements that were possible; this is not a
+confirmed decode. Older revisions keep their original summaries.

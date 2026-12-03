@@ -65,7 +65,7 @@ renderer is in `web/views/eye-panel.js`.
   - The header's **⋯** menu has one line per voice mode: "DMR voice: <program name>" or "DMR voice: not set", and
     the same for P25 and NXDN.
 
-  Without SYNC (protocol `dmr` set on a key-up that is not DMR) it says "No DMR sync." The rest of the card reads DMR
+  Without SYNC (DMR set to Expect on a key-up without DMR sync) it says "No DMR sync." The rest of the card reads DMR
   too: the mode chip says "4FSK 4800 Bd · DMR bursts", a line above the eyes says they are measured over each burst's
   132 symbols with RRC α 0.2 as the headline, the units help gives DMR's ideal ±1944 / ±648 Hz, "vs DMR nominal" is
   the comparison (on a closed eye it says the levels are unreliable and so not compared; M17 reads the same), and the carrier line reads "symbol clock 4799.972 Hz (from the SYNC train) · carrier 42 Hz · 3,300
@@ -84,7 +84,7 @@ the card's own words:
 > preamble peaks near ±3.4 kHz raw (√2 × 2400), so a raw peak of about 3.4 kHz is right, not 40 % high.
 
 The symbol histogram has two clusters and depends on the sampling phase. Read the figures above it.
-Add `analysers.m17` to measure the preamble against M17 nominal. The resulting M17 card can say "No M17 sync".
+Set `analysers.m17.mode` to `expect` to measure the preamble against M17 nominal. The resulting M17 card can say "No M17 sync".
 
 ## Narrow card and phone
 
@@ -99,8 +99,7 @@ the named analyser for current cards or a full analysis for a historical combine
 
 ## A key-up with no eye
 
-The key-up response includes a skip reason when the project named that analyser or it measured another
-key-up in the revision. The Inspector shows one muted line per returned reason, such as "Eye: none. Too short
+The key-up response includes relevant skip reasons according to the revision’s frozen visibility policy. The Inspector shows one muted line per returned reason, such as "Eye: none. Too short
 (0.12 s)." Unrelated voice and 2-FSK runs usually have no eye result or skip notice.
 
 ## Canvases
@@ -170,3 +169,6 @@ has `tests/e2e/test_voice_row.py` and the shots `eye-voice` (a healthy transmitt
 - Compare shows the eye figures, not the eyes side by side, and marks the Outer, Inner and Ratio rows "(unreliable)" when either side has a closed eye, but still shows the numbers.
 - No transmit-shaping class name beyond the raw-wider-than-matched note, and no occupied bandwidth.
 - The DMR block does not show a talker alias or GPS from the embedded LC (the analyser does not read them). DMR voice needs a configured decoder.
+
+For an Expect result without frame sync, the mode card shows an amber **no frame sync** warning and any
+measurements available. The absence of sync is not a confirmed decode.
