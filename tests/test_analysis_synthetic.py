@@ -275,7 +275,7 @@ def test_three_lora_keyups_at_1_024_msps(make_run, analyse):
     for n, result in measured["keyups"].items():
         values = result["values"]
         assert values["lora_crc_ok"] is True
-        assert values["lora_sync_word"] == 0x2B
+        assert values["lora_sync_word"] == "0x2B"
         assert values["lora_payload_hex"] == f"LongFast packet {n}".encode().hex()
         assert result["series"] == []
         full = json.loads((root / result["series_file"]).read_text())
@@ -304,9 +304,10 @@ def test_real_lora_fixture_through_worker(make_run, name):
     analyse_run(folder, 1, only="lora", threshold_db=6)
     root = folder / "analysis/rev-1"
     measured = json.loads((root / "lora.json").read_text())["keyups"]
-    values = [result["values"] for result in measured.values() if result["values"].get("lora_sync_word") == 0x12]
+    values = [result["values"] for result in measured.values() if result["values"].get("lora_sync_word") == "0x12"]
     assert len(values) == 1
-    assert {key: values[0][f"lora_{key}"] for key in metadata["expected"]} == metadata["expected"]
+    expected = {**metadata["expected"], "sync_word": f"0x{metadata['expected']['sync_word']:02X}"}
+    assert {key: values[0][f"lora_{key}"] for key in expected} == expected
 
 
 def test_lora_worker_and_sdk_follow_mode_intent(make_run, monkeypatch):

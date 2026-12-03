@@ -1,14 +1,17 @@
 """Key-up-scope built-in for LoRa frames. See lora.md."""
 
+import math
+
 from workbench.analysis.builtins.fsk4 import SYNC_VALUE, Skipped
 from workbench.analysis.declare import option, units, value
 from workbench.analysis.keyup_iq import KeyIQ
-from workbench.analysis.result import make_result, source_sha256
-from workbench.dsp.lora import BANDWIDTHS, SEARCH_BANDWIDTHS, LoraFrame
+from workbench.analysis.result import make_result, make_spectrogram, source_sha256
+from workbench.dsp import core
+from workbench.dsp.lora import BANDWIDTHS, SEARCH_BANDWIDTHS, LoraFrame, _resample
 from workbench.dsp.lora_codec import symbol_count
 
 NAME = "lora"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 SUMMARY = "Measures LoRa chirps and decodes frames with a valid header."
@@ -23,7 +26,7 @@ VALUES = {
     "lora_sf": value(None, "Spreading factor."),
     "lora_bw_hz": value("Hz", "LoRa channel bandwidth."),
     "lora_cr": value(None, "Coding rate, such as 4/5."),
-    "lora_sync_word": value(None, "Sync word as an integer, when recognised."),
+    "lora_sync_word": value(None, "Sync word as hexadecimal text, when recognised."),
     "lora_preamble_symbols": value("symbols", "Number of preamble chirps found."),
     "lora_cfo_hz": value("Hz", "Carrier frequency offset from the capture channel centre."),
     "lora_drift_ppm": value("ppm", "Estimated drift across the frame."),
@@ -86,8 +89,25 @@ def _row(frame: LoraFrame, t0: float) -> list:
         frame.crc_ok,
         frame.cfo_hz,
         frame.snr_db,
-        _payload_hex(frame),
+        frame.payload[:16].hex() + ("…" if len(frame.payload) > 16 else ""),
     ]
+
+
+def _chirps(key: KeyIQ, frame: LoraFrame) -> dict | None:
+    symbol_s = (1 << frame.sf) / frame.bw_hz
+    start = max(0, int((frame.t0_s - 2 * symbol_s) * key.rate))
+    end = min(len(key.iq), math.ceil((frame.t0_s + (frame.preamble_symbols + 4.25 + 8 + 24) * symbol_s) * key.rate))
+    samples = _resample(key.iq[start:end], key.rate, frame.bw_hz)
+    rate = 2 * frame.bw_hz
+    nfft = min(256, len(samples))
+    if nfft < 2:
+        return None
+    hop = max(1, math.ceil((len(samples) - nfft) / 219))
+    spec = core.spectrogram(samples, rate, nfft, hop, lambda f: abs(f) <= 0.625 * frame.bw_hz)
+    if spec is None:
+        return None
+    packed = core.pack(spec, cols=96)
+    return make_spectrogram("chirps", key.t0 + start / key.rate, hop / rate, **packed)
 
 
 def run(key: KeyIQ, *, expect: bool = False) -> dict | Skipped:
@@ -123,7 +143,7 @@ def run(key: KeyIQ, *, expect: bool = False) -> dict | Skipped:
             lora_sf=first.sf,
             lora_bw_hz=first.bw_hz,
             lora_cr=_coding_rate(first),
-            lora_sync_word=first.sync_word,
+            lora_sync_word=None if first.sync_word is None else f"0x{first.sync_word:02X}",
             lora_preamble_symbols=first.preamble_symbols,
             lora_cfo_hz=first.cfo_hz,
             lora_drift_ppm=first.drift_ppm,
@@ -144,6 +164,9 @@ def run(key: KeyIQ, *, expect: bool = False) -> dict | Skipped:
                 "y": first.shifts,
             }
         ]
+        chirps = _chirps(key, first)
+        if chirps is not None:
+            series.append(chirps)
         for index, frame in enumerate(frames, 1):
             wanted = symbol_count(frame.length, sf=frame.sf, cr=frame.cr, has_crc=frame.has_crc, ldro=frame.ldro)
             if frame.symbols < wanted:

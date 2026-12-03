@@ -107,7 +107,7 @@ and [SSB readings](../features/analysis/ssb.md#readings) for units and condition
 
 ### LoRa
 
-A LoRa result adds `lora_sf`, `lora_bw_hz`, `lora_cr`, `lora_sync_word`, `lora_preamble_symbols`, `lora_cfo_hz`, `lora_drift_ppm`, `lora_snr_db`, `lora_ldro`, `lora_header_ok`, `lora_crc_ok`, `lora_length`, `lora_time_on_air_ms`, `lora_frames`, `lora_frames_crc_ok`, `lora_frames_crc_failed` and `lora_payload_hex`. Unavailable values are blank, including the CRC of a cut-off frame.
+A LoRa result adds `lora_sf`, `lora_bw_hz`, `lora_cr`, `lora_sync_word`, `lora_preamble_symbols`, `lora_cfo_hz`, `lora_drift_ppm`, `lora_snr_db`, `lora_ldro`, `lora_header_ok`, `lora_crc_ok`, `lora_length`, `lora_time_on_air_ms`, `lora_frames`, `lora_frames_crc_ok`, `lora_frames_crc_failed` and `lora_payload_hex`. The sync word is hexadecimal text such as `0x2B`. Unavailable values are blank, including the CRC of a cut-off frame.
 
 ### Project analyser columns
 

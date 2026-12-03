@@ -1,9 +1,12 @@
+import json
+
 import numpy as np
 import pytest
 
 from workbench.analysis import keyup_iq
 from workbench.analysis.builtins import lora
 from workbench.analysis.builtins.fsk4 import Skipped
+from workbench.analysis.result import validate
 from workbench.analysis.stream import Detection, KeyUp, detect, window_raw
 from workbench.dsp import core
 from workbench.dsp.lora import frame_iq
@@ -34,10 +37,16 @@ def test_detect_loads_full_rate_and_decodes(tmp_path, rate, offset, sf, bw, sync
     assert key.lora_scan is key.lora_scan
     values = result["values"]
     assert values["sync"] is True
-    assert values["lora_sf"] == sf and values["lora_bw_hz"] == bw and values["lora_sync_word"] == sync
+    assert values["lora_sf"] == sf and values["lora_bw_hz"] == bw and values["lora_sync_word"] == f"0x{sync:02X}"
     assert values["lora_crc_ok"] is True and values["lora_payload_hex"] == PAYLOAD.hex()
     assert result["table"]["rows"][0][0] == pytest.approx(1.5, abs=0.01)
     assert result["series"][0]["y"] == key.lora_scan.frames[0].shifts
+    validate(result)
+    chirps = result["series"][1]
+    assert chirps["name"] == "chirps" and chirps["kind"] == "spectrogram"
+    assert len(chirps["rows"]) <= 240 and len(chirps["rows"][0]) <= 96
+    assert len(json.dumps(chirps)) < 100_000
+    assert chirps["t0"] >= key.t0
 
 
 @pytest.mark.parametrize(
@@ -63,6 +72,7 @@ def test_detect_skips_noise_and_expect_still_reports():
     assert lora.run(key) == Skipped("no LoRa preamble")
     result = lora.run(key, expect=True)
     assert result["values"]["sync"] is False
+    assert result["series"] == []
     assert "No LoRa preamble." in result["notes"]
 
 
@@ -89,6 +99,7 @@ def test_search_options_and_two_frames(tmp_path):
     assert key.scan_options == {"sfs": (8,), "bws": (62_500,)}
     assert len(result["table"]["rows"]) == result["values"]["lora_frames_crc_ok"] == 2
     assert result["values"]["lora_payload_hex"] == (b"a" * 64).hex()
+    assert result["table"]["rows"][0][-1] == (b"a" * 16).hex() + "…"
     for options in ({"sf": 9}, {"bw_hz": 125_000}):
         key = _load(path, capture, rate, **options)
         assert isinstance(lora.run(key), Skipped)
