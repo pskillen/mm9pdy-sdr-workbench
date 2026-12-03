@@ -312,7 +312,8 @@ def test_a_legacy_project_hint_defaults_to_detect_unless_a_mode_is_expected(tmp_
         if name == expected:
             assert found["1"]["values"]["nominal_outer_hz"] == (1944.0 if name == "dmr" else 2400.0)
             if name == "nxdn":
-                assert found["1"]["values"]["nxdn_rate"] == 96 and "nxdn_frames" not in found["1"]["values"]
+                values = found["1"]["values"]
+                assert values["nxdn_rate"] == 96 and values["sync"] is False and values["nxdn_frames"] == 0
             else:
                 assert found["1"]["values"]["protocol"] == mode
 
