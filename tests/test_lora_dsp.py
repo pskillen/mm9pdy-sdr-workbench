@@ -1,7 +1,13 @@
+import gzip
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 
 from workbench.dsp import lora, lora_codec
+
+IQ = Path(__file__).parent / "fixtures" / "iq"
 
 
 def _capture(iq, *, rate, bw, snr_db=10, seed=45, start_s=0.017319):
@@ -21,7 +27,8 @@ def _check_frame(result, *, payload, sf, bw, cr, sync_word, t0):
     assert frame.payload == payload
     assert frame.crc_ok is True
     assert frame.sync_word == sync_word
-    assert frame.sync_shifts == (8 * (sync_word >> 4), 8 * (sync_word & 15))
+    expected_shifts = (16, -40 % (1 << sf)) if sync_word == 0x2B else (8 * (sync_word >> 4), 8 * (sync_word & 15))
+    assert frame.sync_shifts == expected_shifts
     assert frame.preamble_symbols == pytest.approx(16, abs=1)
     assert frame.t0_s == pytest.approx(t0, abs=(1 << sf) / bw)
     assert frame.symbols == len(frame.shifts)
@@ -242,3 +249,106 @@ def test_preamble_only_retains_the_candidate():
     assert (result.best["sf"], result.best["bw_hz"]) == (sf, bw)
     assert result.best["t0_s"] == pytest.approx(start, abs=(1 << sf) / bw)
     assert result.best["chirps"] >= 5
+
+
+def test_meshtastic_sync_chirps_match_sx126x_capture():
+    sf, bw = 11, 250_000
+    bins, rate = 1 << sf, 2 * bw
+    payload = b"network match"
+    iq = lora.frame_iq(payload, sf=sf, bw=bw, cr=1, rate=rate, sync_word=0x2B)
+    chirp = iq[: 2 * bins : 2]
+    sync = iq[32 * bins : 36 * bins].reshape(2, 2 * bins)
+    peaks = np.argmax(np.abs(np.fft.fft(sync[:, ::2] * chirp.conj(), axis=1)), axis=1)
+    np.testing.assert_array_equal(peaks, [16, 2008])
+
+    capture, _ = _capture(iq, rate=rate, bw=bw)
+    (frame,) = lora.scan(capture, rate, bws=(bw,), sfs=(sf,), sync_words=(0x2B,)).frames
+    assert frame.sync_shifts == (16, 2008)
+    assert frame.sync_word == 0x2B
+    assert frame.payload == payload
+    assert frame.crc_ok is True
+
+
+@pytest.mark.parametrize("lead_s", [0, 0.501137])
+def test_carrier_settling_during_payload(lead_s):
+    sf, bw, rate = 11, 250_000, 1_024_000
+    payload = bytes(range(104))
+    iq = lora.frame_iq(payload, sf=sf, bw=bw, cr=1, rate=rate, cfo_hz=-314)
+    data_time = np.maximum(np.arange(len(iq)) / rate - 20.25 * (1 << sf) / bw, 0)
+    # Integrate a carrier offset that changes after the SFD while the sample clock stays fixed.
+    settling_s = 0.25
+    iq *= np.exp(-2j * np.pi * 75 * (data_time + settling_s * np.expm1(-data_time / settling_s)))
+    capture, start = _capture(iq, rate=rate, bw=bw, snr_db=22, start_s=0.017319 + lead_s)
+    frame = _check_frame(
+        lora.scan(capture, rate, bws=(bw,), sfs=(sf,)),
+        payload=payload,
+        sf=sf,
+        bw=bw,
+        cr=1,
+        sync_word=0x12,
+        t0=start,
+    )
+    assert frame.parity_errors == 0
+
+
+def _centred_u8(raw, rate, offset_hz):
+    samples = np.frombuffer(raw, dtype=np.uint8).astype(np.float32).reshape(-1, 2) - 127.5
+    iq = (samples[:, 0] + 1j * samples[:, 1]) / 127.5
+    if offset_hz:
+        iq *= np.exp(-2j * np.pi * offset_hz * np.arange(len(iq)) / rate)
+    return iq
+
+
+@pytest.mark.parametrize("name", ["lora-meshcore-scotland", "lora-meshcore-public"])
+@pytest.mark.parametrize("lead_s,scale", [(0, 1), (0.501137, 127.5), (1.003227, 1 / 127.5)])
+def test_meshcore_capture(name, lead_s, scale):
+    meta = json.loads((IQ / f"{name}.json").read_text())
+    iq = _centred_u8(gzip.decompress((IQ / f"{name}.u8.gz").read_bytes()), meta["sample_rate"], meta["offset_hz"])
+    lead = round(lead_s * meta["sample_rate"])
+    iq = np.concatenate((np.resize(iq[: meta["sample_rate"] // 5], lead), iq)) * scale
+    expected = meta["expected"]
+    (frame,) = lora.scan(
+        iq, meta["sample_rate"], bws=(expected["bw_hz"],), sfs=(expected["sf"],), sync_words=(expected["sync_word"],)
+    ).frames
+    assert (frame.sf, frame.bw_hz, frame.sync_word) == (expected["sf"], expected["bw_hz"], expected["sync_word"])
+    assert frame.t0_s == pytest.approx(0.3 + lead / meta["sample_rate"], abs=(1 << frame.sf) / frame.bw_hz)
+    assert frame.length == expected["length"]
+    assert frame.crc_ok is expected["crc_ok"]
+    assert frame.payload == bytes.fromhex(expected["payload_hex"])
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "124840-3.04-mc",
+        "124840-10.80-mt",
+        "124840-21.68-mc",
+        "124840-26.29-mt",
+        "125702-5.49-mc",
+        "125702-28.85-mc",
+        "125702-34.14-mt",
+        "125702-47.67-mc",
+    ],
+)
+def test_optional_local_capture(name):
+    # Private captures live in the main checkout's ignored tmp directory. CI skips these
+    # cases when the files are absent. Walking parents also finds them from a linked worktree.
+    for parent in Path(__file__).resolve().parents[1:]:
+        captures = parent / "tmp" / "lora" / "captures"
+        metadata = captures / f"{name}.json"
+        samples = captures / f"{name}.u8"
+        if metadata.is_file() and samples.is_file():
+            break
+    else:
+        pytest.skip("Local tmp/lora/captures snippet is absent")
+    meta = json.loads(metadata.read_text())
+    raw = samples.read_bytes()
+    if name.endswith("-mt"):
+        centre, sf, bw, word = 869_525_000, 11, 250_000, 0x2B
+    else:
+        centre, sf, bw, word = 869_618_000, 8, 62_500, 0x12
+    iq = _centred_u8(raw, meta["sample_rate"], centre - meta["tune_hz"])
+    (frame,) = lora.scan(iq, meta["sample_rate"], bws=(bw,), sfs=(sf,), sync_words=(word,)).frames
+    assert frame.sync_word == word
+    assert frame.length == meta["expect"]["length"]
+    assert frame.crc_ok is True

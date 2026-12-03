@@ -18,10 +18,31 @@ _SFD_SYMBOLS = 2.25
 _MIN_PREAMBLE = 5
 _FFT_OVERSAMPLE = 4
 _FFT_BATCH = 64
+_MESHTASTIC_SYNC_WORD = 0x2B
+_MESHTASTIC_SYNC_SHIFTS = (16, -40)
 
 
 def ldro_for(sf: int, bw: int) -> bool:
     return (1 << sf) / bw > 0.016
+
+
+def _sync_word_shifts(word: int, bins: int) -> tuple[int, int]:
+    # SX126x captures of 0x2B show -40, consistent with interpreting nibble B as -5.
+    # Keep the conventional mapping for other words without assuming a device's encoding.
+    if word == _MESHTASTIC_SYNC_WORD:
+        first, second = _MESHTASTIC_SYNC_SHIFTS
+        return first, second % bins
+    return 8 * (word >> 4), 8 * (word & 15)
+
+
+def _read_sync_word(shifts: tuple[int, int], bins: int) -> int | None:
+    if shifts == _sync_word_shifts(_MESHTASTIC_SYNC_WORD, bins):
+        return _MESHTASTIC_SYNC_WORD
+    if all(shift % 8 == 0 and shift < 128 for shift in shifts):
+        word = (shifts[0] // 8) * 16 + shifts[1] // 8
+        if word != _MESHTASTIC_SYNC_WORD:
+            return word
+    return None
 
 
 def _upchirp(chips: np.ndarray, bins: int, shift: np.ndarray | int = 0) -> np.ndarray:
@@ -53,7 +74,7 @@ def modulate(
     if data.ndim != 1 or np.any((data < 0) | (data >= bins)):
         raise ValueError("LoRa chirp shifts must be between zero and 2**SF - 1")
 
-    up = np.concatenate((np.zeros(preamble, dtype=np.int64), [8 * (sync_word >> 4), 8 * (sync_word & 15)]))
+    up = np.concatenate((np.zeros(preamble, dtype=np.int64), _sync_word_shifts(sync_word, bins)))
     sfd_start = len(up) * bins
     data_start = sfd_start + _SFD_SYMBOLS * bins
     size = round((data_start + len(data) * bins) * samples_per_chip)
@@ -259,9 +280,7 @@ class _Channel:
         sync_bins = self.peaks(sfd - self.size * np.array([2, 1])).bins
         net = np.rint(sync_bins - intercept - slope * np.array([1, 2])).astype(int) % self.bins
         sync_shifts = (int(net[0]), int(net[1]))
-        sync_word = None
-        if all(shift % 8 == 0 and shift < 128 for shift in sync_shifts):
-            sync_word = (sync_shifts[0] // 8) * 16 + sync_shifts[1] // 8
+        sync_word = _read_sync_word(sync_shifts, self.bins)
 
         data_bin = intercept + slope * (3 + _SFD_SYMBOLS)
         cfo_bin = _wrap(intercept + 3 * slope, self.bins)
@@ -287,6 +306,15 @@ class _Channel:
                 shifts = self.data_shifts(data_start, count_symbols, data_bin, slope, cfo_bin, ldro)
                 shifts[:_HEADER_SYMBOLS] = header_shifts
             decoded = lora_codec.decode(shifts, sf=self.sf, ldro=ldro)
+            if decoded is not None and decoded.crc_ok is False:
+                # Carrier drift shifts the FFT peak just as clock drift does, but it
+                # doesn't rotate the two frequency branches relative to one another.
+                # If coherent combining fails CRC, try combining their powers instead.
+                retry = self.data_shifts(data_start, count_symbols, data_bin, slope, cfo_bin, ldro, coherent=False)
+                retry[:_HEADER_SYMBOLS] = header_shifts
+                recovered = lora_codec.decode(retry, sf=self.sf, ldro=ldro)
+                if recovered is not None and recovered.crc_ok is True:
+                    shifts, decoded = retry, recovered
 
         return LoraFrame(
             t0_s=max(0, sfd - (count + 2) * self.size) / (2 * self.bw),
@@ -313,7 +341,15 @@ class _Channel:
         )
 
     def data_shifts(
-        self, start: int, count: int, data_bin: float, slope: float, cfo_bin: float, ldro: bool
+        self,
+        start: int,
+        count: int,
+        data_bin: float,
+        slope: float,
+        cfo_bin: float,
+        ldro: bool,
+        *,
+        coherent: bool = True,
     ) -> np.ndarray:
         # Evaluate only legal shifts at the predicted fractional frequency. Their two FFT
         # components come from opposite sides of the chirp's frequency wrap.
@@ -328,9 +364,13 @@ class _Channel:
             center = _wrap(data_bin + slope * index, self.bins)
             rotate = np.exp(-2j * np.pi * center[:, None] * self.indices / self.size).astype(np.complex64)
             spectrum = fft(windows * self.down * rotate, axis=1)
-            phase = np.exp(2j * np.pi * (center - cfo_bin))
-            score = np.abs(spectrum[:, : self.bins] * before + spectrum[:, self.bins :] * after * phase[:, None])
-            score /= scale
+            lower = spectrum[:, : self.bins]
+            upper = spectrum[:, self.bins :]
+            if coherent:
+                phase = np.exp(2j * np.pi * (center - cfo_bin))
+                score = np.abs(lower * before + upper * after * phase[:, None]) / scale
+            else:
+                score = np.abs(lower) ** 2 + np.abs(upper) ** 2
             reduced = np.ones(len(index), dtype=bool) if ldro else index < _HEADER_SYMBOLS
             out[index[reduced]] = 1 + 4 * np.argmax(score[reduced, 1::4], axis=1)
             out[index[~reduced]] = np.argmax(score[~reduced], axis=1)

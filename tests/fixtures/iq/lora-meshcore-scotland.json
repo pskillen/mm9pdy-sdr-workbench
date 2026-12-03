@@ -1,0 +1,18 @@
+{
+  "source": "124840-21.68-mc",
+  "what": "MeshCore group text, channel-centred and decimated 4:1 from 1.024 MS/s",
+  "trim_start_s": 0.200208,
+  "trim_end_s": 1.472976,
+  "sample_rate": 256000,
+  "offset_hz": 0,
+  "frequency_hz": 869618000,
+  "requantize_gain": 6,
+  "expected": {
+    "sf": 8,
+    "bw_hz": 62500,
+    "sync_word": 18,
+    "length": 57,
+    "crc_ok": true,
+    "payload_hex": "146ab7000040a23f4411d8aec96f60f22341c9944b2bdb04a57884b9c56bc357bd8e52b245abed157a5c81abaaa8a6efec78e646e08fa43f8c"
+  }
+}
