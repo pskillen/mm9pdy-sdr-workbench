@@ -64,6 +64,7 @@ tab; tap a key-up for the Inspector full width and **Back** to return. In Compar
 | "Viewing a run from another project" | That run is not the selected project's | **Switch to ...**, or read it as it is |
 | A run will not delete | It is recording or being analysed | Wait |
 | The run you made is gone from the Bench | The Bench clears on a switch or **New run** | Open it from **Runs** |
+| "No key-ups found in this recording." | Nothing stood above the noise floor | Read the SNR and power lanes the Inspector shows instead. A flat SNR means nothing was heard: check the frequency and the radio |
 
 ## Next
 

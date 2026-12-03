@@ -15,7 +15,8 @@ key-up are written out as they are made, so the count of key-ups does not raise 
 1. **Stream.** `analysis/stream.py` splits the capture at the recorder's `rec.json` gaps into gap-free stretches and
    yields chunks of at most about 5 s (and 1 M samples), each with a little overlap so filter seams stay clean.
    The audio rate is exactly 48 kHz (`resample_poly`; 240 kS/s and 1.024 MS/s both work).
-2. **Detect.** Power in 10 ms windows, a noise floor at the 20th percentile, hot runs joined across gaps under 60 ms,
+2. **Detect.** Power in 10 ms windows, a noise floor at the 20th percentile (of the quiet windows alone when a
+   transmission fills more than three quarters of the capture; see [detector](../../../src/workbench/analysis/builtins/detector.md)), hot runs joined across gaps under 60 ms,
    then kept when the joined span holds at least 50 ms of hot time (so a DMR TDMA burst train is one key-up). No key-up spans the cut the recorder reported for a gap, and key-ups after the first gap are
    marked `after_gap`. The recorder notices a gap up to a second late, so a key-up ending within a second before a
    cut is marked `near_gap`: its end may be discontinuous.
@@ -80,7 +81,7 @@ is never cut off; `--only` copies the previous clips over when it keeps the prev
 
 | Analyser | Scope | Version | Reports |
 | --- | --- | --- | --- |
-| `detector` | capture | 1.2.1 | key-up times, noise floor, power, SNR, in-channel power and clipping series |
+| `detector` | capture | 1.3.0 | key-up times, noise floor and where it came from, power, SNR, in-channel power and clipping series |
 | `levels` | key-up | 1.2.0 | level, SNR, offset (centroid and median), peak and RMS deviation (over the bursts only on a TDMA key-up), on-air share, `silent`, clip share, deviation and SNR series |
 | `spectra` | key-up | 1.0.0 | packed RF and audio spectrograms (series kind `spectrogram`) |
 | `audio` | key-up | 1.0.0 | a 48 kHz WAV clip (`clip`, `duration_s`) |
@@ -167,8 +168,8 @@ hidden on a provisional list) while the run is still recording.
 - `power_snr.csv` times sit on the detector's 20 ms grid, up to 10 ms earlier than the prototype's.
 - The channel width for the offset centroid and the silent threshold are project options (`analysers.levels.options`,
   defaulting to the run's frequency bandwidth, 12.5 kHz, and 10 Hz); the `bandwidth` tag does not set them yet.
-- The noise floor is the 20th percentile of window power, so a key-up covering more than about 80 % of a capture
-  finds nothing. Revisit with the threshold options.
+- When almost none of a capture is quiet (under 100 ms by the SNR trace), there is no power floor and hot windows
+  come from the SNR instead, which is less sharp at a key-up's edges.
 - Gaps are located only to the second (see `near_gap`).
 - The phone has no review layout: it keeps its tabs and shows the list on **Results**.
 - A hung worker is stopped after three minutes without a progress line, and a worker orphaned by a killed

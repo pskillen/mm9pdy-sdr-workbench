@@ -60,7 +60,15 @@ LSF ok" instead of "no sync". See [eye-panel.md](eye-panel.md).
 Above the list the **capture overview** draws the whole run: SNR as teal bars, clipped share as orange ticks along
 the top, and every key-up's span shaded. Each span is a button (**Key-up 2**) that selects that key-up. The strip
 reads the detector's `snr`/`clip_frac` series from `GET .../revs/{rev}/capture` and draws one bar per pixel
-(the largest value in it), so a capture of any length draws in the same time.
+(the largest value in it), so a capture of any length draws in the same time. A revision with no key-ups still
+shows the strip.
+
+## A run with no key-ups
+
+When a revision has no key-ups, the Inspector (on a phone, the Results tab under the list) shows the whole capture
+from the detector's own series instead: tiles for the floor, the threshold, the peak SNR and the length, where the
+floor came from, and SNR, in-channel power, power and clip lanes on one time axis (scroll to zoom, drag to pan). The
+power lanes are scaled to their own range. There is no audio or spectrogram, as those are made per key-up.
 
 ## Inspector
 
