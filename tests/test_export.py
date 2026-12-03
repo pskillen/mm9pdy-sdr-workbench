@@ -521,3 +521,30 @@ def test_analog_skip_visibility_follows_the_revision_and_enabled_project_intent(
         assert old.headers["cache-control"] == "no-store"
         assert "skipped" not in old.json()
         assert all(result["source"] == "plugin" for result in old.json()["results"].values())
+
+
+def test_lora_export_and_keyup_details(tmp_path):
+    with make_client(tmp_path) as client:
+        authorize(client)
+        store = client.app.state.wb.recording.store
+        ref = store.create("default", "free", {"dongle": {"sample_rate": 240_000, "offset_hz": 50_000}})
+        tone = synthetic.tone_burst(0.8, 0.5, 300, 2500, 1000)
+        packet = synthetic.lora_packet(b"export")
+        np.concatenate([tone, packet]).tofile(ref.dir / "iq.u8")
+        store.update(ref, state="stopped")
+        analyse_run(ref.dir, 1)
+
+        base = f"/api/runs/{ref.project}/{ref.id}/revs/1/keyups"
+        assert client.get(f"{base}/1").json()["skipped"]["lora"] == "no LoRa preamble"
+        full = client.get(f"{base}/2").json()["results"]["lora"]
+        assert full["series"][0]["name"] == "symbols"
+        assert full["table"]["rows"][0][-1] == b"export".hex()
+
+    blank, row = _rows(ref.dir, "keyups.csv")
+    assert blank["lora_sync"] == ""
+    assert row["lora_sync"] == "true"
+    assert row["lora_sf"] == "8" and row["lora_bw_hz"] == "62500"
+    assert row["lora_crc_ok"] == "true" and row["lora_payload_hex"] == b"export".hex()
+    assert {"lora_symbols", "lora_table"}.isdisjoint(row)
+    exported = _results(ref.dir)["keyups"][1]["values"]["lora"]
+    assert exported["values"]["lora_payload_hex"] == b"export".hex()

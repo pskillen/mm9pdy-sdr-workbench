@@ -484,3 +484,20 @@ def test_a_sample_row_longer_than_max_chars_is_a_warning_not_an_error(tmp_path):
     report = validate_project(folder)
     assert report.ok
     assert [w.where for w in report.warnings if "screens" in w.where] == ["project.json: screens.mine.sample"]
+
+
+@pytest.mark.parametrize(
+    "options, invalid",
+    [
+        ({"sf": 11, "bw_hz": 250_000}, set()),
+        ({"sf": "auto", "bw_hz": "auto"}, set()),
+        ({"sf": 6, "bw_hz": 12_500, "coding_rate": 4}, {"sf", "bw_hz", "coding_rate"}),
+        ({"sf": "8", "bw_hz": 250_000.0}, {"sf", "bw_hz"}),
+    ],
+)
+def test_lora_choices_are_validated(tmp_path, options, invalid):
+    folder = copy_project(UV5R, tmp_path / "p")
+    edit_manifest(folder, lambda manifest: manifest["analysers"].update(lora={"mode": "detect", "options": options}))
+    report = validate_project(folder)
+    assert {item.where for item in report.errors} == {f"project.json: analysers.lora.options.{key}" for key in invalid}
+    assert all(item.fix for item in report.errors)

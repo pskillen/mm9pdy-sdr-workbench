@@ -24,7 +24,7 @@ from pydantic import (
     model_validator,
 )
 
-from workbench.analysis.builtins import ANALOG_MODES, MODES, ModeIntent
+from workbench.analysis.builtins import ANALOG_MODES, LORA_MODES, MODES, ModeIntent
 
 SCHEMA_VERSION = 1
 
@@ -49,6 +49,7 @@ BUILTIN_ANALYSERS = (
     "p25",
     "nxdn",
     *ANALOG_MODES,
+    *LORA_MODES,
 )
 BLOCKS = ("prompt", "timer", "input", "set-tags", "check", "action", "analyse")
 PLACEHOLDERS = ("run_dir", "run_id", "project_dir", "step", "capture", "firmware")

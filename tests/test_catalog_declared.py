@@ -18,8 +18,23 @@ from tests.decoder_helpers import fake_decoder, setting
 from tests.fsk4_helpers import analyse_to, lab_capture, load, rev_dir
 from tests.test_fsk4_trust import CLOSED, capture
 from workbench import decoders
-from workbench.analysis import builtins, keyup_audio
-from workbench.analysis.builtins import am, audio, detector, dmr, fm, fsk2, fsk4, levels, m17, nxdn, p25, spectra, ssb
+from workbench.analysis import builtins, keyup_audio, keyup_iq
+from workbench.analysis.builtins import (
+    am,
+    audio,
+    detector,
+    dmr,
+    fm,
+    fsk2,
+    fsk4,
+    levels,
+    lora,
+    m17,
+    nxdn,
+    p25,
+    spectra,
+    ssb,
+)
 from workbench.analysis.declare import OPTION_TYPES
 from workbench.analysis.result import SCOPES
 from workbench.analysis.stream import detect
@@ -40,6 +55,7 @@ MODULES = {
     "dmr": dmr,
     "m17": m17,
     "levels": levels,
+    "lora": lora,
     "nxdn": nxdn,
     "p25": p25,
     "spectra": spectra,
@@ -91,6 +107,7 @@ def _scenes(tmp_path: Path) -> list[Path]:
             ),
         ),
         _write(tmp_path, "nxdn", np.concatenate([synthetic.nxdn_voice(2), synthetic.nxdn_voice(1, rate=96, cipher=3)])),
+        _write(tmp_path, "lora", synthetic.lora_packet(b"catalogue")),
         _write(tmp_path, "am", synthetic.am_voice(1.25)),
         _write(tmp_path, "ssb", synthetic.ssb_voice(1.05, pauses=False, mirror_dbc=-17, residual_carrier_dbc=-19)),
     ]
@@ -104,6 +121,10 @@ def _emitted(tmp_path: Path) -> dict[str, set[str]]:
         seen["detector"] |= set(detector.run(det)["values"])
         for keyup in det.keyups:
             seen["levels"] |= set(levels.run(det, keyup, path)["values"])
+            if path.stem == "lora":
+                result = lora.run(keyup_iq.load(det, keyup, path, scan_options=lora.scan_options()))
+                assert not isinstance(result, fsk4.Skipped)
+                seen["lora"] |= set(result["values"])
             heard = keyup_audio.load(det, keyup, path)
             seen["spectra"] |= set(spectra.run(heard)["values"])
             seen["audio"] |= set(audio.run(keyup.n, heard, tmp_path / "clips")["values"])
@@ -273,9 +294,13 @@ def test_declarations_are_well_formed(name):
 
 def test_declared_options_are_arguments_of_run():
     for name, module in MODULES.items():
-        accepted = set(inspect.signature(module.run).parameters)
+        # LoRa's options set the search on the shared input before run() reads it.
+        entrypoint = lora.scan_options if module is lora else module.run
+        accepted = set(inspect.signature(entrypoint).parameters)
         for option in module.OPTIONS:
-            assert option["name"] in accepted, f"{name} declares option {option['name']} that run() does not take"
+            assert option["name"] in accepted, (
+                f"{name} declares option {option['name']} that {entrypoint.__name__}() does not take"
+            )
     for analyser in (fsk4, dmr, m17):
         assert analyser.OPTIONS == ()
         assert "protocol" not in inspect.signature(analyser.run).parameters

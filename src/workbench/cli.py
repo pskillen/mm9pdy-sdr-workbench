@@ -239,7 +239,7 @@ def _analyser_settings(project, name: str) -> dict:
 
 def _builtin_options(project) -> dict:
     """The built-in options and mode settings a project passes to its self-tests."""
-    wanted = {"levels": ("silent_rms_hz",), "fm": ("channel", "ctcss_hz")}
+    wanted = {"levels": ("silent_rms_hz",), "fm": ("channel", "ctcss_hz"), "lora": ("sf", "bw_hz")}
     found: dict = {}
     for name, keys in wanted.items():
         settings = project.manifest.analysers.get(name)

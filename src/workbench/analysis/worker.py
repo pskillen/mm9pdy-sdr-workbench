@@ -1,7 +1,7 @@
 """Analysis worker: `python -I -m workbench.analysis.worker <run_dir> --rev N [--only NAME] [--upto-bytes B]`.
 
 Prints one JSON progress object per line (`{"phase", "frac"}`), then a last `{"phase": "done", ...}` line. Writes
-`analysis/rev-N/{detector,levels,spectra,audio,fsk2,fsk4,dmr,m17,fm,p25,nxdn,am,ssb,tests,table,summary}.json` and
+`analysis/rev-N/{detector,levels,spectra,audio,fsk2,fsk4,dmr,m17,fm,p25,nxdn,am,ssb,lora,tests,table,summary}.json` and
 `clips/` through `revs.write_rev`, then
 rewrites the run's `export/` folder. An analyser that raises gets
 `status: error` with the end of its traceback and never stops the others.
@@ -18,9 +18,10 @@ import sys
 import traceback
 from pathlib import Path
 
-from workbench.analysis import analog_options, bind, external, keyup_audio, plugins, revs, table, tests_eval
+from workbench.analysis import analog_options, bind, external, keyup_audio, keyup_iq, plugins, revs, table, tests_eval
 from workbench.analysis.builtins import (
     ANALOG_MODES,
+    LORA_MODES,
     MODES,
     RRC_EYE_ANALYSERS,
     am,
@@ -32,6 +33,7 @@ from workbench.analysis.builtins import (
     fsk4,
     legacy_explicit_modes,
     levels,
+    lora,
     m17,
     mode_intent,
     nxdn,
@@ -46,7 +48,20 @@ from workbench.profiles import ProfileError, resolve_profile
 from workbench.project.loader import discover_analysers
 from workbench.store.export import nearest_marker, write_export
 
-PER_KEYUP = ("levels", "spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn", *ANALOG_MODES)
+PER_KEYUP = (
+    "levels",
+    "spectra",
+    "audio",
+    "fsk2",
+    "fsk4",
+    "dmr",
+    "m17",
+    "fm",
+    "p25",
+    "nxdn",
+    *ANALOG_MODES,
+    *LORA_MODES,
+)
 GATED = (
     "fsk4",
     "dmr",
@@ -55,6 +70,7 @@ GATED = (
     "p25",
     "nxdn",
     *ANALOG_MODES,
+    *LORA_MODES,
 )  # analysers whose gate can turn a key-up away: their file lists those under `skipped`
 ANALYSERS = ("detector", *PER_KEYUP)
 _AUDIO_BASED = ("spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn", *ANALOG_MODES)
@@ -72,6 +88,7 @@ MODULES = {
     "nxdn": nxdn,
     "am": am,
     "ssb": ssb,
+    "lora": lora,
 }
 DEFAULT_PROFILES = ("bk4819-2fsk@1",)
 SUMMARY_VALUES = ("level_db", "snr_db", "offset_hz", "peak_dev_hz", "rms_dev_audio_hz", "silent", "clip_frac")
@@ -188,6 +205,7 @@ def _preferred_decode(by_name: dict, n: str) -> dict | None:
         "dmr": ("dmr_sync_found", "dmr_call", "dmr_src", "dmr_dst", "dmr_colour_code", "dmr_lc_ok"),
         "nxdn": ("nxdn_rate", "nxdn_ran", "nxdn_call", "nxdn_src", "nxdn_dst"),
         "p25": ("p25_nac", "p25_call", "p25_src", "p25_dst", "p25_tgid", "p25_lc_ok"),
+        "lora": ("lora_sf", "lora_bw_hz", "lora_crc_ok", "lora_frames"),
         "ssb": ("sideband",),
         "fm": ("tone_share",),
     }
@@ -199,7 +217,7 @@ def _preferred_decode(by_name: dict, n: str) -> dict | None:
     def compact(mode, values):
         return {"mode": mode, "values": {key: values[key] for key in fields.get(mode, ()) if key in values}}
 
-    for mode in ("m17", "dmr", "nxdn", "p25"):
+    for mode in ("m17", "dmr", "nxdn", "p25", "lora"):
         values = result(mode)
         if values is None or values.get("sync") is False:
             continue
@@ -212,7 +230,7 @@ def _preferred_decode(by_name: dict, n: str) -> dict | None:
         values = result(mode)
         if values is not None:
             return compact(mode, values)
-    for mode in ("m17", "dmr", "nxdn", "p25"):
+    for mode in ("m17", "dmr", "nxdn", "p25", "lora"):
         values = result(mode)
         if values is not None and values.get("sync") is False:
             return {**compact(mode, values), "sync": False}
@@ -333,6 +351,15 @@ def _measure_keyup(
                 det, keyup, iq, progress=lambda frac: step("levels", 0.7 * frac), **(levels_options or {})
             ),
         )
+    if "lora" in chosen:
+        step("lora", 0.7)
+        attempt(
+            "lora",
+            lambda: lora.run(
+                keyup_iq.load(det, keyup, iq, scan_options=(more_options or {}).get("lora", {})),
+                expect="lora" in expect,
+            ),
+        )
     wanted = [name for name in _AUDIO_BASED if name in chosen]
     if not wanted:
         return made
@@ -442,7 +469,15 @@ def analyse_run(
     if only in off:
         raise ValueError(f"The {only} analyser is off for this run.")
     expect = {name for name, intent in intents.items() if intent == "expect"}
-    more_options = {"fm": _fm_options(settings)}
+    lora_options = _options(settings, "lora")
+    more_options = {
+        "fm": _fm_options(settings),
+        "lora": lora.scan_options(
+            sf=lora_options.get("sf"),
+            bw_hz=lora_options.get("bw_hz"),
+            bandwidth_hint=levels_options.get("bandwidth_hz"),
+        ),
+    }
     for name in ANALOG_MODES:
         more_options[name] = analog_options.normalize(name, _options(settings, name))
     profiles = tuple(profiles) if profiles else project_profiles
@@ -822,7 +857,7 @@ _FOLDERS = {
     "m17": "m17",
     "p25": "p25",
     "nxdn": "nxdn",
-    **{name: name for name in ANALOG_MODES},
+    **{name: name for name in (*ANALOG_MODES, *LORA_MODES)},
 }
 # analysers whose whole result goes to `<folder>/k{n:02d}.json`
 _OFFLOAD = {
@@ -832,7 +867,7 @@ _OFFLOAD = {
     "m17": "m17",
     "p25": "p25",
     "nxdn": "nxdn",
-    **{name: name for name in ANALOG_MODES},
+    **{name: name for name in (*ANALOG_MODES, *LORA_MODES)},
 }
 
 

@@ -19,7 +19,7 @@ from pathlib import Path
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
 from workbench.analysis import analog_options
-from workbench.analysis.builtins import MODES, legacy_fsk4_mode
+from workbench.analysis.builtins import MODES, legacy_fsk4_mode, lora
 from workbench.analysis.plugins import NAME as ANALYSER_NAME
 from workbench.analysis.plugins import PluginError, _literals, resolve_reference
 from workbench.profiles import ProfileError, load_profile, resolve_profile
@@ -431,6 +431,15 @@ class _Checker:
                             f"`fm` has no option {key!r}",
                             "Use `channel` or `ctcss_hz`",
                         )
+            if name == "lora":
+                choices = {option["name"]: option["choices"] for option in lora.OPTIONS}
+                for key, value in settings.options.items():
+                    option_path = f"{where}.options.{key}"
+                    if key not in choices:
+                        self.error(option_path, f"`lora` has no option {key!r}", "Use `sf` or `bw_hz`")
+                    elif value != "auto" and (type(value) is not int or value not in choices[key]):
+                        allowed = ", ".join(str(choice) for choice in choices[key])
+                        self.error(option_path, f"LoRa {key} has an unsupported value", f"Use one of {allowed}")
             if name in analog_options.VALIDATORS:
                 validators = analog_options.VALIDATORS[name]
                 for key, value in settings.options.items():

@@ -17,6 +17,7 @@ import numpy as np
 from scipy import signal
 
 from workbench.dsp import fsk
+from workbench.dsp import lora as lora_dsp
 from workbench.dsp.fsk4 import SPS, rrc_taps
 
 
@@ -620,10 +621,53 @@ def nxdn_voice(
     )
 
 
+def lora_packet(
+    payload: bytes,
+    *,
+    sf: int = 8,
+    bw: int = 62_500,
+    cr: int = 4,
+    sync_word: int = 0x12,
+    preamble: int = 16,
+    cfo_hz: float = 0.0,
+    clock_ppm: float = 0.0,
+    snr_db: float = 20.0,
+    pad: float = 0.5,
+    frames: int = 1,
+    gap_s: float = 0.03,
+    fs: int = 240_000,
+    rf_hz: float = 50_000.0,
+    amp: float = 40.0,
+    seed: int = 1,
+) -> np.ndarray:
+    """LoRa frames with receiver noise and the same tuning offset as the other synthetic signals."""
+    packet = lora_dsp.frame_iq(
+        payload,
+        sf=sf,
+        bw=bw,
+        cr=cr,
+        rate=fs,
+        sync_word=sync_word,
+        preamble=preamble,
+        cfo_hz=cfo_hz,
+        clock_ppm=clock_ppm,
+    )
+    rng = np.random.default_rng(seed)
+    sigma = amp * np.sqrt(fs / (2 * bw * 10 ** (snr_db / 10)))
+    padding, gap = round(pad * fs), round(gap_s * fs)
+    stride = len(packet) + gap
+    samples = _noise(2 * padding + frames * len(packet) + max(0, frames - 1) * gap, sigma, rng)
+    for index in range(frames):
+        start = padding + index * stride
+        rotation = np.exp(2j * np.pi * rf_hz * (start + np.arange(len(packet))) / fs)
+        samples[start : start + len(packet)] += amp * packet * rotation
+    return to_u8(samples)
+
+
 # JSON `{"project_dir", "references": {name: path}, "options": {...}, "builtin_options": {name: {...}}}`, set by
 # `sdr-workbench selftest` from the project's own `analysers` settings.
 SELFTEST_ENV = "WORKBENCH_SELFTEST"
-BUILTINS = ("levels", "spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn", "am", "ssb")
+BUILTINS = ("levels", "spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn", "am", "ssb", "lora")
 
 
 def _selftest_context() -> dict:
@@ -676,7 +720,7 @@ def make_keyup(
     capture file lives as long as the key-up."""
     import tempfile
 
-    from workbench.analysis import analog_options, keyup_audio
+    from workbench.analysis import analog_options, keyup_audio, keyup_iq
     from workbench.analysis.builtins import (
         MODES,
         am,
@@ -686,6 +730,7 @@ def make_keyup(
         fsk2,
         fsk4,
         levels,
+        lora,
         m17,
         mode_intent,
         nxdn,
@@ -746,6 +791,12 @@ def make_keyup(
         try:
             if name == "levels":
                 result = levels.run(det, found, path, **extra.get("levels", {}))
+            elif name == "lora":
+                entry = extra.get("lora", {})
+                opts = entry.get("options", entry)
+                scan = lora.scan_options(sf=opts.get("sf"), bw_hz=opts.get("bw_hz"))
+                key = keyup_iq.load(det, found, path, scan_options=scan)
+                result = lora.run(key, expect=intent == "expect")
             else:
                 loaded = loaded or keyup_audio.load(det, found, path)
                 if name == "spectra":

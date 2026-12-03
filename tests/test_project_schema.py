@@ -299,3 +299,11 @@ def _preset(box=None, **change):
 def test_a_bad_screen_preset_is_refused(preset, text):
     with pytest.raises(ValidationError, match=text):
         Manifest.model_validate({**MINIMAL, "screens": {"mine": preset}})
+
+
+@pytest.mark.parametrize("mode", ["off", "detect", "expect"])
+def test_lora_mode_and_choices_round_trip(mode):
+    settings = {"mode": mode, "options": {"sf": 11, "bw_hz": 250_000}}
+    manifest = Manifest.model_validate({**MINIMAL, "analysers": {"lora": settings}})
+    assert manifest.model_dump(exclude_none=True)["analysers"]["lora"]["mode"] == mode
+    assert manifest.analysers["lora"].options == settings["options"]

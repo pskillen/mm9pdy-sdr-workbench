@@ -4,7 +4,7 @@ import { dmrText, m17Text } from "./eye-model.js";
 const FM_TONE_SHARE = 0.8;
 
 export function noFrameSync(result) {
-  return (result.status ?? "ok") === "ok" && ["m17", "dmr", "nxdn", "p25"].includes(result.name) && result.values?.sync === false;
+  return (result.status ?? "ok") === "ok" && ["m17", "dmr", "nxdn", "p25", "lora"].includes(result.name) && result.values?.sync === false;
 }
 
 export function decodeText(decode) {
@@ -44,6 +44,13 @@ export function rowDecodeText(row) {
       parts.push(`${v.p25_call} call ${v.p25_call === "group" ? `TG ${v.p25_tgid ?? "?"}` : `unit ${v.p25_dst ?? "?"}`} from ${v.p25_src ?? "?"}`);
       parts.push(v.p25_lc_ok === false ? "LC check failed" : v.p25_lc_ok === true ? "LC ok" : "LC unchecked");
     }
+    return parts.join(" · ");
+  }
+  if (mode === "lora") {
+    const parts = [v.lora_sf != null ? `LoRa SF${v.lora_sf}` : "LoRa"];
+    if (v.lora_bw_hz != null) parts.push(`${v.lora_bw_hz / 1000} kHz`);
+    parts.push(v.lora_crc_ok === true ? "CRC ok" : v.lora_crc_ok === false ? "CRC failed" : "cut off");
+    if (v.lora_frames > 1) parts.push(`${v.lora_frames} frames`);
     return parts.join(" · ");
   }
   if (mode === "fm") return v.tone_share >= FM_TONE_SHARE ? "FM tone" : "FM voice";

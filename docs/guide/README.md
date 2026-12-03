@@ -14,6 +14,7 @@ See [First look](first-look.md).
 | Start the workbench and learn the screen | [First look, no radio needed](first-look.md) | 5 min |
 | Use it from a phone while the radio is in my hand | [Pair your phone](pair-phone.md) | 2 min |
 | Pick the project that holds my frequencies, tests and timelines | [Choose or switch a project](projects.md) | 2 min |
+| Capture and read LoRa frames | [Capture LoRa](lora-capture.md) | 5 min |
 | Record and see what is there | [Quick look: a free run](quick-look.md) | 3 min |
 | Have the workbench walk me through key-ups and radio changes | [Run a guided run](guided-run.md) | 5 min |
 | Read, re-analyse or compare runs already made | [Review results](review-results.md) | 5 min |
