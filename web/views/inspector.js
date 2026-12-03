@@ -8,6 +8,7 @@ import { attachGestures, createAxis } from "../plots/axis.js";
 import { axisLane, clipLane, spectrogramLane, traceLane, traceScale } from "../plots/lanes.js";
 import { REPLACED, voiceBadges } from "../eye-model.js";
 import { clipUrl, loadCapture, loadKeyup } from "../results-cache.js";
+import { inspectorAudio } from "../inspector-audio.js";
 import { DecodePanel } from "./decode-panel.js";
 import { EyePanel, EyeSkipped, VoiceRow } from "./eye-panel.js";
 import { P25Card } from "./p25-card.js";
@@ -100,8 +101,8 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect }) {
   const deviation = series(results?.levels, "deviation");
   const snr = series(results?.levels, "snr");
   const clip = series(capture, "clip_frac");
-  const clipStart = results?.audio?.values?.start_s ?? row?.t0 - MARGIN_S;
-  const hasClip = Boolean(results?.audio?.values?.clip);
+  const player = row ? inspectorAudio(results, row, run, rev, n) : {};
+  const { mode: voiceMode, genericClip, available: hasClip, start: clipStart, src: playerSrc } = player;
   // The project's own results, alphabetically; the series each names in its LANES (the summary row) get a lane.
   const own = Object.values(results ?? {}).filter((result) => result?.source === "plugin").sort((a, b) => a.name.localeCompare(b.name));
   const laneNames = (result) => revision.plugins?.[result.name]?.lanes ?? result.lanes ?? [];
@@ -231,9 +232,12 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect }) {
         <button type="button" class="primary" disabled=${!hasClip} aria-label=${playing ? "Pause" : "Play"} onClick=${toggle}>${playing ? "❚❚ Pause" : "▶ Play"}</button>
         <span class="player-time" aria-label="Playback position">${Math.min(row.length_s, Math.max(0, time - (row.t0 - clipStart))).toFixed(2)} / ${row.length_s.toFixed(2)} s</span>
         <span class="player-hint">${hasClip ? "Space plays and pauses. Click a lane to seek." : "No audio clip for this key-up."}</span>
+        ${voiceMode && html`<span>${voiceMode.toUpperCase()} demodulated audio</span>`}
+        ${genericClip && voiceMode && html`<a href=${clipUrl(run, rev, n)} target="_blank" rel="noopener">FM-demodulated clip</a>`}
+        ${genericClip && !voiceMode && html`<span>FM-demodulated clip</span>`}
         ${zoomed && html`<button type="button" onClick=${() => axis.reset()}>Reset zoom</button>`}
         ${playError && html`<span class="badge badge-silent" role="alert">${playError}</span>`}
-        ${hasClip && html`<audio ref=${audio} src=${clipUrl(run, rev, n)} preload="auto"
+        ${hasClip && html`<audio ref=${audio} src=${playerSrc} preload="auto"
           onError=${() => setPlayError(REPLACED)} onPlay=${() => setPlaying(true)} onPause=${() => setPlaying(false)} onEnded=${() => setPlaying(false)}></audio>`}
       </div>
       <div class="lanes" ref=${plots} aria-label="Lanes on one time axis. Scroll to zoom, drag to pan.">

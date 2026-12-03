@@ -17,7 +17,7 @@ key-up are written out as they are made, so the count of key-ups does not raise 
    The audio rate is exactly 48 kHz (`resample_poly`; 240 kS/s and 1.024 MS/s both work).
 2. **Detect.** Power in 10 ms windows, a noise floor at the 20th percentile (of the quiet windows alone when a
    transmission fills more than three quarters of the capture; see
-   [detector](../../../src/workbench/analysis/builtins/detector.md)), hot runs joined across gaps under 60 ms,
+   [detector](../../../src/workbench/analysis/builtins/detector.md)), hot runs joined across gaps under 60 ms by default (configurable per project),
    then kept when the joined span holds at least 50 ms of hot time (so a DMR TDMA burst train is one key-up). No key-up spans the cut the recorder reported for a gap, and key-ups after the first gap are
    marked `after_gap`. The recorder notices a gap up to a second late, so a key-up ending within a second before a
    cut is marked `near_gap`: its end may be discontinuous.
@@ -43,6 +43,8 @@ run again), and the tests and the results table read them like analyser results.
 `--no-point` writes the revision but leaves `run.json` for the caller to update. `--profile name@version`
 (repeatable; default `bk4819-2fsk@1`) lists the decode profiles `fsk2` tries, `--project-dir` and `--data-dir` say
 where to look for them (project, then shared, then built-in), and `--no-export` skips the export folder.
+
+When AM or SSB has demodulated audio, the Inspector player uses that audio and offers the FM-demodulated clip separately. Otherwise the player uses the FM-demodulated clip when available.
 
 ## Revisions
 
