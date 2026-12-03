@@ -111,7 +111,9 @@ def test_selecting_a_project_updates_state_defaults_and_survives_a_restart(tmp_p
             assert state["firmware"] is None and state["changed_on_disk"] is False and state["read_only"] is False
             chosen = client.post("/api/projects/current", json={"id": "dm32-m17-rx"})
             assert chosen.status_code == 200 and chosen.json()["id"] == "dm32-m17-rx"
+            deadline = time.monotonic() + 5
             while True:
+                assert time.monotonic() < deadline, "the chosen project never reached the socket"
                 update = ws.receive_json()["state"]
                 project = update.get("project") or {}
                 if project.get("value", {}).get("id") == "dm32-m17-rx":

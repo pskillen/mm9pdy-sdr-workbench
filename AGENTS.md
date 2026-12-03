@@ -33,7 +33,7 @@ PNGs and the 390 px phone PNG to check the theme, layout and clipping before han
 Run a focused check with `.venv/bin/pytest -q tests/<file>`. The default gate runs
 `.venv/bin/ruff check .`, `.venv/bin/ruff format --check .` and
 `.venv/bin/pytest -q -n "${GATE_WORKERS:-2}" -m "not e2e and not hardware and not slow"`.
-`GATE_WORKERS` sets the xdist worker count (default 2). Seven bounded-memory checks are marked `slow`; the
+`GATE_WORKERS` sets the xdist worker count (default 2). Seven bounded-memory and cost checks are marked `slow`; the
 `--slow` flag adds `.venv/bin/pytest -q -n "${GATE_WORKERS:-2}" -m "slow and not hardware"` after unit.
 The `--e2e` flag adds `.venv/bin/pytest -q -m e2e` (serial, unchanged).
 

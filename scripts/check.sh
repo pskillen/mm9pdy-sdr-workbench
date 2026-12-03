@@ -6,6 +6,22 @@ set -euo pipefail
 
 cd -- "$(dirname -- "$0")/.."
 
+# Parse the flags before touching tmp/gate, so a bad flag leaves the last run's record and logs alone.
+usage() {
+    echo "usage: scripts/check.sh [--e2e] [--slow]" >&2
+}
+
+RUN_E2E=0
+RUN_SLOW=0
+for arg in "$@"; do
+    case "$arg" in
+        --e2e) RUN_E2E=1 ;;
+        --slow) RUN_SLOW=1 ;;
+        -h | --help) usage; exit 0 ;;
+        *) usage; exit 2 ;;
+    esac
+done
+
 GATE_DIR=tmp/gate
 mkdir -p "$GATE_DIR"
 if [[ -f $GATE_DIR/run.json ]]; then
@@ -70,21 +86,6 @@ step() {
     write_run null null
     return "$rc"
 }
-
-usage() {
-    echo "usage: scripts/check.sh [--e2e] [--slow]" >&2
-}
-
-RUN_E2E=0
-RUN_SLOW=0
-for arg in "$@"; do
-    case "$arg" in
-        --e2e) RUN_E2E=1 ;;
-        --slow) RUN_SLOW=1 ;;
-        -h | --help) usage; exit 0 ;;
-        *) usage; exit 2 ;;
-    esac
-done
 
 step ruff-check .venv/bin/ruff check .
 step ruff-format .venv/bin/ruff format --check .

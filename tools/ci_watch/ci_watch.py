@@ -416,7 +416,7 @@ def remember_refs(seen, runs):
     return seen
 
 
-LONG_STEPS = ("unit", "e2e")  # with no estimate for one of these the gate's ETA is unknown, not zero
+LONG_STEPS = ("unit", "slow", "e2e")  # with no estimate for one of these the gate's ETA is unknown, not zero
 
 
 def expected_steps(args):
