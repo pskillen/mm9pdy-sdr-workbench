@@ -205,6 +205,7 @@ def _preferred_decode(by_name: dict, n: str) -> dict | None:
         "dmr": ("dmr_sync_found", "dmr_call", "dmr_src", "dmr_dst", "dmr_colour_code", "dmr_lc_ok"),
         "nxdn": ("nxdn_rate", "nxdn_ran", "nxdn_call", "nxdn_src", "nxdn_dst"),
         "p25": ("p25_nac", "p25_call", "p25_src", "p25_dst", "p25_tgid", "p25_lc_ok"),
+        "lora": ("lora_sf", "lora_bw_hz", "lora_crc_ok", "lora_frames"),
         "ssb": ("sideband",),
         "fm": ("tone_share",),
     }
@@ -216,7 +217,7 @@ def _preferred_decode(by_name: dict, n: str) -> dict | None:
     def compact(mode, values):
         return {"mode": mode, "values": {key: values[key] for key in fields.get(mode, ()) if key in values}}
 
-    for mode in ("m17", "dmr", "nxdn", "p25"):
+    for mode in ("m17", "dmr", "nxdn", "p25", "lora"):
         values = result(mode)
         if values is None or values.get("sync") is False:
             continue
@@ -229,7 +230,7 @@ def _preferred_decode(by_name: dict, n: str) -> dict | None:
         values = result(mode)
         if values is not None:
             return compact(mode, values)
-    for mode in ("m17", "dmr", "nxdn", "p25"):
+    for mode in ("m17", "dmr", "nxdn", "p25", "lora"):
         values = result(mode)
         if values is not None and values.get("sync") is False:
             return {**compact(mode, values), "sync": False}

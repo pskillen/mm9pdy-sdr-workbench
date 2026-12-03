@@ -21,7 +21,7 @@ const html = htm.bind(h);
 const MARGIN_S = 0.2;
 // The server keeps the two newest revisions; an older one on screen can lose its files.
 export { REPLACED };
-const BUILTIN_CARDS = ["fm", "levels", "spectra", "audio"];
+const BUILTIN_CARDS = ["fm", "levels", "spectra", "audio", "lora"];
 const ANALOG_CARDS = ["am", "ssb"];
 const EYE_CARDS = ["dmr", "m17", "fsk4"];
 const SKIPS_INPUT = new Set(["INPUT", "TEXTAREA", "SELECT", "BUTTON", "SUMMARY", "A"]);

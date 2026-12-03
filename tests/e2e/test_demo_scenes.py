@@ -88,3 +88,17 @@ def test_inspector_expect_scene_runs_on_both_layouts(browser, tmp_path):
                 assert not errors, errors
             finally:
                 page.close()
+
+
+def test_inspector_lora_scene_runs_on_both_layouts(browser, tmp_path):
+    with start_server(demo_iq=demo_shot._scene_iq("inspector-lora", tmp_path)) as server:
+        for viewport in ({"width": 1440, "height": 900}, {"width": 390, "height": 844}):
+            phone = viewport["width"] == 390
+            page = browser.new_page(viewport=viewport, is_mobile=phone, has_touch=phone)
+            try:
+                errors = watch_errors(page)
+                open_shell(page, server)
+                demo_shot.DEMO_SCENES["inspector-lora"](page, server)
+                assert not errors, errors
+            finally:
+                page.close()

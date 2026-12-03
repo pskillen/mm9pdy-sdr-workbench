@@ -21,7 +21,7 @@ function Decode({ decode, eye, decode_mode }) {
     const label = rowDecodeText({ decode, eye, decode_mode });
     if (decode_mode.sync === false) return html`<td class="decode">${decode_mode.mode.toUpperCase()} · <span class="badge badge-warn">no frame sync</span></td>`;
     const v = decode_mode.values ?? {};
-    const ok = decode_mode.mode === "fsk2" ? v.crc_ok : decode_mode.mode === "m17" ? v.m17_lsf_crc_ok : decode_mode.mode === "dmr" ? v.dmr_lc_ok : false;
+    const ok = decode_mode.mode === "fsk2" ? v.crc_ok : decode_mode.mode === "m17" ? v.m17_lsf_crc_ok : decode_mode.mode === "dmr" ? v.dmr_lc_ok : decode_mode.mode === "lora" ? v.lora_crc_ok : false;
     return html`<td class=${"decode" + (ok ? " decode-ok" : "")}>${label}${decode_mode.mode === "fsk2" && v.inferred && html` <span class="badge badge-inferred">inferred</span>`}</td>`;
   }
   // An M17 key-up the FSK decoder found nothing in reads as its M17 decode (green when the LSF CRC is ok).

@@ -155,6 +155,8 @@ def test_preferred_decode_orders_sync_analogue_diagnostics_and_fallback():
     assert selected()["mode"] == "am"
     put("fm")
     assert selected()["mode"] == "fm"
+    put("lora", sync=True, lora_sf=8, lora_bw_hz=62500, lora_crc_ok=True, lora_frames=2)
+    assert selected()["mode"] == "lora"
     put("p25", p25_frames=1, p25_nac=659)
     assert selected()["mode"] == "p25"
     put("nxdn", nxdn_frames=1, nxdn_rate=48)

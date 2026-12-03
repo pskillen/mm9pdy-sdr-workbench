@@ -184,3 +184,26 @@ console.log(JSON.stringify({{
         "synced": [False] * 4,
         "analogue": False,
     }
+
+
+def test_lora_decode_formatter():
+    script = """
+import { rowDecodeText, noFrameSync } from './web/decode-model.js';
+const row = values => ({decode_mode: {mode: 'lora', values}});
+console.log(JSON.stringify([
+  rowDecodeText(row({lora_sf: 8, lora_bw_hz: 62500, lora_crc_ok: true, lora_frames: 2})),
+  rowDecodeText(row({lora_crc_ok: false})),
+  rowDecodeText(row({lora_crc_ok: null})),
+  noFrameSync({name: 'lora', values: {sync: false}})
+]));
+"""
+    import json
+    import subprocess
+
+    result = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True)
+    assert json.loads(result.stdout) == [
+        "LoRa SF8 · 62.5 kHz · CRC ok · 2 frames",
+        "LoRa · CRC failed",
+        "LoRa · cut off",
+        True,
+    ]

@@ -889,6 +889,20 @@ def inspector_ssb_scene(page: Page, server: DemoServer) -> None:
     inspector_analog_scene(page, server, "ssb")
 
 
+def inspector_lora_scene(page: Page, server: DemoServer) -> None:
+    """Two synthetic LoRa frames in one key-up."""
+    results = record_and_show(page, server, 3)
+    row = results.locator("tbody tr").first
+    expect(row.locator("td.decode")).to_contain_text("LoRa SF8 · 62.5 kHz · CRC ok · 2 frames")
+    inspect_keyup(page, results, row)
+    card = page.locator('[data-analyser="lora"]')
+    expect(card).to_be_visible()
+    card.locator("summary").click()
+    expect(card.locator(".acard-table tbody tr")).to_have_count(2)
+    card.evaluate("element => element.scrollIntoView({ block: 'start' })")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 def inspector_p25_scene(page: Page, server: DemoServer) -> None:
     """A synthetic P25 group call with a stand-in P25 voice decoder set: the P25 card's call, frames, eye and BER lines,
     and the Decoded voice row naming IMBE."""
@@ -1823,6 +1837,7 @@ DEMO_SCENES = {
     "inspector-am": inspector_am_scene,
     "inspector-ssb": inspector_ssb_scene,
     "inspector-p25": inspector_p25_scene,
+    "inspector-lora": inspector_lora_scene,
     "inspector-nxdn": inspector_nxdn_scene,
     "inspector-expect": inspector_expect_scene,
     "step-prompt": step_prompt_scene,
@@ -1884,6 +1899,15 @@ def dmr_iq(path: Path, name: str = "dmr-speech-short") -> Path:
     out = np.empty(2 * len(iq), np.uint8)
     out[0::2], out[1::2] = (np.clip(np.round(part + 127.5), 0, 255) for part in (iq.real, iq.imag))
     out.tofile(path)
+    return path
+
+
+def lora_iq(path: Path) -> Path:
+    """Two SF8 frames starting 0.5 seconds apart, followed by receiver noise."""
+    from workbench.sdk import synthetic
+
+    packet = synthetic.lora_packet(bytes(range(40)), frames=2, gap_s=0.02384, pad=0.6)
+    np.concatenate([packet, synthetic.noise(3, sigma=0.7, seed=23)]).tofile(path)
     return path
 
 
@@ -1950,6 +1974,8 @@ def _scene_iq(scene: str, scratch: Path) -> Path | None:
         return path
     if scene in ("eye-dmr", "inspector-dmr"):
         return dmr_iq(scratch / "dmr.u8")
+    if scene == "inspector-lora":
+        return lora_iq(scratch / "lora.u8")
     if scene == "inspector-p25":
         return p25_iq(scratch / "p25.u8")
     if scene == "inspector-nxdn":
