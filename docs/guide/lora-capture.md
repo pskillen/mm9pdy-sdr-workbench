@@ -7,3 +7,19 @@ Set `analysers.lora.mode` to `detect` to show decoded frames, `expect` to also s
 Record short runs: 1.024 MS/s uses about 7.4 GB an hour against the default 10 GiB disk cap. A 60-second run at that rate analysed in about 17 seconds on a desktop PC during development; expect it to vary with the machine. Open the results and select a key-up. The Decode cell identifies LoRa; open the LoRa card for the frame table, CRC, signal measurements, symbol plot and hexadecimal payload preview. A cut-off frame has no CRC result. The live waterfall shows only ±25 kHz even when the recording covers more.
 
 If bursts are missed, the key-up detector's default 10 dB threshold may be too high: two real MeshCore fixtures needed 6 dB. Frames under 50 ms can be missed. See [LoRa analysis](../features/analysis/lora.md) for limits.
+
+## Read mesh packets
+
+Select a key-up and open the **Meshtastic** or **MeshCore** card. The **Decode** cell gives a short
+packet label when a mesh analyser recognises the traffic. Use the packet table to see the header and
+summary for each packet, including the key label when a public key opened the message. The LoRa card
+shows the radio measurements from the same scan.
+
+Meshtastic shows node IDs, hops and the application port when readable. MeshCore shows the route, path
+and payload type. A MeshCore advert shows its node name, type and signature check. Sender names on
+MeshCore group text are unverified.
+
+Public channel texts and positions can be included in results and exports. Private channel messages
+and encrypted direct messages remain unreadable. Set the mesh analyser's `options.decrypt` to `off`
+to leave public channel ciphertext unread too. The mesh analysers still run with the LoRa card turned
+off. [Project settings](../reference/project-format.md#meshtastic-and-meshcore-options)
