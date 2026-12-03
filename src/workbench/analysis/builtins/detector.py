@@ -9,14 +9,23 @@ from workbench.analysis.result import make_result, make_series, source_sha256
 from workbench.analysis.stream import WINDOW_S, Detection
 
 NAME = "detector"
-VERSION = "1.2.1"
+VERSION = "1.3.0"
 SCOPE = "capture"
 SHA256 = source_sha256(__file__)
 SUMMARY = "Finds the key-ups (transmissions) in a recording and reports the capture's power, SNR and clipping traces."
 OPTIONS = ()
 VALUES = {
     "keyups": value(None, "How many key-ups were found."),
-    "floor_db": value("dB", "Noise floor: the 20th percentile of 10 ms window power over the whole capture."),
+    "floor_db": value(
+        "dB",
+        "Noise floor: the 20th percentile of 10 ms window power over the whole capture, or over its quiet windows "
+        "when a transmission fills most of it.",
+    ),
+    "floor_from": value(
+        None,
+        "Where the floor came from: capture (the whole capture), quiet (only the windows the SNR trace says hold "
+        "no signal) or snr (almost no quiet windows, so a window is hot when its SNR is above the threshold).",
+    ),
     "threshold_db": value(
         "dB", "How far above the floor a window must be to count as hot (10 dB unless the run says)."
     ),
@@ -57,6 +66,7 @@ def run(det: Detection) -> dict:
         values={
             "keyups": len(det.keyups),
             "floor_db": round(det.floor_db, 2),
+            "floor_from": det.floor_from,
             "threshold_db": det.threshold_db,
             "seconds": round(det.total_samples / det.sample_rate, 3),
             "gaps": len(det.segments) - 1,

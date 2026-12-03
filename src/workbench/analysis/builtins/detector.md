@@ -1,11 +1,16 @@
-# detector 1.2.1
+# detector 1.3.0
 
 Capture scope. Finds the key-ups (transmissions) in a recording and reports the capture's small series.
 
 - Baseband: the channel is shifted to DC (dongle `offset_hz`), low-passed at 15 kHz and resampled to exactly
   48 kHz.
 - Power is the mean of `|baseband|^2` over 10 ms windows (480 audio samples).
-- `floor` is the 20th percentile of window power over the whole capture (at least 1e-12).
+- `floor` is the 20th percentile of window power over the whole capture (at least 1e-12), `floor_from: capture`.
+- That percentile lands on the transmission when one fills more than about 80 % of the capture, and then nothing is
+  hot. So each 10 ms window also takes the nearest point of the `snr` series, and a window under 3 dB SNR is quiet.
+  When fewer than a quarter of the windows are quiet, `floor` is the 20th percentile of the quiet windows' power
+  alone (`floor_from: quiet`). With fewer than 10 quiet windows (100 ms) there is no floor to measure: a window is
+  hot when its SNR is at least `threshold_db` (`floor_from: snr`, and `floor` keeps the whole-capture figure).
 - A window is hot when its power is above `floor` by `threshold_db` (default 10 dB).
 - Hot runs less than 6 windows (60 ms) apart are joined first; a joined span is a key-up when it holds at least 5 hot
   windows (50 ms of hot time) in total. A train of DMR TDMA bursts (27.5 ms on, 32.5 ms off) is therefore one key-up.

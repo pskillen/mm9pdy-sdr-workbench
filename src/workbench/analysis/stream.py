@@ -4,7 +4,8 @@ The file is read through an `np.memmap` in gap-free chunks, so memory does not d
 small per-window series (10 ms power, 10 ms clip share, 20 ms SNR) are kept; the baseband never is.
 
 Definitions match the bench prototype (`workbench.dsp.core.analyse`): baseband after a 15 kHz lowpass, power in 10 ms
-windows, floor = 20th percentile of window power, hot = floor + `threshold_db`, hot runs with gaps under 6 windows
+windows, floor = 20th percentile of window power (see `_floor` for captures that are mostly on air), hot = floor +
+`threshold_db`, hot runs with gaps under 6 windows
 joined first, then kept when the joined span holds 5 or more hot windows (so a train of 27.5 ms TDMA bursts is one
 key-up, and a lone spike is not). The audio rate is exactly 48 kHz (`scipy.signal.resample_poly`), not the prototype's integer
 decimation.
@@ -32,6 +33,9 @@ JOIN_GAP = 6
 GAP_NOTICE_S = 1.0  # the recorder looks for missing samples once a second
 CONTEXT_WINDOWS = 20
 SNR_NFFT = 4096
+QUIET_SNR_DB = 3.0  # a window whose 20 ms SNR is under this holds no signal
+QUIET_SHARE = 0.25  # below this share of quiet windows the 20th percentile may land on a transmission
+MIN_QUIET = 10  # quiet windows (100 ms) needed to take the floor from them
 MIN_SECONDS = 0.1
 _MAX_CHUNK_SAMPLES = 1_000_000
 _FILTER_PAD = 2048
@@ -173,6 +177,7 @@ class Detection:
     snr: list[np.ndarray] = field(default_factory=list)  # dB, 20 ms steps, per segment
     channel_power: list[np.ndarray] = field(default_factory=list)  # dB in the channel, same 20 ms steps as `snr`
     total_samples: int = 0
+    floor_from: str = "capture"  # "capture", "quiet" or "snr": see `_floor`
 
     @property
     def floor_db(self) -> float:
@@ -244,13 +249,18 @@ def detect(
     pooled = np.concatenate(power_arrays)
     if len(pooled) == 0:
         raise ValueError("Capture is empty or shorter than 0.1 s.")
-    floor = max(float(np.percentile(pooled, 20)), 1e-12)
+    snr_arrays = [np.concatenate(s) if s else empty for s in snr]
+    snr_t0 = SNR_NFFT / 2 / sample_rate
+    snr_dt = hop / sample_rate
+    window_snr = [_snr_per_window(len(p), s, snr_t0, snr_dt) for p, s in zip(power_arrays, snr_arrays, strict=True)]
+    floor, floor_from = _floor(pooled, np.concatenate(window_snr))
     hot_level = floor * 10 ** (threshold_db / 10.0)
     keyups: list[KeyUp] = []
     for index, powers in enumerate(power_arrays):
         t_seg = segments[index][0] / sample_rate
         cut = segments[index + 1][0] / sample_rate if index + 1 < len(segments) else None
-        for w0, w1 in _runs_with_gap_join(powers > hot_level):
+        hot = window_snr[index] >= threshold_db if floor_from == "snr" else powers > hot_level
+        for w0, w1 in _runs_with_gap_join(hot):
             t0, t1 = t_seg + w0 * WINDOW_S, t_seg + w1 * WINDOW_S
             near = cut is not None and bool(t1 > cut - GAP_NOTICE_S)
             keyups.append(KeyUp(len(keyups) + 1, t0, t1, index > 0, index, int(w0), int(w1), near))
@@ -263,7 +273,38 @@ def detect(
         keyups,
         power_arrays,
         [np.concatenate(c) if c else empty for c in clip],
-        [np.concatenate(s) if s else empty for s in snr],
+        snr_arrays,
         total_samples=total,
         channel_power=[np.concatenate(c) if c else empty for c in chan],
+        floor_from=floor_from,
     )
+
+
+def _snr_per_window(nwin: int, snr: np.ndarray, t0: float, dt: float) -> np.ndarray:
+    """The SNR point nearest each 10 ms power window's centre (NaN where the trace has none)."""
+    out = np.full(nwin, np.nan)
+    if nwin == 0 or len(snr) == 0:
+        return out
+    centres = (np.arange(nwin) + 0.5) * WINDOW_S
+    index = np.clip(np.round((centres - t0) / dt).astype(int), 0, len(snr) - 1)
+    out[:] = snr[index]
+    return out
+
+
+def _floor(power: np.ndarray, snr: np.ndarray) -> tuple[float, str]:
+    """The noise floor in linear power, and where it came from.
+
+    The 20th percentile of window power is the floor when at least a quarter of the windows are quiet by the SNR
+    trace (in-channel against the 15-25 kHz side bins, which does not depend on how long anyone transmits). When a
+    transmission fills more of the capture than that, the 20th percentile lands on the transmission and nothing is
+    hot above it, so the floor is the 20th percentile of the quiet windows alone ("quiet"). With almost no quiet
+    windows at all there is no floor to measure, and the caller takes hot windows from the SNR itself ("snr").
+    """
+    capture = max(float(np.percentile(power, 20)), 1e-12)
+    known = ~np.isnan(snr)
+    quiet = known & (snr < QUIET_SNR_DB)
+    if not known.any() or quiet.sum() >= QUIET_SHARE * known.sum():
+        return capture, "capture"
+    if quiet.sum() >= MIN_QUIET:
+        return max(float(np.percentile(power[quiet], 20)), 1e-12), "quiet"
+    return capture, "snr"
