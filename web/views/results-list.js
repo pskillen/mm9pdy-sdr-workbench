@@ -143,7 +143,7 @@ ${" "}· ${keyups.length} ${keyups.length === 1 ? "key-up" : "key-ups"}</p>
     </div>
     ${filter && html`<p class="filter-chip" role="status"><span class="badge">${filter}</span> <button type="button" class="link-button" onClick=${onClear}>Show all key-ups</button></p>`}
     ${restoring && html`<p class="live-muted" role="status">${restoring}</p>`}
-    ${run && keyups.length > 0 && html`<${Overview} revision=${summary} run=${run} selected=${selected} onSelect=${onSelect} />`}
+    ${run && html`<${Overview} revision=${summary} run=${run} selected=${selected} onSelect=${onSelect} />`}
     ${!keyups.length && html`<p class="live-muted">No key-ups found in this recording.</p>`}
     <div class="results-scroll" ref=${scroller} tabindex="0" role="group" aria-label="Key-ups. Up and down arrows choose one." onKeyDown=${onKeyDown}>
       <table hidden=${!keyups.length}>
