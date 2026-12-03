@@ -62,7 +62,7 @@ def summary(packet: dict, *, position_fields: tuple[str, str]) -> str:
     if lat is not None and lon is not None:
         text += f" · position {lat:g}, {lon:g}"
     if label := packet["decrypted_with"]:
-        text += f" · decrypted with the {label}"
+        text += f" · decrypted with {label if label.startswith(('your key ', '#')) else 'the ' + label}"
     if packet["crc_ok"] is False:
         text += " · LoRa CRC failed"
     elif packet["crc_ok"] is None:

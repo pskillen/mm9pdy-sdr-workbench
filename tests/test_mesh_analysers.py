@@ -219,3 +219,25 @@ def test_real_meshcore_fixture(tmp_path, channel, text):
     assert packet["decrypted_with"] == ("public key" if text is not None else None)
     assert packet["content"].get("text") == text
     assert whole(run, analyser="lora")[0]["1"]["values"]["lora_payload_hex"] == expected["payload_hex"]
+
+
+def test_real_meshcore_hashtag_fixture_opens_with_its_hashtag(tmp_path):
+    stem = IQ / "lora-meshcore-scotland"
+    meta = json.loads(stem.with_suffix(".json").read_text(encoding="utf-8"))
+    expected = meta["expected"]
+    raw = np.frombuffer(gzip.decompress(stem.with_suffix(".u8.gz").read_bytes()), np.uint8)
+    run = analyse_to(
+        tmp_path,
+        raw,
+        sample_rate=meta["sample_rate"],
+        offset_hz=meta["offset_hz"],
+        manifest=_manifest(expected["sf"], expected["bw_hz"], meshcore={"options": {"hashtags": ["#scotland"]}}),
+        threshold_db=6,
+    )
+    results, skipped = whole(run, analyser="meshcore")
+    assert not skipped
+    (packet,) = results["1"]["packets"]
+    assert packet["encrypted"] is False
+    assert packet["decrypted_with"] == "#scotland (hashtag)"
+    assert packet["content"]["text"]
+    assert results["1"]["values"]["meshcore_decrypted_with"] == "#scotland (hashtag)"

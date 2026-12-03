@@ -219,6 +219,8 @@ def parse(frame: bytes, *, keys: Sequence[Key] = PUBLIC_KEYS) -> dict:
             raise ValueError("Payload is too long")
         if version != 0:
             raise ValueError("Unsupported payload version")
+        if kind in (12, 13, 14):
+            raise ValueError("Reserved payload type")
         content = {}
         if kind == 4:
             content = _advert(payload)
@@ -233,8 +235,8 @@ def parse(frame: bytes, *, keys: Sequence[Key] = PUBLIC_KEYS) -> dict:
         elif kind in (0, 1, 2, 5, 6, 7, 8):
             result["encrypted"] = True
             minimum = 35 if kind == 7 else 3 if kind in (5, 6) else 4
-            if len(payload) < minimum:
-                raise ValueError("Encrypted payload is incomplete")
+            if len(payload) <= minimum or (len(payload) - minimum) % 16:
+                raise ValueError("Encrypted payload is not whole AES blocks")
             if kind in (5, 6):
                 content = {"channel_hash": payload[0], "ciphertext_len": len(payload) - 3}
                 for key in keys:

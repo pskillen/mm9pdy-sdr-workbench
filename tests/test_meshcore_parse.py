@@ -81,10 +81,15 @@ def test_cipher_round_trip_and_rejection():
 
 def test_outer_types_and_control():
     for kind in (0, 1, 2, 8):
-        content = mc.parse(mc.build(route=1, payload_type=kind, payload=b"\x12\x34\x00\x00abc"))["content"]
-        assert (content["dest_hash"], content["src_hash"], content["ciphertext_len"]) == (0x12, 0x34, 3)
-    anon = mc.parse(mc.build(route=1, payload_type=7, payload=b"\x12" + bytes(34)))
+        content = mc.parse(mc.build(route=1, payload_type=kind, payload=b"\x12\x34\x00\x00" + bytes(16)))["content"]
+        assert (content["dest_hash"], content["src_hash"], content["ciphertext_len"]) == (0x12, 0x34, 16)
+        # Ciphertext that is not whole AES blocks is not MeshCore: random 0x12 traffic must not be claimed.
+        assert not mc.parse(mc.build(route=1, payload_type=kind, payload=b"\x12\x34\x00\x00abc"))["ok"]
+    anon = mc.parse(mc.build(route=1, payload_type=7, payload=b"\x12" + bytes(34) + bytes(16)))
     assert anon["content"]["dest_hash"] == 0x12
+    assert not mc.parse(mc.build(route=1, payload_type=7, payload=b"\x12" + bytes(34)))["ok"]
+    for kind in (12, 13, 14):
+        assert not mc.parse(mc.build(route=1, payload_type=kind, payload=b"ab"))["ok"]
     control = mc.parse(mc.build(route=1, payload_type=11, payload=b"\x81\xab"))
     assert control["content"] == {"flags": 0x81, "sub_type": 8, "data": "ab"}
     for kind in (9, 10):

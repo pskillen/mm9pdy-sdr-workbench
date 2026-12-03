@@ -65,6 +65,8 @@ def test_worker_private_key(tmp_path, monkeypatch, protocol, sync):
         assert result["packets"][0]["decrypted_with"] == expected
         assert result["packets"][0]["encrypted"] is (expected is None)
         assert encoded not in json.dumps(result)
+        if expected:
+            assert "decrypted with your key home" in result["table"]["rows"][0][-1]
 
 
 def test_hashtag_project_and_config(tmp_path):
