@@ -21,19 +21,21 @@ from pathlib import Path
 from workbench.analysis import analog_options, bind, external, keyup_audio, plugins, revs, table, tests_eval
 from workbench.analysis.builtins import (
     ANALOG_MODES,
+    MODES,
     RRC_EYE_ANALYSERS,
     am,
     audio,
     detector,
     dmr,
-    explicit_modes,
     fm,
     fsk2,
     fsk4,
     levels,
     m17,
+    mode_intent,
     nxdn,
     p25,
+    snapshot_analyser_settings,
     spectra,
     ssb,
 )
@@ -198,23 +200,27 @@ def _project_settings(record: dict) -> tuple[tuple[str, ...], Path | None, dict]
     match = next((item for item in frequencies if item.get("hz") == wanted), frequencies[0] if frequencies else None)
     if match and match.get("bandwidth_hz"):
         options["bandwidth_hz"] = float(match["bandwidth_hz"])
-    given = (manifest.get("analysers") or {}).get("levels", {}).get("options", {})
+    given = _options(snapshot_analyser_settings(record), "levels")
     for name in ("silent_rms_hz", "bandwidth_hz"):
         if isinstance(given.get(name), int | float) and not isinstance(given.get(name), bool):
             options[name] = float(given[name])
     return profiles, folder if folder is not None and folder.is_dir() else None, options
 
 
-def _fm_options(record: dict) -> dict:
+def _options(settings: dict, name: str) -> dict:
+    entry = settings.get(name)
+    given = entry.get("options") if isinstance(entry, dict) else None
+    return given if isinstance(given, dict) else {}
+
+
+def _fm_options(settings: dict) -> dict:
     """The run's project snapshot's `analysers.fm.options`: `channel` and `ctcss_hz`; anything else is ignored
     (validate reports it)."""
-    snap = record.get("project_snapshot")
-    manifest = snap.get("manifest") if isinstance(snap, dict) else None
-    given = ((manifest or {}).get("analysers") or {}).get("fm", {}).get("options", {})
-    given = given if isinstance(given, dict) else {}
+    given = _options(settings, "fm")
     options: dict = {}
-    if given.get("channel") in fm.CHANNELS:
-        options["channel"] = given["channel"]
+    channel = given.get("channel")
+    if isinstance(channel, str) and channel in fm.CHANNELS:
+        options["channel"] = channel
     tone = given.get("ctcss_hz")
     if isinstance(tone, int | float) and not isinstance(tone, bool) and tone > 0:
         options["ctcss_hz"] = float(tone)
@@ -231,7 +237,7 @@ def _measure_keyup(
     profile_error,
     step,
     levels_options=None,
-    explicit=(),
+    expect=(),
     voice_decoders=None,
     more_options=None,
 ) -> dict[str, dict | fsk4.Skipped]:
@@ -275,7 +281,7 @@ def _measure_keyup(
     for index, name in enumerate(eye_names):
         options = {"near_gap": keyup.near_gap}
         if name in ("dmr", "m17"):
-            options.update(explicit=name in explicit, n=keyup.n, voice_dir=staging.path / name)
+            options.update(explicit=name in expect, n=keyup.n, voice_dir=staging.path / name)
         if name == "dmr":
             options.update(frames_dir=staging.path / name, decoder=voice_decoders.get(name))
         attempt(
@@ -309,7 +315,7 @@ def _measure_keyup(
                 frames_dir=staging.path / "nxdn",
                 voice_dir=staging.path / "nxdn",
                 decoder=voice_decoders.get("nxdn"),
-                explicit="nxdn" in explicit,
+                explicit="nxdn" in expect,
             ),
         )
     for name in ANALOG_MODES:
@@ -319,7 +325,7 @@ def _measure_keyup(
                 MODULES[name].run,
                 loaded,
                 near_gap=keyup.near_gap,
-                explicit=name in explicit,
+                expect=name in expect,
                 n=keyup.n,
                 voice_dir=staging.path / name,
                 **(more_options or {}).get(name, {}),
@@ -347,14 +353,15 @@ def analyse_run(
     voice_decoders = {**(voice_decoders or {}), **({"dmr": dmr_decoder} if dmr_decoder else {})}
     record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
     project_profiles, project_folder, levels_options = _project_settings(record)
-    settings = _analyser_settings(record)
-    explicit = explicit_modes(settings)
-    if only is not None:
-        explicit.add(only)
-    more_options = {"fm": _fm_options(record)}
+    settings = snapshot_analyser_settings(record)
+    intents = {name: mode_intent(settings.get(name), named=name == only) for name in MODES}
+    off = {name for name, intent in intents.items() if intent == "off"}
+    if only in off:
+        raise ValueError(f"The {only} analyser is off for this run.")
+    expect = {name for name, intent in intents.items() if intent == "expect"}
+    more_options = {"fm": _fm_options(settings)}
     for name in ANALOG_MODES:
-        entry = settings.get(name)
-        more_options[name] = analog_options.normalize(name, entry.get("options") if isinstance(entry, dict) else None)
+        more_options[name] = analog_options.normalize(name, _options(settings, name))
     profiles = tuple(profiles) if profiles else project_profiles
     project_dir = project_dir if project_dir is not None else project_folder
     rate = int(record["dongle"]["sample_rate"])
@@ -392,7 +399,7 @@ def analyse_run(
         det = None
     if det is not None:
         files["detector.json"] = detector.run(det)
-        chosen = [name for name in PER_KEYUP if name in run_names]
+        chosen = [name for name in PER_KEYUP if name in run_names and name not in off]
         results: dict[str, dict[str, dict]] = {name: {} for name in chosen}
         # key-ups an analyser's gate turned away, with the reason
         skipped: dict[str, dict[str, str]] = {name: {} for name in GATED}
@@ -421,7 +428,7 @@ def analyse_run(
                 profile_error,
                 step,
                 options,
-                explicit,
+                expect,
                 voice_decoders,
                 more_options,
             )
@@ -437,10 +444,10 @@ def analyse_run(
             files[f"{name}.json"] = {"keyups": results[name]}
             if name in GATED:
                 files[f"{name}.json"]["skipped"] = skipped[name]
-            if name in ANALOG_MODES and only == name:
-                files[f"{name}.json"]["explicit"] = True
+            if name in ANALOG_MODES and name in expect:
+                files[f"{name}.json"]["expect"] = True
         for name in PER_KEYUP:
-            if name in chosen:
+            if name in chosen or name in off:
                 continue
             kept = _load_previous(run_dir, name)
             # Carry the old results over only when the key-ups are numbered the same way.
@@ -454,6 +461,7 @@ def analyse_run(
             "fsk4.json" in files
             and "fsk4" not in chosen
             and "dmr" not in chosen
+            and "dmr" not in off
             and _load_previous(run_dir, "dmr") is None
         ):
             _carry_folder(run_dir, staging.path, "dmr")
@@ -771,13 +779,6 @@ def _custom_names(project_dir: Path | None) -> list[str]:
     return [item.name for item in discover_analysers(project_dir) if item.name not in ANALYSERS]
 
 
-def _analyser_settings(record: dict) -> dict:
-    snap = record.get("project_snapshot")
-    manifest = snap.get("manifest") if isinstance(snap, dict) else None
-    given = (manifest or {}).get("analysers") if isinstance(manifest, dict) else None
-    return given if isinstance(given, dict) else {}
-
-
 def _carry_plugin(run_dir: Path, staging: Path, name: str) -> dict | None:
     """Bring a plug-in's results from the current revision into the one being built. Returns its summary row."""
     rev = revs.current(run_dir)
@@ -848,7 +849,7 @@ def _run_plugins(
     Returns how many of their results are not ok."""
     if not custom or project_dir is None:
         return 0
-    settings = _analyser_settings(record)
+    settings = snapshot_analyser_settings(record)
     by_name = {name: files.get(f"{name}.json", {}).get("keyups", {}) for name in (*PER_KEYUP,)}
     marks = [m for m in record.get("marks", []) if isinstance(m, dict) and m.get("label")]
     marks = [m for m in marks if isinstance(m.get("t"), int | float)]

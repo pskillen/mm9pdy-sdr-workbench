@@ -12,7 +12,14 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.responses import FileResponse, JSONResponse, StreamingResponse
 
 from workbench.analysis import external, plugins, revs
-from workbench.analysis.builtins import ANALOG_MODES, RRC_EYE_ANALYSERS, explicit_modes
+from workbench.analysis.builtins import (
+    ANALOG_MODES,
+    MODES,
+    RRC_EYE_ANALYSERS,
+    legacy_explicit_modes,
+    mode_intent,
+    snapshot_analyser_settings,
+)
 from workbench.analysis.verdicts import run_verdict_view
 from workbench.server.auth import STRICT_CSP
 from workbench.store.export import DOWNLOADS, write_export
@@ -67,6 +74,8 @@ def _analyse(request: Request, body: AnalyseRequest, project: str, run: str | No
     ref = _resolve(request, project, run)
     if isinstance(ref, JSONResponse):
         return ref
+    if body.only in MODES and mode_intent(_project_analysers(ref).get(body.only)) == "off":
+        return _error(f"The {body.only} analyser is off for this run.", 409)
     wb = request.app.state.wb
     recording = wb.recording.is_recording(ref)
     if recording and not body.now:
@@ -161,8 +170,12 @@ def keyup(
         return _error("That revision is not available", 404)
     body: dict = {"n": n, "results": results}
     # Only show skip reasons for modes relevant to this revision.
-    settings = _project_analysers(ref)
-    explicit = explicit_modes(settings)
+    settings = {
+        name: entry
+        for name, entry in _project_analysers(ref).items()
+        if isinstance(entry, dict) and entry.get("enabled") is not False
+    }
+    explicit = legacy_explicit_modes(settings)
     skipped = {}
     for name, gate in gates.items():
         if name in results:
@@ -174,6 +187,7 @@ def keyup(
             relevant = (
                 name in explicit
                 or gate.get("explicit") is True
+                or gate.get("expect") is True
                 or any(
                     isinstance(result, dict) and result.get("status") == "ok" and result.get("source") != "plugin"
                     for result in (gate.get("keyups") or {}).values()
@@ -196,14 +210,7 @@ def _project_analysers(ref: RunRef) -> dict:
         record = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, PathError):
         return {}
-    snap = record.get("project_snapshot")
-    manifest = snap.get("manifest") if isinstance(snap, dict) else None
-    settings = manifest.get("analysers") if isinstance(manifest, dict) else None
-    if not isinstance(settings, dict):
-        return {}
-    return {
-        name: entry for name, entry in settings.items() if isinstance(entry, dict) and entry.get("enabled") is not False
-    }
+    return snapshot_analyser_settings(record)
 
 
 def _fingerprints(ref: RunRef) -> dict | None:

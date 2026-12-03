@@ -81,12 +81,13 @@ def run(
     audio: KeyAudio,
     *,
     near_gap: bool = False,
+    expect: bool | None = None,
     explicit: bool = False,
     audio_bw_hz: float = dsp.DEFAULT_BW_HZ,
     n: int | None = None,
     voice_dir: Path | None = None,
 ) -> dict | Skipped:
-    """Measure an AM key-up and optionally write its demodulated WAV into voice_dir."""
+    """Measure AM and optionally write its WAV. `explicit` is the legacy name for `expect`."""
     upper_hz = validate_audio_bw(audio_bw_hz)
     rate = audio.rate
     edge = round(dsp.EDGE_S * rate)
@@ -95,7 +96,7 @@ def run(
     if stop - start < dsp.MIN_ANALYSED_S * rate:
         return Skipped("Too short to measure AM audio.")
 
-    carrier = dsp.gate(audio.bb[start:stop], rate, upper_hz, explicit=explicit)
+    carrier = dsp.gate(audio.bb[start:stop], rate, upper_hz, explicit=explicit if expect is None else expect)
     if isinstance(carrier, str):
         return Skipped(carrier)
     lo, hi = max(0, start - 2 * edge), min(len(audio.bb), stop + 2 * edge)

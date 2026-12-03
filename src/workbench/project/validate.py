@@ -19,7 +19,7 @@ from pathlib import Path
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
 from workbench.analysis import analog_options
-from workbench.analysis.builtins import legacy_fsk4_mode
+from workbench.analysis.builtins import MODES, legacy_fsk4_mode
 from workbench.analysis.plugins import NAME as ANALYSER_NAME
 from workbench.analysis.plugins import PluginError, _literals, resolve_reference
 from workbench.profiles import ProfileError, load_profile, resolve_profile
@@ -382,6 +382,12 @@ class _Checker:
                     f"{name!r} is neither a built-in nor a file in analysers/",
                     f"Add analysers/{name}.py and analysers/{name}.md, or remove the entry",
                 )
+            elif name in MODES and "enabled" in settings.model_fields_set:
+                self.warn(
+                    where,
+                    "The legacy `enabled` field is ignored for this mode",
+                    "Remove `enabled`. Set `mode` to `off`, `detect` or `expect` if needed.",
+                )
             elif name in BUILTIN_ANALYSERS and not settings.enabled:
                 self.warn(
                     where,
@@ -442,7 +448,7 @@ class _Checker:
                     if name == "fsk4" and key == "protocol":
                         mode = legacy_fsk4_mode(value)
                         if mode:
-                            fix = f"Remove this option and add `analysers.{mode}` to measure that mode explicitly"
+                            fix = f'Remove this option. To force a measurement, set `analysers.{mode}` to {{"mode": "expect"}}'
                         elif value == "auto":
                             fix = "Remove this option. The built-in mode analysers gate automatically"
                         else:

@@ -91,16 +91,18 @@ def run(
     audio: KeyAudio,
     *,
     near_gap: bool = False,
+    expect: bool | None = None,
     explicit: bool = False,
     sideband: str = "auto",
     audio_bw_hz: float = dsp.DEFAULT_BW_HZ,
     n: int | None = None,
     voice_dir: Path | None = None,
 ) -> dict | Skipped:
-    """Measure an SSB key-up and optionally write its demodulated WAV into voice_dir."""
+    """Measure SSB and optionally write its WAV. `explicit` is the legacy name for `expect`."""
+    expect = explicit if expect is None else expect
     upper_hz = validate_audio_bw(audio_bw_hz)
     sideband = validate_sideband(sideband)
-    fixed = explicit and sideband != "auto"
+    fixed = expect and sideband != "auto"
     rate = audio.rate
     edge = round(dsp.EDGE_S * rate)
     capped = min(audio.a1, audio.a0 + dsp.MAX_ANALYSED_S * rate)
@@ -110,7 +112,7 @@ def run(
         return Skipped("Too short to measure SSB audio.")
 
     iq = audio.bb[start:stop]
-    selected = dsp.gate(iq, rate, upper_hz, explicit=explicit, sideband=sideband)
+    selected = dsp.gate(iq, rate, upper_hz, explicit=expect, sideband=sideband)
     if isinstance(selected, str):
         return Skipped(selected)
     lo, hi = max(audio.a0, start - edge), min(capped, stop + edge)

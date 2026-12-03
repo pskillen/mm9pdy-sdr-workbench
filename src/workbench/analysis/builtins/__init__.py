@@ -7,11 +7,14 @@ from __future__ import annotations
 
 import importlib
 from pathlib import Path
+from typing import Literal
 
 NAMES = ("am", "audio", "detector", "dmr", "fm", "fsk2", "fsk4", "levels", "m17", "nxdn", "p25", "spectra", "ssb")
 RRC_EYE_ANALYSERS = ("fsk4", "dmr", "m17")
-EXPLICIT_SYNC_MODES = ("dmr", "m17", "nxdn")
+SYNC_MODES_WITH_EXPLICIT_GATE = ("dmr", "m17", "nxdn")
 ANALOG_MODES = ("am", "ssb")
+MODES = (*SYNC_MODES_WITH_EXPLICIT_GATE, "p25", "fm", *ANALOG_MODES)
+ModeIntent = Literal["off", "detect", "expect"]
 LEGACY_FSK4_MODES = {"dmr": "dmr", "m17": "m17", "nxdn96": "nxdn"}
 
 
@@ -19,13 +22,29 @@ def legacy_fsk4_mode(protocol: object) -> str | None:
     return LEGACY_FSK4_MODES.get(protocol) if isinstance(protocol, str) else None
 
 
-def explicit_modes(settings: dict) -> set[str]:
-    """Which modes a project explicitly asks to measure."""
+def mode_intent(entry: object, *, named: bool = False) -> ModeIntent:
+    """Resolve a mode entry from a project or saved snapshot. Off also applies to named requests."""
+    mode = entry.get("mode") if isinstance(entry, dict) else None
+    if mode == "off":
+        return "off"
+    return "expect" if named or mode == "expect" else "detect"
+
+
+def snapshot_analyser_settings(record: dict) -> dict:
+    """Read analyser entries from a run without consulting the current project."""
+    snap = record.get("project_snapshot")
+    manifest = snap.get("manifest") if isinstance(snap, dict) else None
+    settings = manifest.get("analysers") if isinstance(manifest, dict) else None
+    return settings if isinstance(settings, dict) else {}
+
+
+def legacy_explicit_modes(settings: dict) -> set[str]:
+    """Recover which skip reasons older revisions show in the Inspector."""
 
     def enabled(entry: object) -> bool:
         return not (isinstance(entry, dict) and entry.get("enabled") is False)
 
-    names = {name for name in EXPLICIT_SYNC_MODES if name in settings and enabled(settings[name])}
+    names = {name for name in SYNC_MODES_WITH_EXPLICIT_GATE if name in settings and enabled(settings[name])}
     for name in ANALOG_MODES:
         entry = settings.get(name)
         if isinstance(entry, dict) and entry.get("enabled", True) is True:

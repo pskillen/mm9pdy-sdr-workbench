@@ -45,25 +45,33 @@ def test_sdk_named_analog_modes_follow_explicit_gates():
     assert "carrier_dbfs" in named.values["am"]
 
 
-@pytest.mark.parametrize("enabled", [True, False])
-def test_sdk_all_honors_project_sideband_and_enabled_setting(tmp_path, monkeypatch, enabled):
+@pytest.mark.parametrize("settings", [{"enabled": True}, {"enabled": False}, {"mode": "expect"}, {"mode": "off"}])
+def test_sdk_all_honors_project_sideband_and_mode(tmp_path, monkeypatch, settings):
     folder = copy_project(UV5R, tmp_path / "project")
     edit_manifest(
         folder,
         lambda manifest: manifest["analysers"].update(
-            ssb={"enabled": enabled, "options": {"sideband": "lsb", "audio_bw_hz": 1800}}
+            ssb={**settings, "options": {"sideband": "lsb", "audio_bw_hz": 1800}}
         ),
     )
     project, problems = read_project(folder)
     assert project is not None, problems
     monkeypatch.setenv(synthetic.SELFTEST_ENV, json.dumps({"builtin_options": _builtin_options(project)}))
     iq = synthetic.ssb_voice(0.7, sideband="lsb", tones=((1010, 1),), pauses=False)
-    automatic, _ = synthetic.make_keyup(iq, builtins="all")
+    automatic, automatic_ctx = synthetic.make_keyup(iq, builtins="all")
     named, ctx = synthetic.make_keyup(iq, builtins=("ssb",))
-    assert ("ssb" in automatic.values) is enabled
-    values = named.values["ssb"]
-    assert values["sideband"] == "lsb" and values["sideband_source"] == "project"
-    assert (ctx.run_dir / "ssb" / values["voice_file"]).is_file()
+    assert ("ssb" in automatic.values) is (settings.get("mode") == "expect")
+    if settings.get("mode") == "off":
+        assert "ssb" not in named.values
+        overridden, _ = synthetic.make_keyup(iq, builtins=("ssb",), builtin_options={"ssb": {"sideband": "lsb"}})
+        assert "ssb" not in overridden.values
+        return
+    assert "ssb" in named.values
+    for measured, context in ((named, ctx), (automatic, automatic_ctx)):
+        if "ssb" in measured.values:
+            values = measured.values["ssb"]
+            assert values["sideband"] == "lsb" and values["sideband_source"] == "project"
+            assert (context.run_dir / "ssb" / values["voice_file"]).is_file()
 
 
 def test_an_ok_plugin_returns_every_kind_of_output(tmp_path):

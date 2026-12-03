@@ -9,7 +9,7 @@ import segno
 
 from workbench import decoders, tls
 from workbench.analysis import analog_options, plugins
-from workbench.analysis.builtins import EXPLICIT_SYNC_MODES
+from workbench.analysis.builtins import MODES
 from workbench.config import Config, ConfigError, load_config, resolve_tls
 from workbench.paths import default_config_path
 from workbench.project import Problem, builtin_projects, read_project, registry, validate_project
@@ -234,27 +234,26 @@ def _project_folder(target: str, cfg: Config) -> Path:
 def _analyser_settings(project, name: str) -> dict:
     """`analysers.<name>` of the project's manifest as the plug-in code reads it (`options`, `references`)."""
     found = project.manifest.analysers.get(name)
-    return found.model_dump() if found is not None else {}
+    return found.model_dump(exclude={"mode"}) if found is not None else {}
 
 
 def _builtin_options(project) -> dict:
-    """The built-in options and explicit mode entries a project passes to its self-tests."""
-    wanted = {"fsk4": ("protocol",), "levels": ("silent_rms_hz",), "fm": ("channel", "ctcss_hz")}
+    """The built-in options and mode settings a project passes to its self-tests."""
+    wanted = {"levels": ("silent_rms_hz",), "fm": ("channel", "ctcss_hz")}
     found: dict = {}
     for name, keys in wanted.items():
         settings = project.manifest.analysers.get(name)
         given = {key: settings.options[key] for key in keys if settings and key in settings.options}
         if given:
             found[name] = given
-    for name in EXPLICIT_SYNC_MODES:
-        if name in project.manifest.analysers:
-            found[name] = {}
     for name in analog_options.VALIDATORS:
         settings = project.manifest.analysers.get(name)
         if settings is not None:
             found[name] = analog_options.normalize(name, settings.options)
-            if not settings.enabled:
-                found[name]["enabled"] = False  # carried to the SDK alongside the mode options
+    for name in MODES:
+        settings = project.manifest.analysers.get(name)
+        if settings is not None and settings.mode is not None:
+            found.setdefault(name, {})["mode"] = settings.mode
     return found
 
 

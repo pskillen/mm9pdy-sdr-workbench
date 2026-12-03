@@ -96,7 +96,9 @@ PREAMBLE_NOTE = (
     "Preamble: a near-pure 2400 Hz tone. At the correct +-2400 Hz outer deviation it peaks at about 3.4 kHz raw "
     "and reads about 2400 Hz as RMS or matched: judge the outer level from those, not from the raw peak."
 )
-PREAMBLE_NO_PROTOCOL_NOTE = "To compare this preamble with M17's nominal deviation, add `analysers.m17` to the project."
+PREAMBLE_NO_PROTOCOL_NOTE = (
+    'To compare this preamble with M17\'s nominal deviation, set `analysers.m17.mode` to "expect".'
+)
 TWO_LEVEL = "two-level or unknown 4800 Bd signal (not a 2400 Hz preamble tone)"
 TONE_BAND_HZ = (2250.0, 2550.0)
 TONE_SHARE = 0.8

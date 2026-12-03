@@ -665,11 +665,12 @@ def make_keyup(
     `builtins` gives the full set of analysers to run (default `("levels", "fsk2")`). Their values appear as
     `keyup.values["<name>"]`. A named mode such as `builtins=("levels", "m17")` can measure a valid clock without
     frame sync. Named AM and SSB follow the same gates as a named rerun. With `builtins="all"`, mode detection
-    follows the gates for the supplied project settings.
+    follows the supplied project settings. Off modes are excluded from both forms.
 
     In `sdr-workbench selftest`, `ctx.project_dir`, `ctx.options`, `ctx.references` and the built-in settings come
     from the project. `options` replaces the custom analyser's options, `builtin_options` replaces settings for
     each built-in you specify, and a named `references` entry replaces the project's reference of the same name.
+    A project's Off setting still applies when its options are replaced.
 
     Raises ValueError when there is no such key-up, a built-in is unknown, or a reference is not a file. The temporary
     capture file lives as long as the key-up."""
@@ -677,16 +678,17 @@ def make_keyup(
 
     from workbench.analysis import analog_options, keyup_audio
     from workbench.analysis.builtins import (
-        EXPLICIT_SYNC_MODES,
+        MODES,
+        SYNC_MODES_WITH_EXPLICIT_GATE,
         am,
         audio,
         dmr,
-        explicit_modes,
         fm,
         fsk2,
         fsk4,
         levels,
         m17,
+        mode_intent,
         nxdn,
         p25,
         spectra,
@@ -708,14 +710,15 @@ def make_keyup(
     given = {**project["references"], **{name: Path(path) for name, path in (references or {}).items()}}
     if options is None:
         options = project["options"]
-    extra = {**project["builtin_options"], **(builtin_options or {})}
-    settings = {name: {"options": opts} for name, opts in extra.items()}
-    for name in analog_options.VALIDATORS.keys() & extra.keys():
-        opts = extra[name]
-        settings[name] = {"enabled": opts.get("enabled", True)} if isinstance(opts, dict) else opts
-    explicit = explicit_modes(settings)
-    if not automatic:
-        explicit.update(builtins)
+    project_options = project["builtin_options"]
+    extra = {**project_options, **(builtin_options or {})}
+    intents = {}
+    for name in MODES:
+        project_intent = mode_intent(project_options.get(name), named=not automatic)
+        override = extra.get(name)
+        intents[name] = project_intent
+        if project_intent != "off" and isinstance(override, dict) and "mode" in override:
+            intents[name] = mode_intent(override, named=not automatic)
     modes = {"dmr": dmr, "m17": m17, "nxdn": nxdn}
     analog_modes = {"am": am, "ssb": ssb}
     for name, path in given.items():
@@ -731,6 +734,9 @@ def make_keyup(
     loaded = None
     values: dict = {}
     for name in builtins:
+        intent = intents.get(name)
+        if intent == "off":
+            continue
         try:
             if name == "levels":
                 result = levels.run(det, found, path, **extra.get("levels", {}))
@@ -743,16 +749,19 @@ def make_keyup(
                 elif name == "fsk2":
                     result = fsk2.run(loaded, [resolve_profile(profile)], **extra.get("fsk2", {}))
                 elif name == "fm":
-                    result = fm.run(loaded, near_gap=found.near_gap, **extra.get("fm", {}))
+                    fm_options = {
+                        key: value for key, value in extra.get("fm", {}).items() if key not in ("mode", "enabled")
+                    }
+                    result = fm.run(loaded, near_gap=found.near_gap, **fm_options)
                 elif name == "p25":
                     result = p25.run(loaded, near_gap=found.near_gap)
-                elif name in EXPLICIT_SYNC_MODES:
-                    result = modes[name].run(loaded, near_gap=found.near_gap, explicit=name in explicit)
+                elif name in SYNC_MODES_WITH_EXPLICIT_GATE:
+                    result = modes[name].run(loaded, near_gap=found.near_gap, explicit=intent == "expect")
                 elif name in analog_modes:
                     result = analog_modes[name].run(
                         loaded,
                         near_gap=found.near_gap,
-                        explicit=name in explicit,
+                        expect=intent == "expect",
                         n=found.n,
                         voice_dir=Path(folder.name) / name,
                         **analog_options.normalize(name, extra.get(name)),

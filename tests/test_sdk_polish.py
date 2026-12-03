@@ -126,7 +126,7 @@ class T(unittest.TestCase):
     def test_options_and_builtin_options_come_from_the_project(self):
         keyup, ctx = synthetic.make_keyup(synthetic.tone_burst(**TONE), builtins="all")
         self.assertEqual(ctx.options, {"answer": 42})
-        self.assertEqual(keyup.values["m17"]["protocol"], "m17")  # a preamble has a protocol only when told
+        EXPECTED_MEASUREMENT
 
     def test_what_the_test_passes_wins(self):
         keyup, ctx = synthetic.make_keyup(
@@ -137,20 +137,26 @@ class T(unittest.TestCase):
 """
 
 
-@pytest.mark.parametrize("legacy", [True, False])
-def test_a_selftest_sees_the_projects_options_and_builtin_options(tmp_path, capsys, legacy):
+@pytest.mark.parametrize(
+    ("settings", "expect"),
+    [
+        pytest.param({"fsk4": {"options": {"protocol": "m17"}}}, False, id="legacy-hint"),
+        pytest.param({"m17": {}}, False, id="legacy-entry"),
+        pytest.param({"m17": {"mode": "expect"}}, True, id="expect"),
+    ],
+)
+def test_a_selftest_sees_the_projects_options_and_builtin_options(tmp_path, capsys, settings, expect):
     folder = _project_with_reference(tmp_path)
 
     def change(manifest):
         manifest["analysers"]["fsk_frame_timing"]["options"] = {"answer": 42}
-        if legacy:
-            manifest["analysers"]["fsk4"] = {"options": {"protocol": "m17"}}
-        else:
-            manifest["analysers"]["m17"] = {}
+        manifest["analysers"].update(settings)
 
     edit_manifest(folder, change)
-    expected = 'self.assertNotIn("m17", keyup.values)' if legacy else 'self.assertIn("m17", keyup.values)'
-    write_test(folder, "fsk_frame_timing", PARITY.replace("EXPECTED_MODE", expected))
+    expected = 'self.assertIn("m17", keyup.values)' if expect else 'self.assertNotIn("m17", keyup.values)'
+    measurement = 'self.assertEqual(keyup.values["m17"]["protocol"], "m17")' if expect else expected
+    source = PARITY.replace("EXPECTED_MODE", expected).replace("EXPECTED_MEASUREMENT", measurement)
+    write_test(folder, "fsk_frame_timing", source)
     assert run(tmp_path, "selftest", str(folder)) == 0, capsys.readouterr().out
 
 

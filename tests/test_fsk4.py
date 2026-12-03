@@ -175,11 +175,18 @@ def test_generic_4fsk_at_dmr_levels(tmp_path_factory):
     assert {"m17_sync_found", "dmr_sync_found", "protocol", "ber_est"}.isdisjoint(v)
 
 
-def test_dmr_inner_ratio_with_a_legacy_project_hint(tmp_path_factory):
+@pytest.mark.parametrize("expect", [False, True])
+def test_dmr_inner_ratio_when_the_project_expects_dmr(tmp_path_factory, expect):
     manifest = {"analysers": {"fsk4": {"options": {"protocol": "dmr"}}}}
+    if expect:
+        manifest["analysers"]["dmr"] = {"mode": "expect"}
     iq = synthetic.fsk4_burst(2.0, 0.3, outer_hz=1944.0, inner_ratio=0.40, seed=5)
     folder = analyse_to(tmp_path_factory.mktemp("proto"), iq, name="proto", manifest=manifest)
-    v = whole(folder, analyser="dmr")[0]["1"]["values"]
+    measured, skipped = whole(folder, analyser="dmr")
+    if not expect:
+        assert not measured and skipped["1"]
+        return
+    v = measured["1"]["values"]
     assert v["ratio"] == pytest.approx(0.40, abs=0.01)
     assert v["protocol"] == "dmr" and v["nominal_outer_hz"] == 1944.0
     assert v["matched_view"] == "rrc0.2"  # a DMR protocol reads its headline through DMR's own alpha 0.2 filter
