@@ -9,7 +9,7 @@ from itertools import pairwise
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, TypeAdapter, ValidationError, model_validator
 
 from workbench.analysis.stream import WINDOW_S, Detection, KeyUp, window_keyup, window_raw
 
@@ -144,6 +144,23 @@ class KeyupEdits(_Stored):
             raise EditError("This manual key-up no longer exists.")
         choices = tuple(choice for choice in self.choices if choice.identity != identity)
         return KeyupEdits(manual=manual, choices=choices)
+
+
+class KeyupChoiceJob(_Stored):
+    kind: Literal["choice"] = "choice"
+    base_rev: StrictInt = Field(ge=1)
+    number: StrictInt = Field(ge=1)
+    analyser: StrictStr | None
+
+
+class ManualEditsJob(_Stored):
+    kind: Literal["manual"] = "manual"
+    base_rev: StrictInt = Field(ge=1)
+    edits: KeyupEdits
+
+
+KeyupEditJob = Annotated[KeyupChoiceJob | ManualEditsJob, Field(discriminator="kind")]
+EDIT_JOB = TypeAdapter(KeyupEditJob)
 
 
 @dataclass(frozen=True)

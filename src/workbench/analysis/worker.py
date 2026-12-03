@@ -57,10 +57,12 @@ from workbench.analysis.builtins import (
     ssb,
 )
 from workbench.analysis.keyup_edits import (
+    EDIT_JOB,
     CaptureGrid,
     Choice,
     DetectedIdentity,
     EditError,
+    KeyupChoiceJob,
     KeyupEdits,
     ManualIdentity,
     SampleSpan,
@@ -1728,11 +1730,29 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--upto-bytes", type=int)
     parser.add_argument("--threshold-db", type=float, default=10.0)
+    parser.add_argument("--keyup-edit", metavar="JSON", help=argparse.SUPPRESS)
     parser.add_argument(
         "--no-point", action="store_true", help="write the revision but leave run.json to the caller (the server)"
     )
     args = parser.parse_args(argv)
     try:
+        edit = EDIT_JOB.validate_json(args.keyup_edit) if args.keyup_edit is not None else None
+        if edit is not None and (not args.no_point or args.tests_only or args.only or args.upto_bytes is not None):
+            parser.error("A key-up edit needs --no-point and a finished analysis.")
+        if isinstance(edit, KeyupChoiceJob):
+            analyse_keyup(
+                args.run_dir.resolve(),
+                args.rev,
+                base_rev=edit.base_rev,
+                number=edit.number,
+                analyser=edit.analyser,
+                data_dir=args.data_dir,
+                point=False,
+                export=False,
+                plugin_memory_bytes=args.plugin_memory_bytes,
+                voice_decoders=_decoder_settings(args.decoders),
+            )
+            return 0
         if args.tests_only:
             retest_run(
                 args.run_dir.resolve(),
@@ -1752,12 +1772,20 @@ def main(argv: list[str] | None = None) -> int:
             profiles=tuple(args.profile) if args.profile else None,
             project_dir=args.project_dir,
             data_dir=args.data_dir,
-            export=not args.no_export,
+            export=not args.no_export and edit is None,
             plugin_memory_bytes=args.plugin_memory_bytes,
             dmr_decoder=_decoder_setting(args.dmr_decoder),
             voice_decoders=_decoder_settings(args.decoders),
             mesh_key_block=json.loads(args.mesh_keys) if args.mesh_keys else {},
+            edits=edit.edits if edit is not None else None,
+            base_rev=edit.base_rev if edit is not None else None,
         )
+    except EditError as error:
+        if args.keyup_edit is not None:
+            emit("edit-error", 1.0, error=str(error))
+        else:
+            print(f"Analysis failed: {type(error).__name__}: {error}", file=sys.stderr)
+        return 1
     except Exception as error:  # noqa: BLE001
         print(f"Analysis failed: {type(error).__name__}: {error}", file=sys.stderr)
         return 1

@@ -168,10 +168,11 @@ def point_run_json(run_dir: Path, block: dict, *, edits: KeyupEdits | None = Non
     write_json(run_dir / "run.json", record)
 
 
-def prune(run_dir: Path, keep: int = KEEP) -> list[int]:
+def prune(run_dir: Path, keep: int = KEEP, *, published: list[int] | None = None) -> list[int]:
     """Delete all but the newest `keep` revisions. Call only after the newer one is written and pointed at."""
     revs = _existing(run_dir)
-    removed = revs[:-keep] if len(revs) > keep else []
+    retained = (revs if published is None else published)[-keep:]
+    removed = [rev for rev in revs if rev not in retained]
     for rev in removed:
         shutil.rmtree(rev_dir(run_dir, rev), ignore_errors=True)
     return removed
