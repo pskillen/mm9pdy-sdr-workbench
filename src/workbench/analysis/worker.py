@@ -22,6 +22,7 @@ from workbench.analysis import (
     analog_options,
     bind,
     detector_options,
+    digital_options,
     external,
     keyup_audio,
     keyup_iq,
@@ -33,6 +34,7 @@ from workbench.analysis import (
 )
 from workbench.analysis.builtins import (
     ANALOG_MODES,
+    DIGITAL_MODES,
     LORA_MODES,
     MESH_MODES,
     MODES,
@@ -349,14 +351,18 @@ def _more_options(settings: dict, levels_options: dict | None, mesh_key_block: d
     """Per-analyser options from the run's snapshot, shared by full and single-key-up analysis. `mesh_key_block` is
     the owner's mesh keys (`--mesh-keys`); its MeshCore hashtags come before the project's."""
     lora_options = _options(settings, "lora")
-    more = {
-        "fm": _fm_options(settings),
-        "lora": lora.scan_options(
-            sf=lora_options.get("sf"),
-            bw_hz=lora_options.get("bw_hz"),
-            bandwidth_hint=(levels_options or {}).get("bandwidth_hz"),
-        ),
-    } | {name: analog_options.normalize(name, _options(settings, name)) for name in ANALOG_MODES}
+    more = (
+        {
+            "fm": _fm_options(settings),
+            "lora": lora.scan_options(
+                sf=lora_options.get("sf"),
+                bw_hz=lora_options.get("bw_hz"),
+                bandwidth_hint=(levels_options or {}).get("bandwidth_hz"),
+            ),
+        }
+        | {name: analog_options.normalize(name, _options(settings, name)) for name in ANALOG_MODES}
+        | {name: digital_options.normalize(_options(settings, name)) for name in DIGITAL_MODES}
+    )
     for name in MESH_MODES:
         more[name] = {"decrypt": _options(settings, name).get("decrypt", "public")}
     hashtags = _options(settings, "meshcore").get("hashtags", [])
@@ -505,6 +511,7 @@ def _measure_keyup(
     """Run the chosen per-key-up analysers on one key-up. An analyser that raises gets an error result.
     `voice_decoders` is the config's `decoders` block: `{mode: setting}`, each mode's own voice decoder."""
     voice_decoders = voice_decoders or {}
+    more_options = more_options or {}
     made: dict[str, dict | fsk4.Skipped] = {}
 
     def attempt(name: str, call, *args, **options) -> None:
@@ -557,7 +564,9 @@ def _measure_keyup(
     for index, name in enumerate(eye_names):
         options = {"near_gap": keyup.near_gap}
         if name in ("dmr", "m17"):
-            options.update(expect=name in expect, n=keyup.n, voice_dir=staging.path / name)
+            options.update(
+                expect=name in expect, n=keyup.n, voice_dir=staging.path / name, **more_options.get(name, {})
+            )
         if name == "dmr":
             options.update(frames_dir=staging.path / name, decoder=voice_decoders.get(name))
         attempt(
@@ -578,6 +587,7 @@ def _measure_keyup(
                 voice_dir=staging.path / "p25",
                 decoder=voice_decoders.get("p25"),
                 expect="p25" in expect,
+                **more_options.get("p25", {}),
             ),
         )
     if "nxdn" in wanted:
@@ -591,6 +601,7 @@ def _measure_keyup(
                 voice_dir=staging.path / "nxdn",
                 decoder=voice_decoders.get("nxdn"),
                 expect="nxdn" in expect,
+                **more_options.get("nxdn", {}),
             ),
         )
     if "fm" in wanted:
@@ -601,7 +612,7 @@ def _measure_keyup(
                 near_gap=keyup.near_gap,
                 expect="fm" in expect,
                 synced_modes=fm.confirmed_sync_modes((retained or {}) | made),
-                **(more_options or {}).get("fm", {}),
+                **more_options.get("fm", {}),
             ),
         )
     for name in ANALOG_MODES:
@@ -614,7 +625,7 @@ def _measure_keyup(
                 expect=name in expect,
                 n=keyup.n,
                 voice_dir=staging.path / name,
-                **(more_options or {}).get(name, {}),
+                **more_options.get(name, {}),
             )
     return made
 

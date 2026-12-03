@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 from scipy import signal
 
-from workbench.analysis import voice_hook
+from workbench.analysis import digital_options, voice_hook
 from workbench.analysis.builtins import fsk4
 from workbench.analysis.builtins.fsk4 import SYNC_VALUE, Fsk4Analyser, Skipped, _clean
 from workbench.analysis.declare import units, value
@@ -21,7 +21,7 @@ VERSION = "1.0.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 SUMMARY = "Measures an M17 key-up: eye, levels, frames, callsigns, BER and decoded voice."
-OPTIONS = ()
+OPTIONS = digital_options.OPTIONS
 NOMINAL = (2400.0, 800.0)
 NO_SYNC = "no M17 frame sync"
 _VOICED = "an M17 sync was found"
@@ -29,6 +29,7 @@ _VOICE = voice_hook.VOICE
 VALUES = {
     "sync": SYNC_VALUE,
     **fsk4.VALUES,
+    "analysed_s": digital_options.ANALYSED_S,
     **fsk4.NOMINAL_VALUES,
     "m17_sync_found": value(None, "True when the M17 decoder found a sync word."),
     "m17_frames": value("frames", "M17 frames decoded."),
@@ -139,7 +140,9 @@ def _decode(full: np.ndarray, analysed_s: float) -> tuple[dict, dict]:
     return values, result
 
 
-def _voice(result: dict, n: int | None, voice_dir: Path | None, capped: bool) -> tuple[dict, list[str]]:
+def _voice(
+    result: dict, n: int | None, voice_dir: Path | None, capped: bool, *, max_analysed_s: float
+) -> tuple[dict, list[str]]:
     """Decode the key-up's M17 voice and read its levels. Returns (values, notes). The decode never costs the eye its
     result: any failure becomes `voice_decoded` false with a plain reason. The 8 kHz WAV is written to `voice_dir`
     as `k{n:02d}-voice.wav` when both are given."""
@@ -152,7 +155,14 @@ def _voice(result: dict, n: int | None, voice_dir: Path | None, capped: bool) ->
             return {"voice_decoded": False, "voice_reason": plan.reason}, []
         pcm = codec2.decode(plan.slots, plan.rate)
         return voice_hook.measure_voice(
-            pcm, plan.slots, plan.rate, (plan.frames, plan.missing, plan.skipped), n, voice_dir, capped
+            pcm,
+            plan.slots,
+            plan.rate,
+            (plan.frames, plan.missing, plan.skipped),
+            n,
+            voice_dir,
+            capped,
+            max_analysed_s=max_analysed_s,
         )
     except Exception as error:  # noqa: BLE001
         return {
@@ -227,7 +237,7 @@ class M17Analyser(Fsk4Analyser):
             notes.extend(self.diagnostic_notes(skipped, sync_note))
         say(0.7)
         if synced:
-            voice_values, voice_notes = _voice(found, n, voice_dir, capped)
+            voice_values, voice_notes = _voice(found, n, voice_dir, capped, max_analysed_s=self.max_analysed_s)
             values.update(voice_values)
             notes.extend(voice_notes)
         say(0.8)
@@ -243,12 +253,10 @@ class M17Analyser(Fsk4Analyser):
         return self.finish_eye(eye, full, core, say)
 
 
-_ANALYSER = M17Analyser()
-
-
 def run(
     audio: KeyAudio,
     *,
+    max_analysed_s: float = digital_options.DEFAULT_MAX_ANALYSED_S,
     near_gap: bool = False,
     expect: bool = False,
     progress=None,
@@ -256,4 +264,6 @@ def run(
     voice_dir: Path | None = None,
 ) -> dict | Skipped:
     """Measure an M17 key-up and optionally write its decoded voice."""
-    return _ANALYSER.run(audio, near_gap=near_gap, expect=expect, progress=progress, n=n, voice_dir=voice_dir)
+    return M17Analyser(max_analysed_s).run(
+        audio, near_gap=near_gap, expect=expect, progress=progress, n=n, voice_dir=voice_dir
+    )

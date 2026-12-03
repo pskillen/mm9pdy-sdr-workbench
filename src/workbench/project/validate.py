@@ -18,8 +18,8 @@ from pathlib import Path
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
-from workbench.analysis import analog_options, detector_options, mesh_packets
-from workbench.analysis.builtins import MESH_MODES, MODES, legacy_fsk4_mode, lora
+from workbench.analysis import analog_options, detector_options, digital_options, mesh_packets
+from workbench.analysis.builtins import DIGITAL_MODES, MESH_MODES, MODES, legacy_fsk4_mode, lora
 from workbench.analysis.plugins import NAME as ANALYSER_NAME
 from workbench.analysis.plugins import PluginError, _literals, resolve_reference
 from workbench.config import FREQUENCY_RANGE, HF_UPPER_HZ
@@ -476,8 +476,17 @@ class _Checker:
                             validate(value)
                         except ValueError as error:
                             self.error(option_path, str(error), "Use a supported value or remove the option")
-            if name in ("fsk4", "dmr", "m17"):
+            if name in DIGITAL_MODES:
+                key = digital_options.LIMIT
+                self.digital_limit(
+                    f"{where}.options.{key}",
+                    settings.options.get(key, digital_options.DEFAULT_MAX_ANALYSED_S),
+                    settings.timeout_s,
+                )
+            if name == "fsk4" or name in DIGITAL_MODES:
                 for key, value in settings.options.items():
+                    if name in DIGITAL_MODES and key == digital_options.LIMIT:
+                        continue
                     if name == "fsk4" and key == "protocol":
                         mode = legacy_fsk4_mode(value)
                         if mode:
@@ -493,6 +502,22 @@ class _Checker:
                             f"`{name}` has no option {key!r}",
                             "Remove this option",
                         )
+
+    def digital_limit(self, where: str, value: object, timeout: float | None) -> None:
+        try:
+            limit = digital_options.validate_limit(value)
+        except ValueError as error:
+            self.error(
+                where, str(error), f"Give a number of seconds {digital_options.DURATION_RANGE}, or remove the option"
+            )
+            return
+        if timeout is not None and limit >= timeout:
+            self.warn(
+                where,
+                f"max_analysed_s is {limit:g} s and timeout_s is {timeout:g} s. "
+                "This built-in analyser has no per-analyser timeout.",
+                "Set timeout_s higher than max_analysed_s, or lower max_analysed_s.",
+            )
 
     def applies(self, where: str, applies) -> None:
         if applies is None:

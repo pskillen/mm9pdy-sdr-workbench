@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from workbench.analysis import voice_hook
+from workbench.analysis import digital_options, voice_hook
 from workbench.analysis.builtins.fsk4 import MIN_CLOCK_S, NO_EYE, SYNC_VALUE, Fsk4Analyser, Skipped, _clean
 from workbench.analysis.declare import units, value
 from workbench.analysis.keyup_audio import KeyAudio
@@ -27,7 +27,7 @@ SUMMARY = (
     "Measures a P25 Phase 1 (C4FM) key-up: eye and levels, NAC, frame counts, talkgroup and unit IDs, encryption, a "
     "BER estimate and the IMBE voice frames, decoded when you set your own decoder."
 )
-OPTIONS = ()
+OPTIONS = digital_options.OPTIONS
 _TRUSTED = "the eye is open enough to trust the decisions"
 _LC = "a link control word was read"
 _CRYPTO = "an HDU or LDU2 was read"
@@ -38,7 +38,7 @@ VALUES = {
     "symbol_line": value("x median", "How far the clock line stands above the spectrum's median."),
     "carrier_offset_hz": value("Hz", "Carrier offset found from the spectral centroid."),
     "symbols": value("symbols", "Symbols the C4FM eye was fitted on."),
-    "analysed_s": value("s", "How much of the key-up was analysed (at most 10 s)."),
+    "analysed_s": digital_options.ANALYSED_S,
     "outer_hz": value("Hz", "Outer symbol deviation through the C4FM receive filter (1800 nominal)."),
     "inner_hz": value("Hz", "Inner symbol deviation through the C4FM receive filter (600 nominal)."),
     "ratio": value("ratio", "Inner over outer deviation (0.333 nominal)."),
@@ -201,8 +201,7 @@ class P25Analyser(Fsk4Analyser):
         found = p25.inspect(p25.to_dibits(levels))
         return matched_view, levels, instants, found
 
-    @staticmethod
-    def protocol_results(found, levels, instants, values, notes, say, n, frames_dir, voice_dir, decoder, capped):
+    def protocol_results(self, found, levels, instants, values, notes, say, n, frames_dir, voice_dir, decoder, capped):
         frame_values, frame_notes = _frame_values(found, len(levels))
         values.update(frame_values)
         notes.extend(frame_notes)
@@ -227,7 +226,13 @@ class P25Analyser(Fsk4Analyser):
                         values.update(voice_decoded=False, voice_reason=ENCRYPTED_REASON)
                 elif decoder:
                     voice_values, voice_notes = voice_hook.decode(
-                        "p25", decoder, frames_dir / f"{n}.frames", n, voice_dir, capped
+                        "p25",
+                        decoder,
+                        frames_dir / f"{n}.frames",
+                        n,
+                        voice_dir,
+                        capped,
+                        max_analysed_s=self.max_analysed_s,
                     )
                     values.update(voice_values)
                     notes.extend(voice_notes)
@@ -301,12 +306,10 @@ class P25Analyser(Fsk4Analyser):
         return self.finish_synced(views, symbols, values, notes, say)
 
 
-_ANALYSER = P25Analyser()
-
-
 def run(
     audio: KeyAudio,
     *,
+    max_analysed_s: float = digital_options.DEFAULT_MAX_ANALYSED_S,
     near_gap: bool = False,
     expect: bool = False,
     progress=None,
@@ -320,7 +323,7 @@ def run(
     `frames_dir` is where the IMBE frames file goes (`{n}.frames` and `{n}.json`); None writes nothing. `decoder` is
     the config's `decoders.p25` (`{"argv", "timeout_s"}`): when it is set and a frames file was written, the owner's
     program decodes the voice from it into `voice_dir` (`k{n:02d}-voice.wav`)."""
-    return _ANALYSER.run(
+    return P25Analyser(max_analysed_s).run(
         audio,
         near_gap=near_gap,
         expect=expect,

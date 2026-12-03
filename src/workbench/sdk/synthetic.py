@@ -784,7 +784,7 @@ def make_keyup(
     capture file lives as long as the key-up."""
     import tempfile
 
-    from workbench.analysis import analog_options, keyup_audio, keyup_iq
+    from workbench.analysis import analog_options, digital_options, keyup_audio, keyup_iq
     from workbench.analysis.builtins import (
         MODES,
         am,
@@ -890,7 +890,12 @@ def make_keyup(
                         **fm_options,
                     )
                 elif name in digital_modes:
-                    result = digital_modes[name].run(loaded, near_gap=found.near_gap, expect=intent == "expect")
+                    result = digital_modes[name].run(
+                        loaded,
+                        near_gap=found.near_gap,
+                        expect=intent == "expect",
+                        **digital_options.normalize(extra.get(name, {})),
+                    )
                 elif name in analog_modes:
                     result = analog_modes[name].run(
                         loaded,

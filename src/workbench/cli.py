@@ -8,8 +8,8 @@ from pathlib import Path
 import segno
 
 from workbench import decoders, tls
-from workbench.analysis import analog_options, plugins
-from workbench.analysis.builtins import MODES
+from workbench.analysis import analog_options, digital_options, plugins
+from workbench.analysis.builtins import DIGITAL_MODES, MODES
 from workbench.config import Config, ConfigError, load_config, resolve_tls
 from workbench.paths import default_config_path
 from workbench.project import Problem, builtin_projects, read_project, registry, validate_project
@@ -252,7 +252,11 @@ def _builtin_options(project) -> dict:
             found[name] = analog_options.normalize(name, settings.options)
     for name in MODES:
         settings = project.manifest.analysers.get(name)
-        if settings is not None and settings.mode is not None:
+        if settings is None:
+            continue
+        if name in DIGITAL_MODES and (options := digital_options.normalize(settings.options)):
+            found[name] = options
+        if settings.mode is not None:
             found.setdefault(name, {})["mode"] = settings.mode
     return found
 

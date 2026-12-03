@@ -365,3 +365,37 @@ def test_the_worker_reads_every_modes_decoder_from_the_command_line(tmp_path):
     other = build_run(tmp_path, synthetic.p25_voice(1), name="bad")
     assert worker.main([str(other), "--rev", "1", "--decoders", "not json"]) == 0  # ignored, never fatal
     assert "voice_decoded" not in load(other, "p25/k01.json")["values"]
+
+
+def test_long_keyup_uses_the_project_limit_in_full_and_targeted_analysis(tmp_path):
+    from workbench.analysis.worker import analyse_keyup
+
+    frames = synthetic.p25_frames(55)
+    iq = synthetic.p25_voice(frames=frames)
+    decoder = p25_decoder(tmp_path)
+    default = measure(tmp_path, iq, n=1, frames_dir=tmp_path / "default", decoder=decoder)
+    assert default["values"]["analysed_s"] == 10
+    assert "The decoded voice covers the first 10 s of the key-up." in default["notes"]
+
+    capped = measure(tmp_path, iq, max_analysed_s=12.5, n=1, frames_dir=tmp_path / "capped", decoder=decoder)
+    assert capped["values"]["analysed_s"] == 12.5
+    assert capped["values"]["p25_frames"] > default["values"]["p25_frames"]
+    assert "Only the first 12.5 s of the key-up was analysed." in capped["notes"]
+    assert "The decoded voice covers the first 12.5 s of the key-up." in capped["notes"]
+
+    voice_decoders = {"p25": decoder}
+    folder = analyse_to(
+        tmp_path,
+        iq,
+        only="p25",
+        manifest={"analysers": {"p25": {"options": {"max_analysed_s": 30}}}},
+        voice_decoders=voice_decoders,
+    )
+    analyse_keyup(folder, 2, base_rev=1, number=1, analyser="p25", voice_decoders=voice_decoders)
+    for revision in (1, 2):
+        result = load(folder, "p25/k01.json", revision)
+        readings = result["values"]
+        assert readings["analysed_s"] == pytest.approx(20, abs=0.2)
+        assert readings["p25_frames"] == len(frames)
+        assert readings["voice_frames"] == 55 * 2 * 9
+        assert all(not note.startswith("The decoded voice covers the first") for note in result["notes"])

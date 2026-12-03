@@ -19,7 +19,7 @@ VERSION = "2.0.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 
-MAX_ANALYSED_S = 10.0  # analysis never read more than this much of a key-up
+MAX_ANALYSED_S = 10.0  # the generic analyser always uses this cap
 MIN_S = 0.29  # a shorter key-up is not analysed (0.3 s less the detector window rounding: a 0.3 s burst gets in)
 MIN_CLOCK_S = 0.009  # one detector window is enough to sample the clock band for Expect
 RATE_TOLERANCE_HZ = 48.0
@@ -202,11 +202,14 @@ class Fsk4Analyser:
     scope = SCOPE
     units = UNITS
 
+    def __init__(self, max_analysed_s: float = MAX_ANALYSED_S) -> None:
+        self.max_analysed_s = max_analysed_s
+
     def select_clocks(
         self, audio: KeyAudio, *, expect: bool = False
     ) -> tuple[Skipped | None, list[tuple[float | None, float]], int]:
         """Check the capped span before passing it to the mode's clock gate."""
-        x = audio.core_freq[: int(MAX_ANALYSED_S * audio.rate)]
+        x = audio.core_freq[: int(self.max_analysed_s * audio.rate)]
         if len(x) < (MIN_CLOCK_S if expect else MIN_S) * audio.rate:
             return Skipped(f"too short ({len(x) / audio.rate:.2f} s)"), [], len(x)
         skipped, candidates = self.clock_candidates(x, audio.rate, expect=expect)
@@ -308,11 +311,10 @@ class Fsk4Analyser:
             "eye_open_raw": _clean(raw["eye_open"], 3),
         }
 
-    @staticmethod
-    def capture_notes(capped: bool, near_gap: bool, *, clock_rate: float | None = None) -> list[str]:
+    def capture_notes(self, capped: bool, near_gap: bool, *, clock_rate: float | None = None) -> list[str]:
         notes = []
         if capped:
-            notes.append(f"Only the first {MAX_ANALYSED_S:g} s of the key-up was analysed.")
+            notes.append(f"Only the first {self.max_analysed_s:g} s of the key-up was analysed.")
         if near_gap:
             notes.append(GAP_NOTE)
         if clock_rate is not None and abs(clock_rate - dsp.BAUD) > 0.1:

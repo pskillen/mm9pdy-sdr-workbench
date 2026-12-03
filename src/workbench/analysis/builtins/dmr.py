@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from workbench.analysis import voice_hook
+from workbench.analysis import digital_options, voice_hook
 from workbench.analysis.builtins import fsk4
 from workbench.analysis.builtins.fsk4 import SYNC_VALUE, Fsk4Analyser, Skipped, _clean
 from workbench.analysis.declare import units, value
@@ -22,13 +22,14 @@ VERSION = "1.0.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 SUMMARY = "Measures a DMR key-up: burst eyes, levels, signalling, BER and AMBE+2 voice frames."
-OPTIONS = ()
+OPTIONS = digital_options.OPTIONS
 NOMINAL = (1944.0, 648.0)
 NO_SYNC = "no DMR burst sync"
 _DMR = "a DMR sync was found"
 VALUES = {
     "sync": SYNC_VALUE,
     **fsk4.VALUES,
+    "analysed_s": digital_options.ANALYSED_S,
     **fsk4.NOMINAL_VALUES,
     "dmr_sync_found": value(None, "True when the DMR decoder found two or more SYNC patterns on one 30 ms slot grid."),
     "dmr_sync": value(None, "The SYNC family: MS sourced, BS sourced, TDMA direct slot 1 or slot 2.", _DMR),
@@ -313,8 +314,7 @@ class DmrAnalyser(Fsk4Analyser):
         self.compare_nominal(values, values)
         return self.finish_eye(eye, full, core, say, response_skip=HF_BURST_NOTE if bursty else None)
 
-    @staticmethod
-    def protocol_results(found, analysed_s, on_air, values, notes, capped, n, frames_dir, voice_dir, decoder):
+    def protocol_results(self, found, analysed_s, on_air, values, notes, capped, n, frames_dir, voice_dir, decoder):
         frames = voice_frames(found)
         readings, decode_notes = _dmr_values(found, analysed_s, on_air, frames)
         values.update(readings)
@@ -327,18 +327,16 @@ class DmrAnalyser(Fsk4Analyser):
             write_frames(frames, n, frames_dir)
             if decoder:
                 voice_values, voice_notes = voice_hook.decode(
-                    NAME, decoder, frames_dir / f"{n}.frames", n, voice_dir, capped
+                    NAME, decoder, frames_dir / f"{n}.frames", n, voice_dir, capped, max_analysed_s=self.max_analysed_s
                 )
                 values.update(voice_values)
                 notes.extend(voice_notes)
 
 
-_ANALYSER = DmrAnalyser()
-
-
 def run(
     audio: KeyAudio,
     *,
+    max_analysed_s: float = digital_options.DEFAULT_MAX_ANALYSED_S,
     near_gap: bool = False,
     expect: bool = False,
     progress=None,
@@ -348,7 +346,7 @@ def run(
     decoder: dict | None = None,
 ) -> dict | Skipped:
     """Measure a DMR key-up and optionally write its frames and decoded voice."""
-    return _ANALYSER.run(
+    return DmrAnalyser(max_analysed_s).run(
         audio,
         near_gap=near_gap,
         expect=expect,

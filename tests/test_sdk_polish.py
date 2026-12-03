@@ -239,3 +239,26 @@ def test_all_passes_confirmed_digital_sync_to_fm(monkeypatch):
     assert "m17" in keyup.values and "fm" not in keyup.values
     assert seen[0][0]["synced_modes"] == ("m17",)
     assert isinstance(seen[0][1], Skipped) and "M17 frame sync" in seen[0][1].reason
+
+
+def test_project_limits_apply_to_digital_selftest_diagnostics(tmp_path, monkeypatch):
+    from workbench.cli import _builtin_options
+    from workbench.project.loader import read_project
+
+    names = ("m17", "dmr", "nxdn", "p25")
+    folder = copy_project(UV5R, tmp_path / "p")
+    edit_manifest(
+        folder,
+        lambda manifest: manifest["analysers"].update(
+            {name: {"mode": "expect", "options": {"max_analysed_s": 1.5}} for name in names}
+        ),
+    )
+    project, problems = read_project(folder)
+    assert project is not None and not problems
+    monkeypatch.setenv(synthetic.SELFTEST_ENV, json.dumps({"builtin_options": _builtin_options(project)}))
+
+    iq = synthetic.tone_burst(4.0, 2.0, 100.0, 1000.0, 300.0, amp=50)
+    keyup, _ = synthetic.make_keyup(iq, builtins=names)
+    for name in names:
+        assert keyup.values[name]["sync"] is False
+        assert keyup.values[name]["analysed_s"] == 1.5
