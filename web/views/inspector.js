@@ -9,7 +9,7 @@ import { axisLane, clipLane, spectrogramLane, traceLane, traceScale } from "../p
 import { REPLACED, voiceBadges } from "../eye-model.js";
 import { clipUrl, loadCapture, loadKeyup } from "../results-cache.js";
 import { DecodePanel } from "./decode-panel.js";
-import { EyePanel, EyeSkipped } from "./eye-panel.js";
+import { EyePanel, EyeSkipped, VoiceRow } from "./eye-panel.js";
 import { P25Card } from "./p25-card.js";
 import { NxdnCard } from "./nxdn-card.js";
 import { AnalyserCard, rerunAnalyser } from "./analyser-card.js";
@@ -22,6 +22,7 @@ const MARGIN_S = 0.2;
 // The server keeps the two newest revisions; an older one on screen can lose its files.
 export { REPLACED };
 const BUILTIN_CARDS = ["fm", "levels", "spectra", "audio"];
+const ANALOG_CARDS = ["am", "ssb"];
 const EYE_CARDS = ["dmr", "m17", "fsk4"];
 const SKIPS_INPUT = new Set(["INPUT", "TEXTAREA", "SELECT", "BUTTON", "SUMMARY", "A"]);
 
@@ -44,6 +45,15 @@ export function Lane({ name, sub, canvasRef, kind }) {
     <div class="lane-label"><strong>${name}</strong>${sub && html`<span>${sub}</span>`}</div>
     <canvas ref=${canvasRef} aria-label=${`${name} lane`}></canvas>
   </div>`;
+}
+
+function AnalogCard({ result, run, rev, n, onRerun }) {
+  const { name, status, values } = result;
+  const audio = status === "ok" && values?.voice_file && html`
+    <${VoiceRow} row=${{ decoded: true, wav: true, seconds: values.voice_seconds }} label="Demodulated audio"
+      run=${run} rev=${rev} n=${n} analyser=${name} />`;
+  return html`<${AnalyserCard} result=${result} builtin compact run=${run} rev=${rev}
+    label=${`${name.toUpperCase()} analyser`} onRerun=${onRerun} beforeValues=${audio} />`;
 }
 
 // One key-up of one analysis revision: lanes on a single time axis, the audio clip with a playhead across all
@@ -244,6 +254,14 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect }) {
       ${results.p25 && html`<${P25Card} result=${results.p25} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`}
       ${results.nxdn && html`<${NxdnCard} result=${results.nxdn} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`}
       <section class="analysers" aria-label="Analysers">
+        ${ANALOG_CARDS.map((name) => {
+          const result = results[name];
+          if (result && result.source !== "plugin") {
+            return html`<${AnalogCard} key=${`${key}/${name}`} result=${result} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`;
+          }
+          const reason = loaded.data.skipped?.[name];
+          return reason && html`<p key=${name} class="eye-skipped" role="status" data-analyser=${name}><strong>${name.toUpperCase()}</strong> · ${reason}</p>`;
+        })}
         ${BUILTIN_CARDS.filter((name) => results[name]).map((name) => html`<${AnalyserCard} key=${name} result=${results[name]} builtin compact run=${run} rev=${rev} onRerun=${rerun} />`)}
         ${own.map((result) => html`<${AnalyserCard} key=${result.name} result=${result} run=${run} rev=${rev} lanes=${laneNames(result)} onRerun=${rerun} />`)}
         ${Object.entries(row.external ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([name, values]) => html`<${AnalyserCard} key=${"action:" + name} compact

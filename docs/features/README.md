@@ -16,4 +16,4 @@
 | [copy-reference](copy-reference/README.md) | The Copy unique reference button: a block of plain text naming the project, run, revision and key-up, with their folders, to paste into an AI agent | Done |
 | [catalog](catalog/README.md) | The Catalog tab: every built-in analyser, test kind, expression name, timeline block, action kind, screen preset, SDK helper and the results-file format, read from the code and filterable | Done |
 | [plugins](plugins/README.md) | A project's own analysers: the SDK, the isolated harness, stale results and self-tests | In progress |
-| [analysis](analysis/README.md) | Streaming analysis worker, key-up detection, levels, spectra, clips, FSK decode, FM, DMR, M17, P25 and NXDN, export and revisions | In progress |
+| [analysis](analysis/README.md) | Streaming analysis worker, key-up detection, levels, spectra, clips, FSK decode, FM, AM, SSB, DMR, M17, P25 and NXDN, export and revisions | In progress |

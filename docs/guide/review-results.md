@@ -33,6 +33,17 @@ against the cap.
 
    **Swap A <-> B** exchanges the sides. The address can be bookmarked.
 
+## Listen to AM and SSB
+
+When a key-up has an AM or SSB measurement, open its mode card in the Inspector. Use **Play** or **WAV**
+in the **Demodulated audio** row. Starting this player pauses the key-up clip. The WAV belongs to the
+revision on screen, and its volume is peak-normalized for listening.
+
+The AM card shows the signed envelope and modulation depth. A clean idle carrier measured on explicit
+request has carrier readings and a no-audio note. The SSB card shows which sideband it used and explains
+when leakage or bandwidth readings are unavailable. A long pause in SSB speech can split the transmission
+into separate key-ups with separate audio. See [AM](../features/analysis/am.md) and [SSB](../features/analysis/ssb.md).
+
 ## You should now see
 
 For a run: its key-ups listed and one open in the Inspector. For a compare: two sets of lanes on one time axis and a

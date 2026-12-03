@@ -25,8 +25,9 @@ def analyse(keyup, ctx):  # SCOPE = "capture": analyse(capture, ctx)
 
 The file needs a sidecar `analysers/<name>.md` (what it measures and what it returns). The name is the file name:
 lowercase letters, digits and `_`, starting with a letter, and never a built-in name (`detector`, `levels`, `spectra`,
-`audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `p25`, `nxdn`). Files starting with `_` and `*_test.py` are not analysers. Nothing in `analysers/` is imported
-by anything but the analyser's own process: **import only the standard library, numpy, scipy and `workbench.sdk`**.
+`audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `am`, `ssb`, `p25`, `nxdn`). Files starting with `_` and
+`*_test.py` are not analysers. Nothing in `analysers/` is imported by anything but the analyser's own process:
+**import only the standard library, numpy, scipy and `workbench.sdk`**.
 Anything else is "missing module x". An analyser that needs its own environment is a results-writing action, not an
 analyser.
 
@@ -43,7 +44,7 @@ All of it lives in `workbench.sdk` (`Keyup`, `Capture`, `Context`); the docstrin
 | `keyup.core` | `(start, stop)` indices into `keyup.iq` of the detected span (context excluded) |
 | `keyup.iq_u8` | The same span as a read-only `np.memmap` of the raw interleaved uint8 I, Q (centre 127.5, channel not shifted) |
 | `keyup.iq_chunks(seconds)` | A generator of complex64 chunks of the span (at most 4 M samples each), channel at DC, phase continuous |
-| `keyup.audio` | float32 instantaneous frequency in hertz at 48 kHz: the span through a 15 kHz low-pass and `resample_poly`, then the phase step between samples. This is the demodulation the built-ins use. Needs `"audio"` in `NEEDS`. The channel's own offset is not removed (see `keyup.values["levels"]["offset_hz"]`). Do not remove the **median** from a 4-level FSK key-up: the median of four levels sits anywhere between the two inner levels (369 Hz off on the lab burst), and a gain fitted after that reads about 2 % low. Remove the mean of the fitted levels, or fit the offset with the gain |
+| `keyup.audio` | float32 instantaneous frequency in hertz at 48 kHz: the span through a 15 kHz low-pass and `resample_poly`, then the phase step between samples. This is the discriminator signal. The built-in AM and SSB analysers measure the complex baseband. Needs `"audio"` in `NEEDS`. The channel's own offset is not removed (see `keyup.values["levels"]["offset_hz"]`). Do not remove the **median** from a 4-level FSK key-up: the median of four levels sits anywhere between the two inner levels (369 Hz off on the lab burst), and a gain fitted after that reads about 2 % low. Remove the mean of the fitted levels, or fit the offset with the gain |
 | `keyup.audio_core` | `(start, stop)` indices into `keyup.audio` of the detected span |
 | `ctx.sample_rate`, `ctx.audio_rate` | The capture's rate; 48000 |
 | `ctx.channel_hz`, `ctx.bandwidth_hz`, `ctx.offset_hz` | The run's frequency; the channel width (the project's `bandwidth_hz`, 12 500 by default; it will follow a `bandwidth` tag when timelines exist); the dongle's tuning offset |
@@ -68,13 +69,19 @@ you.
   sum (`np.cumsum` of a float32 array) over millions of samples silently loses its low digits and a moving average
   built on it drifts. `np.cumsum(x, dtype=np.float64)` is the safe form.
 - `synthetic`: the synthetic IQ builders (`noise`, `tone_burst`, `dead_carrier`, `fsk_burst`, `fsk_frame(profile, length,
-  seq, bitrate, ...)` from a decode profile, `fsk4_burst`, `fm_voice`, `p25_frames` and `p25_voice` for spec-built P25 calls, `nxdn_frames` and `nxdn_voice` for spec-built NXDN48 and NXDN96 calls, `m17_lab_capture`, `dmr_bursts` and `dmr_voice` for spec-correct DMR overs) and `make_keyup(iq, ...)`, which gives
-  `(keyup, ctx)` for the first key-up the workbench detects in them, exactly as a run would. Used by self-tests.
+  seq, bitrate, ...)` from a decode profile, `fsk4_burst`, `fm_voice`, `am_voice` for full-carrier AM,
+  `ssb_voice` for USB or LSB, `p25_frames` and `p25_voice` for spec-built P25 calls, `nxdn_frames` and
+  `nxdn_voice` for spec-built NXDN48 and NXDN96 calls, `m17_lab_capture`, `dmr_bursts` and `dmr_voice` for
+  spec-correct DMR overs). Self-tests use `make_keyup(iq, ...)` to get `(keyup, ctx)` for the first key-up
+  the workbench detects in the generated IQ.
   `make_keyup(iq, n=1, options=None, references=None, builtins=("levels", "fsk2"), builtin_options=None, ...)`:
   `builtins` names the built-in analysers whose values fill `keyup.values` (`levels`, `spectra`, `audio`, `fsk2`,
-  `fsk4`, `dmr`, `m17`, `fm`, `p25`, `nxdn`). A built-in with no result is left out.
-  Selecting `dmr` or `m17` by name also measures a valid clock without sync. `builtin_options` gives built-ins options and `references` is `{name: path}` for `ctx.reference`. Under
-  `sdr-workbench selftest` the references default to the analyser's `analysers.<name>.references` and
+  `fsk4`, `dmr`, `m17`, `fm`, `am`, `ssb`, `p25`, `nxdn`). A built-in with no result is left out.
+  Selecting `dmr` or `m17` by name also measures a valid clock without sync. Naming `am` or `ssb` requests it
+  explicitly, as in a named rerun. With `builtins="all"`, enabled AM and SSB project entries and options passed
+  directly in `builtin_options` request explicit gating for those modes. Conditional values appear only
+  when measurable. `references` is `{name: path}` for `ctx.reference`. Under `sdr-workbench selftest`,
+  references default to the analyser's `analysers.<name>.references` and
   `ctx.project_dir` is the project folder, `ctx.options` is the analyser's `options` and the built-ins get the
   project's mode selections and options such as `levels` `silent_rms_hz`. What a test passes wins (`references` is merged over the
   project's); `builtins="all"` runs every built-in, and the list form is the full set, not an addition.

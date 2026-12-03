@@ -15,6 +15,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, model_serializer, model_validator
 
+from workbench.analysis.builtins import ANALOG_MODES
+
 SCHEMA_VERSION = 1
 
 PROJECT_ID = r"^[a-z0-9][a-z0-9-]{0,63}$"
@@ -25,7 +27,20 @@ PROFILE_REF = r"^[a-z0-9][a-z0-9_-]*@[0-9]+$"
 SCREEN_REF = r"^[a-z0-9][a-z0-9_-]*(@[0-9]+)?$"
 
 BUILTIN_COLUMNS = ("sent", "on_air", "decoded", "verdict")
-BUILTIN_ANALYSERS = ("detector", "levels", "spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn")
+BUILTIN_ANALYSERS = (
+    "detector",
+    "levels",
+    "spectra",
+    "audio",
+    "fsk2",
+    "fsk4",
+    "dmr",
+    "m17",
+    "fm",
+    "p25",
+    "nxdn",
+    *ANALOG_MODES,
+)
 BLOCKS = ("prompt", "timer", "input", "set-tags", "check", "action", "analyse")
 PLACEHOLDERS = ("run_dir", "run_id", "project_dir", "step", "capture", "firmware")
 

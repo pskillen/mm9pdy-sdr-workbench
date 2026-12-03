@@ -82,6 +82,31 @@ the complete scalar key inside the analyser result.
 Missing values are blank and booleans use `true` and `false`. Stored combined revisions retain their
 original `fsk4_*` data.
 
+### AM and SSB
+
+A successful built-in AM or SSB result on any key-up adds that mode's CSV group after the earlier mode groups,
+with AM before SSB. The keys below are in column order. Add `am_` or `ssb_` for the CSV column and use
+`am.<key>` or `ssb.<key>` in project expressions. JSON stores each key under
+`keyups[].values.am.values` or `keyups[].values.ssb.values`.
+
+| Mode | Keys in order |
+| --- | --- |
+| AM | `carrier_dbfs`, `carrier_offset_hz`, `positive_depth_pct`, `negative_depth_pct`, `mean_abs_depth_pct`, `over_modulation`, `audio_rms_pct`, `audio_bw_hz`, `hum_share`, `audio_pause_contrast_db`, `analysed_s`, `voice_file`, `voice_seconds` |
+| SSB | `sideband`, `sideband_source`, `residual_carrier_dbc`, `opposite_sideband_suppression_db`, `rf_occupied_bw_hz`, `audio_low_hz`, `audio_high_hz`, `mean_power_dbfs`, `peak_envelope_dbfs`, `crest_factor_db`, `analysed_s`, `voice_file`, `voice_seconds` |
+
+Unavailable readings leave blank cells. The mode result includes any explanatory notes. Historical custom
+analysers named `am` or `ssb` export as plug-ins, with the usual column suffix when a name collides.
+
+When `voice_file` is present, the revision contains `am/kNN-voice.wav` or `ssb/kNN-voice.wav`, with
+`voice_seconds` giving the duration. Both modes write peak-normalized 16-bit, 16 kHz mono PCM. Fetch the
+file with the pairing token or authenticated cookie at
+`GET /api/runs/{project}/{run}/revs/{rev}/voice/{n}.wav?analyser=am` (or `analyser=ssb`).
+Use `/api/runs/current/revs/{rev}/voice/{n}.wav` for the current run with the same selector.
+Append `&download=1` to save it as `<run id>-kNN-voice.wav`. See [AM readings](../features/analysis/am.md#readings)
+and [SSB readings](../features/analysis/ssb.md#readings) for units and conditions.
+
+### Project analyser columns
+
 A project's own analysers add one `<analyser>_<value>` column for each scalar value (number, true or false, text or
 null) any key-up got from them, after the built-in columns and before `step`: `lab_vs_table_outer_hz`, `fsk_frame_timing_preamble_bits`.
 They are sorted by analyser, then value name; a key-up the analyser did not cover or that has no such value leaves the

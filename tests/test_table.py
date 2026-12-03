@@ -215,6 +215,41 @@ def test_mode_counts_use_result_expressions_and_decoded_still_counts_fsk_crc():
     assert tuple(found["totals"]["cells"][key] for key in measures) == (1, 1, 1)
 
 
+def test_analog_counts_use_succeeded_measurements_and_leave_decoded_on_fsk_crc():
+    summary = {
+        "rev": 1,
+        "keyups": [
+            _keyup(1, 1.0, {"radio": "A"}, crc=False),
+            _keyup(2, 2.0, {"radio": "A"}, crc=True),
+            _keyup(3, 3.0, {"radio": "B"}, crc=False),
+            _keyup(4, 4.0, {"radio": "B"}, crc=False),
+        ],
+    }
+    config = {
+        "group_by": ["radio"],
+        "columns": [
+            "decoded",
+            {"id": "am_clean", "label": "Clean AM", "count": "am.over_modulation == false"},
+            {"id": "usb", "label": "USB", "count": 'ssb.sideband == "usb"'},
+            {"id": "carrier", "label": "Carrier measured", "count": "ssb.residual_carrier_dbc < -20"},
+        ],
+    }
+    results = {
+        "am": {
+            "1": {"status": "ok", "values": {"over_modulation": False}},
+            "2": {"status": "ok", "values": {"carrier_dbfs": -15}},
+        },
+        "ssb": {
+            "3": {"status": "ok", "values": {"sideband": "usb"}},
+            "4": {"status": "error", "values": {"sideband": "usb", "residual_carrier_dbc": -28}},
+        },
+    }
+    found = table.build_table({}, summary, {}, config, results)
+    columns = ("decoded", "am_clean", "usb", "carrier")
+    assert [tuple(row["cells"][column] for column in columns) for row in found["rows"]] == [(1, 1, 0, 0), (0, 0, 1, 0)]
+    assert tuple(found["totals"]["cells"][column] for column in columns) == (1, 1, 1, 0)
+
+
 def test_a_free_run_has_no_group_by_and_no_rows():
     found = table.build_table({}, {"rev": 1, "keyups": [_keyup(1, 1.0, {})]}, {"keyups": {"1": _vote("pass")}})
     assert found["group_by"] == [] and found["totals"]["cells"]["on_air"] == 1

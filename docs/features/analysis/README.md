@@ -6,9 +6,9 @@ An analysis worker reads a run's `iq.u8` in chunks, finds the key-ups and measur
 process (`python -I -m workbench.analysis.worker <run_dir> --rev N`), so a long analysis cannot starve a recording
 and a crash is a status, not a dead server. Memory does not grow with the run's length: the file is read through
 a memory map in chunks and only small 10 ms and 20 ms series are held for the whole capture. It does grow with
-one key-up at a time: `spectra`, `audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `p25` and `nxdn` hold that key-up's 48 kHz baseband (about 23 MB a minute,
-cut at 120 s), and `levels` streams. Results for each key-up are written out as they are made, so the count of
-key-ups does not raise the peak.
+one key-up at a time. `spectra`, `audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `am`, `ssb`, `p25` and `nxdn`
+share that key-up's 48 kHz baseband (about 23 MB a minute, cut at 120 s). `levels` streams. Results for each
+key-up are written out as they are made, so the count of key-ups does not raise the peak.
 
 ## Pipeline
 
@@ -20,12 +20,13 @@ key-ups does not raise the peak.
    marked `after_gap`. The recorder notices a gap up to a second late, so a key-up ending within a second before a
    cut is marked `near_gap`: its end may be discontinuous.
 3. **Measure.** For each key-up `levels` demodulates just that key-up (plus 200 ms either side), and `spectra`,
-   `audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `p25` and `nxdn` share one 48 kHz baseband of the same span (`analysis/keyup_audio.py`; a key-up longer
-   than 120 s is cut there, with a note). `fsk4` first checks, cheaply, whether the key-up has a 4800 Bd symbol clock
-   and gives no result at all when it does not (see [fsk4](fsk4.md)). DMR and M17 require their own sync in
-   automatic runs. See [DMR](dmr.md) for the TDMA gate and [M17](m17.md) for its sync check. `fm` reports only
-   on analog FM voice (see [fm](fm.md)); `p25` needs the 4800 Bd clock and then a P25 frame sync (see [p25](p25.md)); `nxdn` needs a 2400 or 4800 Bd clock
-   and then NXDN frame sync words on a frame grid (see [nxdn](nxdn.md)).
+   `audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `am`, `ssb`, `p25` and `nxdn` share one 48 kHz baseband of
+   the same span (`analysis/keyup_audio.py`), capped at 120 s. `fsk4` first checks for a 4800 Bd symbol clock
+   and needs it to give a result (see [fsk4](fsk4.md)). DMR and M17 require their own sync in automatic runs.
+   See [DMR](dmr.md) for the TDMA gate and [M17](m17.md) for its sync check. `fm` gates on analog FM voice
+   (see [fm](fm.md)). The AM and SSB gates independently check the complex baseband. [AM](am.md) · [SSB](ssb.md)
+   `p25` needs the 4800 Bd clock and then a P25 frame sync (see [p25](p25.md)). `nxdn` needs a 2400 or 4800 Bd
+   clock and then NXDN frame sync words on a frame grid (see [nxdn](nxdn.md)).
 4. **Export.** The worker rewrites the run's `export/` folder as its last step (see
    [export](../../reference/export.md)).
 
@@ -55,6 +56,9 @@ pointed at. Revisions are immutable.
 | `detector.json` | One [analyser result](../../reference/analyser-result.md): floor, threshold, key-up table, `power`, `snr`, `channel_power` and `clip_frac` series |
 | `levels.json`, `spectra.json`, `audio.json`, `fsk2.json` | `{keyups: {"1": result, ...}}`, one analyser result per key-up number. In `spectra.json` each result has `series: []` and a `series_file` |
 | `fsk4.json` | `{keyups: {"2": light result, ...}, skipped: {"1": "no 4800 Bd symbol clock (strongest line 5295 Hz)", ...}}`. Only key-ups that pass the gate appear under `keyups`; the others are under `skipped` with the reason. Each light result keeps its `values`, `units` and `notes`, and has `series: []`, a `series_file` and no `density` or `table` (under 2.5 KB) |
+| `am.json`, `ssb.json` | Per-key-up results in `keyups`, gate reasons in `skipped` and `explicit: true` when that mode was named in a rerun. |
+| `am/kNN.json`, `ssb/kNN.json` | Offloaded AM or SSB plots, when present. |
+| `am/kNN-voice.wav`, `ssb/kNN-voice.wav` | Demodulated 16-bit, 16 kHz mono PCM, when available. |
 | `fm.json` | `{keyups: {"1": result, ...}, skipped: {"2": "dead carrier (no modulation above the noise)", ...}}`: whole results for the key-ups that pass the `fm` gate, and the reason for each one that does not |
 | `p25.json` | Like `fsk4.json`: light results for the key-ups that pass the `p25` gate (no `density` or `table`; `series_file` names the whole one) and the reason for each one under `skipped` |
 | `nxdn.json` | Like `p25.json`: light results for the key-ups that pass the `nxdn` gate and the reason for each one under `skipped` |
@@ -87,9 +91,11 @@ is never cut off; `--only` copies the previous clips over when it keeps the prev
 | `p25` | key-up | 1.0.0 | P25 Phase 1 C4FM: eye and levels against ±1800 / ±600 Hz, NAC, frame counts, call IDs, encryption, BER estimate, the IMBE frames file and, with your own decoder set, the decoded voice; [details](p25.md) |
 | `nxdn` | key-up | 1.1.0 | NXDN48 and NXDN96: eye and levels against the rate's nominal, RAN, frame counts, call type and IDs, cipher type, BER estimate, AMBE+2 frames for NXDN48 and half-rate NXDN96 and, with your own decoder set, decoded voice. [Details](nxdn.md) |
 | `fm` | key-up | 1.0.0 | analog FM voice: carrier offset, peak and RMS deviation, CTCSS tone or DCS code, audio bandwidth, hum and SNR, with over-deviation and missing-tone flags; [details](fm.md) |
+| `am` | key-up | 1.0.0 | Full-carrier AM level, offset, depth, over-modulation and demodulated audio. [Details](am.md) |
+| `ssb` | key-up | 1.0.0 | USB and LSB selection, occupied band edges, leakage, wanted power and demodulated audio. [Details](ssb.md) |
 
-For older projects and revisions, see [DMR and M17 migration](mode-migration.md). Definitions are in [levels.md](levels.md), [fsk4.md](fsk4.md), [dmr.md](dmr.md), [m17.md](m17.md), [fm.md](fm.md), [p25.md](p25.md), [nxdn.md](nxdn.md) and next to each analyser (`analysis/builtins/*.md`). `levels`,
-`fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `p25` and `nxdn` cast no verdict: a pass or fail is a project's threshold test. `fsk2` is generic: the UV-5R messaging frame
+For older projects and revisions, see [DMR and M17 migration](mode-migration.md). Definitions are in [levels.md](levels.md), [fsk4.md](fsk4.md), [dmr.md](dmr.md), [m17.md](m17.md), [fm.md](fm.md), [am.md](am.md), [ssb.md](ssb.md), [p25.md](p25.md), [nxdn.md](nxdn.md) and next to each analyser (`analysis/builtins/*.md`). `levels`,
+`fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `am`, `ssb`, `p25` and `nxdn` cast no verdict: a pass or fail is a project's threshold test. `fsk2` is generic: the UV-5R messaging frame
 (`bk4819-2fsk@2`) is a project's own profile and does not ship with the workbench.
 
 ## Fixtures
@@ -117,11 +123,14 @@ shows its current revision on load.
 | `POST /api/runs/{project}/{id}/analyse` | 202; body `{now?, threshold_db?, only?}`. `now` is for a run still recording; `only` (an analyser name) re-runs just that one and carries the others over |
 | `GET /api/runs/{project}/{id}/revs/{rev}/summary` | `summary.json` |
 | `GET /api/runs/{project}/{id}/revs/{rev}/table` | `table.json`, the results table (404 for a revision made before tables) |
-| `GET .../revs/{rev}/keyups/{n}` | `{n, results: {levels: result, spectra: result, audio: result, fsk2: result, fsk4: result, dmr: result, m17: result, fm: result, p25: result, nxdn: result}}`; `fsk4`, `dmr`, `m17`, `fm`, `p25` and `nxdn` are each present only for a key-up that passed their gate |
+| `GET .../revs/{rev}/keyups/{n}` | `{n, results: {levels: result, spectra: result, audio: result, fsk2: result, fsk4: result, dmr: result, m17: result, fm: result, am: result, ssb: result, p25: result, nxdn: result}}`. Built-in measurements depend on each mode's gate. |
 | `GET .../revs/{rev}/capture` | the detector's result and series |
 | `GET .../revs/{rev}/clips/{n}.wav` | the key-up's WAV clip (`audio/wav`) |
-| `GET .../revs/{rev}/voice/{n}.wav`, `.mp3` | the decoded M17 voice (`audio/wav`, `audio/mpeg`); 404 when there is none; `?download=1` saves it as `<run id>-k03-voice.wav` |
+| `GET .../revs/{rev}/voice/{n}.wav`, `.mp3` | The decoded voice or demodulated audio. Use `?analyser=am` or `?analyser=ssb` on the WAV route for those modes. An absent file returns 404. `?download=1` saves it as `<run id>-k03-voice.wav`. |
 | `GET /api/runs/{project}/{id}/export/{name}` | a download (`Content-Disposition: attachment`): `results.json`, `keyups.csv`, `power_snr.csv`, `table.csv`, `iq.u8` or `run.json`; any other name is 404 |
+
+The key-up route gives a stored AM or SSB gate reason in `skipped` when the mode was enabled in the run's
+project snapshot, requested by a named rerun, or measured successfully elsewhere in that revision.
 
 The runs library (`GET /api/runs`, rename, delete, clear, `GET /api/disk`) is in
 [results review](../results-review/library.md). `current` replaces `{project}/{id}` for the active or latest run. Revision responses are immutable
@@ -149,6 +158,8 @@ hidden on a provisional list) while the run is still recording.
   is reported as before. No real capture holds a sync word yet, so a real decode is still unproven.
 - `fsk2` searches only the first 20 s of a key-up, `fsk4` the first 10 s, and `spectra` and `audio` stop at 120 s.
 - The generic eye is 4800 Bd only. DMR and M17 measure up to 10 s per key-up. See the [Inspector cards](../results-review/eye-panel.md).
+- AM and SSB have been checked on synthetic signals. See the real-radio checklists for [AM](am.md#real-radio-checklist)
+  and [SSB](ssb.md#real-radio-checklist).
 - `fm` has only been checked on synthetic signals, lets a weak digital signal through as voice and writes no audio of its own (see its [known gaps](fm.md#known-gaps)); the Inspector shows it as a plain analyser card.
 - `p25` has only been checked on synthetic signals; two spec constants are not cross-checked, and the voice path has only run against a stand-in decoder (see its [known gaps](p25.md#known-gaps)). The Inspector shows it as a P25 card with the Decoded voice row.
 - `nxdn` handles half-rate NXDN96 voice, with a real-capture test against an independent extraction. Full-rate

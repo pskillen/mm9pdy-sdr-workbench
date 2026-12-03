@@ -258,6 +258,20 @@ typed) and analyser values. Set the row's tags in a `set-tags` step before its s
 `input` step bound to `latest-keyup`. The Results region then opens on a **By tag** table, and **table.csv** in the
 run's `export/` holds the same rows. Details: [results table](../features/timelines/results-table.md).
 
+For a tagged AM or SSB bench run, count only key-ups with a matching measurement. These columns count
+AM key-ups without detected over-modulation and key-ups measured as USB. Skipped fragments and missing
+readings contribute zero to the matching count.
+
+```json
+"results_table": {
+  "group_by": ["kind"],
+  "columns": [
+    {"id": "am_clean", "label": "Clean AM", "count": "am.over_modulation == false"},
+    {"id": "usb", "label": "USB", "count": "ssb.sideband == \"usb\""}
+  ]
+}
+```
+
 ## Tests
 
 A project's `tests` say what a good key-up looks like. Every key-up gets a verdict (`pass`, `warn`, `fail`, or
@@ -314,6 +328,28 @@ keeps them out of the verdict. Set the channel width and the tone you expect und
 | Tone deviation | `fm.ctcss_dev_hz >= 200 and fm.ctcss_dev_hz <= 400` |
 | On frequency | `abs(fm.carrier_offset_hz) <= 500` |
 | Clean audio | `fm.audio_snr_db >= 30` and `fm.hum_share <= 0.1` |
+
+### Grading AM and SSB
+
+On a controlled AM tone step, check for over-modulation. On a USB speech step, leave SSB on `auto` to test
+the measured RF polarity. Declare the `kind` tag, set its value before each step, and add these objects to
+the project's `tests` array.
+
+```json
+[
+  {"id": "am-depth", "kind": "threshold", "applies": {"tags": {"kind": "am-tone"}},
+   "pass": "am.over_modulation == false"},
+  {"id": "ssb-polarity", "kind": "threshold", "applies": {"tags": {"kind": "usb-speech"}},
+   "pass": "ssb.sideband == \"usb\""}
+]
+```
+
+A skipped mode, an idle AM carrier without a depth reading, or a floor-limited SSB leakage reading leaves a
+test that needs the missing value unrated. For a controlled bench stimulus you can also check a carrier
+offset, for example `abs(am.carrier_offset_hz) <= 100`, or a measurable suppression ratio such as
+`ssb.opposite_sideband_suppression_db >= 25`. Set those limits for the stimulus and receive chain you use.
+See [AM](../features/analysis/am.md), [SSB](../features/analysis/ssb.md) and the
+[project options](../reference/project-format.md#options-of-built-in-analysers).
 
 <a id="grading-p25"></a>**Grading P25.** A P25 key-up has `p25` values (see [p25](../features/analysis/p25.md)); any
 other key-up has none, so each test's `warn` line keeps it out of the verdict.

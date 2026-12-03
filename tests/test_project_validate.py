@@ -8,6 +8,46 @@ from workbench.project import validate_project
 GAIN_ZERO = "gain 0 is automatic gain, not 0 dB; the profiling captures clipped 21–27 % of samples this way"
 
 
+def test_am_and_ssb_project_options_and_thresholds(tmp_path):
+    folder = copy_project(UV5R, tmp_path / "p")
+    edit_manifest(
+        folder,
+        lambda manifest: manifest.update(
+            analysers={
+                **manifest["analysers"],
+                "am": {"options": {"audio_bw_hz": 1800}},
+                "ssb": {"enabled": False, "options": {"audio_bw_hz": 4500, "sideband": "lsb"}},
+            },
+            tests=[
+                {"id": "am-depth", "kind": "threshold", "pass": "am.over_modulation == false"},
+                {"id": "ssb-sideband", "kind": "threshold", "pass": 'ssb.sideband == "lsb"'},
+            ],
+        ),
+    )
+    report = validate_project(folder)
+    assert report.errors == []
+    assert [warning.where for warning in report.warnings] == ["project.json: analysers.ssb"]
+
+
+def test_bad_am_and_ssb_options_name_the_fields_to_fix(tmp_path):
+    folder = copy_project(UV5R, tmp_path / "p")
+    edit_manifest(
+        folder,
+        lambda manifest: manifest["analysers"].update(
+            am={"options": {"audio_bw_hz": True, "sideband": "lsb"}},
+            ssb={"options": {"audio_bw_hz": 4501, "sideband": "LSB", "voice_dir": "somewhere"}},
+        ),
+    )
+    report = validate_project(folder)
+    assert {item.where: item.message for item in report.errors} == {
+        "project.json: analysers.am.options.audio_bw_hz": "AM audio bandwidth must be a number from 1800 through 4500 Hz.",
+        "project.json: analysers.am.options.sideband": "`am` has no option 'sideband'",
+        "project.json: analysers.ssb.options.audio_bw_hz": "SSB audio bandwidth must be a number from 1800 through 4500 Hz.",
+        "project.json: analysers.ssb.options.sideband": "SSB sideband must be auto, usb or lsb.",
+        "project.json: analysers.ssb.options.voice_dir": "`ssb` has no option 'voice_dir'",
+    }
+
+
 def test_uv5r_example_validates_clean():
     report = validate_project(UV5R)
     assert report.ok and report.errors == [] and report.warnings == []

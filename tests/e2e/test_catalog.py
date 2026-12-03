@@ -26,7 +26,7 @@ def test_filter_to_rms_dev_finds_the_levels_value_and_narrows_every_section(brow
         open_shell(page, server)
         page.get_by_role("navigation", name="Views").get_by_role("link", name="Catalog").click()
         expect(page).to_have_url(f"{server.base_url}/#/catalog")
-        expect(page.locator("[data-analyser]")).to_have_count(11, timeout=10_000)
+        expect(page.locator("[data-analyser]")).to_have_count(13, timeout=10_000)
         for name in ("Analysers", "Tests", "Values a test can read", "Timeline step blocks", "Action kinds"):
             expect(page.get_by_role("navigation", name="Catalog sections")).to_contain_text(name)
         expect(page.locator("[data-block]")).to_have_count(
@@ -86,7 +86,12 @@ def test_an_analyser_card_opens_to_options_values_and_its_description(browser, s
         expect(card.locator(".md")).to_be_hidden()  # the sidecar is collapsed until asked for
         card.locator(".cat-sidecar summary").click()
         expect(card.locator(".md")).to_contain_text("four-level FSK")
-        for mode, value in (("dmr", "dmr.dmr_colour_code"), ("m17", "m17.m17_src")):
+        for mode, value in (
+            ("dmr", "dmr.dmr_colour_code"),
+            ("m17", "m17.m17_src"),
+            ("am", "am.over_modulation"),
+            ("ssb", "ssb.sideband"),
+        ):
             mode_card = page.locator(f"[data-analyser={mode}]")
             mode_card.locator("> details > summary").click()
             expect(mode_card).to_contain_text(value)
@@ -102,7 +107,7 @@ def test_the_phone_gets_a_single_column_and_a_catalog_tab(browser, server):
         open_shell(page, server)
         page.get_by_role("navigation", name="Views").get_by_role("link", name="Catalog").click()
         expect(catalog(page)).to_be_visible()
-        expect(page.locator("[data-analyser]")).to_have_count(11, timeout=10_000)
+        expect(page.locator("[data-analyser]")).to_have_count(13, timeout=10_000)
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
         nav = page.get_by_role("navigation", name="Catalog sections").bounding_box()
         body = page.locator(".catalog-body").bounding_box()
@@ -123,7 +128,7 @@ def test_the_project_tab_still_lists_the_built_in_analysers_from_the_new_source(
             page.reload()
             view = page.get_by_role("region", name="Project", exact=True)
             built_in = view.locator("li.card").filter(has=page.locator(".badge", has_text="built-in"))
-            expect(built_in).to_have_count(11, timeout=10_000)
+            expect(built_in).to_have_count(13, timeout=10_000)
             for row in builtins.declared():
                 scope = builtins.SCOPE_WORDS[row["scope"]]
                 expect(view.locator("li.card", has_text=row["name"]).first).to_contain_text(

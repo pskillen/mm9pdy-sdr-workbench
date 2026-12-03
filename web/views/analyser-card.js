@@ -185,7 +185,7 @@ export function RerunButton({ name, run, onRerun, state, setState }) {
   }}>${busy ? "Re-running…" : "Re-run"}</button>`;
 }
 
-export function AnalyserCard({ result, builtin = false, run, rev, lanes = [], compact = false, extra = null, label, className = "", onRerun: askRerun, children }) {
+export function AnalyserCard({ result, builtin = false, run, rev, lanes = [], compact = false, extra = null, label, className = "", onRerun: askRerun, beforeValues, children }) {
   let onRerun = askRerun;
   const [rerun, setRerun] = useState(null);
   const [opened, setOpened] = useState(Boolean(result.status) && result.status !== "ok"); // a compact card that failed opens
@@ -239,6 +239,7 @@ export function AnalyserCard({ result, builtin = false, run, rev, lanes = [], co
     </div>`}
     ${!failed && html`${children ?? html`
       ${action && html`<${Checks} checks=${result.checks} />`}
+      ${beforeValues}
       <${ValuesTable} values=${result.values} units=${result.units} />
       ${plots.length > 0 && html`<div class="acard-plots">${plots.map((item) => html`<${XYPlot} key=${item.name} series=${item} />`)}</div>`}
       ${(result.density ?? []).length > 0 && html`<div class="acard-plots">${result.density.map((entry) => html`<${DensityPlot} key=${entry.name} entry=${entry} />`)}</div>`}

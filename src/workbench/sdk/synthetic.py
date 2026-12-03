@@ -234,6 +234,88 @@ def fm_voice(
     return _fm_iq(deviation, on, rf_hz, snr_db, rng, fs)
 
 
+def am_voice(
+    seconds_on: float,
+    pad: float = 0.5,
+    *,
+    depth: float = 0.65,
+    tones: tuple[tuple[float, float], ...] = ((713.0, 0.6), (1279.0, 0.3), (2143.0, 0.1)),
+    pauses: bool = True,
+    offset_hz: float = 0.0,
+    amp: float = 40.0,
+    snr_db: float = 32.0,
+    fs: int = 240_000,
+    rf_hz: float = 50_000.0,
+    seed: int = 1,
+) -> np.ndarray:
+    """Full-carrier AM with seeded phase and noise, and optional pauses in the audio.
+
+    Each (frequency, weight) pair contributes weight times a cosine. Depth scales the sum,
+    so one unit-weight tone has the requested peak depth. Depth 0 sends only the carrier.
+    The carrier flips phase when the signed envelope goes below zero. Choose amp and depth
+    to keep the peak within the IQ range. SNR is carrier power divided by complex noise power.
+    """
+    rng = np.random.default_rng(seed)
+    t = np.arange(round(seconds_on * fs)) / fs
+    modulation = np.zeros(len(t))
+    for hz, weight in tones:
+        modulation += weight * np.cos(2 * np.pi * hz * t)
+    if pauses:
+        modulation *= np.clip(10 * (0.6 + np.sin(4 * np.pi * t)), 0, 1)
+    carrier = np.exp(1j * (2 * np.pi * (rf_hz + offset_hz) * t + rng.uniform(-np.pi, np.pi)))
+    samples = np.pad(amp * (1 + depth * modulation) * carrier, round(pad * fs))
+    sigma = amp * 10 ** (-snr_db / 20) / np.sqrt(2)
+    return to_u8(samples + _noise(len(samples), sigma, rng))
+
+
+def ssb_voice(
+    seconds_on: float,
+    pad: float = 0.5,
+    *,
+    sideband: str = "usb",
+    tones: tuple[tuple[float, float], ...] = ((713.0, 0.6), (1279.0, 0.3), (2143.0, 0.1)),
+    pauses: bool | tuple[tuple[float, float], ...] = True,
+    residual_carrier_dbc: float | None = None,
+    mirror_dbc: float | None = None,
+    offset_hz: float = 0.0,
+    amp: float = 40.0,
+    snr_db: float = 32.0,
+    fs: int = 240_000,
+    rf_hz: float = 50_000.0,
+    seed: int = 1,
+) -> np.ndarray:
+    """Directly sum signed RF components of a seeded SSB stimulus.
+
+    Tones are (audio Hz, amplitude weight). USB puts them above the suppressed-carrier frequency
+    and LSB below. Leakage and complex noise are relative to the unpaused wanted RMS power.
+    The carrier persists through pauses and the mirror follows the wanted envelope. Pass explicit
+    (start, stop) seconds for exact gaps within the key-up, or True for a syllable-shaped envelope.
+    """
+    if sideband not in ("usb", "lsb"):
+        raise ValueError("Synthetic SSB sideband must be usb or lsb.")
+    rng = np.random.default_rng(seed)
+    t = np.arange(round(seconds_on * fs)) / fs
+    sign = 1 if sideband == "usb" else -1
+    wanted = np.zeros(len(t), dtype=np.complex128)
+    for hz, weight in tones:
+        phase = rng.uniform(-np.pi, np.pi)
+        wanted += amp * weight * np.exp(1j * (sign * 2 * np.pi * hz * t + phase))
+    rms = amp * np.linalg.norm([weight for _, weight in tones])
+    if pauses is True:
+        wanted *= np.clip(10 * (0.6 + np.sin(4 * np.pi * t)), 0, 1)
+    elif pauses:
+        for start, stop in pauses:
+            wanted[round(start * fs) : round(stop * fs)] = 0
+    if mirror_dbc is not None:
+        wanted += wanted.conj() * 10 ** (mirror_dbc / 20) * np.exp(1j * rng.uniform(-np.pi, np.pi))
+    if residual_carrier_dbc is not None:
+        wanted += rms * 10 ** (residual_carrier_dbc / 20) * np.exp(1j * rng.uniform(-np.pi, np.pi))
+    carrier = np.exp(1j * (2 * np.pi * (rf_hz + offset_hz) * t))
+    samples = np.pad(wanted * carrier, round(pad * fs))
+    sigma = rms * 10 ** (-snr_db / 20) / np.sqrt(2)
+    return to_u8(samples + _noise(len(samples), sigma, rng))
+
+
 def fsk4_burst(
     seconds_on: float,
     pad: float,
@@ -541,7 +623,7 @@ def nxdn_voice(
 # JSON `{"project_dir", "references": {name: path}, "options": {...}, "builtin_options": {name: {...}}}`, set by
 # `sdr-workbench selftest` from the project's own `analysers` settings.
 SELFTEST_ENV = "WORKBENCH_SELFTEST"
-BUILTINS = ("levels", "spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn")
+BUILTINS = ("levels", "spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn", "am", "ssb")
 
 
 def _selftest_context() -> dict:
@@ -582,7 +664,8 @@ def make_keyup(
 
     `builtins` gives the full set of analysers to run (default `("levels", "fsk2")`). Their values appear as
     `keyup.values["<name>"]`. A named mode such as `builtins=("levels", "m17")` can measure a valid clock without
-    frame sync. With `builtins="all"`, mode detection follows the same sync gates as a run.
+    frame sync. Named AM and SSB follow the same gates as a named rerun. With `builtins="all"`, mode detection
+    follows the gates for the supplied project settings.
 
     In `sdr-workbench selftest`, `ctx.project_dir`, `ctx.options`, `ctx.references` and the built-in settings come
     from the project. `options` replaces the custom analyser's options, `builtin_options` replaces settings for
@@ -592,9 +675,10 @@ def make_keyup(
     capture file lives as long as the key-up."""
     import tempfile
 
-    from workbench.analysis import keyup_audio
+    from workbench.analysis import analog_options, keyup_audio
     from workbench.analysis.builtins import (
         EXPLICIT_SYNC_MODES,
+        am,
         audio,
         dmr,
         explicit_modes,
@@ -606,6 +690,7 @@ def make_keyup(
         nxdn,
         p25,
         spectra,
+        ssb,
     )
     from workbench.analysis.stream import detect
     from workbench.profiles import resolve_profile
@@ -624,10 +709,15 @@ def make_keyup(
     if options is None:
         options = project["options"]
     extra = {**project["builtin_options"], **(builtin_options or {})}
-    explicit = explicit_modes({name: {"options": opts} for name, opts in extra.items()})
+    settings = {name: {"options": opts} for name, opts in extra.items()}
+    for name in analog_options.VALIDATORS.keys() & extra.keys():
+        opts = extra[name]
+        settings[name] = {"enabled": opts.get("enabled", True)} if isinstance(opts, dict) else opts
+    explicit = explicit_modes(settings)
     if not automatic:
         explicit.update(builtins)
     modes = {"dmr": dmr, "m17": m17, "nxdn": nxdn}
+    analog_modes = {"am": am, "ssb": ssb}
     for name, path in given.items():
         if not path.is_file():
             raise ValueError(f"reference {name!r}: {path} is not a file")
@@ -658,6 +748,15 @@ def make_keyup(
                     result = p25.run(loaded, near_gap=found.near_gap)
                 elif name in EXPLICIT_SYNC_MODES:
                     result = modes[name].run(loaded, near_gap=found.near_gap, explicit=name in explicit)
+                elif name in analog_modes:
+                    result = analog_modes[name].run(
+                        loaded,
+                        near_gap=found.near_gap,
+                        explicit=name in explicit,
+                        n=found.n,
+                        voice_dir=Path(folder.name) / name,
+                        **analog_options.normalize(name, extra.get(name)),
+                    )
                 else:
                     result = fsk4.run(loaded, near_gap=found.near_gap)
         except Exception as error:  # noqa: BLE001 - as in a run, a built-in that raises gives no values
