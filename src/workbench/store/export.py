@@ -114,6 +114,26 @@ _MODE_COLUMN_VALUES = {
         "dmr_lc_ok",
         *_MODE_QUALITY_VALUES,
     ),
+    "lora": (
+        "sync",
+        "lora_sf",
+        "lora_bw_hz",
+        "lora_cr",
+        "lora_sync_word",
+        "lora_preamble_symbols",
+        "lora_cfo_hz",
+        "lora_drift_ppm",
+        "lora_snr_db",
+        "lora_ldro",
+        "lora_header_ok",
+        "lora_crc_ok",
+        "lora_length",
+        "lora_time_on_air_ms",
+        "lora_frames",
+        "lora_frames_crc_ok",
+        "lora_frames_crc_failed",
+        "lora_payload_hex",
+    ),
     "m17": (
         *_MODE_EYE_VALUES,
         "m17_sync_found",
@@ -186,7 +206,9 @@ def _keyup_files(directory: Path) -> dict[str, dict]:
     # Built-ins in their usual order, then any other analyser's file by name.
     order = {
         f"{name}.json": index
-        for index, name in enumerate(("levels", "spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn"))
+        for index, name in enumerate(
+            ("levels", "spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn", "am", "ssb", "lora")
+        )
     }
     for path in sorted(directory.glob("*.json"), key=lambda p: (order.get(p.name, len(order)), p.name)):
         body = _load(directory, path.name)

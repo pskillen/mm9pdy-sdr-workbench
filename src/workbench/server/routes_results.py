@@ -14,6 +14,7 @@ from starlette.responses import FileResponse, JSONResponse, StreamingResponse
 from workbench.analysis import external, plugins, revs
 from workbench.analysis.builtins import (
     ANALOG_MODES,
+    LORA_MODES,
     MODES,
     RRC_EYE_ANALYSERS,
     legacy_explicit_modes,
@@ -152,7 +153,9 @@ def keyup(
     for path in sorted(root.glob("*.json")):
         body = _read(ref, rev, path.name)
         found = body.get("keyups") if isinstance(body, dict) else None
-        if path.stem in (*RRC_EYE_ANALYSERS, "fm", "nxdn", "p25", *ANALOG_MODES) and isinstance(body, dict):
+        if path.stem in (*RRC_EYE_ANALYSERS, "fm", "nxdn", "p25", *ANALOG_MODES, *LORA_MODES) and isinstance(
+            body, dict
+        ):
             gates[path.stem] = body
         if isinstance(found, dict) and isinstance(found.get(str(n)), dict):
             results[found[str(n)].get("name", path.stem)] = _with_series(ref, rev, found[str(n)])

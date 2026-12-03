@@ -9,11 +9,27 @@ import importlib
 from pathlib import Path
 from typing import Literal
 
-NAMES = ("am", "audio", "detector", "dmr", "fm", "fsk2", "fsk4", "levels", "m17", "nxdn", "p25", "spectra", "ssb")
+NAMES = (
+    "am",
+    "audio",
+    "detector",
+    "dmr",
+    "fm",
+    "fsk2",
+    "fsk4",
+    "levels",
+    "lora",
+    "m17",
+    "nxdn",
+    "p25",
+    "spectra",
+    "ssb",
+)
 RRC_EYE_ANALYSERS = ("fsk4", "dmr", "m17")
 DIGITAL_MODES = ("dmr", "m17", "nxdn", "p25")
 ANALOG_MODES = ("am", "ssb")
-MODES = (*DIGITAL_MODES, "fm", *ANALOG_MODES)
+LORA_MODES = ("lora",)
+MODES = (*DIGITAL_MODES, "fm", *ANALOG_MODES, *LORA_MODES)
 ModeIntent = Literal["off", "detect", "expect"]
 LEGACY_FSK4_MODES = {"dmr": "dmr", "m17": "m17", "nxdn96": "nxdn"}
 
