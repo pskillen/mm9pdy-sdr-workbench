@@ -454,7 +454,19 @@ def test_plain_text_keeps_every_keystroke_and_back_to_rows_restores_the_rows(bro
         card.get_by_role("button", name="Discard typed text?").click()
         expect(card.locator(".scr-row-input")).to_have_count(4, timeout=10_000)
         wait_for_draft_plain(server, None)
-        card.get_by_label("Row 1", exact=True).fill("P2 S0 rows again")
+        # A row saves on blur. Set the text and leave the field in one turn, then wait until the draft shows the
+        # edit: a library refresh between fill() and the click can put the old row back before Submit reads it.
+        card.get_by_label("Row 1", exact=True).evaluate(
+            """(input, text) => {
+              input.focus();
+              const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+              set.call(input, text);
+              input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+              input.blur();
+            }""",
+            "P2 S0 rows again",
+        )
+        expect(card.locator(".scr-row").filter(has_text="edited").first).to_be_visible()
         submit_button(card).click()
         expect(card.get_by_text("Run complete", exact=False)).to_be_visible(timeout=15_000)
         assert run_log(server).splitlines()[0] == "1 P2 S0 rows again"
