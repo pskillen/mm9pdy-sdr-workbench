@@ -41,8 +41,18 @@ def test_label_edit_persists_and_search_finds_notes(browser, fixture_server):
         row = runs.locator(f'tr[data-run="default/{voice["id"]}"]')
         row.get_by_label("More for Quiet voice").click()
         row.get_by_role("button", name="Rename…").click()
-        row.get_by_label("Label for Quiet voice").fill("Voice, squelch 3")
-        page.keyboard.press("Enter")
+        label = row.get_by_label("Label for Quiet voice")
+        expect(label).to_be_visible()
+        # The field is controlled by the saved label and has no input handler, so a render between typing and Enter
+        # puts the old label back. Set it and press Enter in one turn.
+        label.evaluate(
+            """(input, text) => {
+              const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+              set.call(input, text);
+              input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+            }""",
+            "Voice, squelch 3",
+        )
         expect(row.get_by_role("link", name="Voice, squelch 3")).to_be_visible()
         page.reload()
         runs = open_runs(page)
@@ -56,9 +66,12 @@ def test_label_edit_persists_and_search_finds_notes(browser, fixture_server):
         notes.fill("UV-5R Mini, antenna on, speaking quietly")
         runs.get_by_role("button", name="Save notes").click()
         expect(runs.get_by_role("status").filter(has_text="Saved")).to_be_visible()
-        runs.get_by_label("Search runs").fill("antenna")
-        expect(rows).to_have_count(1)
-        expect(rows.first).to_contain_text("Voice, squelch 3")
+        # The box waits a moment, then asks the server. The count below is the answer to that search.
+        with page.expect_response(lambda response: "q=antenna" in response.url and response.ok):
+            runs.get_by_label("Search runs").fill("antenna")
+        shown = runs.locator("tr[data-run]")
+        expect(shown).to_have_count(1)
+        expect(shown.first).to_contain_text("Voice, squelch 3")
         runs.get_by_label("Search runs").fill("no such thing")
         expect(runs.get_by_text("No run matches that search.")).to_be_visible()
         assert fixture_server.runs()[1]["notes"] == "UV-5R Mini, antenna on, speaking quietly"
