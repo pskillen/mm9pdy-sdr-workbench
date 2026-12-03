@@ -30,6 +30,7 @@ from workbench.analysis.builtins import (
     fm,
     fsk2,
     fsk4,
+    legacy_explicit_modes,
     levels,
     m17,
     mode_intent,
@@ -175,6 +176,77 @@ def _preferred_eye(by_name: dict, n: str) -> dict | None:
         if eye and eye[f"{mode}_sync_found"] is True:
             return eye
     return _eye_summary(by_name["fsk4"].get(n))
+
+
+def _preferred_decode(by_name: dict, n: str) -> dict | None:
+    """Choose a compact, revision-local description without changing the legacy projections."""
+    decode = _decode_summary(by_name["fsk2"].get(n))
+    if decode and decode.get("sync_found") is True:
+        return {"mode": "fsk2", "values": decode}
+    fields = {
+        "m17": ("m17_sync_found", "m17_src", "m17_dst", "m17_lsf_crc_ok"),
+        "dmr": ("dmr_sync_found", "dmr_call", "dmr_src", "dmr_dst", "dmr_colour_code", "dmr_lc_ok"),
+        "nxdn": ("nxdn_rate", "nxdn_ran", "nxdn_call", "nxdn_src", "nxdn_dst"),
+        "p25": ("p25_nac", "p25_call", "p25_src", "p25_dst", "p25_tgid", "p25_lc_ok"),
+        "ssb": ("sideband",),
+    }
+
+    def result(mode):
+        item = by_name[mode].get(n)
+        return item.get("values", {}) if item and item.get("status") == "ok" else None
+
+    def compact(mode, values):
+        return {"mode": mode, "values": {key: values[key] for key in fields.get(mode, ()) if key in values}}
+
+    for mode in ("m17", "dmr", "nxdn", "p25"):
+        values = result(mode)
+        if values is None or values.get("sync") is False:
+            continue
+        synced = values.get("sync") is True or (
+            values.get(f"{mode}_sync_found") is True if mode in ("m17", "dmr") else values.get(f"{mode}_frames", 0) > 0
+        )
+        if synced:
+            return compact(mode, values)
+    for mode in ("fm", "am", "ssb"):
+        values = result(mode)
+        if values is not None:
+            return compact(mode, values)
+    for mode in ("m17", "dmr", "nxdn", "p25"):
+        values = result(mode)
+        if values is not None and values.get("sync") is False:
+            return {**compact(mode, values), "sync": False}
+    return None
+
+
+def _skip_visibility(files: dict, settings: dict, carried: set[str], previous: dict | None) -> list[str]:
+    """Freeze relevance alongside the revision, retaining it for carried gate files."""
+    eligible = {
+        name: entry for name, entry in settings.items() if isinstance(entry, dict) and entry.get("enabled") is not False
+    }
+    explicit = legacy_explicit_modes(eligible)
+    old_visibility = previous.get("skip_visibility") if isinstance(previous, dict) else None
+    visible = []
+    for name in GATED:
+        gate = files.get(f"{name}.json")
+        if not gate:
+            continue
+        if name in carried and isinstance(old_visibility, list):
+            relevant = name in old_visibility
+        elif name in ANALOG_MODES:
+            relevant = (
+                name in explicit
+                or gate.get("explicit") is True
+                or gate.get("expect") is True
+                or any(
+                    isinstance(item, dict) and item.get("status") == "ok" and item.get("source") != "plugin"
+                    for item in gate.get("keyups", {}).values()
+                )
+            )
+        else:
+            relevant = name in explicit or name in eligible or bool(gate.get("keyups"))
+        if relevant:
+            visible.append(name)
+    return visible
 
 
 def _load_profiles(refs, project_dir: Path | None, data_dir: Path | None) -> tuple[list, ProfileError | None]:
@@ -405,6 +477,7 @@ def analyse_run(
     files: dict[str, object] = {}
     errors = 0
     keyups: list[dict] = []
+    carried: set[str] = set()
     staging = revs.Staging(run_dir, rev)  # clips are written here as they are made
     emit("detect", 0.0)
     try:
@@ -477,6 +550,7 @@ def analyse_run(
             # Carry the old results over only when the key-ups are numbered the same way.
             if kept is not None and len(kept.get("keyups", {})) + len(kept.get("skipped", {})) == len(det.keyups):
                 files[f"{name}.json"] = kept
+                carried.add(name)
                 if name in _FOLDERS:
                     _carry_folder(run_dir, staging.path, _FOLDERS[name])
         # A pre-split revision stores DMR frames alongside its fsk4 result. Once a revision has a
@@ -503,6 +577,7 @@ def analyse_run(
                     "near_gap": keyup.near_gap,
                     "values": {name: values.get(name) for name in SUMMARY_VALUES},
                     "decode": _decode_summary(by_name["fsk2"].get(n)),
+                    "decode_mode": _preferred_decode(by_name, n),
                     "eye": _preferred_eye(by_name, n),
                     **bound[keyup.n],
                 }
@@ -547,6 +622,7 @@ def analyse_run(
         "errors": errors,
         "plugins": plugin_rows,
         "external": ext.summary(),
+        "skip_visibility": _skip_visibility(files, settings, carried, _load_previous(run_dir, "summary")),
     }
     emit("write", 1.0)
     revs.write_rev(run_dir, rev, files, provisional=provisional, upto_bytes=upto_bytes, staging=staging)

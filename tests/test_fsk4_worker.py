@@ -143,7 +143,7 @@ def test_the_keyup_route_returns_the_whole_m17_result(tmp_path):
         summary = client.get(f"{base}/summary").json()
         assert summary["keyups"][0]["eye"]["mode"] == "4fsk"
         assert summary["keyups"][0]["eye"]["m17_src"] == "MM9PDY"
-        assert "skipped" not in client.get(f"{base}/keyups/1").json()
+        assert client.get(f"{base}/keyups/1").json()["skipped"]["fm"] == "M17 frame sync on this key-up"
 
 
 def _keyup_bodies(tmp_path, samples, n=(1,), project=None, projects=()):
@@ -171,7 +171,7 @@ def test_the_keyup_route_says_why_a_keyup_has_no_fsk4_result_when_4fsk_is_in_pla
     assert "fsk4" not in bodies[1]["results"]
     assert bodies[1]["skipped"]["fsk4"].startswith("no 4800 Bd symbol clock")
     assert bodies[1]["skipped"]["m17"].startswith("no 4800 Bd symbol clock")
-    assert "skipped" not in bodies[2]
+    assert bodies[2]["skipped"]["fm"] == "M17 frame sync on this key-up"
 
 
 def test_a_run_with_no_4fsk_anywhere_and_no_fsk4_setup_says_nothing_about_an_eye(tmp_path):

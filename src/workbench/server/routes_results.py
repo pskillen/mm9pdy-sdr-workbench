@@ -152,7 +152,7 @@ def keyup(
     for path in sorted(root.glob("*.json")):
         body = _read(ref, rev, path.name)
         found = body.get("keyups") if isinstance(body, dict) else None
-        if path.stem in (*RRC_EYE_ANALYSERS, *ANALOG_MODES) and isinstance(body, dict):
+        if path.stem in (*RRC_EYE_ANALYSERS, "fm", "nxdn", "p25", *ANALOG_MODES) and isinstance(body, dict):
             gates[path.stem] = body
         if isinstance(found, dict) and isinstance(found.get(str(n)), dict):
             results[found[str(n)].get("name", path.stem)] = _with_series(ref, rev, found[str(n)])
@@ -176,6 +176,8 @@ def keyup(
         if isinstance(entry, dict) and entry.get("enabled") is not False
     }
     explicit = legacy_explicit_modes(settings)
+    summary = _read(ref, rev, "summary.json")
+    visibility = summary.get("skip_visibility") if isinstance(summary, dict) else None
     skipped = {}
     for name, gate in gates.items():
         if name in results:
@@ -183,7 +185,11 @@ def keyup(
         why = (gate.get("skipped") or {}).get(str(n))
         if not isinstance(why, str):
             continue
-        if name in ANALOG_MODES:
+        if isinstance(visibility, list):
+            relevant = name in visibility
+        elif name in ("fm", "nxdn", "p25"):
+            relevant = False  # Old revisions did not expose these skips.
+        elif name in ANALOG_MODES:
             relevant = (
                 name in explicit
                 or gate.get("explicit") is True

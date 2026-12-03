@@ -131,3 +131,112 @@ def test_voice_selector_reads_the_named_analyser_in_a_mixed_revision(tmp_path, e
             assert f"k01-voice.{extension}" in response.headers["content-disposition"]
         assert client.get(url, params={"analyser": "p25"}).status_code == 404
         assert client.get(url, params={"analyser": "../fsk4"}).status_code == 422
+
+
+def test_preferred_decode_orders_sync_analogue_diagnostics_and_fallback():
+    from workbench.analysis.worker import PER_KEYUP, _preferred_decode
+
+    by_name = {name: {} for name in PER_KEYUP}
+
+    def put(name, **values):
+        by_name[name]["1"] = {"status": "ok", "values": values}
+
+    def selected():
+        return _preferred_decode(by_name, "1")
+
+    assert selected() is None
+    put("nxdn", sync=False, nxdn_frames=0)
+    assert selected() == {"mode": "nxdn", "values": {}, "sync": False}
+    put("p25", sync=False)
+    assert selected()["mode"] == "nxdn"
+    put("m17", sync=False)
+    assert selected()["mode"] == "m17"
+    put("am")
+    assert selected()["mode"] == "am"
+    put("fm")
+    assert selected()["mode"] == "fm"
+    put("p25", p25_frames=1, p25_nac=659)
+    assert selected()["mode"] == "p25"
+    put("nxdn", nxdn_frames=1, nxdn_rate=48)
+    assert selected()["mode"] == "nxdn"
+    put("dmr", dmr_sync_found=True)
+    assert selected()["mode"] == "dmr"
+    put("m17", m17_sync_found=True)
+    assert selected()["mode"] == "m17"
+    put("fsk2", sync_found=True, crc_ok=True)
+    assert selected()["mode"] == "fsk2"
+    put("fsk2", sync_found=False)
+    put("m17", sync=False, m17_sync_found=True)
+    assert selected()["mode"] == "dmr"  # explicit no-sync overrides misleading evidence
+
+
+def test_skip_visibility_is_frozen_for_carried_gates():
+    from workbench.analysis.worker import _skip_visibility
+
+    files = {
+        "m17.json": {"keyups": {}, "skipped": {"1": "no sync"}},
+        "fm.json": {"keyups": {"2": {"status": "ok"}}, "skipped": {"1": "digital"}},
+        "am.json": {"keyups": {"2": {"status": "error"}}, "skipped": {"1": "weak"}},
+    }
+    first = _skip_visibility(files, {"m17": {"mode": "detect"}}, set(), None)
+    assert first == ["m17", "fm"]
+    carried = _skip_visibility(files, {"am": {"mode": "expect"}}, {"m17", "fm"}, {"skip_visibility": first})
+    assert carried == ["m17", "fm", "am"]
+    assert _skip_visibility(files, {}, {"m17", "fm"}, {"skip_visibility": []}) == []
+
+
+def test_keyup_skip_visibility_uses_revision_or_historical_rules(tmp_path):
+    import json
+
+    from tests.fsk4_helpers import rev_dir
+
+    with make_client(tmp_path) as client:
+        authorize(client)
+        ref = client.app.state.wb.recording.store.create("default", "free", {})
+        directory = rev_dir(ref.dir)
+        directory.mkdir(parents=True)
+        (directory / "levels.json").write_text(
+            json.dumps({"keyups": {"1": {"name": "levels", "status": "ok", "values": {}}}})
+        )
+        (directory / "m17.json").write_text(json.dumps({"keyups": {}, "skipped": {"1": "no sync"}}))
+        (directory / "fm.json").write_text(json.dumps({"keyups": {}, "skipped": {"1": "digital"}}))
+        for name in ("nxdn", "p25"):
+            (directory / f"{name}.json").write_text(json.dumps({"keyups": {}, "skipped": {"1": "no frame"}}))
+        summary = directory / "summary.json"
+        url = f"/api/runs/{ref.project}/{ref.id}/revs/1/keyups/1"
+        summary.write_text(json.dumps({"skip_visibility": ["m17", "fm", "nxdn", "p25"]}))
+        assert client.get(url).json()["skipped"] == {
+            "m17": "no sync",
+            "fm": "digital",
+            "nxdn": "no frame",
+            "p25": "no frame",
+        }
+        summary.write_text(json.dumps({"skip_visibility": []}))
+        assert "skipped" not in client.get(url).json()
+        record_path = ref.dir / "run.json"
+        record = json.loads(record_path.read_text())
+        record["project_snapshot"] = {"manifest": {"analysers": {"m17": {}}}}
+        record_path.write_text(json.dumps(record))
+        assert "skipped" not in client.get(url).json()  # the frozen policy wins over later settings
+        summary.write_text("{}")  # historical revisions do not expose FM or an irrelevant M17 skip
+        assert client.get(url).json()["skipped"] == {"m17": "no sync"}
+
+
+def test_targeted_reanalysis_carries_skip_visibility(tmp_path):
+    import json
+
+    from tests.fsk4_helpers import analyse_to, load
+    from workbench.analysis.worker import analyse_run
+    from workbench.sdk import synthetic
+
+    iq = synthetic.fsk4_burst(0.6, 0.3, seed=5)
+    folder = analyse_to(tmp_path, iq, manifest={"analysers": {"nxdn": {"mode": "detect"}}}, export=False)
+    before = load(folder, "summary.json")["skip_visibility"]
+    assert "nxdn" in before
+    record_path = folder / "run.json"
+    record = json.loads(record_path.read_text())
+    record["project_snapshot"]["manifest"]["analysers"] = {}
+    record_path.write_text(json.dumps(record))
+    analyse_run(folder, 2, only="levels", export=False)
+    assert "nxdn" in load(folder, "summary.json", 2)["skip_visibility"]
+    assert load(folder, "nxdn.json", 2) == load(folder, "nxdn.json")
