@@ -1,7 +1,7 @@
 import asyncio
 import time
 from importlib.util import find_spec
-from threading import Thread
+from threading import Event, Thread
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -84,12 +84,26 @@ def test_worker_updates_are_coalesced(client, bearer):
     hub = client.app.state.wb.hub
 
     def publish():
-        for number in range(50):
-            hub.publish_state("meter", {"number": number})
-            time.sleep(0.001)
-        hub.publish_state("other", {"enabled": True})
-        # Place a marker after the coalescing timer has had time to fire.
-        time.sleep(0.2)
+        # Apply every update on the hub's loop before the coalesce timer is due. A thread that sleeps between
+        # publish_state calls loses revisions when the loop is busy (two updates collapse into one set) and can
+        # also outrun the 100 ms window, so the client sees more than the coalesced pair.
+        applied = Event()
+
+        def burst():
+            for number in range(50):
+                hub._set_state("meter", {"number": number})
+            hub._set_state("other", {"enabled": True})
+            applied.set()
+
+        hub._loop.call_soon_threadsafe(burst)
+        assert applied.wait(2)
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            if hub._flush is None and not hub._state._dirty:
+                break
+            time.sleep(0.01)
+        else:
+            raise AssertionError("the coalesced state was not sent")
         hub.publish("test_done", {})
 
     with client.websocket_connect(_WS, headers=bearer) as socket:
@@ -105,6 +119,40 @@ def test_worker_updates_are_coalesced(client, bearer):
         meter = [update["meter"] for update in updates if "meter" in update]
         assert 1 <= len(meter) <= 2
         assert meter[-1] == {"rev": 50, "value": {"number": 49}}
+        assert updates[-1]["other"] == {"rev": 1, "value": {"enabled": True}}
+
+
+def test_a_worker_threads_state_updates_reach_the_client_and_the_latest_wins(client, bearer):
+    # The test above applies its burst on the hub's loop so the revision count is exact. This one keeps the path a
+    # worker really uses: publish_state from another thread. Updates still queued when the loop drains are replaced
+    # by newer ones, so the revision count depends on load; the latest value and the order of parts do not.
+    hub = client.app.state.wb.hub
+
+    def publish():
+        for number in range(50):
+            hub.publish_state("meter", {"number": number})
+        hub.publish_state("other", {"enabled": True})
+        deadline = time.monotonic() + 2
+        while hub._pending or hub._flush is not None or hub._state._dirty:
+            if time.monotonic() > deadline:
+                raise AssertionError("the published state was not sent")
+            time.sleep(0.01)
+        hub.publish("test_done", {})
+
+    with client.websocket_connect(_WS, headers=bearer) as socket:
+        assert socket.receive_json()["type"] == "hello"
+        worker = Thread(target=publish)
+        worker.start()
+        updates = []
+        while (message := socket.receive_json())["type"] != "test_done":
+            assert message["type"] == "state"
+            assert "server" not in message["state"]
+            updates.append(message["state"])
+        worker.join()
+        meter = [update["meter"] for update in updates if "meter" in update]
+        assert meter, "no meter update reached the client"
+        assert meter[-1]["value"] == {"number": 49}
+        assert 1 <= meter[-1]["rev"] <= 50
         assert updates[-1]["other"] == {"rev": 1, "value": {"enabled": True}}
 
 

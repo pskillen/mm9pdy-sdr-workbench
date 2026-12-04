@@ -35,7 +35,7 @@ Run a focused check with `.venv/bin/pytest -q tests/<file>`. The default gate ru
 `.venv/bin/pytest -q -n "${GATE_WORKERS:-2}" -m "not e2e and not hardware and not slow"`.
 `GATE_WORKERS` sets the xdist worker count (default 2). Seven bounded-memory and cost checks are marked `slow`; the
 `--slow` flag adds `.venv/bin/pytest -q -n "${GATE_WORKERS:-2}" -m "slow and not hardware"` after unit.
-The `--e2e` flag adds `.venv/bin/pytest -q -m e2e` (serial, unchanged).
+The `--e2e` flag adds `.venv/bin/pytest -q -n "${GATE_WORKERS:-2}" -m e2e`.
 
 Use branches named `feat/<phase-or-topic>-<slug>` or `fix/<slug>`. Write conventional commits.
 Stage each build checkpoint by file and run its focused checks before committing. Use `gh` for PRs.

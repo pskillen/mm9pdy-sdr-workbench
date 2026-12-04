@@ -30,15 +30,29 @@ function onKey(event) {
 
 // `keys` maps a key ("Enter", "s", "1") to a function. A function that returns `false` did not take the key and the
 // next view gets it. Escape is left to the browser: a modal dialog closes itself.
-export function useKeys(keys) {
+// `ready`, when a step card passes it (`{ ref, generation }`), marks that element with `data-keys-ready` in this
+// effect (the same moment the keys are registered) and clears it on the render that starts a new generation, so a
+// caller can see the gap before the new keys are bound.
+export function useKeys(keys, ready = null) {
   const latest = useRef(keys);
   latest.current = keys;
+  const generation = ready ? String(ready.generation) : null;
+  const node = ready?.ref.current ?? null;
+  if (node && node.dataset.keysBound !== generation) node.removeAttribute("data-keys-ready");
   useEffect(() => {
     registered.add(latest);
+    const el = ready?.ref.current ?? null;
+    if (el) {
+      el.dataset.keysBound = generation;
+      el.setAttribute("data-keys-ready", "");
+    }
     if (!installed) {
       installed = true;
       addEventListener("keydown", onKey);
     }
-    return () => registered.delete(latest);
-  }, []);
+    return () => {
+      registered.delete(latest);
+      if (el && el.dataset.keysBound === generation) el.removeAttribute("data-keys-ready");
+    };
+  }, [generation]);
 }

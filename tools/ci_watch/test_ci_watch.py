@@ -370,7 +370,7 @@ class CheckSh(unittest.TestCase):
         root = self.make_repo(0)
         r = self.run_gate(root, "--e2e")
         self.assertEqual(r.returncode, 0)
-        self.assertIn("pytest -q -m e2e", r.stdout)  # the terminal still gets the output
+        self.assertRegex(r.stdout, r"pytest -q -n \d+ -m e2e")  # the terminal still gets the output
         gdir = root / "tmp" / "gate"
         run = json.loads((gdir / "run.json").read_text())
         self.assertEqual(run["exit"], 0)

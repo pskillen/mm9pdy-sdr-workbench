@@ -4,6 +4,7 @@ import pytest
 from playwright.sync_api import expect
 
 from scripts.demo_shot import (
+    TAKE3_RECORD_CAP,
     _scene_projects,
     action_card_scene,
     cards_drawn,
@@ -127,7 +128,7 @@ def test_the_eye_cards_figures_open_larger_and_the_phone_gets_a_full_screen_moda
         try:
             errors = watch_errors(page)
             open_shell(page, server)
-            card = open_eye_keyup(page, server, 0, canvases=5)
+            card = open_eye_keyup(page, server, 0, canvases=5, cap=TAKE3_RECORD_CAP)
             response = card.locator("figure.eye-plot", has_text="H(f)")
             small = width(response.locator("canvas"))
             card.get_by_role("button", name="Enlarge H(f), the FM path").click()
@@ -147,7 +148,7 @@ def test_the_eye_cards_figures_open_larger_and_the_phone_gets_a_full_screen_moda
         phone = browser.new_page(viewport=PHONE, is_mobile=True, has_touch=True)
         try:
             open_shell(phone, server)
-            card = open_eye_keyup(phone, server, 0, canvases=3)
+            card = open_eye_keyup(phone, server, 0, canvases=3, cap=TAKE3_RECORD_CAP)
             card.get_by_role("button", name="Enlarge H(f), the FM path").click()
             expect(modal(phone)).to_be_visible()
             box = modal(phone).bounding_box()

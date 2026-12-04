@@ -188,6 +188,7 @@ def test_compare_pickers_group_by_project(browser):
         page.evaluate("location.hash = '#/compare'")
         picker = page.get_by_label("Run for A")
         expect(picker).to_be_visible()
+        expect(picker.locator("optgroup")).to_have_count(2)
         groups = picker.locator("optgroup").evaluate_all("nodes => nodes.map(node => node.label)")
         assert groups == ["Mic gain A/B", "Default project"]  # the selected project first
         assert picker.locator("optgroup").first.locator("option").first.inner_text().startswith("Mic run")

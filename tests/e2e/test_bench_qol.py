@@ -59,7 +59,9 @@ def test_refresh_projects_is_in_the_phone_menu_and_the_project_view(browser):
             view = page.get_by_role("region", name="Project", exact=True)
             registry.remove("dm32-m17-rx", server.data / "config.json")
             view.get_by_role("button", name="Refresh projects").click()
-            expect(view.get_by_role("status")).to_have_text("3 projects found.")
+            # The project body has its own "Loading the project…" status until its detail arrives. The count is the
+            # refresh row's status, and it can show while that line is still up.
+            expect(view.get_by_role("status").filter(has_text="3 projects found.")).to_have_text("3 projects found.")
             assert not errors, errors
         finally:
             page.close()

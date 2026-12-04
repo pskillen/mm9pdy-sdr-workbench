@@ -452,12 +452,13 @@ function Active({ run: state, current, phone, groupPos }) {
   const sheetOpen = phone && screenField && current.block === "input" ? sheet : null;
   const [icon, name] = blockIcon(current.block);
 
+  const keysReady = { ref: root, generation: uid };
   useKeys({
     Enter: () => (!primary || primary.off || off || aborting || overriding || stopping ? false : press()),
     s: () => (off || aborting || overriding || stopping || frozen || discard ? false : run(stepPath(uid, "skip"))),
     r: () => (off || aborting || overriding || stopping || frozen || act?.status === "blocked" || discard ? false
       : run(stepPath(uid, "redo"))),
-  });
+  }, keysReady);
 
   const primaryButton = primary && html`<button type=${primary.form ? "submit" : "button"} form=${primary.form ? FORM : undefined}
     class="primary" aria-keyshortcuts="Enter" disabled=${off || primary.off || (primary.form && screenStep && !submitReady)}

@@ -96,5 +96,5 @@ if ((RUN_SLOW)); then
 fi
 
 if ((RUN_E2E)); then
-    step e2e .venv/bin/pytest -q -m e2e
+    step e2e .venv/bin/pytest -q -n "${GATE_WORKERS:-2}" -m e2e
 fi
