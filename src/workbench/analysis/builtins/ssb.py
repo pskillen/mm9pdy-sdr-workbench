@@ -115,6 +115,10 @@ def run(
     selected = dsp.gate(iq, rate, upper_hz, explicit=expect, sideband=sideband)
     if isinstance(selected, str):
         return Skipped(selected)
+    auto_match = not expect
+    if expect and len(iq) >= dsp.MIN_AUTO_S * rate:
+        strict = dsp.gate(iq, rate, upper_hz, explicit=False, sideband="auto")
+        auto_match = isinstance(strict, dsp.Selection) and strict.sideband == selected.sideband
     lo, hi = max(audio.a0, start - edge), min(capped, stop + edge)
     wanted = dsp.wanted_band(audio.bb[lo:hi], rate, upper_hz, selected.sideband, start - lo, stop - lo)
     power = np.abs(wanted) ** 2
@@ -167,4 +171,5 @@ def run(
         units={key: unit for key, unit in UNITS.items() if key in values},
         series=_plots(spectrum, wanted, audio.t0 + start / rate, upper_hz),
         notes=notes,
+        auto_mode_match=auto_match,
     )

@@ -253,6 +253,12 @@ def _preferred_decode(by_name: dict, n: str, choice: str | None = None) -> dict 
         )
         if synced:
             return compact(mode, values)
+    for mode in ("am", "ssb"):
+        item = by_name[mode].get(n)
+        if item and item.get("source") != "plugin" and item.get("auto_mode_match") is True:
+            values = result(mode)
+            if values is not None:
+                return compact(mode, values)
     for mode in ("fm", "am", "ssb"):
         values = result(mode)
         if values is not None:
