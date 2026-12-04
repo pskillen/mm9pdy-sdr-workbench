@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from workbench.analysis import voice_hook
+from workbench.analysis import digital_options, voice_hook
 from workbench.analysis.builtins.fsk4 import (
     MIN_LINE,
     NO_EYE,
@@ -39,7 +39,7 @@ SUMMARY = (
     "cipher type, a BER estimate and AMBE+2 voice frames from NXDN48 and half-rate NXDN96, decoded when you set "
     "your own decoder."
 )
-OPTIONS = ()
+OPTIONS = digital_options.OPTIONS
 _TRUSTED = "the eye is open enough to trust the decisions"
 _CALL = "a call message (VCALL or TX_REL) was read"
 _VOICED = "an NXDN48 or half-rate NXDN96 key-up has voice frames"
@@ -50,7 +50,7 @@ VALUES = {
     "symbol_line": value("x median", "How far the clock line stands above the spectrum's median."),
     "carrier_offset_hz": value("Hz", "Carrier offset found from the spectral centroid."),
     "symbols": value("symbols", "Symbols the eye was fitted on."),
-    "analysed_s": value("s", "How much of the key-up was analysed (at most 10 s)."),
+    "analysed_s": digital_options.ANALYSED_S,
     "outer_hz": value("Hz", "Outer symbol deviation through the NXDN receive filter (1050 or 2400 nominal)."),
     "inner_hz": value("Hz", "Inner symbol deviation through the NXDN receive filter (350 or 800 nominal)."),
     "ratio": value("ratio", "Inner over outer deviation (0.333 nominal)."),
@@ -212,8 +212,7 @@ class NxdnAnalyser(Fsk4Analyser):
                 fallback = setup
         return fallback
 
-    @staticmethod
-    def protocol_results(rate, found, instants, values, notes, say, n, frames_dir, voice_dir, decoder, capped):
+    def protocol_results(self, rate, found, instants, values, notes, say, n, frames_dir, voice_dir, decoder, capped):
         if found["rans_seen"] > 1:
             notes.append(f"{found['rans_seen']} different RANs were read in this key-up.")
         call = found["call"]
@@ -249,7 +248,13 @@ class NxdnAnalyser(Fsk4Analyser):
                         values.update(voice_decoded=False, voice_reason=ENCRYPTED_REASON)
                 elif decoder:
                     voice_values, voice_notes = voice_hook.decode(
-                        "nxdn", decoder, frames_dir / f"{n}.frames", n, voice_dir, capped
+                        "nxdn",
+                        decoder,
+                        frames_dir / f"{n}.frames",
+                        n,
+                        voice_dir,
+                        capped,
+                        max_analysed_s=self.max_analysed_s,
                     )
                     values.update(voice_values)
                     notes.extend(voice_notes)
@@ -329,18 +334,16 @@ class NxdnAnalyser(Fsk4Analyser):
         return self.finish_synced(views, symbols, values, notes, say, sps=sps)
 
 
-_ANALYSER = NxdnAnalyser()
-
-
 def gate(audio: KeyAudio) -> tuple[Skipped | None, list[tuple[int, float]], int]:
     """The cheap check on the key-up's 48 kHz discriminator. Returns (a reason to skip or None, the rates whose
     clock line stands 10 times above the median as `(rate, line)`, strongest first, the samples inside the cap)."""
-    return _ANALYSER.select_clocks(audio)
+    return NxdnAnalyser(digital_options.DEFAULT_MAX_ANALYSED_S).select_clocks(audio)
 
 
 def run(
     audio: KeyAudio,
     *,
+    max_analysed_s: float = digital_options.DEFAULT_MAX_ANALYSED_S,
     near_gap: bool = False,
     progress=None,
     expect: bool = False,
@@ -355,7 +358,7 @@ def run(
     `frames_dir` is where the AMBE+2 frames file goes (`{n}.frames` and `{n}.json`); None writes nothing. `decoder` is
     the config's `decoders.nxdn`: when it is set and a frames file was written, the owner's program decodes the voice
     from it into `voice_dir` (`k{n:02d}-voice.wav`)."""
-    return _ANALYSER.run(
+    return NxdnAnalyser(max_analysed_s).run(
         audio,
         near_gap=near_gap,
         progress=progress,

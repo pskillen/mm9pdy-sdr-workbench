@@ -72,7 +72,7 @@ def load(det: Detection, keyup: KeyUp, iq_path: Path) -> KeyAudio:
         det.sample_rate,
         det.offset_hz,
         det.segments[keyup.segment],
-        len(det.power[keyup.segment]),
+        det.window_count(keyup.segment),
         keyup.w0,
         keyup.w1,
     )

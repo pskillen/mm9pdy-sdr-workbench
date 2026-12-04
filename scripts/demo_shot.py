@@ -293,6 +293,58 @@ def analysed_scene(page: Page, server: DemoServer) -> None:
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
+def analyse_as_scene(page: Page, server: DemoServer) -> None:
+    """Apply an analyser choice through the Inspector and show the resulting revision."""
+    results = record_and_show(page, server, 13)
+    inspect_keyup(page, results, results.locator("tbody tr").first)
+    selector = page.get_by_label("Analyse as", exact=True)
+    expect(selector).to_be_enabled(timeout=10_000)
+    selector.select_option("fm")
+    toast = page.get_by_role("status").filter(has_text="Results updated")
+    expect(toast).to_be_visible(timeout=60_000)
+    toast.get_by_role("button", name="Show").click()
+    inspector = page.get_by_role("region", name="Inspector", exact=True)
+    expect(inspector.locator(".inspector-head")).to_contain_text("analysed as fm")
+    expect(selector).to_have_value("fm")
+    expect(inspector.get_by_role("group", name="Audio player")).to_be_visible(timeout=10_000)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def manual_cover_scene(page: Page, server: DemoServer) -> None:
+    """Create a manual key-up over two detections for the capture-view edit fixture."""
+    results = record_and_show(page, server, 13)
+    record = server.api("GET", "/api/runs/current")
+    rev = record["analysis"]["current_rev"]
+    summary = server.api("GET", f"/api/runs/current/revs/{rev}/summary")
+    first, second = summary["keyups"][:2]
+    response = server.api(
+        "POST", "/api/runs/current/manual-keyups", {"base_rev": rev, "t0": first["t0"], "t1": second["t1"]}
+    )
+    toast = page.get_by_role("status").filter(has_text="Results updated")
+    expect(toast).to_be_visible(timeout=60_000)
+    toast.get_by_role("button", name="Show").click()
+    row = results.locator("tbody tr").filter(has_text="manual").first
+    expect(row).to_be_visible(timeout=10_000)
+    record = server.api("GET", "/api/runs/current")
+    summary = server.api("GET", f"/api/runs/current/revs/{record['analysis']['current_rev']}/summary")
+    assert any(item.get("manual") == response["manual"] for item in summary["keyups"])
+    assert len(summary.get("keyup_notices", [])) >= 2
+    row.click()
+    inspector = page.get_by_role("region", name="Inspector", exact=True)
+    expect(inspector.locator(".inspector-head")).to_contain_text("manual")
+    expect(inspector.get_by_role("group", name="Audio player")).to_be_visible(timeout=10_000)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def manual_keyup_scene(page: Page, server: DemoServer) -> None:
+    """Show the covering manual key-up with the Inspector's span editor open."""
+    manual_cover_scene(page, server)
+    inspector = page.get_by_role("region", name="Inspector", exact=True)
+    inspector.get_by_role("button", name="Edit span", exact=True).click()
+    expect(inspector.get_by_text("Replaces 2 detected key-ups", exact=True)).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 def no_keyups_scene(page: Page, server: DemoServer) -> None:
     """Record noise alone: no key-ups, so the page shows the detector's series for the whole capture."""
     results = record_and_show(page, server, 3)
@@ -301,6 +353,11 @@ def no_keyups_scene(page: Page, server: DemoServer) -> None:
     expect(view).to_be_visible()
     expect(view.locator(".lane canvas")).to_have_count(5)
     expect(page.locator(".overview")).to_be_visible()
+    results.get_by_role("button", name="Mark key-up", exact=True).click()
+    results.get_by_label("Start (s)", exact=True).fill("0.6")
+    results.get_by_label("End (s)", exact=True).fill("1.2")
+    expect(results.get_by_role("button", name="Add key-up", exact=True)).to_be_enabled()
+    expect(view.locator(".mark-span")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
@@ -1823,6 +1880,9 @@ LIVE_SCENES = {
 }
 FIXTURE_SCENES = {
     "analysed": analysed_scene,
+    "analyse-as": analyse_as_scene,
+    "manual-cover": manual_cover_scene,
+    "manual-keyup": manual_keyup_scene,
     "results-no-keyups": no_keyups_scene,
     "inspector-voice": inspector_voice_scene,
     "inspector-dead": inspector_dead_scene,

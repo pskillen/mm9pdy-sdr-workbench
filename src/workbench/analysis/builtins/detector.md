@@ -19,6 +19,7 @@ Capture scope. Finds the key-ups (transmissions) in a recording and reports the 
 - A window is hot when its power is above `floor` by `threshold_db` (default 10 dB).
 - Hot runs less than 6 windows (60 ms) apart are joined first; a joined span is a key-up when it holds at least 5 hot
   windows (50 ms of hot time) in total. A train of DMR TDMA bursts (27.5 ms on, 32.5 ms off) is therefore one key-up.
+- Project option `hang_s` changes the join gap to 0.06–10 seconds (default 0.06); a gap must be shorter than this value. The five hot-window minimum still applies. `whole_capture: true` instead creates one key-up per gap-free segment, spanning all complete windows, including quiet windows; floor and traces are still computed.
 - The recorder's `rec.json` gaps split the capture into gap-free stretches at the cut the recorder reported, and
   key-ups after the first gap carry `after_gap`. The recorder only checks for missing samples once a second, so the
   real discontinuity lies up to a second before the cut and its exact place is not recoverable: a key-up that ends

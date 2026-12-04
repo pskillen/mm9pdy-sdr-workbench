@@ -1975,3 +1975,33 @@ dialog.cap-sheet[open] { display: flex; flex-direction: column; }
 .marker-row-label { color: var(--muted); font: 700 11px var(--mono); letter-spacing: .06em; }
 .marker-row button { min-height: 44px; padding: 4px 10px; }
 .marker-row kbd { margin-right: 4px; color: var(--muted); font: 11px var(--mono); }
+
+/* Key-up edit controls and revision notices use the existing badge and muted palette. */
+.analyse-as { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 8px 0; }
+.analyse-as label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.analyse-as select { max-width: 100%; }
+.revision-notes { color: var(--muted); font-size: 12px; }
+.revision-notes ul { padding-left: 18px; }
+.overview .overview-span .badge { position: absolute; top: 1px; left: 1px; pointer-events: none; }
+
+.overview .overview-span.near-end .badge { left: auto; right: 1px; }
+
+.capture-mark { margin: 8px 0; }
+.span-editor { display: grid; gap: 8px; margin: 8px 0; }
+.span-editor p { margin: 0; }
+.span-fields, .span-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.span-fields label { display: grid; flex: 0 1 9em; gap: 4px; min-width: 0; }
+.span-fields input { width: 100%; min-width: 0; }
+.overview.is-marking, .lanes.is-marking { touch-action: none; cursor: crosshair; user-select: none; }
+.overview.is-marking .overview-span { pointer-events: none; }
+.mark-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.lanes .mark-layer { left: var(--gutter); bottom: 22px; }
+.mark-span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 2px;
+  border-inline: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.manual-span-controls { margin: 8px 0; }

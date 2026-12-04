@@ -21,6 +21,8 @@ from pathlib import Path
 from workbench.analysis import (
     analog_options,
     bind,
+    detector_options,
+    digital_options,
     external,
     keyup_audio,
     keyup_iq,
@@ -32,6 +34,7 @@ from workbench.analysis import (
 )
 from workbench.analysis.builtins import (
     ANALOG_MODES,
+    DIGITAL_MODES,
     LORA_MODES,
     MESH_MODES,
     MODES,
@@ -56,11 +59,24 @@ from workbench.analysis.builtins import (
     spectra,
     ssb,
 )
+from workbench.analysis.keyup_edits import (
+    EDIT_JOB,
+    CaptureGrid,
+    Choice,
+    DetectedIdentity,
+    EditError,
+    KeyupChoiceJob,
+    KeyupEdits,
+    ManualIdentity,
+    SampleSpan,
+    merge_keyups,
+)
 from workbench.analysis.result import make_result
-from workbench.analysis.stream import detect
+from workbench.analysis.stream import Detection, KeyUp, detect, gap_free_segments, keyup_detection
 from workbench.profiles import ProfileError, resolve_profile
 from workbench.project.loader import discover_analysers
 from workbench.store.export import nearest_marker, write_export
+from workbench.store.paths import inside
 
 PER_KEYUP = (
     "levels",
@@ -138,15 +154,8 @@ def _failure(module, error: BaseException) -> dict:
     )
 
 
-def _load_previous(run_dir: Path, name: str):
-    rev = revs.current(run_dir)
-    if rev is None:
-        return None
-    path = revs.rev_dir(run_dir, rev) / f"{name}.json"
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+def _load_previous(source: Path | None, name: str):
+    return None if source is None else _read_json(inside(source, Path(f"{name}.json")))
 
 
 def _decode_summary(result: dict | None) -> dict | None:
@@ -211,7 +220,7 @@ def _preferred_eye(by_name: dict, n: str) -> dict | None:
     return _eye_summary(by_name["fsk4"].get(n))
 
 
-def _preferred_decode(by_name: dict, n: str) -> dict | None:
+def _preferred_decode(by_name: dict, n: str, choice: str | None = None) -> dict | None:
     """Choose a compact, revision-local description without changing the legacy projections."""
     decode = _decode_summary(by_name["fsk2"].get(n))
     if decode and decode.get("sync_found") is True:
@@ -248,7 +257,9 @@ def _preferred_decode(by_name: dict, n: str) -> dict | None:
         values = result(mode)
         if values is not None:
             return compact(mode, values)
-    for mode in ("m17", "dmr", "nxdn", "p25", *MESH_MODES, "lora"):
+    diagnostics = ("m17", "dmr", "nxdn", "p25", *MESH_MODES, "lora")
+    order = (choice, *(mode for mode in diagnostics if mode != choice)) if choice in diagnostics else diagnostics
+    for mode in order:
         values = result(mode)
         if values is not None and values.get("sync") is False:
             return {**compact(mode, values), "sync": False}
@@ -336,6 +347,150 @@ def _fm_options(settings: dict) -> dict:
     return options
 
 
+def _more_options(settings: dict, levels_options: dict | None, mesh_key_block: dict | None = None) -> dict:
+    """Per-analyser options from the run's snapshot, shared by full and single-key-up analysis. `mesh_key_block` is
+    the owner's mesh keys (`--mesh-keys`); its MeshCore hashtags come before the project's."""
+    lora_options = _options(settings, "lora")
+    more = (
+        {
+            "fm": _fm_options(settings),
+            "lora": lora.scan_options(
+                sf=lora_options.get("sf"),
+                bw_hz=lora_options.get("bw_hz"),
+                bandwidth_hint=(levels_options or {}).get("bandwidth_hz"),
+            ),
+        }
+        | {name: analog_options.normalize(name, _options(settings, name)) for name in ANALOG_MODES}
+        | {name: digital_options.normalize(_options(settings, name)) for name in DIGITAL_MODES}
+    )
+    for name in MESH_MODES:
+        more[name] = {"decrypt": _options(settings, name).get("decrypt", "public")}
+    hashtags = _options(settings, "meshcore").get("hashtags", [])
+    more["meshcore"]["hashtags"] = [*(mesh_key_block or {}).get("meshcore_hashtags", []), *hashtags]
+    return more
+
+
+def _capture(run_dir: Path, record: dict) -> tuple[Path, int, float, list]:
+    dongle = record["dongle"]
+    rec = _read_json(inside(run_dir, Path("rec.json"))) or {}
+    return (
+        inside(run_dir, Path("iq.u8")),
+        int(dongle["sample_rate"]),
+        float(dongle.get("offset_hz") or 0),
+        rec.get("gaps", []),
+    )
+
+
+def _geometry(det: Detection) -> dict:
+    grid = CaptureGrid.from_detection(det)
+    return {
+        "sample_rate": det.sample_rate,
+        "segments": [list(pair) for pair in det.segments],
+        "offset_hz": det.offset_hz,
+        "floor": det.floor,
+        "windows": {str(keyup.n): grid.span(keyup).model_dump() for keyup in det.keyups},
+    }
+
+
+def _saved_geometry(record: dict, rev: int) -> dict | None:
+    return next(
+        (item.get("geometry") for item in (record.get("analysis") or {}).get("revs", []) if item.get("rev") == rev),
+        None,
+    )
+
+
+def _restore_keyup(grid: CaptureGrid, geometry: dict | None, row: dict) -> KeyUp:
+    n = row["n"]
+    if geometry is None:
+        return grid.legacy_keyup(n, row.get("t0"), row.get("t1"))
+    try:
+        if geometry["sample_rate"] != grid.sample_rate or geometry["segments"] != [
+            list(pair) for pair in grid.segments
+        ]:
+            raise ValueError("The capture geometry changed.")
+        span = geometry["windows"].get(str(n))
+        if span is None:
+            return grid.legacy_keyup(n, row.get("t0"), row.get("t1"))
+        keyup = grid.keyup(n, SampleSpan.model_validate(span))
+        if (round(keyup.t0, 3), round(keyup.t1, 3)) != (row.get("t0"), row.get("t1")):
+            raise ValueError("The saved row and window geometry differ.")
+        return keyup
+    except (KeyError, TypeError, ValueError) as error:
+        raise EditError("Re-analyse this run to recover the key-up's original bounds.") from error
+
+
+def _legacy_geometry(grid: CaptureGrid, rows: list[dict], floor: float | None, offset_hz: float) -> dict:
+    windows = {}
+    for row in rows:
+        try:
+            keyup = _restore_keyup(grid, None, row)
+        except EditError:
+            continue
+        if _same_gap_flags(row, keyup):
+            windows[str(keyup.n)] = grid.span(keyup).model_dump()
+    return {
+        "sample_rate": grid.sample_rate,
+        "segments": [list(pair) for pair in grid.segments],
+        "offset_hz": offset_hz,
+        "floor": floor,
+        "windows": windows,
+    }
+
+
+def _same_geometry(record, rev, summary, det, identities) -> bool:
+    if not isinstance(summary, dict) or not isinstance(summary.get("keyups"), list):
+        return False
+    grid = CaptureGrid.from_detection(det)
+    geometry = _saved_geometry(record, rev)
+    if geometry is not None and (
+        geometry.get("offset_hz") != det.offset_hz
+        or geometry.get("sample_rate") != grid.sample_rate
+        or geometry.get("segments") != [list(pair) for pair in grid.segments]
+    ):
+        return False
+    old = summary["keyups"]
+    try:
+        return len(old) == len(det.keyups) and all(
+            _restore_keyup(grid, geometry, row) == keyup
+            and _same_gap_flags(row, keyup)
+            and (
+                row.get("manual") == identities[keyup.n].id
+                if isinstance(identities[keyup.n], ManualIdentity)
+                else not row.get("manual")
+            )
+            for row, keyup in zip(old, det.keyups, strict=True)
+        )
+    except (EditError, KeyError, TypeError):
+        return False
+
+
+def _same_gap_flags(row: dict, keyup: KeyUp) -> bool:
+    return all(row.get(name, getattr(keyup, name)) == getattr(keyup, name) for name in ("after_gap", "near_gap"))
+
+
+def _by_name(files: dict) -> dict:
+    return {name: files.get(f"{name}.json", {}).get("keyups", {}) for name in PER_KEYUP}
+
+
+def _row_measurements(by_name: dict, n: str, choice: Choice | None) -> dict:
+    values = by_name["levels"].get(n, {}).get("values", {})
+    return {
+        "values": {name: values.get(name) for name in SUMMARY_VALUES},
+        "decode": _decode_summary(by_name["fsk2"].get(n)),
+        "decode_mode": _preferred_decode(by_name, n, choice.analyser if choice else None),
+        "eye": _preferred_eye(by_name, n),
+    }
+
+
+def _edit_fields(identity: DetectedIdentity | ManualIdentity, choice: Choice | None) -> dict:
+    fields = {"manual": identity.id} if isinstance(identity, ManualIdentity) else {}
+    if fields or choice is not None:
+        fields["identity"] = identity.model_dump(mode="json")
+    if choice is not None:
+        fields["analyse_as"] = choice.model_dump(mode="json")
+    return fields
+
+
 def _measure_keyup(
     det,
     keyup,
@@ -351,10 +506,12 @@ def _measure_keyup(
     more_options=None,
     owner_keys=None,
     key_notes=None,
+    retained=None,
 ) -> dict[str, dict | fsk4.Skipped]:
     """Run the chosen per-key-up analysers on one key-up. An analyser that raises gets an error result.
     `voice_decoders` is the config's `decoders` block: `{mode: setting}`, each mode's own voice decoder."""
     voice_decoders = voice_decoders or {}
+    more_options = more_options or {}
     made: dict[str, dict | fsk4.Skipped] = {}
 
     def attempt(name: str, call, *args, **options) -> None:
@@ -407,7 +564,9 @@ def _measure_keyup(
     for index, name in enumerate(eye_names):
         options = {"near_gap": keyup.near_gap}
         if name in ("dmr", "m17"):
-            options.update(expect=name in expect, n=keyup.n, voice_dir=staging.path / name)
+            options.update(
+                expect=name in expect, n=keyup.n, voice_dir=staging.path / name, **more_options.get(name, {})
+            )
         if name == "dmr":
             options.update(frames_dir=staging.path / name, decoder=voice_decoders.get(name))
         attempt(
@@ -428,6 +587,7 @@ def _measure_keyup(
                 voice_dir=staging.path / "p25",
                 decoder=voice_decoders.get("p25"),
                 expect="p25" in expect,
+                **more_options.get("p25", {}),
             ),
         )
     if "nxdn" in wanted:
@@ -441,6 +601,7 @@ def _measure_keyup(
                 voice_dir=staging.path / "nxdn",
                 decoder=voice_decoders.get("nxdn"),
                 expect="nxdn" in expect,
+                **more_options.get("nxdn", {}),
             ),
         )
     if "fm" in wanted:
@@ -450,8 +611,8 @@ def _measure_keyup(
                 loaded,
                 near_gap=keyup.near_gap,
                 expect="fm" in expect,
-                synced_modes=fm.confirmed_sync_modes(made),
-                **(more_options or {}).get("fm", {}),
+                synced_modes=fm.confirmed_sync_modes((retained or {}) | made),
+                **more_options.get("fm", {}),
             ),
         )
     for name in ANALOG_MODES:
@@ -464,7 +625,7 @@ def _measure_keyup(
                 expect=name in expect,
                 n=keyup.n,
                 voice_dir=staging.path / name,
-                **(more_options or {}).get(name, {}),
+                **more_options.get(name, {}),
             )
     return made
 
@@ -485,11 +646,14 @@ def analyse_run(
     dmr_decoder: dict | None = None,
     voice_decoders: dict | None = None,
     mesh_key_block: dict | None = None,
+    edits: KeyupEdits | None = None,
+    base_rev: int | None = None,
 ) -> dict:
     """`voice_decoders` is the config's `decoders` block (`{mode: setting}`); `dmr_decoder` sets its `dmr` alone."""
     voice_decoders = {**(voice_decoders or {}), **({"dmr": dmr_decoder} if dmr_decoder else {})}
     owner_keys, key_notes = mesh_keys.load(mesh_key_block or {})
     record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    saved_edits = edits if edits is not None else KeyupEdits.from_record(record)
     project_profiles, project_folder, levels_options = _project_settings(record)
     settings = snapshot_analyser_settings(record)
     intents = {name: mode_intent(settings.get(name), named=name == only) for name in MODES}
@@ -497,36 +661,24 @@ def analyse_run(
     if only in off:
         raise ValueError(f"The {only} analyser is off for this run.")
     expect = {name for name, intent in intents.items() if intent == "expect"}
-    lora_options = _options(settings, "lora")
-    more_options = {
-        "fm": _fm_options(settings),
-        "lora": lora.scan_options(
-            sf=lora_options.get("sf"),
-            bw_hz=lora_options.get("bw_hz"),
-            bandwidth_hint=levels_options.get("bandwidth_hz"),
-        ),
-    }
-    for name in MESH_MODES:
-        more_options[name] = {"decrypt": _options(settings, name).get("decrypt", "public")}
-    hashtags = _options(settings, "meshcore").get("hashtags", [])
-    more_options["meshcore"]["hashtags"] = [*(mesh_key_block or {}).get("meshcore_hashtags", []), *hashtags]
-    for name in ANALOG_MODES:
-        more_options[name] = analog_options.normalize(name, _options(settings, name))
+    more_options = _more_options(settings, levels_options, mesh_key_block)
     profiles = tuple(profiles) if profiles else project_profiles
     project_dir = project_dir if project_dir is not None else project_folder
-    rate = int(record["dongle"]["sample_rate"])
-    offset_hz = float(record["dongle"].get("offset_hz") or 0.0)
-    try:
-        gaps = json.loads((run_dir / "rec.json").read_text(encoding="utf-8")).get("gaps", [])
-    except (OSError, ValueError):
-        gaps = []
-    iq = run_dir / "iq.u8"
+    iq, rate, offset_hz, gaps = _capture(run_dir, record)
     provisional = upto_bytes is not None
+    if provisional:
+        if edits is not None:
+            raise EditError("Finish the recording before editing key-ups.")
+        saved_edits = KeyupEdits()
+    previous_rev = revs.current(run_dir)
+    if base_rev is not None:
+        _pinned_summary(run_dir, base_rev)
+    source = None if previous_rev is None else revs.rev_dir(run_dir, previous_rev)
+    previous = _load_previous(source, "summary")
     custom = _custom_names(project_dir)
     if only is not None and only not in ANALYSERS and only not in custom:
         known = ", ".join([*ANALYSERS, *custom])
         raise ValueError(f"There is no analyser called {only!r} (the choices are {known})")
-    run_names = ANALYSERS if only is None else tuple(dict.fromkeys(("detector", only)))
     plugin_rows: dict[str, dict] = {}
     files: dict[str, object] = {}
     errors = 0
@@ -540,6 +692,7 @@ def analyse_run(
             rate,
             offset_hz,
             threshold_db=threshold_db,
+            **detector_options.normalize(_options(settings, "detector")),
             upto_bytes=upto_bytes,
             gaps=gaps,
             progress=lambda frac: emit("detect", _DETECT_SHARE * frac),
@@ -548,9 +701,39 @@ def analyse_run(
         files["detector.json"] = _failure(detector, error)
         errors += 1
         det = None
+    geometry, notices = None, []
+    suppressed_keyups = []
     if det is not None:
+        merged = merge_keyups(det, saved_edits)
+        if saved_edits.manual:
+            suppressed_keyups = [
+                {"t0": round(keyup.t0, 3), "t1": round(keyup.t1, 3)}
+                for keyup in det.keyups
+                if keyup.n not in merged.identities
+            ]
+        det = merged.detection
+        geometry = _geometry(det)
+        if (
+            only is not None
+            and source is not None
+            and not _same_geometry(record, previous_rev, previous, det, merged.identities)
+        ):
+            only = None
+            expect = {name for name in MODES if mode_intent(settings.get(name)) == "expect"}
+        run_names = ANALYSERS if only is None else ("detector", only)
         files["detector.json"] = detector.run(det)
         chosen = [name for name in PER_KEYUP if name in run_names and name not in off]
+        notices = list(merged.notices)
+        choices = {}
+        for number, choice in merged.choices.items():
+            if (
+                choice.analyser in PER_KEYUP
+                and choice.analyser not in off
+                or _choice_plugin(project_dir, custom, settings, choice.analyser) is not None
+            ):
+                choices[number] = choice
+            else:
+                notices.append(f"The {choice.analyser} analyser is unavailable for key-up #{number}.")
         results: dict[str, dict[str, dict]] = {name: {} for name in chosen}
         # key-ups an analyser's gate turned away, with the reason
         skipped: dict[str, dict[str, str]] = {name: {} for name in GATED}
@@ -569,6 +752,8 @@ def analyse_run(
             # The `bandwidth` tag in force when the key-up started sets the channel width it is measured in.
             width = bind.bandwidth_hz(bound[keyup.n]["tags"])
             options = {**levels_options, "bandwidth_hz": width} if width else levels_options
+            choice = choices.get(keyup.n)
+            keyup_expect = expect | ({choice.analyser} if choice else set())
             made = _measure_keyup(
                 det,
                 keyup,
@@ -579,7 +764,7 @@ def analyse_run(
                 profile_error,
                 step,
                 options,
-                expect,
+                keyup_expect,
                 voice_decoders,
                 more_options,
                 owner_keys,
@@ -602,13 +787,15 @@ def analyse_run(
         for name in PER_KEYUP:
             if name in chosen or name in off:
                 continue
-            kept = _load_previous(run_dir, name)
-            # Carry the old results over only when the key-ups are numbered the same way.
-            if kept is not None and len(kept.get("keyups", {})) + len(kept.get("skipped", {})) == len(det.keyups):
+            kept = _load_previous(source, name)
+            # Geometry already matched the source revision. Check that the analyser covered those rows.
+            if kept is not None and set(kept.get("keyups", {})) | set(kept.get("skipped", {})) == {
+                str(keyup.n) for keyup in det.keyups
+            }:
                 files[f"{name}.json"] = kept
                 carried.add(name)
                 if name in _FOLDERS:
-                    _carry_folder(run_dir, staging.path, _FOLDERS[name])
+                    _carry_folder(source, staging.path, _FOLDERS[name])
         # A pre-split revision stores DMR frames alongside its fsk4 result. Once a revision has a
         # dmr.json, that analyser owns dmr/ and its carry-forward follows its own result file.
         if (
@@ -616,13 +803,13 @@ def analyse_run(
             and "fsk4" not in chosen
             and "dmr" not in chosen
             and "dmr" not in off
-            and _load_previous(run_dir, "dmr") is None
+            and _load_previous(source, "dmr") is None
         ):
-            _carry_folder(run_dir, staging.path, "dmr")
-        by_name = {name: files.get(f"{name}.json", {}).get("keyups", {}) for name in PER_KEYUP}
+            _carry_folder(source, staging.path, "dmr")
+        by_name = _by_name(files)
         for keyup in det.keyups:
-            n = str(keyup.n)
-            values = by_name["levels"].get(n, {}).get("values", {})
+            identity = merged.identities[keyup.n]
+            choice = choices.get(keyup.n)
             keyups.append(
                 {
                     "n": keyup.n,
@@ -631,14 +818,13 @@ def analyse_run(
                     "length_s": round(keyup.length_s, 3),
                     "after_gap": keyup.after_gap,
                     "near_gap": keyup.near_gap,
-                    "values": {name: values.get(name) for name in SUMMARY_VALUES},
-                    "decode": _decode_summary(by_name["fsk2"].get(n)),
-                    "decode_mode": _preferred_decode(by_name, n),
-                    "eye": _preferred_eye(by_name, n),
+                    **_row_measurements(by_name, str(keyup.n), choice),
                     **bound[keyup.n],
+                    **_edit_fields(identity, choice),
                 }
             )
         errors += _run_plugins(
+            source,
             det,
             files,
             keyups,
@@ -650,18 +836,78 @@ def analyse_run(
             custom,
             only,
             tuple(profiles),
-            rev,
             plugins.Limits(**({"memory_bytes": plugin_memory_bytes} if plugin_memory_bytes else {})),
             plugin_rows,
             provisional=provisional,
         )
+    if det is None and edits is not None:
+        raise EditError("The capture could not be analysed. The key-up edit was left unsaved.")
+    try:
+        return _finalize_analysis(
+            record,
+            files,
+            keyups,
+            plugin_rows,
+            errors,
+            settings,
+            carried,
+            previous,
+            source,
+            staging,
+            project_dir,
+            threshold_db=threshold_db,
+            upto_bytes=upto_bytes,
+            point=point,
+            export=export,
+            plugin_memory_bytes=plugin_memory_bytes,
+            geometry=geometry,
+            notices=notices,
+            suppressed_keyups=suppressed_keyups,
+            edits=edits,
+            evaluate=det is not None,
+            base_rev=base_rev,
+        )
+    finally:
+        if base_rev is not None:
+            staging.discard()
+
+
+def _finalize_analysis(
+    record,
+    files,
+    keyups,
+    plugin_rows,
+    errors,
+    settings,
+    carried,
+    previous,
+    source,
+    staging,
+    project_dir,
+    *,
+    threshold_db,
+    upto_bytes,
+    point,
+    export,
+    plugin_memory_bytes,
+    geometry,
+    notices,
+    suppressed_keyups,
+    edits=None,
+    evaluate=True,
+    targeted=False,
+    base_rev=None,
+) -> dict:
+    run_dir, rev = staging.run_dir, staging.rev
+    provisional = upto_bytes is not None
     computed = None
     ext = external.ExternalSet()
-    if det is not None:
-        previous = revs.current(run_dir)
-        ext = _pick_up_external(
-            record, run_dir, staging, keyups, None if previous is None else revs.rev_dir(run_dir, previous)
-        )
+    if evaluate:
+        if targeted:
+            ext = external.ExternalSet.of(record, staging.path)
+            ext.attach(keyups)
+        else:
+            ext = _pick_up_external(record, run_dir, staging, keyups, source)
         tests = _evaluate_tests(
             record, keyups, files, staging.path, run_dir, rev, project_dir, provisional, plugin_memory_bytes, ext
         )
@@ -670,6 +916,14 @@ def analyse_run(
         results = {**_collect_results(files, staging.path), **ext.results(keyups)}
         files["table.json"] = _build_table(record, rev, keyups, tests, results)
         computed = tests["run"]["computed"]
+    visible = set(_skip_visibility(files, settings, carried, previous))
+    visible.update(
+        row["analyse_as"]["analyser"]
+        for row in keyups
+        if "analyse_as" in row
+        and row["analyse_as"]["analyser"] in GATED
+        and f"{row['analyse_as']['analyser']}.json" in files
+    )
     files["summary.json"] = {
         "rev": rev,
         "provisional": provisional,
@@ -678,19 +932,29 @@ def analyse_run(
         "errors": errors,
         "plugins": plugin_rows,
         "external": ext.summary(),
-        "skip_visibility": _skip_visibility(files, settings, carried, _load_previous(run_dir, "summary")),
+        "skip_visibility": [name for name in GATED if name in visible],
+        **({"keyup_notices": notices} if notices else {}),
+        **({"suppressed_keyups": suppressed_keyups} if suppressed_keyups else {}),
     }
+    if targeted:
+        # The staged copy already has the original bytes for the carried analyser files.
+        for name in carried:
+            files.pop(f"{name}.json", None)
+    if base_rev is not None and revs.current(run_dir) != base_rev:
+        raise EditError("The results changed. Open the latest results and try again.")
     emit("write", 1.0)
     revs.write_rev(run_dir, rev, files, provisional=provisional, upto_bytes=upto_bytes, staging=staging)
     export_error = None
-    if export:
+    if export and (point or edits is None):
         try:
             write_export(run_dir, rev)
         except Exception as error:  # noqa: BLE001 - the revision is complete; a failed export must not undo it
             export_error = f"{type(error).__name__}: {error}"
     block = revs.analysis_block(run_dir, rev, provisional=provisional, upto_bytes=upto_bytes, threshold_db=threshold_db)
+    if geometry is not None:
+        block["revs"][-1]["geometry"] = geometry
     if point:
-        revs.point_run_json(run_dir, block)
+        revs.point_run_json(run_dir, block, edits=edits)
         revs.prune(run_dir)
     emit(
         "done",
@@ -701,8 +965,318 @@ def analyse_run(
         analysis=block,
         export_error=export_error,
         computed=computed,
+        **({"keyup_edits": edits.model_dump(mode="json")} if edits is not None else {}),
     )
     return block
+
+
+def _pinned_summary(run_dir: Path, base_rev: int) -> tuple[Path, dict]:
+    if revs.current(run_dir) != base_rev:
+        raise EditError("The results changed. Open the latest results and try again.")
+    source = revs.rev_dir(run_dir, base_rev)
+    summary = _read_json(inside(source, Path("summary.json")))
+    if (
+        not isinstance(summary, dict)
+        or summary.get("provisional")
+        or summary.get("upto_bytes") is not None
+        or not isinstance(summary.get("keyups"), list)
+    ):
+        raise EditError("A finished analysis is needed to edit key-ups.")
+    return source, summary
+
+
+def _remove_artifacts(staging: Path, name: str, number: int) -> None:
+    folder = _FOLDERS.get(name)
+    if folder is None:
+        return
+    key = f"k{number:02d}"
+    paths = [audio.clip_name(number)] if name == "audio" else [f"{key}.json"]
+    if name in ("dmr", "m17", "nxdn", "p25", *ANALOG_MODES):
+        paths += [f"{key}-voice.wav", f"{key}-voice.mp3"]
+    if name in ("dmr", "nxdn", "p25"):
+        paths += [f"{number}.frames", f"{number}.json"]
+    for path in paths:
+        inside(staging, Path(folder) / path).unlink(missing_ok=True)
+
+
+def _replace_builtin(files, staging, name, keyup, result) -> None:
+    number = str(keyup.n)
+    body = files.setdefault(f"{name}.json", {"keyups": {}})
+    body["keyups"].pop(number, None)
+    if name in GATED:
+        body.setdefault("skipped", {}).pop(number, None)
+    if isinstance(result, fsk4.Skipped):
+        _remove_artifacts(staging.path, name, keyup.n)
+        body["skipped"][number] = result.reason
+    elif result is not None:
+        if result["status"] != "ok":
+            _remove_artifacts(staging.path, name, keyup.n)
+        if name in _OFFLOAD:
+            result = _offload_series(result, staging, keyup.n, _OFFLOAD[name])
+        body["keyups"][number] = result
+
+
+def _target_errors(files, plugin_rows) -> int:
+    return (
+        int(files.get("detector.json", {}).get("status") == "error")
+        + sum(row.get("status") != "ok" for results in _by_name(files).values() for row in results.values())
+        + sum(
+            row.get("errors", 0) + row.get("timeouts", 0) or int(row.get("status") != "ok")
+            for row in plugin_rows.values()
+        )
+    )
+
+
+def analyse_keyup(
+    run_dir: Path,
+    rev: int,
+    *,
+    base_rev: int,
+    number: int,
+    analyser: str | None,
+    data_dir: Path | None = None,
+    point: bool = True,
+    export: bool = True,
+    plugin_memory_bytes: int | None = None,
+    voice_decoders: dict | None = None,
+    mesh_key_block: dict | None = None,
+) -> dict:
+    """Stage one Analyse as edit against the current finished revision.
+
+    For lane publication use point=False, then persist the returned analysis block and the emitted edit together.
+    """
+    source, previous = _pinned_summary(run_dir, base_rev)
+    owner_keys, key_notes = mesh_keys.load(mesh_key_block or {})
+    record = json.loads(inside(run_dir, Path("run.json")).read_text(encoding="utf-8"))
+    edits = KeyupEdits.from_record(record)
+    rows = previous.get("keyups", [])
+    row = next((row for row in rows if row["n"] == number), None)
+    if row is None:
+        raise EditError("This key-up is missing from the current results.")
+    iq, rate, offset_hz, gaps = _capture(run_dir, record)
+    total = iq.stat().st_size // 2
+    grid = CaptureGrid(rate, tuple(gap_free_segments(total, rate, gaps)))
+    geometry = _saved_geometry(record, base_rev)
+    keyup = _restore_keyup(grid, geometry, row)
+    detector_body = _read_json(inside(source, Path("detector.json"))) or {}
+    detector_values = detector_body.get("values", {})
+    if (
+        not _same_gap_flags(row, keyup)
+        or geometry is not None
+        and geometry.get("offset_hz") != offset_hz
+        or "seconds" in detector_values
+        and detector_values["seconds"] != round(total / rate, 3)
+        or "gaps" in detector_values
+        and detector_values["gaps"] != len(grid.segments) - 1
+    ):
+        raise EditError("Re-analyse this run to recover the key-up's original bounds.")
+    identity = ManualIdentity(id=row["manual"]) if row.get("manual") else DetectedIdentity(span=grid.span(keyup))
+    former = Choice.model_validate(row["analyse_as"]) if "analyse_as" in row else None
+    if former is None:
+        former = next((choice for choice in edits.choices if choice.identity == identity), None)
+    if former is not None and former not in edits.choices:
+        raise EditError("The saved choice changed. Open the latest results and try again.")
+    anchor = former.identity if former else identity
+    edits = edits.choose(anchor, analyser)
+    choice = Choice(identity=anchor, analyser=analyser) if analyser is not None else None
+    settings = snapshot_analyser_settings(record)
+    profiles, project_dir, levels_options = _project_settings(record)
+    custom = _custom_names(project_dir)
+    names = list(dict.fromkeys(name for name in (former.analyser if former else None, analyser) if name is not None))
+    off = {name for name in MODES if mode_intent(settings.get(name)) == "off"}
+    blocks = {name: _choice_plugin(project_dir, custom, settings, name) for name in names if name not in PER_KEYUP}
+    if analyser is not None and (analyser in off or analyser not in PER_KEYUP and blocks.get(analyser) is None):
+        raise EditError(f"The {analyser} analyser is unavailable for this key-up.")
+    if analyser in blocks:
+        prior_plugin = _read_json(inside(source, Path("plugins") / f"{analyser}.json")) or {}
+        if "capture" in prior_plugin:
+            raise EditError(f"Re-analyse this run before editing the {analyser} result. Its scope changed.")
+    threshold = float(detector_values.get("threshold_db", (record.get("analysis") or {}).get("threshold_db", 10.0)))
+    staging = revs.Staging(run_dir, rev)
+    try:
+        staging.copy_from(base_rev)
+        files = {
+            f"{name}.json": body
+            for name in ANALYSERS
+            if isinstance(body := _read_json(inside(staging.path, Path(f"{name}.json"))), dict)
+        }
+        chosen = [name for name in names if name in PER_KEYUP and name not in off]
+        by_name = _by_name(files)
+        n = str(number)
+        retained = {name: found[n] for name, found in by_name.items() if name not in names and n in found}
+        for name in names:
+            if name in PER_KEYUP:
+                _remove_artifacts(staging.path, name, number)
+        if geometry is None:
+            floor_db = detector_values.get("floor_db")
+            floor = 10 ** (floor_db / 10) if floor_db is not None else None
+            geometry = _legacy_geometry(grid, rows, floor, offset_hz)
+        floor = geometry["floor"]
+        if floor is None and "levels" in chosen:
+            raise EditError("Re-analyse this run to recover the key-up's noise floor.")
+        det = keyup_detection(
+            iq,
+            rate,
+            offset_hz,
+            gaps,
+            keyup,
+            floor if floor is not None else 1.0,
+            threshold,
+            measure_levels="levels" in chosen,
+        )
+        if chosen:
+            profile_list, profile_error = (
+                _load_profiles(profiles, project_dir, data_dir) if "fsk2" in chosen else ([], None)
+            )
+            width = bind.bandwidth_hz(row.get("tags", {}))
+            options = {**levels_options, "bandwidth_hz": width} if width else levels_options
+            expect = {name for name in MODES if mode_intent(settings.get(name), named=name == analyser) == "expect"}
+            made = _measure_keyup(
+                det,
+                keyup,
+                iq,
+                chosen,
+                staging,
+                profile_list,
+                profile_error,
+                emit,
+                options,
+                expect,
+                voice_decoders,
+                _more_options(settings, levels_options, mesh_key_block),
+                owner_keys=owner_keys,
+                key_notes=key_notes,
+                retained=retained,
+            )
+        else:
+            made = {}
+        for name in names:
+            if name in PER_KEYUP and (name in made or f"{name}.json" in files):
+                _replace_builtin(files, staging, name, keyup, made.get(name))
+        plugin_rows = dict(previous.get("plugins", {}))
+        _replace_plugins(
+            blocks,
+            plugin_rows,
+            det,
+            _by_name(files),
+            record,
+            iq,
+            staging,
+            project_dir,
+            profiles,
+            rows,
+            row,
+            plugins.Limits(**({"memory_bytes": plugin_memory_bytes} if plugin_memory_bytes else {})),
+        )
+        for key in ("identity", "analyse_as"):
+            row.pop(key, None)
+        row.update(_row_measurements(_by_name(files), n, choice))
+        row.update(_edit_fields(identity, choice))
+        return _finalize_analysis(
+            record,
+            files,
+            rows,
+            plugin_rows,
+            _target_errors(files, plugin_rows),
+            settings,
+            set(ANALYSERS) - set(names),
+            previous,
+            source,
+            staging,
+            project_dir,
+            threshold_db=threshold,
+            upto_bytes=None,
+            point=point,
+            export=export,
+            plugin_memory_bytes=plugin_memory_bytes,
+            geometry=geometry,
+            notices=previous.get("keyup_notices", []),
+            suppressed_keyups=previous.get("suppressed_keyups", []),
+            edits=edits,
+            targeted=True,
+            base_rev=base_rev,
+        )
+    finally:
+        staging.discard()
+
+
+def _replace_plugins(
+    blocks,
+    plugin_rows,
+    det,
+    by_name,
+    record,
+    iq,
+    staging,
+    project_dir,
+    profiles,
+    rows,
+    row,
+    limits,
+) -> None:
+    n = str(row["n"])
+    key = f"k{row['n']:02d}"
+    marks = [
+        m
+        for m in record.get("marks", [])
+        if isinstance(m, dict) and m.get("label") and isinstance(m.get("t"), int | float)
+    ]
+    for name, block in blocks.items():
+        if not plugins.NAME.fullmatch(name):
+            continue
+        path = inside(staging.path, Path("plugins") / f"{name}.json")
+        saved = _read_json(path) or {}
+        siblings = saved.get("keyups", {})
+        if "capture" in saved:
+            # A carried capture result belongs to the base revision and has no editable row.
+            continue
+        siblings.pop(n, None)
+        inside(staging.path, Path("plugins") / name / f"{key}.json").unlink(missing_ok=True)
+        images = inside(staging.path, Path("plugins") / name / key)
+        if images.is_dir():
+            shutil.rmtree(images)
+        if block is None:
+            if path.is_file():
+                path.write_text(json.dumps({"keyups": siblings}), encoding="utf-8")
+                plugin_rows[name] = plugins.summarize_keyups(plugin_rows.get(name, {}), siblings)
+            continue
+        before = frozenset(plugins._descendants())
+        try:
+            run = _invoke_plugin(
+                block,
+                det,
+                by_name,
+                marks,
+                {row["n"]: row},
+                rows,
+                record,
+                staging.run_dir,
+                iq,
+                staging,
+                project_dir,
+                profiles,
+                limits,
+            )
+        except Exception as error:  # noqa: BLE001 - the other key-ups and analysers remain usable
+            plugins.kill_descendants(before)
+            reason = f"The analyser could not be run: {type(error).__name__}"
+            run = {
+                "scope": "keyup",
+                "status": "error",
+                "results": {
+                    n: plugins.failure(
+                        block, "keyup", {"rev": staging.rev, "profiles": list(profiles)}, "error", reason
+                    )
+                },
+            }
+        finally:
+            scratch = inside(staging.path, Path(".scratch") / name)
+            shutil.rmtree(scratch, ignore_errors=True)
+            with contextlib.suppress(OSError):
+                scratch.parent.rmdir()
+        if run["results"][n]["status"] != "ok" and images.is_dir():
+            shutil.rmtree(images)
+        plugin_rows[name] = plugins.write_results(staging.path, block, run, siblings=siblings)
 
 
 def _read_json(path: Path):
@@ -865,6 +1439,9 @@ def retest_run(
             export_error = f"{type(error).__name__}: {error}"
     threshold = float((record.get("analysis") or {}).get("threshold_db") or 10.0)
     block = revs.analysis_block(run_dir, rev, provisional=provisional, upto_bytes=upto_bytes, threshold_db=threshold)
+    geometry = _saved_geometry(record, current)
+    if geometry is not None:
+        block["revs"][-1]["geometry"] = geometry
     if point:
         revs.point_run_json(run_dir, block)
         revs.prune(run_dir)
@@ -905,11 +1482,9 @@ _OFFLOAD = {
 }
 
 
-def _carry_folder(run_dir: Path, staging: Path, folder: str) -> None:
-    rev = revs.current(run_dir)
-    source = None if rev is None else revs.rev_dir(run_dir, rev) / folder
-    if source is not None and source.is_dir():
-        shutil.copytree(source, staging / folder, dirs_exist_ok=True)
+def _carry_folder(source: Path | None, staging: Path, folder: str) -> None:
+    if source is not None and (directory := inside(source, Path(folder))).is_dir():
+        shutil.copytree(directory, staging / folder, dirs_exist_ok=True)
 
 
 def _offload_series(result: dict, staging: revs.Staging, n: int, folder: str = "spectra") -> dict:
@@ -935,17 +1510,11 @@ def _custom_names(project_dir: Path | None) -> list[str]:
     return [item.name for item in discover_analysers(project_dir) if item.name not in ANALYSERS]
 
 
-def _carry_plugin(run_dir: Path, staging: Path, name: str) -> dict | None:
-    """Bring a plug-in's results from the current revision into the one being built. Returns its summary row."""
-    rev = revs.current(run_dir)
-    if rev is None:
-        return None
-    source = revs.rev_dir(run_dir, rev)
-    try:
-        row = json.loads((source / "summary.json").read_text(encoding="utf-8")).get("plugins", {}).get(name)
-    except (OSError, ValueError):
-        return None
-    if not isinstance(row, dict) or not (source / "plugins" / f"{name}.json").is_file():
+def _carry_plugin(source: Path | None, staging: Path, name: str) -> dict | None:
+    """Bring a plug-in's results from the pinned revision into staging. Return its summary row."""
+    summary = _load_previous(source, "summary") or {}
+    row = summary.get("plugins", {}).get(name)
+    if source is None or not isinstance(row, dict) or not (source / "plugins" / f"{name}.json").is_file():
         return None
     (staging / "plugins").mkdir(exist_ok=True)
     shutil.copyfile(source / "plugins" / f"{name}.json", staging / "plugins" / f"{name}.json")
@@ -978,13 +1547,73 @@ def _plugin_keyup(keyup, det, by_name: dict, marks: list[dict], bound: dict | No
             if isinstance(found.get(n), dict) and found[n].get("status") == "ok"
         },
         "segment": list(det.segments[keyup.segment]),
-        "nwin_seg": len(det.power[keyup.segment]),
+        "nwin_seg": det.window_count(keyup.segment),
         "w0": keyup.w0,
         "w1": keyup.w1,
     }
 
 
+def _choice_plugin(project_dir, custom, settings, name):
+    entry = settings.get(name)
+    if project_dir is None or name not in custom or isinstance(entry, dict) and entry.get("enabled") is False:
+        return None
+    try:
+        block = plugins.read_block(project_dir, name, entry if isinstance(entry, dict) else None)
+    except (plugins.PluginError, OSError):
+        return None
+    return block if block.scope == "keyup" else None
+
+
+def _invoke_plugin(
+    block,
+    det,
+    by_name,
+    marks,
+    rows_by_n,
+    keyups,
+    record,
+    run_dir,
+    iq,
+    staging,
+    project_dir,
+    profiles,
+    limits,
+    capture=None,
+):
+    settings = snapshot_analyser_settings(record)
+    bandwidth = _options(settings, "levels").get("bandwidth_hz")
+    # Use the same run-wide bandwidth as a full plug-in invocation.
+    tagged = next((w for w in (bind.bandwidth_hz(row.get("tags", {})) for row in keyups) if w), None)
+    bandwidth = tagged or bandwidth
+    ctx_base = {
+        "sample_rate": det.sample_rate,
+        "offset_hz": det.offset_hz,
+        "channel_hz": record.get("frequency_hz"),
+        "bandwidth_hz": float(bandwidth) if isinstance(bandwidth, int | float) else 12_500.0,
+        "run_dir": str(run_dir),
+        "project_dir": str(project_dir),
+    }
+    return plugins.run_plugin(
+        block,
+        run_dir,
+        staging.path,
+        [_plugin_keyup(k, det, by_name, marks, rows_by_n.get(k.n)) for k in det.keyups]
+        if block.scope == "keyup"
+        else [],
+        ctx_base,
+        block.timeout_s,
+        limits,
+        iq_path=iq,
+        total_samples=det.total_samples,
+        capture=capture,
+        context={"rev": staging.rev, "profiles": list(profiles)},
+        progress=lambda frac: emit("plugins", 0.999, name=block.name, plugin_frac=round(frac, 2)),
+        project_dir=project_dir,
+    )
+
+
 def _run_plugins(
+    source,
     det,
     files,
     keyups,
@@ -996,7 +1625,6 @@ def _run_plugins(
     custom,
     only,
     profiles,
-    rev,
     limits,
     rows,
     provisional=False,
@@ -1016,7 +1644,7 @@ def _run_plugins(
         if (only is not None and only != name) or provisional:
             # A mid-run (provisional) revision does not run the project's analysers (they would compete with the
             # recorder); it carries the last results over, if any.
-            row = _carry_plugin(run_dir, staging.path, name)
+            row = _carry_plugin(source, staging.path, name)
             if row is not None:
                 rows[name] = {**row, "stale": None}
             continue
@@ -1036,36 +1664,23 @@ def _run_plugins(
                 "total_samples": det.total_samples,
                 "values": detector.get("values", {}),
             }
-        bandwidth = (settings.get("levels", {}).get("options") or {}).get("bandwidth_hz")
-        # The run's `bandwidth` tag (the first key-up's) wins; each key-up still carries its own in `tags`.
-        tagged = next((w for w in (bind.bandwidth_hz(r["tags"]) for r in keyups) if w), None)
-        bandwidth = tagged or bandwidth
-        ctx_base = {
-            "sample_rate": det.sample_rate,
-            "offset_hz": det.offset_hz,
-            "channel_hz": record.get("frequency_hz"),
-            "bandwidth_hz": float(bandwidth) if isinstance(bandwidth, int | float) else 12_500.0,
-            "run_dir": str(run_dir),
-            "project_dir": str(project_dir),
-        }
         before = frozenset(plugins._descendants())
         try:
-            run = plugins.run_plugin(
+            run = _invoke_plugin(
                 block,
+                det,
+                by_name,
+                marks,
+                rows_by_n,
+                keyups,
+                record,
                 run_dir,
-                staging.path,
-                [_plugin_keyup(k, det, by_name, marks, rows_by_n.get(k.n)) for k in det.keyups]
-                if block.scope == "keyup"
-                else [],
-                ctx_base,
-                block.timeout_s,
+                iq,
+                staging,
+                project_dir,
+                profiles,
                 limits,
-                iq_path=iq,
-                total_samples=det.total_samples,
-                capture=capture,
-                context={"rev": rev, "profiles": list(profiles)},
-                progress=lambda frac, name=name: emit("plugins", 0.999, name=name, plugin_frac=round(frac, 2)),
-                project_dir=project_dir,
+                capture,
             )
             rows[name] = plugins.write_results(staging.path, block, run)
             errors += sum(result["status"] != "ok" for result in run["results"].values())
@@ -1143,11 +1758,30 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--upto-bytes", type=int)
     parser.add_argument("--threshold-db", type=float, default=10.0)
+    parser.add_argument("--keyup-edit", metavar="JSON", help=argparse.SUPPRESS)
     parser.add_argument(
         "--no-point", action="store_true", help="write the revision but leave run.json to the caller (the server)"
     )
     args = parser.parse_args(argv)
     try:
+        edit = EDIT_JOB.validate_json(args.keyup_edit) if args.keyup_edit is not None else None
+        if edit is not None and (not args.no_point or args.tests_only or args.only or args.upto_bytes is not None):
+            parser.error("A key-up edit needs --no-point and a finished analysis.")
+        if isinstance(edit, KeyupChoiceJob):
+            analyse_keyup(
+                args.run_dir.resolve(),
+                args.rev,
+                base_rev=edit.base_rev,
+                number=edit.number,
+                analyser=edit.analyser,
+                data_dir=args.data_dir,
+                point=False,
+                export=False,
+                plugin_memory_bytes=args.plugin_memory_bytes,
+                voice_decoders=_decoder_settings(args.decoders),
+                mesh_key_block=json.loads(args.mesh_keys) if args.mesh_keys else {},
+            )
+            return 0
         if args.tests_only:
             retest_run(
                 args.run_dir.resolve(),
@@ -1167,12 +1801,20 @@ def main(argv: list[str] | None = None) -> int:
             profiles=tuple(args.profile) if args.profile else None,
             project_dir=args.project_dir,
             data_dir=args.data_dir,
-            export=not args.no_export,
+            export=not args.no_export and edit is None,
             plugin_memory_bytes=args.plugin_memory_bytes,
             dmr_decoder=_decoder_setting(args.dmr_decoder),
             voice_decoders=_decoder_settings(args.decoders),
             mesh_key_block=json.loads(args.mesh_keys) if args.mesh_keys else {},
+            edits=edit.edits if edit is not None else None,
+            base_rev=edit.base_rev if edit is not None else None,
         )
+    except EditError as error:
+        if args.keyup_edit is not None:
+            emit("edit-error", 1.0, error=str(error))
+        else:
+            print(f"Analysis failed: {type(error).__name__}: {error}", file=sys.stderr)
+        return 1
     except Exception as error:  # noqa: BLE001
         print(f"Analysis failed: {type(error).__name__}: {error}", file=sys.stderr)
         return 1

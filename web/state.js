@@ -40,6 +40,8 @@ export function noteActionJob(message) {
 // The key-up open in the inspector: `{run, rev, n, t0, t1, open}`. Not a live signal: only a click, a keypress or a
 // Show changes it. `open` is the phone's "inspector is full width" flag.
 export const selectedKeyup = signal(null);
+// The key-up whose accepted edit should be reselected when its new revision is shown.
+export const editSelection = signal(null);
 // The current timeline run's step instances and typed answers (`GET /api/runs/current/steps`), kept by the run
 // column and read by the key-up list's "typed" column. `inputs` is `[{step_uid, bind, t, values}]`.
 export const runSteps = signal({ run: null, steps: [], inputs: [] });

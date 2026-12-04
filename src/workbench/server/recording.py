@@ -52,7 +52,7 @@ class RunRequest(BaseModel):
         try:
             return coerce_frequency(value)
         except (ValueError, OverflowError):
-            raise ValueError("Enter a frequency between 24 MHz and 1.7 GHz") from None
+            raise ValueError("Enter a frequency between 500 kHz and 1.7 GHz") from None
 
     @field_validator("sample_rate")
     @classmethod

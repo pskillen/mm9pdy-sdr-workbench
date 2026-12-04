@@ -5,7 +5,6 @@ import { dmrText, eyeSummaryText, m17Text, preambleTitle, voiceBadges } from "..
 import { supersededText, visibleKeyups } from "../table-model.js";
 import { clipText, isClipped } from "../verdict-model.js";
 import { captureTime } from "./keyup-strip.js";
-import { Overview } from "./overview.js";
 import { VerdictChip } from "./verdicts.js";
 import { decodeModeName, decodeText, decodeOrEyeText, rowDecodeText } from "../decode-model.js";
 export { decodeText, decodeOrEyeText, rowDecodeText } from "../decode-model.js";
@@ -43,7 +42,7 @@ class ResultRow extends Component {
     return next.row !== this.props.row || next.selected !== this.props.selected || next.onRestore !== this.props.onRestore;
   }
 
-  render({ row: { n, t0, length_s, after_gap, near_gap, values, decode, eye, decode_mode, verdict, superseded, step }, selected, onSelect, onRestore }) {
+  render({ row: { n, t0, length_s, after_gap, near_gap, values, decode, eye, decode_mode, verdict, superseded, step, manual, analyse_as }, selected, onSelect, onRestore }) {
     return html`<tr data-keyup=${n} class=${(values.silent ? "is-silent" : "") + (selected ? " is-selected" : "") + (superseded ? " is-superseded" : "")}
       data-selected=${selected} data-superseded=${superseded ? "true" : undefined} onClick=${() => onSelect(n)}>
       <td class="n-cell">${n}${voiceBadges(eye).length > 0 && html`<div class="n-badges">${voiceBadges(eye).map((badge) => html`<span key=${badge.key} class="badge badge-warn" data-badge=${badge.key} title=${badge.title}>${badge.text}</span>`)}</div>`}</td><td class="minor">${captureTime(t0)}</td><td>${length_s.toFixed(2)}</td>
@@ -59,6 +58,8 @@ class ResultRow extends Component {
       <td class="minor">${number(values.rms_dev_audio_hz)}</td>
       <td class="minor eye-cell" title=${preambleTitle(eye)}>${eyeSummaryText(eye)}</td>
       <td><div class="result-flags">
+        ${manual && html`<span class="badge">manual</span>`}
+        ${analyse_as?.analyser && html`<span class="badge">analysed as ${analyse_as.analyser}</span>`}
         ${values.silent && html`<span class="badge badge-silent">silent</span>`}
         ${isClipped(values.clip_frac) && html`<span class="badge badge-clip" title="More than 1 % of the samples clipped: lower the gain">${clipText(values.clip_frac)}</span>`}
         ${after_gap && html`<span class="badge">after gap</span>`}
@@ -134,7 +135,6 @@ ${" "}· ${keyups.length} ${keyups.length === 1 ? "key-up" : "key-ups"}</p>
     </div>
     ${filter && html`<p class="filter-chip" role="status"><span class="badge">${filter}</span> <button type="button" class="link-button" onClick=${onClear}>Show all key-ups</button></p>`}
     ${restoring && html`<p class="live-muted" role="status">${restoring}</p>`}
-    ${run && html`<${Overview} revision=${summary} run=${run} selected=${selected} onSelect=${onSelect} />`}
     ${!keyups.length && html`<p class="live-muted">No key-ups found in this recording.</p>`}
     <div class="results-scroll" ref=${scroller} tabindex="0" role="group" aria-label="Key-ups. Up and down arrows choose one." onKeyDown=${onKeyDown}>
       <table hidden=${!keyups.length}>

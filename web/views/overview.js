@@ -1,7 +1,9 @@
 import htm from "htm";
 import { h } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { columnMaxima, maxOf } from "../plots/envelope.js";
+import { createAxis } from "../plots/axis.js";
+import { MarkOverlay, useMarkPlot } from "./mark-plot.js";
 import { loadCapture } from "../results-cache.js";
 
 const html = htm.bind(h);
@@ -59,7 +61,8 @@ function paint(canvas, capture, keyups, selected) {
 
 // The whole capture at a glance: SNR (teal) and clipping (orange, along the top) with every key-up's span shaded.
 // A span is a button that selects that key-up. Takes the revision and selection as props; reads no live signal.
-export function Overview({ revision, run, selected, onSelect }) {
+export function Overview({ revision, run, selected, onSelect, marking, span, onPreview, onComplete }) {
+  const surface = useRef(null);
   const canvas = useRef(null);
   const [capture, setCapture] = useState(null);
   const { keyups, rev } = revision;
@@ -87,12 +90,15 @@ export function Overview({ revision, run, selected, onSelect }) {
   }, [capture, keyups, selected]);
 
   const total = capture?.values?.seconds;
+  const axis = useMemo(() => total ? createAxis(0, total) : null, [total]);
+  useMarkPlot(surface, canvas, axis, marking, { onPreview, onComplete });
   if (!total) return null;
-  return html`<div class="overview" role="group" aria-label="Capture overview">
+  return html`<div class=${marking ? "overview is-marking" : "overview"} role="group" aria-label="Capture overview" ref=${surface}>
     <canvas ref=${canvas}></canvas>
-    ${keyups.map(({ n, t0, t1 }) => html`<button type="button" key=${n} class=${"overview-span" + (n === selected ? " is-selected" : "")}
+    ${keyups.map(({ n, t0, t1, manual }) => html`<button type="button" key=${n} class=${"overview-span" + (n === selected ? " is-selected" : "") + (t0 / total > 0.75 ? " near-end" : "")}
       style=${`left:${(t0 / total) * 100}%;width:max(8px, ${((t1 - t0) / total) * 100}%)`}
-      aria-label=${`Key-up ${n}`} aria-pressed=${n === selected} title=${`Key-up ${n}`} onClick=${() => onSelect(n)}></button>`)}
+      aria-label=${`Key-up ${n}${manual ? ", manual" : ""}`} aria-pressed=${n === selected} disabled=${marking} title=${`Key-up ${n}${manual ? " · manual" : ""}`} onClick=${() => onSelect(n)}>${manual && html`<span class="badge">manual</span>`}</button>`)}
+    ${span && html`<${MarkOverlay} axis=${axis} span=${span} />`}
     <span class="overview-scale">0 s</span><span class="overview-scale overview-end">${total.toFixed(0)} s</span>
   </div>`;
 }

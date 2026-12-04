@@ -1,10 +1,11 @@
 import htm from "htm";
 import { h } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { attachGestures, createAxis } from "../plots/axis.js";
+import { createAxis } from "../plots/axis.js";
 import { axisLane, clipLane, traceLane, traceScale } from "../plots/lanes.js";
 import { loadCapture } from "../results-cache.js";
 import { Lane } from "./inspector.js";
+import { MarkOverlay, useMarkPlot } from "./mark-plot.js";
 
 const html = htm.bind(h);
 
@@ -42,7 +43,7 @@ function peak(series) {
 
 // The whole capture on one time axis, from the detector's own series: what the Inspector shows when a revision has
 // no key-ups, so you can still see what was on air. Takes the revision and run as props; reads no live signal.
-export function CaptureView({ revision, run }) {
+export function CaptureView({ revision, run, marking, span, onPreview, onComplete }) {
   const rev = revision.rev;
   const [capture, setCapture] = useState(null);
   const plots = useRef(null);
@@ -63,6 +64,8 @@ export function CaptureView({ revision, run }) {
   const total = capture?.values?.seconds;
   const axis = useMemo(() => (total ? createAxis(0, total, []) : null), [capture]);
 
+  useMarkPlot(plots, canvases.axis, axis, marking, { lanes: true, onPreview, onComplete });
+
   useEffect(() => {
     if (!axis) return;
     const lanes = [];
@@ -75,9 +78,7 @@ export function CaptureView({ revision, run }) {
     const refresh = () => lanes.forEach((lane) => lane.redraw());
     const scheme = matchMedia("(prefers-color-scheme: dark)");
     scheme.addEventListener("change", refresh);
-    const detach = attachGestures(plots.current, axis, () => {}, canvases.axis.current);
     return () => {
-      detach();
       scheme.removeEventListener("change", refresh);
       lanes.forEach((lane) => lane.destroy());
     };
@@ -88,8 +89,8 @@ export function CaptureView({ revision, run }) {
   const v = capture.values;
   const top = peak(snr);
   return html`<div class="capture-view">
-    <p class="live-muted">The detector's series for the whole capture. A 10 ms window counts as on air when its
-      ${v.floor_from === "snr" ? "SNR is the threshold above the noise's own reading" : "Power is the threshold above the floor"}.</p>
+    <p class="live-muted">The detector's series for the whole capture. A 10 ms window counts as on air when
+      its ${v.floor_from === "snr" ? "SNR is the threshold above the noise's own reading" : "Power is the threshold above the floor"}.</p>
     <div class="tiles capture-tiles">
       ${[
         ["Floor", v.floor_db, "dB"],
@@ -99,12 +100,13 @@ export function CaptureView({ revision, run }) {
       ].map(([label, value, unit]) => html`<div class="tile" key=${label}><span class="tile-label">${label}</span><strong>${value}</strong><span class="tile-unit">${unit}</span></div>`)}
     </div>
     <p class="live-muted">${FLOOR_FROM[v.floor_from] ?? FLOOR_FROM.capture}</p>
-    <div class="lanes" ref=${plots} aria-label="Capture lanes on one time axis. Scroll to zoom, drag to pan.">
+    <div class=${marking ? "lanes is-marking" : "lanes"} ref=${plots} aria-label=${marking ? "Capture lanes. Scroll to zoom. Drag or tap twice to mark a span." : "Capture lanes on one time axis. Scroll to zoom, drag to pan."}>
       ${snr && html`<${Lane} kind="snr" name="SNR" sub=${`${Math.round(traceScale(snr).lo)} … ${traceScale(snr).hi} dB`} canvasRef=${canvases.snr} />`}
       ${channel && html`<${Lane} kind="snr" name="In-channel" sub=${`${fitted(channel).lo} … ${fitted(channel).hi} dB`} canvasRef=${canvases.channel} />`}
       ${power && html`<${Lane} kind="snr" name="Power" sub=${`${fitted(power).lo} … ${fitted(power).hi} dB`} canvasRef=${canvases.power} />`}
       ${clip && html`<${Lane} kind="clip" name="Clip" sub="over 1 %" canvasRef=${canvases.clip} />`}
       <div class="lane lane-axis"><div class="lane-label"><span>s from start</span></div><canvas ref=${canvases.axis} aria-label="Time axis"></canvas></div>
+      ${span && html`<${MarkOverlay} axis=${axis} span=${span} />`}
     </div>
   </div>`;
 }

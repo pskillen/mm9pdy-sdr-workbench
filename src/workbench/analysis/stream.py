@@ -99,6 +99,7 @@ def iter_chunks(
     overlap_samples: int = _FILTER_PAD + SNR_NFFT,
     upto_bytes: int | None = None,
     gaps: Sequence[dict] = (),
+    span: tuple[int, int] | None = None,
 ) -> Iterator[Chunk]:
     """Yield core chunks of each gap-free segment with `overlap_samples` of context either side (clipped to the
     segment). Cores start on a multiple of the window, SNR hop and resampler step from the segment start."""
@@ -115,8 +116,14 @@ def iter_chunks(
     target = max(1, int(min(seconds * sample_rate, _MAX_CHUNK_SAMPLES)) // unit) * unit
     overlap = -(-overlap_samples // unit) * unit
     for index, (seg_start, seg_end) in enumerate(gap_free_segments(total, sample_rate, gaps)):
-        start = seg_start
-        while start < seg_end:
+        start, end = seg_start, seg_end
+        if span is not None:
+            lo, hi = max(seg_start, span[0]), min(seg_end, span[1])
+            if lo >= hi:
+                continue
+            start = seg_start + (lo - seg_start) // target * target
+            end = hi
+        while start < end:
             stop = min(seg_end, start + target)
             read_start = max(seg_start, start - overlap)
             read_stop = min(seg_end, stop + overlap)
@@ -140,14 +147,14 @@ def to_audio(raw: np.ndarray, read_start: int, rate: int, offset_hz: float, lo: 
     return y[first : first + count]
 
 
-def _runs_with_gap_join(hot: np.ndarray) -> list[tuple[int, int]]:
+def _runs_with_gap_join(hot: np.ndarray, gap: int = JOIN_GAP) -> list[tuple[int, int]]:
     """Join hot runs less than JOIN_GAP windows apart, then keep spans with at least MIN_RUN hot windows in total.
 
     Joining comes first because a DMR TDMA burst is only 2 to 3 windows long (27.5 ms on, 32.5 ms off): filtering
     short runs first would discard every burst. Counting hot windows (not span length) keeps isolated noise spikes
     that happen to sit close together from chaining into a key-up unless there are MIN_RUN of them.
     """
-    merged = core._merge(core._runs(hot), gap=JOIN_GAP)
+    merged = core._merge(core._runs(hot), gap=gap)
     return [(a, b) for a, b in merged if int(np.count_nonzero(hot[a:b])) >= MIN_RUN]
 
 
@@ -165,6 +172,17 @@ class KeyUp:
     @property
     def length_s(self) -> float:
         return self.t1 - self.t0
+
+
+def window_keyup(
+    n: int, segment: int, w0: int, w1: int, segments: Sequence[tuple[int, int]], sample_rate: int
+) -> KeyUp:
+    """Build a key-up on the segment's grid with the recorder's gap flags."""
+    base = segments[segment][0] / sample_rate
+    cut = segments[segment + 1][0] / sample_rate if segment + 1 < len(segments) else None
+    t0, t1 = base + w0 * WINDOW_S, base + w1 * WINDOW_S
+    near_gap = cut is not None and t1 > cut - GAP_NOTICE_S
+    return KeyUp(n, t0, t1, segment > 0, segment, w0, w1, near_gap)
 
 
 @dataclass
@@ -189,6 +207,10 @@ class Detection:
     def seg_t0(self, segment: int) -> float:
         return self.segments[segment][0] / self.sample_rate
 
+    def window_count(self, segment: int) -> int:
+        start, stop = self.segments[segment]
+        return (stop - start) // window_raw(self.sample_rate)
+
     def snr_dt(self) -> float:
         return round(0.02 * self.sample_rate) / self.sample_rate
 
@@ -211,6 +233,8 @@ def detect(
     offset_hz: float,
     *,
     threshold_db: float = 10.0,
+    hang_s: float = 0.06,
+    whole_capture: bool = False,
     upto_bytes: int | None = None,
     gaps: Sequence[dict] = (),
     seconds: float = 5.0,
@@ -232,19 +256,11 @@ def detect(
     win = window_raw(sample_rate)
     hop = round(0.02 * sample_rate)
     for chunk in iter_chunks(iq_path, sample_rate, seconds=seconds, upto_bytes=upto_bytes, gaps=gaps):
-        audio = to_audio(chunk.raw, chunk.read_start, sample_rate, offset_hz, chunk.start, chunk.stop)
-        nwin = min(len(audio) // WINDOW_AUDIO, (chunk.stop - chunk.start) // win)
-        p = (np.abs(audio[: nwin * WINDOW_AUDIO]) ** 2).reshape(nwin, WINDOW_AUDIO).astype(np.float64).mean(axis=1)
-        offset = 2 * (chunk.start - chunk.read_start)
-        core_bytes = chunk.raw[offset : offset + 2 * nwin * win]
-        clipped = ((core_bytes == 0) | (core_bytes == 255)).reshape(nwin, 2 * win).sum(axis=1) / (2 * win)
+        p, clipped, trace_snr, trace_power = _chunk_traces(chunk, sample_rate, offset_hz, win, hop)
         power[chunk.segment].append(p)
         clip[chunk.segment].append(clipped)
-        stop = min(chunk.stop + SNR_NFFT, chunk.seg_end)
-        trace = core.snr_trace(chunk.raw[offset : 2 * (stop - chunk.read_start)], sample_rate, offset_hz)
-        keep = -(-(chunk.stop - chunk.start) // hop)
-        snr[chunk.segment].append(np.asarray(trace["snr_db"][:keep], np.float64))
-        chan[chunk.segment].append(np.asarray(trace["power_db"][:keep], np.float64))
+        snr[chunk.segment].append(trace_snr)
+        chan[chunk.segment].append(trace_power)
         if progress is not None:
             progress((chunk.stop) / total)
     empty = np.zeros(0)
@@ -260,13 +276,14 @@ def detect(
     hot_level = floor * 10 ** (threshold_db / 10.0)
     keyups: list[KeyUp] = []
     for index, powers in enumerate(power_arrays):
-        t_seg = segments[index][0] / sample_rate
-        cut = segments[index + 1][0] / sample_rate if index + 1 < len(segments) else None
         hot = window_snr[index] >= quiet_base + threshold_db if floor_from == "snr" else powers > hot_level
-        for w0, w1 in _runs_with_gap_join(hot):
-            t0, t1 = t_seg + w0 * WINDOW_S, t_seg + w1 * WINDOW_S
-            near = cut is not None and bool(t1 > cut - GAP_NOTICE_S)
-            keyups.append(KeyUp(len(keyups) + 1, t0, t1, index > 0, index, int(w0), int(w1), near))
+        spans = (
+            [(0, len(powers))]
+            if whole_capture and len(powers)
+            else _runs_with_gap_join(hot, gap=math.ceil(hang_s / WINDOW_S - 1e-9))
+        )
+        for w0, w1 in spans:
+            keyups.append(window_keyup(len(keyups) + 1, index, int(w0), int(w1), segments, sample_rate))
     return Detection(
         sample_rate,
         offset_hz,
@@ -281,6 +298,62 @@ def detect(
         channel_power=[np.concatenate(c) if c else empty for c in chan],
         floor_from=floor_from,
     )
+
+
+def _chunk_traces(chunk: Chunk, sample_rate: int, offset_hz: float, win: int, hop: int) -> tuple[np.ndarray, ...]:
+    audio = to_audio(chunk.raw, chunk.read_start, sample_rate, offset_hz, chunk.start, chunk.stop)
+    nwin = min(len(audio) // WINDOW_AUDIO, (chunk.stop - chunk.start) // win)
+    power = (np.abs(audio[: nwin * WINDOW_AUDIO]) ** 2).reshape(nwin, WINDOW_AUDIO).astype(np.float64).mean(axis=1)
+    offset = 2 * (chunk.start - chunk.read_start)
+    core_bytes = chunk.raw[offset : offset + 2 * nwin * win]
+    clipped = ((core_bytes == 0) | (core_bytes == 255)).reshape(nwin, 2 * win).sum(axis=1) / (2 * win)
+    stop = min(chunk.stop + SNR_NFFT, chunk.seg_end)
+    trace = core.snr_trace(chunk.raw[offset : 2 * (stop - chunk.read_start)], sample_rate, offset_hz)
+    keep = -(-(chunk.stop - chunk.start) // hop)
+    return (
+        power,
+        clipped,
+        np.asarray(trace["snr_db"][:keep], np.float64),
+        np.asarray(trace["power_db"][:keep], np.float64),
+    )
+
+
+def keyup_detection(
+    iq: Path,
+    rate: int,
+    offset_hz: float,
+    gaps: Sequence[dict],
+    keyup: KeyUp,
+    floor: float,
+    threshold_db: float,
+    *,
+    measure_levels: bool,
+) -> Detection:
+    """Reconstruct one key-up on the original capture grid, measuring traces only when Levels needs them."""
+    win, hop = window_raw(rate), round(0.02 * rate)
+    total = iq.stat().st_size // 2
+    segments = gap_free_segments(total, rate, gaps)
+    start, stop = segments[keyup.segment]
+    det = Detection(rate, offset_hz, threshold_db, floor, segments, [keyup], total_samples=total)
+    if measure_levels:
+        size = (stop - start) // win
+        det.power = [np.zeros(0) for _ in segments]
+        det.clip = [np.zeros(0) for _ in segments]
+        det.snr = [np.zeros(0) for _ in segments]
+        det.power[keyup.segment] = np.zeros(size)
+        det.clip[keyup.segment] = np.zeros(size)
+        snr_size = max(0, (stop - start - SNR_NFFT) // hop + 1)
+        det.snr[keyup.segment] = np.zeros(snr_size)
+        lo = max(start, start + keyup.w0 * win - SNR_NFFT - hop)
+        hi = min(stop, start + keyup.w1 * win + hop)
+        for chunk in iter_chunks(iq, rate, gaps=gaps, span=(lo, hi)):
+            p, clip, snr, _ = _chunk_traces(chunk, rate, offset_hz, win, hop)
+            w = (chunk.start - start) // win
+            j = (chunk.start - start) // hop
+            det.power[keyup.segment][w : w + len(p)] = p
+            det.clip[keyup.segment][w : w + len(clip)] = clip
+            det.snr[keyup.segment][j : j + len(snr)] = snr
+    return det
 
 
 def _snr_per_window(nwin: int, snr: np.ndarray, t0: float, dt: float) -> np.ndarray:

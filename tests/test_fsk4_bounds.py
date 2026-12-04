@@ -47,11 +47,10 @@ def test_an_analysed_keyup_costs_under_1_5_s_per_second_of_keyup(tmp_path, capsy
     assert took < 1.5 * seconds, took
 
 
-def test_the_cap_limits_what_the_gate_the_eyes_the_decode_and_the_response_read(tmp_path, monkeypatch):
-    monkeypatch.setattr(fsk4, "MAX_ANALYSED_S", 1.0)
+def test_the_cap_limits_what_the_gate_the_eyes_the_decode_and_the_response_read(tmp_path):
     audio, _ = _key_audio(tmp_path, synthetic.fsk4_burst(3.0, 2.5, seed=9))
-    assert isinstance(m17.run(audio), fsk4.Skipped)
-    result = m17.run(audio, expect=True)
+    assert isinstance(m17.run(audio, max_analysed_s=1.0), fsk4.Skipped)
+    result = m17.run(audio, expect=True, max_analysed_s=1.0)
     v = result["values"]
     assert v["analysed_s"] == pytest.approx(1.0, abs=0.01)
     assert v["m17_frames_expected"] == 25
@@ -79,7 +78,7 @@ def test_a_10_s_burst_stays_under_300_mb(tmp_path, capsys):
 
 @pytest.mark.slow
 def test_a_long_burst_at_1_mega_sample_per_second_stays_under_400_mb_with_the_cap_at_2_s(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(fsk4, "MAX_ANALYSED_S", 2.0)
+    monkeypatch.setattr(fsk4, "_ANALYSER", fsk4.Fsk4Analyser(2.0))
     fs = 1_024_000
     iq = synthetic.fsk4_burst(12.0, 7.0, fs=fs, seed=9)
     folder = build_run(tmp_path, iq, sample_rate=fs)

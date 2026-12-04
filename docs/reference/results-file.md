@@ -1,5 +1,8 @@
 # The results file
 
+For the revision summary and edit fields written by the workbench, see the
+[run folder](run-folder.md#revision-summary) and [export](export.md).
+
 A tool that cannot run as a plug-in (it needs its own Python, working folder or flags) is run as a project
 [action](../features/actions/README.md) that **writes a results file** into the run's folder. When the action exits
 0 the workbench reads the file, checks it, and shows it as a card badged **action** beside the analysers' cards. Its
@@ -66,7 +69,7 @@ else is optional.
 | `series` | At most 20. Each is `{name, unit?, x_unit?, x, y}` (an x-y curve: `x` and `y` of the same length, at most 20,000 points) or `{name, unit?, t0, dt, y}` (a time series). `null` in `y` is a gap. |
 | `checks` | The tool's own verdicts, at most 50: `{id, status, reason?}` with `status` one of `pass`, `warn`, `fail`, `unrated`. `id` is letters, digits, `.`, `_` and `-`, and unique in the file. |
 | `verdict` | The tool's overall verdict: `{status, reason?}`. |
-| `keyups` | `{t, values}` entries, at most 500. `t` is seconds on the capture clock (the same clock key-up times use) and binds to the final key-up that covers that time, as typed input does. A time between key-ups, or inside one a Redo set aside, binds to nothing. Later entries win. |
+| `keyups` | `{t, values}` entries, at most 500. `t` is seconds on the capture clock (the same clock key-up times use) and binds to the final key-up that covers that time, including a manual key-up. A time between key-ups, or inside one a Redo set aside, binds to nothing. Later entries win. |
 | `files` | At most 20 paths under the run's folder. PNG and SVG pictures show on the card, other files are download links. A path outside the run's folder, a missing file, a link, a picture that is not a valid PNG or SVG of at most 2 MB (an SVG with script, an event handler or an entity is refused) and the workbench's own files (`run.json`, `iq.u8`, `rec.json`, `rtl.log`, `analysis/`, `actions/`, `export/`) and a file with other hard links (it may be a file outside the run) are left off, each with a note on the card. |
 | `notes` | Plain-text lines, at most 50 of at most 500 characters. |
 

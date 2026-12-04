@@ -18,10 +18,11 @@ from pathlib import Path
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
-from workbench.analysis import analog_options, mesh_packets
-from workbench.analysis.builtins import MESH_MODES, MODES, legacy_fsk4_mode, lora
+from workbench.analysis import analog_options, detector_options, digital_options, mesh_packets
+from workbench.analysis.builtins import DIGITAL_MODES, MESH_MODES, MODES, legacy_fsk4_mode, lora
 from workbench.analysis.plugins import NAME as ANALYSER_NAME
 from workbench.analysis.plugins import PluginError, _literals, resolve_reference
+from workbench.config import FREQUENCY_RANGE, HF_UPPER_HZ
 from workbench.profiles import ProfileError, load_profile, resolve_profile
 from workbench.project import expr
 from workbench.project.loader import MANIFEST, Problem, Project, compatibility, read_project
@@ -42,7 +43,6 @@ from workbench.screen_presets import PresetError, preset_problems, preset_warnin
 from workbench.store.paths import PathError, inside
 
 RATE_RANGES = ((225_001, 300_000), (900_001, 3_200_000))
-FREQUENCY_RANGE = (24e6, 1.7e9)
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish"}
 
 
@@ -202,11 +202,17 @@ class _Checker:
         self.duplicates(f"{MANIFEST}: frequencies", "frequencies", [item.id for item in self.manifest.frequencies])
         low, high = FREQUENCY_RANGE
         for index, item in enumerate(self.manifest.frequencies):
-            if not low < item.hz < high:
+            if not low <= item.hz <= high:
                 self.error(
                     f"{MANIFEST}: frequencies[{index}].hz",
-                    f"{item.hz:g} Hz is outside what the dongle can tune (24 MHz to 1.7 GHz)",
+                    f"{item.hz:g} Hz is outside what the dongle can tune; enter a frequency between 500 kHz and 1.7 GHz",
                     "Give the frequency in hertz, for example 433400000",
+                )
+            elif item.hz < HF_UPPER_HZ:
+                self.warn(
+                    f"{MANIFEST}: frequencies[{index}].hz",
+                    "HF below 24 MHz needs a dongle with a built-in upconverter; other dongles record noise",
+                    "Use an HF-capable dongle with a built-in upconverter",
                 )
 
     def dongle(self) -> None:
@@ -458,8 +464,8 @@ class _Checker:
                         )
                     elif value not in mesh_packets.DECRYPT_CHOICES:
                         self.error(option_path, "Unsupported decrypt setting", "Use `public` or `off`")
-            if name in analog_options.VALIDATORS:
-                validators = analog_options.VALIDATORS[name]
+            if name in analog_options.VALIDATORS or name == "detector":
+                validators = detector_options.VALIDATORS if name == "detector" else analog_options.VALIDATORS[name]
                 for key, value in settings.options.items():
                     option_path = f"{where}.options.{key}"
                     validate = validators.get(key)
@@ -470,8 +476,17 @@ class _Checker:
                             validate(value)
                         except ValueError as error:
                             self.error(option_path, str(error), "Use a supported value or remove the option")
-            if name in ("fsk4", "dmr", "m17"):
+            if name in DIGITAL_MODES:
+                key = digital_options.LIMIT
+                self.digital_limit(
+                    f"{where}.options.{key}",
+                    settings.options.get(key, digital_options.DEFAULT_MAX_ANALYSED_S),
+                    settings.timeout_s,
+                )
+            if name == "fsk4" or name in DIGITAL_MODES:
                 for key, value in settings.options.items():
+                    if name in DIGITAL_MODES and key == digital_options.LIMIT:
+                        continue
                     if name == "fsk4" and key == "protocol":
                         mode = legacy_fsk4_mode(value)
                         if mode:
@@ -487,6 +502,20 @@ class _Checker:
                             f"`{name}` has no option {key!r}",
                             "Remove this option",
                         )
+
+    def digital_limit(self, where: str, value: object, timeout: float | None) -> None:
+        try:
+            limit = digital_options.validate_limit(value)
+        except ValueError as error:
+            self.error(where, str(error), f"Give a number {digital_options.DURATION_RANGE}, or remove the option")
+            return
+        if timeout is not None and limit >= timeout:
+            self.warn(
+                where,
+                f"max_analysed_s is {limit:g} s and timeout_s is {timeout:g} s. "
+                "This built-in analyser has no per-analyser timeout.",
+                "Set timeout_s higher than max_analysed_s, or lower max_analysed_s.",
+            )
 
     def applies(self, where: str, applies) -> None:
         if applies is None:

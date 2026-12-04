@@ -11,7 +11,7 @@ from fastapi import Path as PathParam
 from pydantic import BaseModel, Field, ValidationError
 from starlette.responses import FileResponse, JSONResponse, StreamingResponse
 
-from workbench.analysis import external, plugins, revs
+from workbench.analysis import external, plugins, revs, worker
 from workbench.analysis.builtins import (
     ANALOG_MODES,
     LORA_MODES,
@@ -21,7 +21,10 @@ from workbench.analysis.builtins import (
     mode_intent,
     snapshot_analyser_settings,
 )
+from workbench.analysis.keyup_edits import CaptureGrid, EditError, KeyupEdits, ManualIdentity
+from workbench.analysis.stream import gap_free_segments
 from workbench.analysis.verdicts import run_verdict_view
+from workbench.server.analysis_lane import EditSubmissionError, _check_base
 from workbench.server.auth import STRICT_CSP
 from workbench.store.export import DOWNLOADS, write_export
 from workbench.store.paths import PathError, inside
@@ -39,6 +42,19 @@ class AnalyseRequest(BaseModel):
     only: Annotated[str | None, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")] = None  # re-run one analyser
 
 
+class EditBase(BaseModel):
+    base_rev: Annotated[int, Field(strict=True, ge=1)]
+
+
+class ChoiceRequest(EditBase):
+    analyser: Annotated[str | None, Field(min_length=1, max_length=64)]
+
+
+class SpanRequest(EditBase):
+    t0: Annotated[float, Field(allow_inf_nan=False, strict=True)]
+    t1: Annotated[float, Field(allow_inf_nan=False, strict=True)]
+
+
 class VerdictOverride(BaseModel):
     """The owner's own verdict for a run, with the reason they give for it."""
 
@@ -47,8 +63,9 @@ class VerdictOverride(BaseModel):
     device: Annotated[str, Field(max_length=40)] = ""
 
 
-def _error(message: str, status: int) -> JSONResponse:
-    return JSONResponse({"error": message}, status_code=status)
+def _error(message: str, status: int, reason: str | None = None) -> JSONResponse:
+    body = {"error": message} if reason is None else {"error": message, "reason": reason}
+    return JSONResponse(body, status_code=status)
 
 
 def _resolve(request: Request, project: str, run: str | None) -> RunRef | JSONResponse:
@@ -90,6 +107,128 @@ def _analyse(request: Request, body: AnalyseRequest, project: str, run: str | No
     except (OSError, RuntimeError):
         return _error("Could not start the analysis", 409)
     return JSONResponse({"queued": True, "provisional": job.provisional}, status_code=202)
+
+
+def _edit_context(request: Request, project: str, run: str | None, base_rev: int):
+    ref = _resolve(request, project, run)
+    if isinstance(ref, JSONResponse):
+        return ref
+    record = request.app.state.wb.recording.store.read(ref)
+    try:
+        _check_base(record, base_rev)
+    except EditSubmissionError as error:
+        return _error(str(error), 409, error.reason)
+    summary = _read(ref, base_rev, "summary.json")
+    if not isinstance(summary, dict):
+        return _error("A finished analysis is needed to edit key-ups.", 409, "unfinished")
+    return ref, record, summary
+
+
+def _available(record: dict) -> list[str]:
+    settings = snapshot_analyser_settings(record)
+    names = [name for name in MODES if mode_intent(settings.get(name)) != "off"]
+    _, folder, _ = worker._project_settings(record)
+    names.extend(name for name in worker._custom_names(folder) if worker._choice_plugin(folder, [name], settings, name))
+    return names
+
+
+def _submitted(call):
+    try:
+        job = call()
+    except EditSubmissionError as error:
+        return _error(str(error), 503 if error.reason == "unavailable" else 409, error.reason)
+    return JSONResponse({"queued": True, "provisional": job.provisional}, status_code=202)
+
+
+@router.get("/api/runs/current/revs/{rev}/keyups/{n}/analysers")
+@router.get("/api/runs/{project}/{run}/revs/{rev}/keyups/{n}/analysers")
+def keyup_analysers(
+    request: Request, rev: Rev, n: Annotated[int, PathParam(ge=1)], project: str = "current", run: str | None = None
+):
+    context = _edit_context(request, project, run, rev)
+    if isinstance(context, JSONResponse):
+        return context
+    _, record, summary = context
+    if not any(row.get("n") == n for row in summary.get("keyups", [])):
+        return _error("That key-up does not exist", 404)
+    return JSONResponse({"analysers": _available(record)}, headers=_NO_STORE)
+
+
+@router.put("/api/runs/current/keyups/{n}/analyse-as", status_code=202)
+@router.put("/api/runs/{project}/{run}/keyups/{n}/analyse-as", status_code=202)
+def choose_keyup(
+    request: Request,
+    n: Annotated[int, PathParam(ge=1)],
+    body: ChoiceRequest,
+    project: str = "current",
+    run: str | None = None,
+):
+    context = _edit_context(request, project, run, body.base_rev)
+    if isinstance(context, JSONResponse):
+        return context
+    ref, record, summary = context
+    if not any(row.get("n") == n for row in summary.get("keyups", [])):
+        return _error("That key-up does not exist", 404)
+    if body.analyser is not None and body.analyser not in _available(record):
+        return _error("That analyser is not available for this key-up.", 422)
+    return _submitted(
+        lambda: request.app.state.wb.analysis.submit_keyup_choice(
+            ref, base_rev=body.base_rev, number=n, analyser=body.analyser
+        )
+    )
+
+
+def _manual(request: Request, body: EditBase, project: str, run: str | None, manual_id: str | None, remove: bool):
+    context = _edit_context(request, project, run, body.base_rev)
+    if isinstance(context, JSONResponse):
+        return context
+    ref, record, _summary = context
+    try:
+        edits = KeyupEdits.from_record(record)
+        if manual_id is not None and not any(item.id == manual_id for item in edits.manual):
+            return _error("That manual key-up does not exist", 404)
+        if remove:
+            edits = edits.remove(ManualIdentity(id=manual_id))
+            saved = None
+        else:
+            iq, rate, _, gaps = worker._capture(ref.dir, record)
+            grid = CaptureGrid(rate, tuple(gap_free_segments(iq.stat().st_size // 2, rate, gaps)))
+            edits, saved = edits.mark(grid, body.t0, body.t1, manual_id=manual_id)
+    except (EditError, ValidationError, OSError, KeyError, ValueError) as error:
+        return _error(str(error) or "Could not read the capture.", 422)
+    response = _submitted(
+        lambda: request.app.state.wb.analysis.submit_manual_edits(ref, base_rev=body.base_rev, edits=edits)
+    )
+    if response.status_code == 202 and saved is not None:
+        return JSONResponse(
+            {
+                "queued": True,
+                "provisional": False,
+                "manual": saved.id,
+                "t0": saved.span.start / rate,
+                "t1": saved.span.stop / rate,
+            },
+            status_code=202,
+        )
+    return response
+
+
+@router.post("/api/runs/current/manual-keyups", status_code=202)
+@router.post("/api/runs/{project}/{run}/manual-keyups", status_code=202)
+def add_manual(request: Request, body: SpanRequest, project: str = "current", run: str | None = None):
+    return _manual(request, body, project, run, None, False)
+
+
+@router.put("/api/runs/current/manual-keyups/{manual_id}", status_code=202)
+@router.put("/api/runs/{project}/{run}/manual-keyups/{manual_id}", status_code=202)
+def move_manual(request: Request, manual_id: str, body: SpanRequest, project: str = "current", run: str | None = None):
+    return _manual(request, body, project, run, manual_id, False)
+
+
+@router.delete("/api/runs/current/manual-keyups/{manual_id}", status_code=202)
+@router.delete("/api/runs/{project}/{run}/manual-keyups/{manual_id}", status_code=202)
+def remove_manual(request: Request, manual_id: str, body: EditBase, project: str = "current", run: str | None = None):
+    return _manual(request, body, project, run, manual_id, True)
 
 
 def _headers(project: str) -> dict:

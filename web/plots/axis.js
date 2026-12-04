@@ -94,6 +94,17 @@ export function linkAxes(first, second) {
   return () => stops.forEach((stop) => stop());
 }
 
+export function attachWheelZoom(el, axis, plot = el) {
+  function onWheel(event) {
+    const { left, width } = plot.getBoundingClientRect();
+    if (!width) return;
+    event.preventDefault();
+    axis.zoom(event.deltaY < 0 ? 1.25 : 0.8, axis.toT(event.clientX - left, width));
+  }
+  el.addEventListener("wheel", onWheel, { passive: false });
+  return () => el.removeEventListener("wheel", onWheel);
+}
+
 // Wheel zooms around the cursor, a drag pans, two fingers pinch, a click (no movement) calls onSeek(time), a double
 // click resets the zoom. Returns a function that removes the listeners. Events come from `el`; `plot` is the element
 // whose box maps to the axis (the canvas column, without the label gutter).
@@ -105,11 +116,6 @@ export function attachGestures(el, axis, onSeek, plot = el) {
   const width = () => plot.getBoundingClientRect().width;
   const left = () => plot.getBoundingClientRect().left;
   const timeAt = (clientX) => axis.toT(clientX - left(), width());
-
-  function onWheel(event) {
-    event.preventDefault();
-    axis.zoom(event.deltaY < 0 ? 1.25 : 0.8, timeAt(event.clientX));
-  }
 
   function onDown(event) {
     el.setPointerCapture?.(event.pointerId);
@@ -148,14 +154,14 @@ export function attachGestures(el, axis, onSeek, plot = el) {
   }
 
   const onDouble = () => axis.reset();
-  el.addEventListener("wheel", onWheel, { passive: false });
+  const detachWheel = attachWheelZoom(el, axis, plot);
   el.addEventListener("pointerdown", onDown);
   el.addEventListener("pointermove", onMove);
   el.addEventListener("pointerup", onUp);
   el.addEventListener("pointercancel", onUp);
   el.addEventListener("dblclick", onDouble);
   return () => {
-    el.removeEventListener("wheel", onWheel);
+    detachWheel();
     el.removeEventListener("pointerdown", onDown);
     el.removeEventListener("pointermove", onMove);
     el.removeEventListener("pointerup", onUp);

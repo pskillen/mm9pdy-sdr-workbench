@@ -526,3 +526,75 @@ def test_meshcore_hashtags_are_validated(tmp_path, hashtags, valid):
     edit_manifest(folder, lambda manifest: manifest["analysers"].update(meshcore={"options": {"hashtags": hashtags}}))
     errors = [item for item in validate_project(folder).errors if item.where.endswith("meshcore.options.hashtags")]
     assert bool(errors) is not valid
+
+
+@pytest.mark.parametrize(
+    ("hz", "errors", "warnings"), [(7_150_000, 0, 1), (24_500_000, 0, 0), (400_000, 1, 0), (1_800_000_000, 1, 0)]
+)
+def test_hf_project_frequency(tmp_path, hz, errors, warnings):
+    folder = copy_project(UV5R, tmp_path / "p")
+    edit_manifest(folder, lambda manifest: manifest["frequencies"][0].update(hz=hz))
+    report = validate_project(folder)
+    assert len(report.errors) == errors
+    assert len(report.warnings) == warnings
+    if warnings:
+        assert report.warnings[0].where == "project.json: frequencies[0].hz"
+        assert "built-in upconverter" in report.warnings[0].message
+        assert "noise" in report.warnings[0].message
+    if errors:
+        assert "between 500 kHz and 1.7 GHz" in report.errors[0].message
+
+
+@pytest.mark.parametrize("options", [{"hang_s": 0.06, "whole_capture": False}, {"hang_s": 10, "whole_capture": True}])
+def test_detector_options_validate(tmp_path, options):
+    folder = copy_project(UV5R, tmp_path / "p")
+    edit_manifest(folder, lambda manifest: manifest["analysers"].update(detector={"options": options}))
+    assert not validate_project(folder).errors
+
+
+@pytest.mark.parametrize(
+    "options", [{"hang_s": True}, {"hang_s": 0.059}, {"hang_s": 10.01}, {"whole_capture": 1}, {"unknown": 1}]
+)
+def test_bad_detector_options_are_rejected(tmp_path, options):
+    folder = copy_project(UV5R, tmp_path / "p")
+    edit_manifest(folder, lambda manifest: manifest["analysers"].update(detector={"options": options}))
+    assert validate_project(folder).errors
+
+
+@pytest.mark.parametrize("limit", [0.9, 120.1, True, "30", None])
+def test_invalid_digital_analysis_limits(tmp_path, limit):
+    folder = copy_project(UV5R, tmp_path / "p")
+    edit_manifest(
+        folder,
+        lambda manifest: manifest["analysers"].update(
+            {name: {"options": {"max_analysed_s": limit}} for name in ("m17", "dmr", "nxdn", "p25")}
+        ),
+    )
+    report = validate_project(folder)
+    assert {error.where for error in report.errors} == {
+        f"project.json: analysers.{name}.options.max_analysed_s" for name in ("m17", "dmr", "nxdn", "p25")
+    }
+    assert {error.message for error in report.errors} == {"max_analysed_s must be a number from 1 to 120 seconds"}
+
+
+def test_digital_analysis_timeout_warning_is_advisory(tmp_path):
+    folder = copy_project(UV5R, tmp_path / "p")
+    edit_manifest(
+        folder,
+        lambda manifest: manifest["analysers"].update(
+            m17={"options": {"max_analysed_s": 120}},
+            dmr={"options": {"max_analysed_s": 1}, "timeout_s": 2},
+            nxdn={"options": {"max_analysed_s": 30}, "timeout_s": 30},
+            p25={"timeout_s": 9},
+        ),
+    )
+    report = validate_project(folder)
+    assert not report.errors
+    assert {warning.where: warning.message for warning in report.warnings} == {
+        "project.json: analysers.nxdn.options.max_analysed_s": (
+            "max_analysed_s is 30 s and timeout_s is 30 s. This built-in analyser has no per-analyser timeout."
+        ),
+        "project.json: analysers.p25.options.max_analysed_s": (
+            "max_analysed_s is 10 s and timeout_s is 9 s. This built-in analyser has no per-analyser timeout."
+        ),
+    }

@@ -40,10 +40,41 @@ result and decoded audio under `fsk4/` and any DMR frames under `dmr/`. See
 | `error` | Plain-words terminal error or null. |
 | `bytes`, `seconds`, `samples` | Final I/Q file size, duration calculated from file size and sample rate, and count of I/Q pairs. |
 | `analysis` | Added by the first analysis: `{current_rev, revs[], provisional, upto_bytes, threshold_db}`. `current_rev` names the revision in `analysis/rev-N/`, `revs` lists the kept revisions with their creation time, and `upto_bytes` is set for a provisional (mid-run) revision. |
+| `keyup_edits` | Optional saved manual spans and per-key-up analyser choices. See [saved key-up edits](#saved-key-up-edits). |
 | `expected_samples`, `gaps`, `clip_frac` | Expected sample count and gaps from the last snapshot, and the total clipped byte count divided by the final size. |
 
 A gap entry is `{at_s, missing_samples}`, giving its capture-clock time in seconds and missing I/Q pairs.
 The run's final byte count comes from the file even when the last snapshot predates a crash.
+
+## Saved key-up edits
+
+`keyup_edits` has `version: 1`, `manual` (an array of `{id, span}` objects) and `choices` (an array of
+`{identity, analyser}` objects). A span is `{segment, start, stop}`. `segment` is the zero-based recorder
+segment index. `start` and `stop` are sample offsets in the compact IQ file, with `stop` excluded.
+The bounds use that segment's 10 ms window grid.
+
+A manual identity is `{kind: "manual", id}`. The ID stays the same when the span moves. A detected
+identity is `{kind: "detected", span}`, anchored to the capture bounds when the choice was made.
+The block is present while at least one manual span or choice is saved. A successful edit publishes
+the block and new revision pointer in the same atomic `run.json` update.
+
+New analysis history entries can carry `geometry` in `analysis.revs[]`: `sample_rate`, `segments` (pairs
+of sample offsets), `offset_hz`, `floor` (linear noise floor) and `windows` (key-up number strings mapped
+to sample spans). This lets a targeted pass recover the exact bounds of a key-up in its base revision.
+
+## Revision summary
+
+`analysis/rev-N/summary.json` holds the results list. Its key-up rows can include these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `manual` | Persistent manual ID, when the row comes from a saved manual span. |
+| `identity` | Resolved manual or detected identity for a manual row or a row with an applied choice. |
+| `analyse_as` | `{identity, analyser}` for an applied choice. The identity keeps the saved anchor when the detected bounds shift. |
+
+`keyup_notices` holds revision notices about overlaps or saved choices. When there are suppressed detections,
+`suppressed_keyups` lists their `{t0, t1}` bounds in capture seconds to three decimal places. The corresponding
+detected numbers are absent from the results list. The [export](export.md) carries the per-row edit fields.
 
 ## Timeline keys in run.json
 

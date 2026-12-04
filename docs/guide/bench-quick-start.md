@@ -14,6 +14,10 @@ RTL-SDR dongle. Every step names what you should see. The workbench only listens
 - A computer on your local network. A phone on the same Wi-Fi is optional but handy: it lets you watch the band
   while the radio is in your hand.
 
+## HF (below 24 MHz)
+
+HF needs an HF-capable dongle with a built-in upconverter; other dongles record noise. A capable dongle switches to HF automatically, with no workbench setting. HF reception on such a dongle is weaker than on a dedicated HF receiver. For SSB, enter the suppressed-carrier dial frequency.
+
 ## Before the first recording
 
 - Plug the dongle in directly (a short USB extension is fine) and check no other program has it open: close SDR

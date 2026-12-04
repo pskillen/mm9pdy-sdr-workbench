@@ -1,6 +1,6 @@
 # Review results
 
-Read runs you have already made: find one, open it, analyse it again and compare two key-ups.
+Find and open a finished run, choose how to analyse a key-up, mark a missed transmission or compare two key-ups.
 
 About 5 minutes · desktop or phone · at least one finished run.
 
@@ -25,7 +25,7 @@ against the cap.
 3. Click a key-up row to open it in the Inspector: its numbers, the RF and audio spectrograms, deviation, SNR and
    clipping on one time axis, and **Play**. Scroll to zoom, drag to pan, double-click to reset.
 4. **Re-analyse** in the run header repeats the analysis; the list only changes when you press **Show** on the new
-   revision.
+   revision. Re-analysis uses the run's saved project settings. Changes to the project settings apply to new runs.
 5. To compare, choose **Compare...** in the verdict card or the Inspector: the open key-up becomes **A**; pick a run
    and a key-up for **B**. The Numbers table shows A, B and **B - A** on shared scales.
 
@@ -33,11 +33,40 @@ against the cap.
 
    **Swap A <-> B** exchanges the sides. The address can be bookmarked.
 
+## Choose an analyser for one key-up
+
+Open the key-up in the Inspector and choose a mode from **Analyse as**. Choose **Automatic** to clear the
+choice and restore the project's mode setting. The analysis updates only that key-up and publishes a new
+revision. When you see “Results updated (rev N):”, press **Show** to reopen the key-up. A saved choice shows
+an **analysed as** badge with the analyser name and follows the transmission through later re-analysis
+when the workbench can match it.
+
+## Mark a missed key-up
+
+1. Open the latest results for a finished run and choose **Mark key-up** above the capture overview.
+2. “Drag or tap twice on a plot, or enter the start and end in seconds.” Use the capture lanes or overview,
+   or enter **Start (s)** and **End (s)**. The span must fit inside one recorder segment.
+3. Press **Add key-up**, then **Show** when the results are ready. The new key-up opens in the Inspector
+   with a **manual** badge.
+4. To move its edges, open the manual key-up, choose **Edit span**, change the times and press **Save span**.
+   **Show** reopens the edited key-up. **Remove key-up** removes the span. Press **Show** to see the updated list.
+
+A manual span replaces every automatic detection it overlaps, even partly. Results show a notice and leave
+the automatic key-up's number vacant. Removing the manual span lets the next analysis restore detections
+where no other manual span covers them. Manual spans can touch at an edge. The workbench refuses overlapping
+manual spans.
+
+The editor shows “Replaces 1 detected key-up” or “Replaces N detected key-ups” from the draft bounds. The
+server snaps the saved edges to the segment's 10 ms grid, so a detection within one window of an edge can
+change the count. Saved spans and analyser choices survive **Re-analyse**. See
+[key-up editing](../features/results-review/keyup-edits.md).
+
 ## Listen to AM and SSB
 
-When a key-up has an AM or SSB measurement, open its mode card in the Inspector. Use **Play** or **WAV**
-in the **Demodulated audio** row. Starting this player pauses the key-up clip. The WAV belongs to the
-revision on screen, and its volume is peak-normalized for listening.
+When AM or SSB audio is available, the Inspector's main **Play** button uses it. Use **FM-demodulated clip**
+to open the generic clip separately when available. The mode card also has **Play** and **WAV** in the
+**Demodulated audio** row. Its player pauses the main player. The WAV belongs to the revision on screen,
+and its volume is peak-normalized for listening.
 
 The AM card shows the signed envelope and modulation depth. A clean idle carrier measured on explicit
 request has carrier readings and a no-audio note. The SSB card shows which sideband it used and explains
@@ -64,7 +93,7 @@ tab; tap a key-up for the Inspector full width and **Back** to return. In Compar
 | "Viewing a run from another project" | That run is not the selected project's | **Switch to ...**, or read it as it is |
 | A run will not delete | It is recording or being analysed | Wait |
 | The run you made is gone from the Bench | The Bench clears on a switch or **New run** | Open it from **Runs** |
-| "No key-ups found in this recording." | Nothing stood above the noise floor | Read the SNR and power lanes the Inspector shows instead. A flat SNR means nothing was heard: check the frequency and the radio |
+| "No key-ups found in this recording." | No key-up met the detector's criteria | Check the capture lanes. If you see a missed transmission, use **Mark key-up** |
 
 ## Next
 

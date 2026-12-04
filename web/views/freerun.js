@@ -141,7 +141,7 @@ export function CaptureControls({ children }) {
       if (response.ok) return;
       const data = await response.json();
       const validation = {
-        frequency: "Enter a frequency between 24 MHz and 1.7 GHz, such as 433.4M.",
+        frequency: "Enter a frequency between 500 kHz and 1.7 GHz, such as 433.4M.",
         gain: "Enter a gain between 0 and 50 dB.",
         ppm: "Enter a PPM correction between −200 and 200.",
         sample_rate: "Choose a supported sample rate.",

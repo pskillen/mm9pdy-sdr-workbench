@@ -5,7 +5,7 @@
   "workbench": ">=9,<10",
   "frequencies": [
     {"id": "main", "label": "Main", "hz": 433400000, "bandwidth_hz": 12500},
-    {"id": "main", "label": "Again", "hz": 5000000, "bandwidth_hz": 12500}
+    {"id": "main", "label": "Again", "hz": 400000, "bandwidth_hz": 12500}
   ],
   "dongle": {"gain_db": 0, "ppm": 500, "sample_rate": 500000},
   "tags": {

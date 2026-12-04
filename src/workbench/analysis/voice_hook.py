@@ -2,12 +2,12 @@
 workbench config): run it on the key-up's frames file and read what it wrote like M17 voice. One call for every mode
 that hands over a frames file of its own (`dmr`, `p25` and `nxdn`).
 
-    decode(mode, setting, frames_file, n, voice_dir, capped) -> (values, notes)
+    decode(mode, setting, frames_file, n, voice_dir, capped, max_analysed_s=...) -> (values, notes)
 
 `mode` is a key of `decoders.MODES`; `setting` is the validated `decoders.<mode>` setting; `frames_file` is the
 key-up's frames file; `n` is its key-up number and `voice_dir` the folder (the mode's revision folder) the voice
 files `k{n:02d}-voice.wav` and `.mp3` are written to, or None to write none; `capped` says the key-up was longer than
-the analysed length. The values are `values_declared(mode)`'s keys. Every failure is `voice_decoded` false with a plain
+the analysed length, given by `max_analysed_s`. The values are `values_declared(mode)`'s keys. Every failure is `voice_decoded` false with a plain
 reason and a note, and never costs the key-up its other results.
 """
 
@@ -20,6 +20,7 @@ import numpy as np
 from workbench import decoders
 from workbench.analysis.builtins import fsk4
 from workbench.analysis.declare import value
+from workbench.analysis.digital_options import DEFAULT_MAX_ANALYSED_S
 from workbench.dsp import voice as voice_levels
 from workbench.store import mp3
 from workbench.store.wav import write_wav
@@ -69,7 +70,9 @@ def one_line(error: Exception) -> str:
     return " ".join(str(error).split())[:160] or type(error).__name__
 
 
-def frame_notes(frames: int, missing: int, skipped: int, capped: bool) -> list[str]:
+def frame_notes(
+    frames: int, missing: int, skipped: int, capped: bool, *, max_analysed_s: float = DEFAULT_MAX_ANALYSED_S
+) -> list[str]:
     """The notes about which frames the decoded voice covers (the web card reads the first by its wording)."""
     notes = []
     if missing:
@@ -81,7 +84,7 @@ def frame_notes(frames: int, missing: int, skipped: int, capped: bool) -> list[s
             f"{skipped} authentication and signature frames of a signed stream were left out of the decoded audio."
         )
     if capped:
-        notes.append(f"The decoded voice covers the first {fsk4.MAX_ANALYSED_S:g} s of the key-up.")
+        notes.append(f"The decoded voice covers the first {max_analysed_s:g} s of the key-up.")
     return notes
 
 
@@ -93,6 +96,8 @@ def measure_voice(
     n: int | None,
     voice_dir: Path | None,
     capped: bool,
+    *,
+    max_analysed_s: float = DEFAULT_MAX_ANALYSED_S,
 ) -> tuple[dict, list[str]]:
     """The values and notes of decoded audio, whoever decoded it: the readings, the flags, the 8 kHz WAV
     (`voice_dir/k{n:02d}-voice.wav`, when both are given) and its MP3. `counts` is (frames, missing, skipped);
@@ -134,7 +139,7 @@ def measure_voice(
                 values["voice_mp3_file"] = f"{voice_dir.name}/k{n:02d}-voice.mp3"
             except Exception as error:  # noqa: BLE001  the WAV is enough: say why there is no MP3
                 mp3_note = f"MP3 not made: {one_line(error)}"
-    notes = frame_notes(frames, missing, skipped, capped)
+    notes = frame_notes(frames, missing, skipped, capped, max_analysed_s=max_analysed_s)
     sentence = voice_levels.hint(read, marks)
     if sentence:
         notes.append(sentence)
@@ -149,7 +154,14 @@ def _last_line(text: str) -> str:
 
 
 def decode(
-    mode: str, setting: dict, frames_file: Path, n: int, voice_dir: Path | None, capped: bool
+    mode: str,
+    setting: dict,
+    frames_file: Path,
+    n: int,
+    voice_dir: Path | None,
+    capped: bool,
+    *,
+    max_analysed_s: float = DEFAULT_MAX_ANALYSED_S,
 ) -> tuple[dict, list[str]]:
     """Hand a key-up's frames file to the owner's decoder for `mode`. Returns (values, notes)."""
     who = {
@@ -161,7 +173,9 @@ def decode(
         slots = decoded.slots
         missing = sum(slot is None for slot in slots)
         counts = (len(slots) - missing, missing, 0)
-        values, notes = measure_voice(decoded.pcm, slots, RATES[mode], counts, n, voice_dir, capped)
+        values, notes = measure_voice(
+            decoded.pcm, slots, RATES[mode], counts, n, voice_dir, capped, max_analysed_s=max_analysed_s
+        )
     except decoders.DecoderError as error:
         # The card's row already says why: the note adds what the decoder printed, or says it again when it printed nothing.
         note = f"The decoder's last error output: {_last_line(error.stderr)}" if error.stderr else str(error)

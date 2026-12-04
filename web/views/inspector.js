@@ -2,12 +2,16 @@ import htm from "htm";
 import { h } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { compareHash } from "../compare-model.js";
+import { analyseAsRequest } from "../analyse-as-model.js";
+import { spanFields } from "../manual-keyup-model.js";
+import { SpanEditor, SpanFeedback } from "./span-editor.js";
 import { keyupBlock } from "../id-model.js";
 import { CopyRef, runFields } from "./copy-ref.js";
 import { attachGestures, createAxis } from "../plots/axis.js";
 import { axisLane, clipLane, spectrogramLane, traceLane, traceScale } from "../plots/lanes.js";
 import { REPLACED, voiceBadges } from "../eye-model.js";
 import { clipUrl, loadCapture, loadKeyup } from "../results-cache.js";
+import { inspectorAudio } from "../inspector-audio.js";
 import { DecodePanel } from "./decode-panel.js";
 import { EyePanel, EyeSkipped, VoiceRow } from "./eye-panel.js";
 import { P25Card } from "./p25-card.js";
@@ -56,10 +60,76 @@ function AnalogCard({ result, run, rev, n, onRerun }) {
     label=${`${name.toUpperCase()} analyser`} onRerun=${onRerun} beforeValues=${audio} />`;
 }
 
+function AnalyseAs({ row, run, rev, disabled, job, onEditQueued, onEditFailed }) {
+  const [options, setOptions] = useState(null);
+  const [message, setMessage] = useState("");
+  const [queued, setQueued] = useState("");
+  const jobBefore = useRef(null);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    analyseAsRequest(fetch, `api/runs/${run}/revs/${rev}/keyups/${row.n}/analysers`).then((result) => {
+      if (!alive.current) return;
+      if (result.error) setMessage(result.error);
+      else setOptions(result.data.analysers);
+    });
+    return () => { alive.current = false; };
+  }, [run, rev, row.n]);
+  useEffect(() => {
+    if (queued !== "queued" || job === jobBefore.current) return;
+    if (job?.run === run && job.status === "error") {
+      setQueued("");
+      setMessage("Analysis failed. Try again.");
+      onEditFailed?.();
+    } else if (job?.run === run && job.status === "done") {
+      setQueued("");
+    }
+  }, [job, queued, run]);
+  async function change(event) {
+    const analyser = event.currentTarget.value || null;
+    event.currentTarget.value = row.analyse_as?.analyser ?? "";
+    jobBefore.current = job;
+    setQueued("submitting");
+    setMessage("");
+    const result = await analyseAsRequest(fetch, `api/runs/${run}/keyups/${row.n}/analyse-as`, { base_rev: rev, analyser });
+    if (!result.error) onEditQueued?.(row, rev, run);
+    if (!alive.current) return;
+    if (result.error) {
+      setQueued("");
+      setMessage(result.error);
+    } else {
+      setQueued("queued");
+      setMessage("Analysis queued. Press Show when results are ready.");
+    }
+  }
+  return html`<div class="analyse-as">
+    <label>Analyse as <select aria-label="Analyse as" value=${row.analyse_as?.analyser ?? ""} disabled=${disabled || queued || !options} onChange=${change}>
+      <option value="">Automatic</option>
+      ${row.analyse_as?.analyser && options && !options.includes(row.analyse_as.analyser) && html`<option value=${row.analyse_as.analyser}>${row.analyse_as.analyser}</option>`}
+      ${(options ?? []).map((name) => html`<option key=${name} value=${name}>${name}</option>`)}
+    </select></label>
+    ${message && html`<span class="live-muted" role="status">${message}</span>`}
+  </div>`;
+}
+
+function ManualSpanControls({ row, revision, disabled, request, onSubmit, onCancel }) {
+  const [fields, setFields] = useState(null);
+  return html`<div class="manual-span-controls">
+    <div class="span-actions">
+      <button type="button" disabled=${disabled} onClick=${() => { onCancel(); setFields(spanFields(row)); }}>Edit span</button>
+      <button type="button" disabled=${disabled} onClick=${() => onSubmit(row.manual, null)}>Remove key-up</button>
+    </div>
+    ${fields && html`<${SpanEditor} editing=${true} fields=${fields} onFields=${setFields} revision=${revision}
+      disabled=${disabled} onSave=${(span) => onSubmit(row.manual, span)} onCancel=${() => { setFields(null); onCancel(); }} />`}
+    ${request?.target === row.manual && html`<${SpanFeedback} request=${request} />`}
+  </div>`;
+}
+
 // One key-up of one analysis revision: lanes on a single time axis, the audio clip with a playhead across all
 // of them, the numbers and the decode. Takes the revision summary, the key-up number and the run ("project/id")
 // as props and reads no live signal, so a new revision elsewhere cannot change what is on screen.
-export function Inspector({ revision, n, run, onBack, onStep, onSelect }) {
+export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisabled, job, onEditQueued, onEditFailed,
+  manualDisabled, manualRequest, onManualSubmit, onManualCancel }) {
   const row = revision.keyups.find((keyup) => keyup.n === n);
   const rev = revision.rev;
   const key = `${run}/${rev}/${n}`;
@@ -100,8 +170,8 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect }) {
   const deviation = series(results?.levels, "deviation");
   const snr = series(results?.levels, "snr");
   const clip = series(capture, "clip_frac");
-  const clipStart = results?.audio?.values?.start_s ?? row?.t0 - MARGIN_S;
-  const hasClip = Boolean(results?.audio?.values?.clip);
+  const player = row ? inspectorAudio(results, row, run, rev, n) : {};
+  const { mode: voiceMode, genericClip, available: hasClip, start: clipStart, src: playerSrc } = player;
   // The project's own results, alphabetically; the series each names in its LANES (the summary row) get a lane.
   const own = Object.values(results ?? {}).filter((result) => result?.source === "plugin").sort((a, b) => a.name.localeCompare(b.name));
   const laneNames = (result) => revision.plugins?.[result.name]?.lanes ?? result.lanes ?? [];
@@ -202,6 +272,8 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect }) {
     <header class="inspector-head">
       ${onBack && html`<button type="button" class="back" onClick=${onBack}>← Back</button>`}
       <h3>#${n}</h3>
+      ${row.manual && html`<span class="badge">manual</span>`}
+      ${row.analyse_as?.analyser && html`<span class="badge">analysed as ${row.analyse_as.analyser}</span>`}
       ${row.values.silent && html`<span class="badge badge-silent" title="Carrier present but no audio: a dead carrier">silent</span>`}
       ${isClipped(row.values.clip_frac) && html`<span class="badge badge-clip" title="More than 1 % of the samples clipped: lower the gain">${clipText(row.values.clip_frac)}</span>`}
       ${voiceBadges(row.eye).map((badge) => html`<span key=${badge.key} class="badge badge-warn" data-badge=${badge.key} title=${badge.title}>${badge.text}</span>`)}
@@ -215,6 +287,9 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect }) {
         <button type="button" aria-label="Next key-up" disabled=${n === revision.keyups.at(-1)?.n} onClick=${() => onStep(1)}>▶</button>
       </span>`}
     </header>
+    <${AnalyseAs} key=${key} row=${row} run=${run} rev=${rev} disabled=${editDisabled} job=${job} onEditQueued=${onEditQueued} onEditFailed=${onEditFailed} />
+    ${row.manual && onManualSubmit && html`<${ManualSpanControls} key=${key} row=${row} revision=${revision} disabled=${manualDisabled}
+      request=${manualRequest} onSubmit=${onManualSubmit} onCancel=${onManualCancel} />`}
     <${KeyupVerdict} run=${run} rev=${rev} n=${n} onSelect=${onSelect} />
     <div class="tiles">
       <${Tile} label="Level" value=${number(v.level_db)} unit="dB" />
@@ -231,9 +306,12 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect }) {
         <button type="button" class="primary" disabled=${!hasClip} aria-label=${playing ? "Pause" : "Play"} onClick=${toggle}>${playing ? "❚❚ Pause" : "▶ Play"}</button>
         <span class="player-time" aria-label="Playback position">${Math.min(row.length_s, Math.max(0, time - (row.t0 - clipStart))).toFixed(2)} / ${row.length_s.toFixed(2)} s</span>
         <span class="player-hint">${hasClip ? "Space plays and pauses. Click a lane to seek." : "No audio clip for this key-up."}</span>
+        ${voiceMode && html`<span>${voiceMode.toUpperCase()} demodulated audio</span>`}
+        ${genericClip && voiceMode && html`<a href=${clipUrl(run, rev, n)} target="_blank" rel="noopener">FM-demodulated clip</a>`}
+        ${genericClip && !voiceMode && html`<span>FM-demodulated clip</span>`}
         ${zoomed && html`<button type="button" onClick=${() => axis.reset()}>Reset zoom</button>`}
         ${playError && html`<span class="badge badge-silent" role="alert">${playError}</span>`}
-        ${hasClip && html`<audio ref=${audio} src=${clipUrl(run, rev, n)} preload="auto"
+        ${hasClip && html`<audio ref=${audio} src=${playerSrc} preload="auto"
           onError=${() => setPlayError(REPLACED)} onPlay=${() => setPlaying(true)} onPause=${() => setPlaying(false)} onEnded=${() => setPlaying(false)}></audio>`}
       </div>
       <div class="lanes" ref=${plots} aria-label="Lanes on one time axis. Scroll to zoom, drag to pan.">

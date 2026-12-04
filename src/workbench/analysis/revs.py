@@ -9,6 +9,7 @@ import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 
+from workbench.analysis.keyup_edits import KeyupEdits
 from workbench.store.paths import inside
 from workbench.store.runs import write_json
 
@@ -80,6 +81,21 @@ class Staging:
         self.run_dir, self.rev = run_dir, rev
         self._path: Path | None = None
 
+    def copy_from(self, base_rev: int) -> None:
+        """Copy the pinned revision into staging using independent files."""
+        source = rev_dir(self.run_dir, base_rev)
+
+        def ignore(folder, names):
+            if any((Path(folder) / name).is_symlink() for name in names):
+                raise ValueError("The base revision contains a symbolic link.")
+            return {".scratch"} & set(names)
+
+        shutil.copytree(source, self.path, dirs_exist_ok=True, ignore=ignore)
+
+    def discard(self) -> None:
+        if self._path is not None:
+            shutil.rmtree(self._path, ignore_errors=True)
+
     @property
     def path(self) -> Path:
         if self._path is None:
@@ -143,17 +159,20 @@ def analysis_block(run_dir: Path, rev: int, *, provisional: bool, upto_bytes: in
     }
 
 
-def point_run_json(run_dir: Path, block: dict) -> None:
+def point_run_json(run_dir: Path, block: dict, *, edits: KeyupEdits | None = None) -> None:
     """Point `run.json` at a new revision (atomic replace of the whole file)."""
     record = _read_run(run_dir)
     record["analysis"] = block
+    if edits is not None:
+        edits.write_to(record)
     write_json(run_dir / "run.json", record)
 
 
-def prune(run_dir: Path, keep: int = KEEP) -> list[int]:
+def prune(run_dir: Path, keep: int = KEEP, *, published: list[int] | None = None) -> list[int]:
     """Delete all but the newest `keep` revisions. Call only after the newer one is written and pointed at."""
     revs = _existing(run_dir)
-    removed = revs[:-keep] if len(revs) > keep else []
+    retained = (revs if published is None else published)[-keep:]
+    removed = [rev for rev in revs if rev not in retained]
     for rev in removed:
         shutil.rmtree(rev_dir(run_dir, rev), ignore_errors=True)
     return removed

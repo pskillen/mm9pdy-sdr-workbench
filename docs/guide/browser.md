@@ -104,6 +104,9 @@ start of the key-up and a playhead moves across every lane; click or tap a lane 
 panel under the lanes lists tones, bit rate, CRC, the decoded fields, the payload and the text, or why no
 frame was found.
 
+When the revision has AM or SSB audio, the main player uses it. **FM-demodulated clip** opens the generic
+clip separately when available.
+
 Click any plot or picture on a card (the Eye card's eyes, histogram and H(f) included) to open it larger in a window
 that fills most of the screen: plots are redrawn at the bigger size, pictures keep their own pixels with an **Open
 original** link. **Left** and **Right** step through that card's figures, **Esc** (or **Close**) goes back to where
@@ -114,14 +117,19 @@ The inspector stays as it is when a newer revision arrives: you get the **Result
 that is playing keeps playing. **Show** swaps to the new revision and keeps the same transmission open.
 See [results review](../features/results-review/README.md) for the details.
 
+In a finished run, **Analyse as** in the Inspector changes the analyser for that key-up. **Automatic**
+clears the choice. **Mark key-up** above the capture overview lets you drag, tap twice or enter capture
+times to add a missed key-up. Use **Edit span** or **Remove key-up** on a **manual** row in the Inspector.
+Press **Show** when the edited results are ready. See [how to edit key-ups](review-results.md#choose-an-analyser-for-one-key-up).
+
 When the project groups key-ups by tags, **By tag**, **All key-ups** and **Steps** tabs sit above the list. **By tag**
 is the bench sheet: one row per combination of tags with what was sent, heard and decoded, the answers you typed and
 the worst verdict; click a row to see its key-ups and open one. In **All key-ups** a key-up a Redo set aside is greyed
 with **Restore**; press it and **Show** the new results when they are ready. See
 [results table](../features/timelines/results-table.md).
 
-The **Decode** column reads a data burst: "FSK 1200 · CRC ok · seq 3" when a frame decoded, "no sync" when
-no frame was found (voice always reads "no sync"). The **inferred** badge means the frame format has not been
+The **Decode** column shows a mode summary, such as “FSK 1200 · CRC ok · seq 3” or “FM voice”.
+An amber **no frame sync** badge marks a digital diagnostic. The **inferred** badge means the frame format has not been
 confirmed against a real capture yet, so treat a decode as a strong hint. The **Export** menu downloads
 `results.json`, `keyups.csv`, `power_snr.csv`, `table.csv` or the IQ capture; the same results are written to the run's `export/`
 folder for scripts and agents to read (see [reading results without a browser](agents-reading-results.md)).
