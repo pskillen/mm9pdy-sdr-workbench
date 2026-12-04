@@ -655,6 +655,7 @@ def _measure_keyup(
                 expect=name in expect,
                 n=keyup.n,
                 voice_dir=staging.path / name,
+                playback_plot=True,
                 **more_options.get(name, {}),
             )
     return made
@@ -826,8 +827,8 @@ def analyse_run(
             }:
                 files[f"{name}.json"] = kept
                 carried.add(name)
-                if name in _FOLDERS:
-                    _carry_folder(source, staging.path, _FOLDERS[name])
+                for folder in {_FOLDERS.get(name), _OFFLOAD.get(name)} - {None}:
+                    _carry_folder(source, staging.path, folder)
         # A pre-split revision stores DMR frames alongside its fsk4 result. Once a revision has a
         # dmr.json, that analyser owns dmr/ and its carry-forward follows its own result file.
         if (
@@ -1022,6 +1023,8 @@ def _remove_artifacts(staging: Path, name: str, number: int) -> None:
     if folder is None:
         return
     key = f"k{number:02d}"
+    if name == "audio":
+        inside(staging, Path(_OFFLOAD[name]) / f"{key}.json").unlink(missing_ok=True)
     paths = [audio.clip_name(number)] if name == "audio" else [f"{key}.json"]
     if name in (*TIMELINE_MODES, *ANALOG_MODES):
         paths += [f"{key}-voice.wav", f"{key}-voice.mp3"]
@@ -1514,6 +1517,7 @@ _FOLDERS = {
 }
 # analysers whose whole result goes to `<folder>/k{n:02d}.json`
 _OFFLOAD = {
+    "audio": "audio",
     "spectra": "spectra",
     "fsk4": "fsk4",
     "dmr": "dmr",

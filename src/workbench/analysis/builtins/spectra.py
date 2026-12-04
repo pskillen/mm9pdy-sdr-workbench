@@ -36,13 +36,21 @@ def _series(name: str, x: np.ndarray, rate: int, nfft: int, keep, t0: float):
     used = core.spectrogram_hop(len(x), nfft, hop)
     return make_spectrogram(
         name,
-        round(t0 + nfft / 2 / rate, 4),
-        round(used / rate, 6),
+        t0 + nfft / 2 / rate,
+        used / rate,
         packed["f0"],
         packed["f1"],
         packed["db"],
         packed["rows"],
     )
+
+
+def playback_audio(pcm: np.ndarray, rate: int, start_s: float) -> list[dict]:
+    """A bounded spectrogram of the samples written to the player's mono WAV."""
+    nfft = AF_NFFT if rate == 48_000 else 512 if rate == 16_000 else 256
+    top_hz = 4500 if rate == 16_000 else AF_MAX_HZ
+    series = _series("playback audio", pcm, rate, nfft, lambda f: (f >= 0) & (f <= top_hz), start_s)
+    return [series] if series is not None else []
 
 
 def run(audio: KeyAudio) -> dict:

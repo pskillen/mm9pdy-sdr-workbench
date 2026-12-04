@@ -236,3 +236,74 @@ def test_the_caps_on_a_long_keyup_say_so_at_1_mega_sample_per_second(make_run, m
     assert any("first 1 s" in note for note in notes["fsk2"])
     with wave.open(str(root / "clips" / "k01.wav")) as clip:
         assert clip.getnframes() / 48_000 == pytest.approx(3.4, abs=0.1)
+
+
+@pytest.mark.parametrize(("mode", "nfft"), [("fm", 2048), ("am", 512), ("ssb", 512), ("digital", 256)])
+def test_playback_spectrogram_matches_wav_peak_and_capture_origin(tmp_path, mode, nfft):
+    from workbench.analysis import voice_hook
+    from workbench.analysis.builtins import am, audio, ssb
+    from workbench.analysis.builtins.spectra import playback_audio
+    from workbench.analysis.keyup_audio import KeyAudio
+    from workbench.dsp.core import _complex_from
+
+    start = 3.123456
+    if mode == "digital":
+        rate = 8000
+        t = np.arange(rate) / rate
+        pcm = np.rint(7000 * np.sin(2 * np.pi * 1000 * t)).astype("<i2")
+        plots = []
+        voice_hook.measure_voice(
+            pcm, [b""] * 50, 2450, (50, 0, 0), 1, tmp_path, False, voice_t0_s=start, playback_series=plots
+        )
+        path = tmp_path / "k01-voice.wav"
+    else:
+        rate = 48_000
+        if mode == "fm":
+            t = np.arange(rate) / rate
+            # Large enough to exercise clipping before the FFT.
+            bb = np.exp(-1j * 7 * np.cos(2 * np.pi * 1000 * t)).astype(np.complex64)
+        else:
+            make_voice = synthetic.am_voice if mode == "am" else synthetic.ssb_voice
+            tones = ((1000, 1),) if mode == "am" else ((1000, 1), (1660, 0.6), (2310, 0.35))
+            iq = make_voice(0.8, tones=tones, fs=rate, rf_hz=0, pad=0.2, pauses=False)
+            bb = _complex_from(iq, 0, rate, 0)
+        edge = 0 if mode == "fm" else rate // 5
+        key = KeyAudio(bb, start, edge, len(bb) - edge)
+        if mode == "fm":
+            result = audio.run(1, key, tmp_path)
+            path = tmp_path / result["values"]["clip"]
+            assert result["values"]["start_s"] == start
+        else:
+            analyser = am if mode == "am" else ssb
+            result = analyser.run(key, n=1, voice_dir=tmp_path, playback_plot=True)
+            path = tmp_path / result["values"]["voice_file"]
+            start += (edge + round(analyser.dsp.EDGE_S * rate)) / rate
+            assert result["values"]["voice_t0_s"] == start
+        plots = result["series"]
+    (plot,) = [item for item in plots if item["name"] == "playback audio"]
+    with wave.open(str(path)) as wav:
+        rate = wav.getframerate()
+        pcm = np.frombuffer(wav.readframes(wav.getnframes()), "<i2")
+
+    assert [plot] == playback_audio(pcm, rate, start)
+    wav_peak = int(np.argmax(np.abs(np.fft.rfft(pcm * np.hanning(len(pcm)))))) * rate / len(pcm)
+    mean = np.asarray(plot["rows"], float).mean(axis=0)
+    plot_peak = np.linspace(plot["f0"], plot["f1"], len(mean))[np.argmax(mean)]
+    assert wav_peak == pytest.approx(1000, abs=3)
+    assert plot_peak == pytest.approx(wav_peak, abs=2 * rate / nfft)
+    assert plot["t0"] == pytest.approx(start + nfft / (2 * rate), abs=1e-9)
+
+
+def test_playback_spectrogram_stays_bounded_and_offloaded(make_run):
+    folder = make_run(synthetic.tone_burst(10.0, 0.3, 100.0, 2000.0, 300.0, amp=50, seed=5))
+    analyse_run(folder, 1)
+    light = _load(folder, "audio.json")["keyups"]["1"]
+    assert light["series"] == [] and light["series_file"] == "audio/k01.json"
+    whole = _load(folder, light["series_file"])
+    result_module.validate(whole)
+    (plot,) = whole["series"]
+    assert plot["name"] == "playback audio"
+    assert len(plot["rows"]) <= 400 and len(plot["rows"][0]) <= 160
+    assert plot["dt"] > 0.02
+    analyse_run(folder, 2, only="fsk2")
+    assert _load(folder, light["series_file"], 2) == whole

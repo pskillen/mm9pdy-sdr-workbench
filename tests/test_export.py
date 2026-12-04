@@ -489,7 +489,10 @@ def test_analog_exports_and_revision_wav_reads(tmp_path):
             assert current.content == old.content and current.headers["cache-control"] == "no-store"
             assert current.headers["content-disposition"] == f'attachment; filename="{ref.id}-k{n:02d}-voice.wav"'
             detail = client.get(f"{base}/1/keyups/{n}").json()
-            assert len(detail["results"][mode]["series"]) == 2
+            assert [series["name"] for series in detail["results"][mode]["series"]] == {
+                "am": ["signed envelope", "audio spectrum", "playback audio"],
+                "ssb": ["RF spectrum", "envelope power", "playback audio"],
+            }[mode]
             assert detail["skipped"][other]
 
     exported = _results(ref.dir)

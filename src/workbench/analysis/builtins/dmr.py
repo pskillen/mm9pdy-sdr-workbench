@@ -395,6 +395,7 @@ class DmrAnalyser(Fsk4Analyser):
         values["protocol"] = NAME
         self.add_nominal(values, NOMINAL)
         self.compare_nominal(values, values)
+        eye.series.extend(voice_hook.playback_spectrogram(voice_dir, values, voice_map))
         result = self.finish_eye(eye, full, core, say, response_skip=HF_BURST_NOTE if bursty else None)
         if voice_map["transmissions"]:
             result["voice_map"] = voice_map

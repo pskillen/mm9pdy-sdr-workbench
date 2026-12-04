@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from workbench.analysis.builtins.fsk4 import Skipped
+from workbench.analysis.builtins.spectra import playback_audio
 from workbench.analysis.declare import option, units, value
 from workbench.analysis.keyup_audio import KeyAudio
 from workbench.analysis.result import make_result, source_sha256
@@ -46,6 +47,7 @@ VALUES = {
     ),
     "analysed_s": value("s", "Usable measurement duration after trimming key-up edges."),
     "voice_file": value(None, "Basename of the normalized demodulated audio WAV.", _VALUES_WITH_FILE),
+    "voice_t0_s": value("s", "Capture time of the first demodulated WAV sample.", "a WAV file was written"),
     "voice_seconds": value("s", "Duration of the demodulated audio WAV.", _VALUES_WITH_FILE),
 }
 UNITS = units(VALUES)
@@ -86,6 +88,7 @@ def run(
     audio_bw_hz: float = dsp.DEFAULT_BW_HZ,
     n: int | None = None,
     voice_dir: Path | None = None,
+    playback_plot: bool = False,
 ) -> dict | Skipped:
     """Measure AM and optionally write its WAV. `explicit` is the legacy name for `expect`."""
     upper_hz = validate_audio_bw(audio_bw_hz)
@@ -93,6 +96,7 @@ def run(
     edge = round(dsp.EDGE_S * rate)
     capped = min(audio.a1, audio.a0 + dsp.MAX_ANALYSED_S * rate)
     start, stop = audio.a0 + edge, capped - edge
+    start_s = audio.t0 + start / rate
     if stop - start < dsp.MIN_ANALYSED_S * rate:
         return Skipped("Too short to measure AM audio.")
 
@@ -132,7 +136,7 @@ def run(
         frequencies, power = dsp.spectrum(modulation, rate)
         hum, bandwidth = dsp.spectrum_metrics(frequencies, power, upper_hz)
         values["hum_share"] = round(hum, 4)
-        series.append(_envelope_series(signed_pct, audio.t0 + start / rate, rate))
+        series.append(_envelope_series(signed_pct, start_s, rate))
         keep = frequencies <= upper_hz + 300
         series.append(
             {
@@ -154,9 +158,11 @@ def run(
             if voice_dir is not None and n is not None:
                 voice_dir.mkdir(parents=True, exist_ok=True)
                 filename = f"k{n:02d}-voice.wav"
-                pcm = np.rint(voice * (wav.PEAK / np.max(np.abs(voice))))
+                pcm = np.rint(voice * (wav.PEAK / np.max(np.abs(voice)))).astype("<i2")
                 wav.write_wav(voice_dir / filename, pcm, dsp.AUDIO_RATE)
-                values.update(voice_file=filename, voice_seconds=len(voice) / dsp.AUDIO_RATE)
+                values.update(voice_file=filename, voice_seconds=len(pcm) / dsp.AUDIO_RATE, voice_t0_s=start_s)
+                if playback_plot:
+                    series.extend(playback_audio(pcm, dsp.AUDIO_RATE, start_s))
         else:
             notes.append("No voice-band audio above the noise.")
     else:

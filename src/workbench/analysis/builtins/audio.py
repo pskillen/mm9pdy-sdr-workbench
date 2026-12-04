@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from workbench.analysis.builtins.spectra import playback_audio
 from workbench.analysis.declare import units, value
 from workbench.analysis.keyup_audio import KeyAudio
 from workbench.analysis.result import make_result, source_sha256
@@ -50,8 +51,9 @@ def run(n: int, audio: KeyAudio, clips_dir: Path) -> dict:
             "clip": name,
             "duration_s": round(len(pcm) / audio.rate, 3),
             "rate": audio.rate,
-            "start_s": round(audio.t0, 3),
+            "start_s": audio.t0,
         },
         units=units(VALUES),
+        series=playback_audio(pcm, audio.rate, audio.t0),
         notes=notes,
     )
