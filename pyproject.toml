@@ -10,6 +10,9 @@ license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
     "fastapi",
+    # opentelemetry-api 1.46.0 (4 Dec 2026) changed get_logger(); FastAPI 0.165.1 telemetry still calls the old form
+    # and every request returns 500. Drop this cap once FastAPI supports 1.46.
+    "opentelemetry-api<1.46",
     "uvicorn[standard]",
     "numpy",
     "scipy",
