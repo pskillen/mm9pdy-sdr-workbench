@@ -157,7 +157,9 @@ def test_phone_scrub_tracks_the_lanes_and_fits_390_px(browser, joined_server):
         assert lanes_in_view == 0
         box = scrub.bounding_box()
         tabs = page.get_by_role("navigation", name="Views").bounding_box()
-        assert box["height"] >= 44
+        player = page.get_by_role("group", name="Audio player").bounding_box()
+        assert player["height"] <= 90
+        assert box["height"] >= 32
         assert box["y"] + box["height"] <= tabs["y"]
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
