@@ -11,6 +11,7 @@ share that key-up's 48 kHz baseband (about 23 MB a minute, cut at 120 s). `level
 key-up are written out as they are made, so the count of key-ups does not raise the peak.
 
 [Key-up edits](keyup-edits.md) covers the targeted **Analyse as** pass, manual spans and the edit API.
+[Transmission candidates](transmission-candidates.md) covers RF intervals and decode context within a key-up.
 
 ## Pipeline
 
@@ -30,7 +31,8 @@ key-up are written out as they are made, so the count of key-ups does not raise 
    See [DMR](dmr.md) for the TDMA gate and [M17](m17.md) for its sync check. `fm` gates on analog FM voice
    (see [fm](fm.md)). The AM and SSB gates independently check the complex baseband. [AM](am.md) · [SSB](ssb.md)
    `p25` needs the 4800 Bd clock and then a P25 frame sync (see [p25](p25.md)). `nxdn` needs a 2400 or 4800 Bd
-   clock and then NXDN frame sync words on a frame grid (see [nxdn](nxdn.md)). `lora` reads original-rate IQ and requires a valid LoRa header in Detect (see [LoRa](lora.md)).
+   clock and then NXDN frame sync words on a frame grid (see [nxdn](nxdn.md)). Both acquire the clock, eye and sync
+   separately for each RF candidate within the mode cap. `lora` reads original-rate IQ and requires a valid LoRa header in Detect (see [LoRa](lora.md)).
    [Meshtastic](meshtastic.md) and [MeshCore](meshcore.md) share that LoRa scan, even with LoRa's card off.
 4. **Export.** The worker rewrites the run's `export/` folder as its last step (see
    [export](../../reference/export.md)).
@@ -48,7 +50,12 @@ where to look for them (project, then shared, then built-in), and `--no-export` 
 
 The [Inspector](../results-review/README.md#inspector) uses the applied **Analyse as** choice or the stored
 preferred mode for playback and measurements. Digital voice results can carry `voice_t0_s` to place WAV
-sample zero on the capture clock. See the [analyser result format](../../reference/analyser-result.md).
+sample zero on the capture clock. The full DMR, M17, P25 and NXDN key-up results also carry `voice_map` when there are
+transmissions to report. It gives the analysed prefix, RF bounds, first voice timing, frame counts, failure reasons
+and coverage runs. When any over has playable voice, analysis writes an 8 kHz listen WAV across the analysed prefix.
+The Inspector uses it for joined spans and uses the primary WAV with `voice_t0_s` for a single over. The cards
+and downloads show the first confirmed over with voice, or the first confirmed over if all are signalling.
+See the [analyser result format](../../reference/analyser-result.md#digital-voice-timing).
 
 The detector reads `analysers.detector.options` from the run's project snapshot, including on re-analysis.
 `hang_s` joins nearby hot runs and defaults to 0.06 s. `whole_capture` measures one key-up over all complete
@@ -86,7 +93,9 @@ pointed at. Revisions are immutable.
 | `fsk4/k02.json`, ... | A key-up's whole `fsk4` result: `values`, `table`, the `histogram`, `response` and `coherence` series and the three `density` eyes (about 120 KB); `GET .../keyups/{n}` puts it back |
 | `dmr.json`, `m17.json` | Light mode results and skip reasons, with the complete figures in `dmr/kNN.json` and `m17/kNN.json`. |
 | `dmr/kNN-voice.wav`, `m17/kNN-voice.wav` | Decoded 8 kHz mono WAV, with an MP3 alongside when made. The selected voice URL uses `?analyser=dmr` or `?analyser=m17`. |
-| `dmr/2.frames`, `dmr/2.json` | A DMR key-up's AMBE+2 voice frames, **not decoded** (the workbench has no AMBE+2 decoder), and the file's description. Layout: [DMR frames file](../../reference/dmr-frames.md) |
+| `dmr/2.frames`, `dmr/2.json` | The primary DMR over's AMBE+2 voice frames and description. Layout: [DMR frames file](../../reference/dmr-frames.md) |
+| `<mode>/transmissions/kNN/over-NN/` | Available per-over frame records and timing for DMR, P25 and NXDN, or stream descriptions and slot times for M17. |
+| `<mode>/kNN-listen.wav` | 8 kHz mono PCM for the analysed span, with silence wherever there is no playable voice. |
 | `clips/k01.wav`, ... | One WAV per key-up, written by `audio` and named by its `clip` value |
 | `meta.json` | Revision number, provisional flag and byte limit |
 
@@ -147,7 +156,7 @@ shows its current revision on load.
 | `GET .../revs/{rev}/keyups/{n}` | `{n, results: {levels: result, spectra: result, audio: result, fsk2: result, fsk4: result, dmr: result, m17: result, fm: result, am: result, ssb: result, p25: result, nxdn: result}}`. Built-in measurements depend on each mode's gate. |
 | `GET .../revs/{rev}/capture` | the detector's result and series |
 | `GET .../revs/{rev}/clips/{n}.wav` | the key-up's WAV clip (`audio/wav`) |
-| `GET .../revs/{rev}/voice/{n}.wav`, `.mp3` | The decoded voice or demodulated audio. Use `?analyser=am` or `?analyser=ssb` on the WAV route for those modes. An absent file returns 404. `?download=1` saves it as `<run id>-k03-voice.wav`. |
+| `GET .../revs/{rev}/voice/{n}.wav`, `.mp3` | The decoded voice or demodulated audio. On the WAV route, `timeline=1` selects the listen WAV and requires `analyser=dmr`, `m17`, `nxdn` or `p25`. An absent file returns 404. `download=1` adds the run ID to the WAV or MP3 filename. |
 | `GET /api/runs/{project}/{id}/export/{name}` | a download (`Content-Disposition: attachment`): `results.json`, `keyups.csv`, `power_snr.csv`, `table.csv`, `iq.u8` or `run.json`; any other name is 404 |
 
 The key-up route exposes relevant gate reasons in `skipped` using the revision’s frozen `skip_visibility` list.
@@ -170,9 +179,6 @@ phone the level, SNR, offset and RMS columns are hidden to make room for the dec
 hidden on a provisional list) while the run is still recording.
 
 ## Known gaps
-
-- Digital analysers use a shared span clock or frame grid within a key-up. Separate transmissions in a joined
-  span can be lost, displaced or concatenated. A WAV origin gives the position of its first sample.
 
 - LoRa has capture and detection limits. [LoRa known gaps](lora.md#known-gaps)
 - Meshtastic and MeshCore await a live receiver check. MeshCore hashtag channels can be read when their names are configured. [Meshtastic](meshtastic.md) · [MeshCore](meshcore.md)

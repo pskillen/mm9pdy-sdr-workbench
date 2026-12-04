@@ -5,6 +5,7 @@ import wave
 
 import numpy as np
 import pytest
+from scipy import signal
 
 from tests.decoder_helpers import fake_decoder, setting
 from tests.fsk4_helpers import lab_capture
@@ -52,8 +53,9 @@ def test_digital_voice_t0_is_the_capture_time_of_sample_zero(
     else:
         bb = audio.bb[audio.a0 : audio.a1]
         _, full, _ = m17.M17Analyser.discriminator(bb)
-        _, found = m17._decode(full, len(bb) / audio.rate)
+        found = m17.m17.inspect(signal.resample_poly(full, 1, 4).astype(np.float32), m17.dsp.IN_RATE)
         origin = next(frame["time_s"] for frame in found["frames"] if frame["kind"] == "stream")
+        origin += m17.dsp.FRONT_END_ADVANCE / m17.dsp.F4
     assert audio.t0 < keyup.t0 and origin > 0
     assert v["voice_t0_s"] == pytest.approx(keyup.t0 + origin, abs=0.00005)
     with wave.open(str(tmp_path / v["voice_file"])) as wav:

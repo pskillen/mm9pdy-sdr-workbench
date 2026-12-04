@@ -74,9 +74,10 @@ export function clipUrl(run, rev, n) {
 }
 
 // New DMR and M17 cards select their own files. Older voice URLs still use the server's default lookup.
-export function voiceUrl(run, rev, n, ext = "wav", download = false, analyser) {
+export function voiceUrl(run, rev, n, ext = "wav", download = false, analyser, { timeline = false } = {}) {
   const query = new URLSearchParams();
   if (download) query.set("download", "1");
   if (analyser) query.set("analyser", analyser);
+  if (timeline) query.set("timeline", "1");
   return `${revisionPath(run, rev)}/voice/${n}.${ext}${query.size ? `?${query}` : ""}`;
 }

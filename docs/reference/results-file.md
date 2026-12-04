@@ -2,6 +2,7 @@
 
 For the revision summary and edit fields written by the workbench, see the
 [run folder](run-folder.md#revision-summary) and [export](export.md).
+For digital audio generated directly by the workbench, see [Revision playback files](#revision-playback-files).
 
 A tool that cannot run as a plug-in (it needs its own Python, working folder or flags) is run as a project
 [action](../features/actions/README.md) that **writes a results file** into the run's folder. When the action exits
@@ -118,3 +119,19 @@ values, the series as plots, the pictures inline (click to open one larger) and 
 Redo the step during the run. Files are served by `GET /api/runs/{project}/{run}/files?path=&rev=`, which serves only a
 path the revision's results named, only from inside the run's folder, pictures as images that can run nothing and
 everything else as a download.
+
+## Revision playback files
+
+Digital analyser results and media live under `analysis/rev-N/<mode>/`, where `<mode>` is `dmr`, `m17`,
+`nxdn` or `p25`. The full `kNN.json` holds the [voice map](analyser-result.md#digital-voice-timing).
+The mode's shared results file only keeps the light key-up results.
+
+| File in the mode folder | Contents |
+| --- | --- |
+| `kNN-voice.wav`, `kNN-voice.mp3` | Primary over's decoded audio, when available |
+| `{n}.frames`, `{n}.json` | The primary DMR, P25 or NXDN over's frame file and description, when available |
+| `transmissions/kNN/over-NN/` | Each available over's frames and timing description, or M17 stream description and slot timings |
+| `kNN-listen.wav` | Capture-timed PCM with silence through gaps, when there is playable voice |
+
+To read the listen WAV, use the authenticated `GET /api/runs/{project}/{id}/revs/{rev}/voice/{n}.wav` with both
+`timeline=1` and the explicit `analyser` parameter. The existing WAV and MP3 URLs serve the primary audio.

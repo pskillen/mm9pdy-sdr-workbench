@@ -16,6 +16,9 @@ BAUD = 4800
 F4 = 192_000
 SPS = F4 // BAUD  # 40
 IN_RATE = 48_000
+FRONT_END_TAPS = 255
+# Discarded FIR prefix minus its group delay. Discriminator and even receive taps offset by half a sample each.
+FRONT_END_ADVANCE = FRONT_END_TAPS - (FRONT_END_TAPS - 1) // 2
 TRIM = 9600  # 50 ms at F4: dropped from each end for every eye statistic
 HIST_BINS = 60
 DENSITY_ROWS = 96
@@ -93,7 +96,7 @@ def front_end(bb: np.ndarray) -> tuple[float, np.ndarray]:
     f0 = float(np.sum(freq[near] * spectrum[near]) / np.sum(spectrum[near]))
     mixed = bb * np.exp(-2j * np.pi * f0 / IN_RATE * np.arange(len(bb)))
     x = signal.resample_poly(mixed, 4, 1)
-    x = signal.lfilter(signal.firwin(255, 9000, fs=F4), 1, x)[255:]
+    x = signal.lfilter(signal.firwin(FRONT_END_TAPS, 9000, fs=F4), 1, x)[FRONT_END_TAPS:]
     full = discriminate(x, F4)
     full -= np.median(full)
     return f0, full
@@ -132,7 +135,9 @@ def clock_drift(g: np.ndarray, lv: np.ndarray, sps: int = SPS) -> float:
     return slope if abs(slope) * (len(g) // sps) >= 1.0 else 0.0
 
 
-def symbol_instants(g: np.ndarray, lv: np.ndarray, slope: float = 0.0, sps: int = SPS) -> np.ndarray:
+def symbol_instants(
+    g: np.ndarray, lv: np.ndarray, slope: float = 0.0, sps: int = SPS, *, fit: slice | None = None
+) -> np.ndarray:
     """Sample indices of the symbol instants: the phase that fits the levels best over the whole signal, moving by
     `slope` samples per symbol."""
     n = len(g) // sps
@@ -141,7 +146,8 @@ def symbol_instants(g: np.ndarray, lv: np.ndarray, slope: float = 0.0, sps: int 
     for k in range(sps):
         at = np.rint(sps * j + k + slope * j).astype(np.int64)
         at = at[(at >= 0) & (at < len(g))]
-        cost = float(np.mean(np.min((g[at][:, None] - lv[None, :]) ** 2, axis=1)))
+        fit_at = at if fit is None else at[(at >= fit.start) & (at < fit.stop)]
+        cost = float(np.mean(np.min((g[fit_at][:, None] - lv[None, :]) ** 2, axis=1)))
         if cost < best_cost:
             best, best_cost = at, cost
     if best is None or len(best) < 8:
@@ -362,13 +368,16 @@ def ber_estimate(frames: list[dict]) -> tuple[float | None, int, int]:
 
 
 def slice_symbols(
-    full: np.ndarray, taps: np.ndarray, slope: float = 0.0, sps: int = SPS
+    full: np.ndarray, taps: np.ndarray, slope: float = 0.0, sps: int = SPS, *, fit: slice | None = None
 ) -> tuple[np.ndarray, np.ndarray]:
     """Every symbol of an untrimmed discriminator signal, decided through the receive filter `taps`: (the level index
     of each, 0 the lowest of the four, and its sample index). A frame decoder reads these; the eyes are measured
-    separately, on the trimmed signal. `slope` is the clock drift the eye found."""
+    separately, on the trimmed signal. `slope` is the clock drift the eye found. A fit interval excludes quiet
+    context from level and phase fitting while preserving symbol positions across the whole discriminator."""
     g = signal.fftconvolve(full, taps, "same")
     inner = g[TRIM:-TRIM] if len(g) > 4 * TRIM else g
+    if fit is not None:
+        inner = g[fit]
     lv = fit_levels(inner, _FIT_STRIDE)
-    at = symbol_instants(g, lv, slope, sps)
+    at = symbol_instants(g, lv, slope, sps, fit=fit)
     return np.argmin(np.abs(g[at][:, None] - lv[None, :]), axis=1), at

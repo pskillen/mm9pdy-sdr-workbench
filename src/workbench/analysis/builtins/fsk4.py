@@ -11,6 +11,7 @@ import numpy as np
 from workbench.analysis.declare import units, value
 from workbench.analysis.keyup_audio import KeyAudio
 from workbench.analysis.result import make_result, source_sha256
+from workbench.analysis.transmissions import TransmissionCandidate
 from workbench.dsp import fsk4 as dsp
 from workbench.dsp.fm import clock_line
 
@@ -235,10 +236,14 @@ class Fsk4Analyser:
         return skipped, rate, line, n_cap
 
     @staticmethod
-    def capped_baseband(audio: KeyAudio, n_cap: int) -> tuple[np.ndarray, float, bool]:
-        capped = n_cap < len(audio.core_freq) or audio.truncated_s is not None
-        bb = audio.bb[audio.a0 : audio.a0 + min(n_cap + 1, audio.a1 - audio.a0)]
-        return bb, len(bb) / audio.rate, capped
+    def capped_baseband(
+        audio: KeyAudio, n_cap: int, *, candidate: TransmissionCandidate | None = None
+    ) -> tuple[np.ndarray, float, bool]:
+        """Return the capped prefix or a candidate's decode context, with the prefix's duration and cap flag."""
+        count = audio.capped_sample_count(n_cap)
+        capped = count < audio.a1 - audio.a0 or audio.truncated_s is not None
+        start, stop = (0, count) if candidate is None else (candidate.context_start, min(candidate.context_stop, count))
+        return audio.bb[audio.a0 + start : audio.a0 + stop], count / audio.rate, capped
 
     @staticmethod
     def discriminator(bb: np.ndarray) -> tuple[float, np.ndarray, np.ndarray]:

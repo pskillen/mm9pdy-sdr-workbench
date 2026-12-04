@@ -255,7 +255,7 @@ def rrc(rate):
     return h / h.sum()
 
 
-def reject_off_sequence(slots):
+def reject_off_sequence(slots, *, signed=False):
     """Reject stream numbers inconsistent with the prevailing frame clock.
 
     Count at most one vote per slot, so many phase candidates cannot outweigh
@@ -263,8 +263,8 @@ def reject_off_sequence(slots):
     """
     votes = Counter()
     for slot, (_, frame) in slots.items():
-        if frame["kind"] == "stream":
-            votes[(frame["number"] - slot) % 32768] += 1
+        if frame["kind"] == "stream" and (not signed or frame["number"] not in SIGNATURE_FRAMES):
+            votes[(frame["number"] - slot) % FRAME_WRAP] += 1
     if not votes:
         return slots
     offset, count = votes.most_common(1)[0]
@@ -273,14 +273,15 @@ def reject_off_sequence(slots):
     return {
         slot: item
         for slot, item in slots.items()
-        if item[1]["kind"] != "stream" or (item[1]["number"] - slot) % 32768 == offset
+        if item[1]["kind"] != "stream"
+        or (signed and item[1]["number"] in SIGNATURE_FRAMES)
+        or (item[1]["number"] - slot) % FRAME_WRAP == offset
     }
 
 
-def inspect(audio, rate):
-    result = {"profile": "M17", "inferred": True, "sync_found": False, "frames": []}
+def _frame_candidates(audio, rate):
     if len(audio) < rate * 0.04:
-        return result
+        return []
     filtered = np.convolve(audio, rrc(rate), mode="same")
     sps = rate / 4800
     # Search all integer timing phases. Four-level calibration is fitted independently
@@ -325,36 +326,130 @@ def inspect(audio, rate):
                     histogram=np.histogram(levels, bins=[-10, -2, 0, 2, 10])[0].tolist(),
                 )
                 candidates.append((float(score[pos]), decoded))
-    # A CRC-valid LSF supplies a frame-clock anchor. This prevents sync-like
-    # bit patterns inside payloads being reported as additional frames.
-    anchors = [f for _, f in candidates if f["kind"] == "LSF" and f.get("crc_ok")]
-    if anchors:
-        anchor = max(anchors, key=lambda f: f["sync_quality"])["time_s"]
-        slots = {}
-        for _, f in candidates:
-            slot = round((f["time_s"] - anchor) / 0.04)
-            if abs(f["time_s"] - (anchor + slot * 0.04)) > 0.002:
-                continue
-            if f["kind"] == "LSF" and not f.get("crc_ok"):
-                continue
-            if f["kind"] == "stream" and f.get("bit_errors", 100) >= 15:
-                continue
-            rank = (f.get("crc_ok", False), -f.get("bit_errors", 100), f["sync_quality"])
-            if slot not in slots or rank > slots[slot][0]:
-                slots[slot] = (rank, f)
-        slots = reject_off_sequence(slots)
-        result["frames"] = [slots[k][1] for k in sorted(slots)]
-    else:
-        # Without a CRC anchor only strong decoded stream candidates are shown;
-        # their presence alone is not proof of M17.
-        for _, f in sorted(candidates, reverse=True, key=lambda x: x[0]):
-            if f["kind"] != "stream" or f.get("bit_errors", 100) >= 5:
-                continue
-            if all(abs(f["time_s"] - other["time_s"]) > 0.025 for other in result["frames"]):
-                result["frames"].append(f)
-        result["frames"].sort(key=lambda f: f["time_s"])
-    result["sync_found"] = bool(result["frames"])
-    return finish_frames(result)
+    return candidates
+
+
+FRAME_S = 0.04
+GRID_TOLERANCE_S = 0.002
+
+
+def _frame_rank(frame):
+    return (frame.get("crc_ok", False), -frame.get("bit_errors", 100), frame["sync_quality"])
+
+
+def _on_grid(at, anchor):
+    slot = round((at - anchor) / FRAME_S)
+    return abs(at - anchor - slot * FRAME_S) <= GRID_TOLERANCE_S
+
+
+def _grid_frames(candidates, anchor):
+    slots = {}
+    for _, frame in candidates:
+        if not _on_grid(frame["time_s"], anchor["time_s"]):
+            continue
+        if frame["kind"] == "LSF" and not frame.get("crc_ok"):
+            continue
+        if frame["kind"] == "stream" and frame.get("bit_errors", 100) >= 15:
+            continue
+        slot = round((frame["time_s"] - anchor["time_s"]) / FRAME_S)
+        rank = _frame_rank(frame)
+        if slot not in slots or rank > slots[slot][0]:
+            slots[slot] = (rank, frame)
+    return slots
+
+
+def _distinct(candidates, accept):
+    kept = []
+    for _, frame in sorted(candidates, key=lambda x: _frame_rank(x[1]), reverse=True):
+        if accept(frame) and all(abs(frame["time_s"] - other["time_s"]) > 0.025 for other in kept):
+            kept.append(frame)
+    return sorted(kept, key=lambda frame: frame["time_s"])
+
+
+def same_stream(previous, current, *, signed=False):
+    """Whether two retained frames agree in both air time and sequence number."""
+    gap = current["time_s"] - previous["time_s"]
+    if gap < GRID_TOLERANCE_S or not _on_grid(current["time_s"], previous["time_s"]):
+        return False
+    slots = round(gap / FRAME_S)
+    if signed and slots <= len(SIGNATURE_FRAMES):
+        if previous["number"] in SIGNATURE_FRAMES or current["number"] in SIGNATURE_FRAMES:
+            return True
+    return (current["number"] - previous["number"]) % FRAME_WRAP == slots
+
+
+def _late_groups(candidates):
+    strong = _distinct(candidates, lambda f: f["kind"] == "stream" and f.get("bit_errors", 100) < 5)
+    groups = []
+    for frame in strong:
+        if not groups or not same_stream(groups[-1][-1], frame, signed=True):
+            groups.append([])
+        groups[-1].append(frame)
+    return groups
+
+
+def frame_result(frames):
+    return finish_frames({"profile": "M17", "inferred": True, "sync_found": bool(frames), "frames": frames})
+
+
+def _late_results(candidates, *, minimum):
+    groups = _late_groups(candidates)
+    eots = _distinct(candidates, lambda f: f["kind"] == "EOT")
+    results = []
+    for frames in groups:
+        if len(frames) < minimum:
+            continue
+        last = frames[-1]["time_s"]
+        eot = next((f for f in eots if abs(f["time_s"] - last - FRAME_S) <= GRID_TOLERANCE_S), None)
+        if eot is not None:
+            frames.append(eot)
+        results.append(frame_result(frames))
+    return results
+
+
+def inspect_streams(audio, rate):
+    """Fit each CRC-checked link setup or late-entry sequence on its own frame grid."""
+    candidates = _frame_candidates(audio, rate)
+    anchors = _distinct(candidates, lambda f: f["kind"] == "LSF" and f.get("crc_ok"))
+    if not anchors:
+        return _late_results(candidates, minimum=1)
+
+    streams = []
+    stops = [*(f["time_s"] - GRID_TOLERANCE_S for f in anchors[1:]), float("inf")]
+    early = [item for item in candidates if item[1]["time_s"] < anchors[0]["time_s"] - GRID_TOLERANCE_S]
+    streams.extend(_late_results(early, minimum=2))
+    for anchor, stop in zip(anchors, stops, strict=True):
+        start = anchor["time_s"] - GRID_TOLERANCE_S
+        local = [item for item in candidates if start <= item[1]["time_s"] < stop]
+        grid = _grid_frames(local, anchor)
+        end = min((slot for slot, (_, f) in grid.items() if f["kind"] == "EOT"), default=max(grid))
+        # A later late entry can land on the same grid and outnumber the
+        # earlier stream, so find a restart before voting on the sequence.
+        signed = anchor.get("signed", False)
+        groups = [
+            group for group in _late_groups(local) if len(group) > 1 and _on_grid(group[0]["time_s"], anchor["time_s"])
+        ]
+        restart = next(
+            (group[0]["time_s"] for group in groups[1:] if not same_stream(groups[0][-1], group[0], signed=signed)),
+            float("inf"),
+        )
+        grid = {
+            slot: item for slot, item in grid.items() if slot <= end and item[1]["time_s"] < restart - GRID_TOLERANCE_S
+        }
+        grid = reject_off_sequence(grid, signed=signed)
+        retained = [grid[k][1] for k in sorted(grid)]
+        streams.append(frame_result(retained))
+        late = [item for item in local if item[1]["time_s"] > retained[-1]["time_s"] + GRID_TOLERANCE_S]
+        streams.extend(_late_results(late, minimum=2))
+    return streams
+
+
+def inspect(audio, rate):
+    """Read the primary frame stream for callers that consume one M17 result."""
+    streams = inspect_streams(audio, rate)
+    return next((stream for stream in streams if has_voice(stream)), None) or (
+        streams[0] if streams else frame_result([])
+    )
 
 
 # A signed stream ends with an Authentication Frame (FN 0x7FFB) and four signature frames (0x7FFC-0x7FFF): not voice
@@ -382,12 +477,22 @@ class VoicePlan:
     skipped: int = 0
     type_hex: str | None = None
     slot_times_s: list[float | None] = field(default_factory=list)
+    non_voice_times_s: list[float] = field(default_factory=list)
 
 
 def _setup_frames(result) -> list[dict]:
     """Every link setup the key-up gave: the CRC-good LSF frames first, then those rebuilt from LICH chunks."""
     direct = [f for f in result["frames"] if f["kind"] == "LSF" and f.get("crc_ok")]
     return [*direct, *result.get("lich_lsf", [])]
+
+
+def has_voice(result) -> bool:
+    """Recognize voice-bearing streams even when the setup forbids decoding."""
+    setups = _setup_frames(result)
+    if not setups or setups[0]["mode"] != "stream" or setups[0]["data_type"] not in ("voice", "voice/data"):
+        return False
+    signed = any(setup.get("signed") for setup in setups)
+    return any(f["kind"] == "stream" and (not signed or f["number"] not in SIGNATURE_FRAMES) for f in result["frames"])
 
 
 def _append_voice_slots(plan: VoicePlan, start: float | None, step: float, data: bytes | None) -> None:
@@ -425,20 +530,24 @@ def voice_plan(result) -> VoicePlan:
     previous_time = None
     for frame in (f for f in result["frames"] if f["kind"] == "stream"):
         number = frame["number"]
+        at = frame.get("time_s")
         if signed and number in SIGNATURE_FRAMES:
             plan.skipped += 1
+            if at is not None:
+                plan.non_voice_times_s.append(at)
             continue
         if previous is not None:
             gap = (number - previous) % FRAME_WRAP - 1
-            if 0 < gap <= MAX_FILL:
+            timed_gap = None if at is None or previous_time is None else round((at - previous_time) / FRAME_S) - 1
+            if 0 < gap <= MAX_FILL and (timed_gap is None or gap <= timed_gap):
                 for step in range(1, gap + 1):
                     if signed and (previous + step) % FRAME_WRAP in SIGNATURE_FRAMES:
                         continue
                     plan.missing += 1
-                    start = None if previous_time is None else previous_time + step * 0.04
+                    start = None if previous_time is None else previous_time + step * FRAME_S
                     _append_voice_slots(plan, start, slot_step, None)
         previous = number
-        previous_time = frame.get("time_s")
+        previous_time = at
         _append_voice_slots(plan, previous_time, slot_step, bytes.fromhex(frame["payload_hex"]))
         plan.frames += 1
     if not plan.frames:

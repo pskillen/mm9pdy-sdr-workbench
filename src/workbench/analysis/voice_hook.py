@@ -13,6 +13,7 @@ reason and a note, and never costs the key-up its other results.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -100,13 +101,18 @@ def measure_voice(
     capped: bool,
     *,
     voice_t0_s: float | None = None,
+    playback_pcm: np.ndarray | None = None,
     max_analysed_s: float = DEFAULT_MAX_ANALYSED_S,
 ) -> tuple[dict, list[str]]:
     """The values and notes of decoded audio, whoever decoded it: the readings, the flags, the 8 kHz WAV
     (`voice_dir/k{n:02d}-voice.wav`, when both are given) and its MP3. `counts` is (frames, missing, skipped);
-    `rate` is the codec's, and only 3200 gives the Codec 2-only readings."""
+    `rate` is the codec's, and only 3200 gives the Codec 2-only readings. Pass `playback_pcm` when a capture-timed
+    WAV contains additional gaps between the decoded slots."""
     frames, missing, skipped = counts
     read = voice_levels.measure(pcm, slots, rate)
+    if playback_pcm is not None:
+        read["voice_s"] = len(playback_pcm) / voice_levels.RATE
+        pcm = playback_pcm
     marks = voice_levels.flags(read)
     rounding = {
         "voice_s": 3,
@@ -168,6 +174,7 @@ def decode(
     *,
     voice_t0_s: float | None = None,
     max_analysed_s: float = DEFAULT_MAX_ANALYSED_S,
+    on_pcm: Callable[[np.ndarray], None] | None = None,
 ) -> tuple[dict, list[str]]:
     """Hand a key-up's frames file to the owner's decoder for `mode`. Returns (values, notes)."""
     who = {
@@ -202,4 +209,6 @@ def decode(
             values.pop(key, None)
     if decoded.note:
         notes.append(decoded.note)
+    if on_pcm is not None:
+        on_pcm(decoded.pcm)
     return {**values, **who}, notes

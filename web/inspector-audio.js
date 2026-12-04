@@ -1,7 +1,8 @@
 import { clipUrl, voiceUrl } from "./results-cache.js";
 
 const ANALOGUE = ["am", "ssb"];
-const DIGITAL = ["dmr", "p25", "nxdn", "m17", "fsk4", "fsk2"];
+const TIMELINE_MODES = ["dmr", "p25", "nxdn", "m17"];
+const DIGITAL = [...TIMELINE_MODES, "fsk4", "fsk2"];
 const PACKETS = { lora: "LoRa", meshtastic: "Meshtastic", meshcore: "MeshCore" };
 const SUPPORTED = new Set(["fm", ...ANALOGUE, ...DIGITAL, ...Object.keys(PACKETS)]);
 
@@ -21,7 +22,8 @@ export function inspectorAudio(results, row, run, rev, n, skipped) {
   const mode = SUPPORTED.has(explicit) ? explicit : legacy || (SUPPORTED.has(stored) ? stored : "fm");
   const digital = DIGITAL.includes(mode);
   const packet = Object.hasOwn(PACKETS, mode);
-  const value = builtinResult(results, mode)?.values ?? {};
+  const result = builtinResult(results, mode);
+  const value = result?.values ?? {};
   const clipResult = results?.audio;
   const clip = clipResult?.source !== "plugin" && (clipResult?.status == null || clipResult.status === "ok")
     ? clipResult?.values : null;
@@ -34,6 +36,18 @@ export function inspectorAudio(results, row, run, rev, n, skipped) {
   // The 2-FSK profile decodes frames from the FM discriminator, which is also its listening source.
   if (mode === "fm" || mode === "fsk2") {
     return { ...model, ...raw, available: Boolean(raw), reason: raw ? null : "No audio clip for this key-up." };
+  }
+
+  const voiceMap = result?.voice_map;
+  if (TIMELINE_MODES.includes(mode) && voiceMap?.transmissions?.length >= 2 && voiceMap.voice_timeline_file
+      && Number.isFinite(voiceMap.voice_timeline_t0_s) && Number.isFinite(voiceMap.voice_timeline_s)
+      && voiceMap.voice_timeline_s > 0) {
+    return {
+      ...model, available: true, voiceMap,
+      src: voiceUrl(run, rev, n, "wav", false, mode, { timeline: true }),
+      start: voiceMap.voice_timeline_t0_s, duration: voiceMap.voice_timeline_s,
+      label: `${mode.toUpperCase()} decoded voice`,
+    };
   }
 
   // AM/SSB WAVs start after the analysers trim 20 ms from the leading edge.

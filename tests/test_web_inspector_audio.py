@@ -108,3 +108,44 @@ console.log(JSON.stringify(inspectorAudio(results, row, "p/r", 1, 2)));
     assert player["src"] == "api/runs/p/r/revs/1/clips/2.wav"
     assert player["start"] == 0.8
     assert player.get("raw") is None
+
+
+def test_timeline_is_selected_for_joined_digital_spans():
+    script = (
+        f'import {{ inspectorAudio }} from "{WEB / "inspector-audio.js"}";\n'
+        + """
+import assert from "node:assert/strict";
+
+const map = {
+  voice_timeline_file: "dmr/k01-listen.wav",
+  voice_timeline_t0_s: 2,
+  voice_timeline_s: 3,
+  transmissions: [{id: "over-01", reason: "No DMR burst sync was confirmed."}, {id: "over-02"}],
+};
+const primary = {voice_file: "dmr/k01-voice.wav", voice_t0_s: 2.23, voice_s: 1.12};
+const choose = (values, voice_map, mode = "dmr", source) => inspectorAudio(
+  {[mode]: {status: "ok", source, values, voice_map}}, {t0: 2, decode_mode: {mode}}, "p/r", 4, 1,
+);
+const joined = choose(primary, map);
+assert.equal(joined.src, "api/runs/p/r/revs/4/voice/1.wav?analyser=dmr&timeline=1");
+assert.equal(joined.start, 2);
+assert.equal(joined.duration, 3);
+assert.equal(joined.voiceMap, map);
+assert.equal(choose({voice_reason: "No voice on the primary over"}, map).src, joined.src);
+for (const mode of ["p25", "nxdn", "m17"]) {
+  assert.equal(choose({}, map, mode).src, `api/runs/p/r/revs/4/voice/1.wav?analyser=${mode}&timeline=1`);
+}
+for (const other of [undefined, {...map, transmissions: [map.transmissions[0]]},
+  {...map, voice_timeline_file: undefined}, {...map, voice_timeline_s: 0}]) {
+  const player = choose(primary, other);
+  assert.equal(player.src, "api/runs/p/r/revs/4/voice/1.wav?analyser=dmr");
+  assert.equal(player.start, primary.voice_t0_s);
+}
+assert.equal(choose({}, map, "fsk4").available, false);
+assert.equal(choose({}, map, "dmr", "plugin").available, false);
+"""
+    )
+    out = subprocess.run(
+        ["node", "--input-type=module", "-e", script], capture_output=True, text=True, timeout=30, check=False
+    )
+    assert out.returncode == 0, out.stderr

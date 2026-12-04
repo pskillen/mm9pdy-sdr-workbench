@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from plugin_helpers import make_project, with_project
 
+from tests.decoder_helpers import fake_decoder, setting
 from tests.fsk4_helpers import build_run, lab_capture, load, rev_dir
 from workbench.analysis import worker
 from workbench.analysis.builtins import m17
@@ -131,6 +132,49 @@ def test_targeted_levels_and_audio_use_the_original_grid(scene):
     assert load(scene, "levels.json", 2) == load(scene, "levels.json", 1)
     _edit(scene, 2, 3, "audio")
     assert (rev_dir(scene, 3) / "clips/k02.wav").read_bytes() == (rev_dir(scene, 2) / "clips/k02.wav").read_bytes()
+
+
+def test_targeted_rerun_replaces_only_the_selected_transmission_artifacts(tmp_path):
+    calls = [synthetic.dmr_voice(2, seed=i, src=1000 + i, pad=0.15) for i in range(1, 5)]
+    iq = np.concatenate([*calls[:2], synthetic.noise(1.5, sigma=0.7, seed=6), *calls[2:]])
+    folder = build_run(tmp_path, iq, manifest={"analysers": {"detector": {"options": {"hang_s": 0.6}}}})
+    normal = {"dmr": setting(fake_decoder(tmp_path), 30)}
+    loud = {"dmr": setting(fake_decoder(tmp_path, mode="loud"), 30)}
+    worker.analyse_run(folder, 1, voice_decoders=normal, export=False)
+    original = _bytes(rev_dir(folder) / "dmr")
+    for n in (1, 2):
+        full = load(folder, f"dmr/k{n:02d}.json")
+        assert len(full["voice_map"]["transmissions"]) == 2
+        assert full["voice_map"]["voice_timeline_file"] == f"dmr/k{n:02d}-listen.wav"
+        assert "voice_map" not in load(folder, "dmr.json")["keyups"][str(n)]
+
+    worker.retest_run(folder, 2, export=False)
+    assert _bytes(rev_dir(folder, 2) / "dmr") == original
+    worker.analyse_run(folder, 3, only="levels", export=False)
+    before = rev_dir(folder, 3) / "dmr"
+    assert _bytes(before) == original
+
+    _edit(folder, 3, 4, "dmr", voice_decoders=loud, export=False)
+    after = rev_dir(folder, 4) / "dmr"
+    updated = _bytes(after)
+    assert _bytes(before) == original
+    assert updated.keys() == original.keys()
+    assert (before / "k02-listen.wav").read_bytes() != (after / "k02-listen.wav").read_bytes()
+    sibling = {
+        path: data for path, data in original.items() if "k01" in str(path) or path.name in ("1.frames", "1.json")
+    }
+    assert sibling and all(updated[path] == data for path, data in sibling.items())
+    assert (after / "transmissions/k02/over-02/2.frames").is_file()
+
+    _edit(folder, 4, 5, "dmr", export=False)
+    rerun = load(folder, "dmr/k02.json", 5)["voice_map"]
+    assert "voice_timeline_file" not in rerun
+    assert all(over["reason"] == "No DMR voice decoder is configured." for over in rerun["transmissions"])
+    target = rev_dir(folder, 5) / "dmr"
+    assert all(not (target / f"k02-{name}").exists() for name in ("listen.wav", "voice.wav", "voice.mp3"))
+    assert (target / "transmissions/k02/over-02/2.frames").is_file()
+    assert all((target / path).read_bytes() == data for path, data in sibling.items())
+    assert _bytes(after) == updated
 
 
 @pytest.mark.parametrize("valid", [True, False])

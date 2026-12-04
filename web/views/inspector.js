@@ -78,23 +78,34 @@ function MeasurementTiles({ player, levels, results }) {
   return html`<div class="tiles">${tiles.map(([label, value, unit, title]) => html`<${Tile} key=${label} ...${{ label, value, unit, title }} />`)}</div>`;
 }
 
-function VoiceCoverage({ axis, start, duration, row }) {
-  const bar = useRef(null);
+function VoiceCoverage({ axis, start, duration, row, voiceMap }) {
+  const bars = useRef(null);
+  const ranges = useMemo(() => voiceMap
+    ? voiceMap.transmissions.flatMap((over) => over.runs.filter((run) => run.state === "decoded"))
+    : [{ t0_s: start, t1_s: start + duration }], [voiceMap, start, duration]);
+  const reason = voiceMap?.transmissions.map((over, i) => over.reason && `Over ${i + 1}. ${over.reason}`)
+    .filter(Boolean).join(" ");
   useEffect(() => {
     const place = () => {
-      const lo = Math.max(axis.view.t0, row.t0, start);
-      const hi = Math.min(axis.view.t1, row.t1, start + duration);
-      bar.current.hidden = hi <= lo;
-      bar.current.style.left = `${axis.toX(lo, 100)}%`;
-      bar.current.style.right = `${100 - axis.toX(hi, 100)}%`;
+      ranges.forEach((range, i) => {
+        const lo = Math.max(axis.view.t0, row.t0, range.t0_s);
+        const hi = Math.min(axis.view.t1, row.t1, range.t1_s);
+        const bar = bars.current.children[i];
+        bar.hidden = hi <= lo;
+        if (hi <= lo) return;
+        bar.style.left = `${axis.toX(lo, 100)}%`;
+        bar.style.right = `${100 - axis.toX(hi, 100)}%`;
+      });
     };
     place();
     return axis.subscribe(place);
-  }, [axis, start, duration, row]);
+  }, [axis, ranges, row]);
+  const label = voiceMap ? "Decoded voice coverage" : "Approximate decoded voice coverage";
   return html`<div class="lane">
-    <div class="lane-label"><strong>Voice (approx.)</strong></div>
-    <div class="voice-coverage" role="img" aria-label="Approximate decoded voice coverage">
-      <span ref=${bar} title="Approximate decoded voice coverage"></span>
+    <div class="lane-label"><strong>${voiceMap ? "Voice" : "Voice (approx.)"}</strong></div>
+    <div ref=${bars} class="voice-coverage" role="img" aria-label=${reason ? `${label}. ${reason}` : label}
+      title=${reason || label}>
+      ${ranges.map(() => html`<span></span>`)}
     </div>
   </div>`;
 }
@@ -377,7 +388,7 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisa
       </div>
       <div class="lanes" ref=${plots} aria-label="Lanes on one time axis. Scroll to zoom, drag to pan.">
         ${rf && html`<${Lane} kind="rf" name="RF" sub=${range(rf)} canvasRef=${canvases.rf} />`}
-        ${player.digital && voiceDuration > 0 && html`<${VoiceCoverage} axis=${axis} row=${row} start=${player.start} duration=${voiceDuration} />`}
+        ${player.digital && voiceDuration > 0 && html`<${VoiceCoverage} axis=${axis} row=${row} start=${player.start} duration=${voiceDuration} voiceMap=${player.voiceMap} />`}
         ${af && html`<${Lane} kind="af" name="FM audio" sub=${`0 … ${(af.f1 / 1000).toFixed(1)} kHz`} canvasRef=${canvases.af} />`}
         ${deviation && html`<${Lane} kind="deviation" name=${player.digital ? "Symbols" : "FM deviation"} sub=${`±${traceScale(deviation, { symmetric: true }).hi} Hz · red = dead carrier`} canvasRef=${canvases.deviation} />`}
         ${snr && html`<${Lane} kind="snr" name="SNR" sub=${`0 … ${traceScale(snr).hi} dB`} canvasRef=${canvases.snr} />`}

@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
+from workbench.analysis import transmissions
 from workbench.analysis.stream import (
     AUDIO_RATE,
     CONTEXT_WINDOWS,
@@ -39,6 +40,8 @@ class KeyAudio:
     a0: int  # first sample of the key-up inside bb
     a1: int  # end of the key-up inside bb (exclusive)
     truncated_s: float | None = None  # set when the key-up was longer than MAX_KEYUP_S: the length analysed
+    hot_windows: np.ndarray | None = None  # complete windows from a0, up to the requested candidate cap
+    hot_source: str = "power"
 
     @property
     def rate(self) -> int:
@@ -64,10 +67,22 @@ class KeyAudio:
         """Frequency with the key-up's median offset removed, over the whole span."""
         return self.freq - self.offset
 
+    def capped_sample_count(self, n_cap: int) -> int:
+        """Complex samples in the key-up prefix that supplies up to `n_cap` discriminator samples."""
+        return min(n_cap + 1, self.a1 - self.a0)
 
-def load(det: Detection, keyup: KeyUp, iq_path: Path) -> KeyAudio:
+    def transmission_candidates(self, n_cap: int) -> list[transmissions.TransmissionCandidate]:
+        """RF candidates in the capped prefix, ordered by capture time. An empty list means no usable RF evidence."""
+        if self.hot_windows is None:
+            return []
+        return transmissions.split(
+            self.hot_windows, self.hot_source, self.t0 + self.a0 / self.rate, self.capped_sample_count(n_cap)
+        )
+
+
+def load(det: Detection, keyup: KeyUp, iq_path: Path, candidate_windows: int | None = None) -> KeyAudio:
     mm = np.memmap(iq_path, dtype=np.uint8, mode="r", shape=(2 * det.total_samples,))
-    return load_span(  # the baseband is built into new arrays, so nothing keeps the map alive afterwards
+    audio = load_span(  # the baseband is built into new arrays, so nothing keeps the map alive afterwards
         lambda lo, hi: mm[2 * lo : 2 * hi],
         det.sample_rate,
         det.offset_hz,
@@ -76,6 +91,13 @@ def load(det: Detection, keyup: KeyUp, iq_path: Path) -> KeyAudio:
         keyup.w0,
         keyup.w1,
     )
+    windows = (audio.a1 - audio.a0) // WINDOW_AUDIO
+    if candidate_windows is not None:
+        windows = min(windows, candidate_windows)
+    if windows:
+        audio.hot_windows = det.hot_between(keyup, windows)
+    audio.hot_source = "snr" if det.floor_from == "snr" else "power"
+    return audio
 
 
 def load_span(

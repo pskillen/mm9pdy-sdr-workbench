@@ -100,7 +100,8 @@ plus 200 ms either side; the dashed lines mark the key-up's start and end on eve
 | RF | `spectra` series `rf` | Spectrogram, frequency up, kHz labels |
 | FM audio | `spectra` series `af` | Spectrogram, 0 to 3.7 kHz |
 | FM deviation or Symbols | `levels` series `deviation` | Trace on a symmetric scale, `zones` shaded and labelled (the ±100 Hz "dead carrier") |
-| Voice (approx.) | Digital voice WAV start and duration | Approximate decoded coverage on the capture axis |
+| Voice | Joined digital voice map | Decoded intervals, with gaps and failed overs left blank. The bar names any failed over in its tooltip. |
+| Voice (approx.) | Single-over or historical digital WAV start and duration | Approximate decoded coverage on the capture axis |
 | SNR | `levels` series `snr` | Trace |
 | Clip | detector `clip_frac` | Bars for steps over 1 %, full height at 20 % |
 
@@ -112,7 +113,8 @@ therefore sits inside the shaded zone.
   **Reset zoom** to return. Every lane moves together. Lanes redraw on a change of the axis, a resize or a colour
   scheme change, never on playhead movement.
 - **Playhead** follows the selected WAV across all lanes. Click or tap a lane to seek. AM and SSB WAVs start
-  after a 20 ms trim. Digital voice starts at the stored capture time of WAV sample zero.
+  after a 20 ms trim. Joined DMR, M17, P25 and NXDN key-ups use a listen WAV that starts at the analysed span edge
+  and runs through silence. Single overs use the primary WAV at its stored `voice_t0_s`.
 - **Playback** starts at the key-up edge or at WAV sample zero if voice starts later. On a 2-FSK key-up,
   the player uses the FM-demodulated clip. When the selected voice
   is unavailable, **Play raw FM** starts the FM clip on the same axis. Older digital WAVs without capture timing
@@ -157,16 +159,15 @@ The list, the overview and the inspector take an immutable revision object as pr
 `results-list.js`, `overview.js`, `inspector.js` (its header links to [Compare](compare.md) and holds the [Copy unique reference](../copy-reference/README.md) button), `decode-panel.js`, `eye-panel.js`, `analyser-card.js`, `run-cards.js`, `web/plots/axis.js`, `web/plots/lanes.js`,
 `web/results-cache.js` (fetch-once, frozen). `ReviewPanels` in `results.js` is the Results and Inspector pair, used by
 the Bench and by an opened past run alike. Selection lives in `selectedKeyup` in `web/state.js`.
-Browser checks: `tests/e2e/test_inspector.py`; screenshots with `scripts/demo_shot.py inspector-voice`,
-`inspector-dead` and `inspector-fsk`.
+Browser checks are in `tests/e2e/test_inspector.py`. Demo scenes include `inspector-voice`, `inspector-dead`,
+`inspector-fsk` and `inspector-dmr-transmissions`.
 
 ## Known gaps
 
 - The key-up's marker is not part of the revision summary, so the inspector header does not show it yet.
 - The overview does not mark the zoomed window of the inspector.
-- The discriminator still supplies the **FM audio** spectrogram in every mode. Decoded voice coverage is
-  approximate across discontinuities. Per-transmission playback, source-matched lanes and a voice spectrum
-  are future work.
+- The discriminator still supplies the **FM audio** spectrogram in every mode. The single-over coverage bar
+  uses the WAV's start and length. A detailed per-over player, source-matched lanes and a voice spectrum are future work.
 - Playback does not follow the playhead past a zoomed view, and there is no loop or speed control.
 - The clip has no deviation or level meter; use the lanes.
 - Zoom, pan and seek on the lanes are pointer-only; the player and the list have keyboard controls, the lanes do not.

@@ -1040,6 +1040,32 @@ def inspector_nxdn_scene(page: Page, server: DemoServer) -> None:
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
+def open_dmr_transmissions(page: Page, server: DemoServer) -> dict:
+    server.api("POST", "/api/projects/current", {"id": "dmr-transmissions"})
+    results = record_and_show(page, server, 4.3)
+    rows = results.locator("tbody tr")
+    expect(rows).to_have_count(1)
+    inspect_keyup(page, results, rows.first)
+    run = server.api("GET", "/api/runs/current")
+    rev = run["analysis"]["current_rev"]
+    voice_map = server.api("GET", f"/api/runs/current/revs/{rev}/keyups/1")["results"]["dmr"]["voice_map"]
+    first, middle, last = voice_map["transmissions"]
+    assert first["reason"] is None and last["reason"] is None
+    assert middle["reason"] == "No DMR burst sync was confirmed."
+    panel = page.get_by_role("region", name="Inspector", exact=True)
+    expect(panel.get_by_role("group", name="Audio player").locator("audio")).to_have_attribute(
+        "src", re.compile(rf"/revs/{rev}/voice/1\.wav\?analyser=dmr&timeline=1$")
+    )
+    expect(panel.get_by_role("img", name=re.compile("Over 2. No DMR burst sync"))).to_be_visible()
+    return voice_map
+
+
+def inspector_dmr_transmissions_scene(page: Page, server: DemoServer) -> None:
+    """Two playable DMR overs with an unconfirmed DMR candidate between them."""
+    open_dmr_transmissions(page, server)
+    page.locator(".inspector").evaluate("element => element.scrollIntoView({ block: 'start' })")
+
+
 def inspector_expect_scene(page: Page, server: DemoServer) -> None:
     """An unframed burst measured as NXDN: show its warning and diagnostic values."""
     server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
@@ -1957,6 +1983,7 @@ DEMO_SCENES = {
     "inspector-meshtastic": inspector_meshtastic_scene,
     "inspector-meshcore": inspector_meshcore_scene,
     "inspector-nxdn": inspector_nxdn_scene,
+    "inspector-dmr-transmissions": inspector_dmr_transmissions_scene,
     "inspector-expect": inspector_expect_scene,
     "step-prompt": step_prompt_scene,
     "step-aborted": step_aborted_scene,
@@ -2098,7 +2125,48 @@ def nxdn_decoder_config(scratch: Path) -> dict:
     return {"decoders": {"nxdn": setting(fake_decoder(scratch, name="stand-in-nxdn"), 30)}}
 
 
-_DECODER_SCENES = {"inspector-p25": p25_decoder_config, "inspector-nxdn": nxdn_decoder_config}
+def dmr_transmissions_iq(path: Path) -> Path:
+    from workbench.sdk import synthetic
+
+    np.concatenate(
+        [
+            synthetic.dmr_voice(2, pad=0.2, seed=2, src=1002),
+            synthetic.fm_voice(0.7, pad=0.2, seed=3),
+            synthetic.dmr_voice(2, pad=0.2, seed=4, src=1004),
+            synthetic.noise(4, sigma=0.7, seed=5),
+        ]
+    ).tofile(path)
+    return path
+
+
+def dmr_transmissions_project(scratch: Path) -> Path:
+    project = scratch / "dmr-transmissions"
+    project.mkdir()
+    manifest = {
+        "schema": 1,
+        "id": "dmr-transmissions",
+        "name": "DMR transmissions",
+        "workbench": ">=1.0,<2",
+        "frequencies": [{"id": "dmr", "label": "DMR 438.8", "hz": 438800000, "bandwidth_hz": 12500}],
+        "dongle": {"gain_db": 20, "ppm": 0, "sample_rate": 240000, "offset_hz": 50000},
+        "analysers": {"detector": {"options": {"whole_capture": True}}, "dmr": {"mode": "detect"}},
+    }
+    (project / "project.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return project
+
+
+def dmr_transmissions_config(scratch: Path) -> dict:
+    sys.path.insert(0, str(_ROOT))
+    from tests.decoder_helpers import fake_decoder, setting
+
+    return {"decoders": {"dmr": setting(fake_decoder(scratch, name="stand-in-dmr"), 30)}}
+
+
+_DECODER_SCENES = {
+    "inspector-p25": p25_decoder_config,
+    "inspector-nxdn": nxdn_decoder_config,
+    "inspector-dmr-transmissions": dmr_transmissions_config,
+}
 
 
 def _scene_iq(scene: str, scratch: Path) -> Path | None:
@@ -2125,6 +2193,8 @@ def _scene_iq(scene: str, scratch: Path) -> Path | None:
         return path
     if scene in ("eye-dmr", "inspector-dmr"):
         return dmr_iq(scratch / "dmr.u8")
+    if scene == "inspector-dmr-transmissions":
+        return dmr_transmissions_iq(scratch / "dmr.u8")
     if scene == "inspector-lora":
         return lora_iq(scratch / "lora.u8")
     if scene in ("inspector-meshtastic", "inspector-meshcore"):
@@ -2144,6 +2214,8 @@ def _scene_iq(scene: str, scratch: Path) -> Path | None:
 
 
 def _scene_projects(scene: str, scratch: Path) -> tuple[Path, ...]:
+    if scene == "inspector-dmr-transmissions":
+        return (dmr_transmissions_project(scratch),)
     if scene == "inspector-expect":
         folder = scratch / "uv5r-mini-messaging"
         shutil.copytree(_EXAMPLE_PROJECTS[0], folder, ignore=shutil.ignore_patterns("__pycache__"))
