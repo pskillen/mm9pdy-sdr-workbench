@@ -59,6 +59,7 @@ from workbench.analysis.builtins import (
     spectra,
     ssb,
 )
+from workbench.analysis.framed_voice import over_frames_dir
 from workbench.analysis.keyup_edits import (
     EDIT_JOB,
     CaptureGrid,
@@ -1026,6 +1027,10 @@ def _remove_artifacts(staging: Path, name: str, number: int) -> None:
         paths += [f"{number}.frames", f"{number}.json"]
     for path in paths:
         inside(staging, Path(folder) / path).unlink(missing_ok=True)
+    if name in ("nxdn", "p25"):
+        overs = inside(staging, over_frames_dir(Path(folder), number))
+        if overs.is_dir():
+            shutil.rmtree(overs)
 
 
 def _replace_builtin(files, staging, name, keyup, result) -> None:

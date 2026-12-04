@@ -9,13 +9,13 @@ from pathlib import Path
 
 import numpy as np
 
-from workbench.analysis import digital_options, voice_hook
+from workbench.analysis import digital_options, framed_voice, voice_hook
+from workbench.analysis.builtins.framed_fsk import FramedFskAnalyser, FrameSync
 from workbench.analysis.builtins.fsk4 import (
     MIN_LINE,
     NO_EYE,
     RATE_TOLERANCE_HZ,
     SYNC_VALUE,
-    Fsk4Analyser,
     Skipped,
     _clean,
 )
@@ -128,6 +128,7 @@ def voice_frames(found: dict, instants: np.ndarray, rate: int) -> dict | None:
         return None
     by_index = {f["index"]: f for f in found["frames"]}
     out = bytearray()
+    records = []
     last_voice = voiced[0]["index"]
     for index in range(voiced[0]["index"], voiced[-1]["index"] + 1):
         frame = by_index.get(index)
@@ -138,13 +139,17 @@ def voice_frames(found: dict, instants: np.ndarray, rate: int) -> dict | None:
                 last_voice = index
             elif (index - last_voice) % 2:
                 continue  # voice alternates with signalling, which takes no audio time
-        for packed in frame["voice"] if frame else [None] * 4:
+        for slot, packed in enumerate(frame["voice"] if frame else [None] * 4):
             out += ERASURE if packed is None else b"\x00" + packed
+            offset = (index - voiced[0]["index"]) * nxdn.FRAME_DIBITS / nxdn.SYMBOL_RATE[rate]
+            kind = "received" if packed is not None else ("lost" if frame is None else "non_voice")
+            records.append((offset + slot * framed_voice.FRAME_S, kind))
     return {
         "data": bytes(out),
         "frames": len(out) // 10,
         "erasures": sum(1 for i in range(0, len(out), 10) if out[i] == 1),
         "t0": float(instants[voiced[0]["start"]]) / dsp.F4,
+        "records": records,
     }
 
 
@@ -160,16 +165,20 @@ def write_frames(voice: dict, n: int, folder: Path, rate: int) -> None:
         "t0": round(voice["t0"], 4),
         "rate": rate,
         "layout": NXDN96_LAYOUT if rate == 96 else FRAMES_LAYOUT,
+        "record_t0_s": [
+            round(voice["t0"] + VOICE_PAYLOAD_OFFSET_S[rate] + offset, 7) for offset, _ in voice["records"]
+        ],
     }
     (folder / f"{n}.json").write_text(json.dumps(description, indent=2) + "\n", encoding="utf-8")
 
 
-class NxdnAnalyser(Fsk4Analyser):
+class NxdnAnalyser(FramedFskAnalyser):
     name = NAME
     version = VERSION
     sha256 = SHA256
     scope = SCOPE
     units = UNITS
+    voice_count_key = "nxdn_voice_frames"
 
     def clock_candidates(self, x: np.ndarray, sample_rate: int, *, expect: bool = False):
         lines = sorted(
@@ -196,26 +205,79 @@ class NxdnAnalyser(Fsk4Analyser):
             nxdn_messages=dict(sorted(found["messages"].items())),
         )
 
-    def sync_eye(self, full, core, candidates):
+    @staticmethod
+    def clock_reading(clock, sample_rate, reading):
+        rate, line = reading
+        baud = nxdn.SYMBOL_RATE[rate]
+        measured = dsp.sym_rate(clock, sample_rate)[0]
+        if abs(measured - baud) > RATE_TOLERANCE_HZ:
+            measured = float(baud) if line >= MIN_LINE else None
+        return measured, line
+
+    @staticmethod
+    def has_voice(over):
+        return any(v is not None for frame in over.found["frames"] for v in frame["voice"])
+
+    def sync_eye(self, full, core, candidates, *, fit):
         fallback = None
-        for rate, line in candidates:
+        for rate, _ in candidates:
             sps = dsp.F4 // nxdn.SYMBOL_RATE[rate]
             rx = nxdn.rx_taps(sps)
             matched_view = self.fit_matched_eye(core, rx, sps=sps)
             if matched_view is None:
                 continue
-            levels, instants = dsp.slice_symbols(full, rx, matched_view[0]["slope"], sps)
+            levels, instants = dsp.slice_symbols(full, rx, matched_view[0]["slope"], sps, fit=fit)
             found = nxdn.inspect(nxdn.to_dibits(levels))
-            setup = rate, line, sps, matched_view, instants, found
+            setup = FrameSync(matched_view, instants, found, len(levels), sps, rate)
             if found is not None:
                 return setup
             if fallback is None:
                 fallback = setup
         return fallback
 
-    def protocol_results(
-        self, rate, found, instants, values, notes, say, n, frames_dir, voice_dir, decoder, capped, *, keyup_t0_s
-    ):
+    @staticmethod
+    def verified_sync(over):
+        return any(f["sacch"] and f["sacch"]["ok"] for f in over.found["frames"])
+
+    @staticmethod
+    def write_over_frames(voice, n, folder, acquisition):
+        write_frames(voice, n, folder, acquisition.sync.protocol_rate)
+
+    def describe_voice(self, over):
+        if over.found is None:
+            return framed_voice.VoiceOver(over, reason="No NXDN frame sync was found.")
+        rate = over.sync.protocol_rate
+        found = over.found
+        instants = over.keyup_instants()
+        duration = nxdn.FRAME_DIBITS / nxdn.SYMBOL_RATE[rate]
+        times = [float(instants[frame["start"]]) / dsp.F4 for frame in found["frames"]]
+        signals = [
+            (at, at + duration)
+            for at, frame in zip(times, found["frames"], strict=True)
+            if all(v is None for v in frame["voice"])
+        ]
+        output = framed_voice.VoiceOver(
+            over,
+            payload_offset_s=VOICE_PAYLOAD_OFFSET_S[rate],
+            signalling=signals,
+            rf_bounds=(times[0], times[-1] + duration),
+        )
+        call = found["call"] or {}
+        if not self.has_voice(over):
+            output.reason = "No NXDN voice frames were found."
+        elif rate == 96 and call.get("mode") != HALF_RATE_VOICE:
+            output.reason = output.note = NXDN96_NOTE if call else NXDN96_UNKNOWN_NOTE
+        else:
+            output.voice = voice_frames(found, instants, rate)
+            cipher = call.get("cipher")
+            if output.voice is None:
+                output.reason = "No complete NXDN voice frames were found."
+            elif cipher not in (None, "none"):
+                output.reason = ENCRYPTED_REASON
+                output.note = ENCRYPTED_NOTE.format(cipher=cipher)
+        return output
+
+    def protocol_results(self, found, values, notes, say):
         if found["rans_seen"] > 1:
             notes.append(f"{found['rans_seen']} different RANs were read in this key-up.")
         call = found["call"]
@@ -235,74 +297,26 @@ class NxdnAnalyser(Fsk4Analyser):
         elif bits < 2000:
             notes.append(f"BER covers only {bits} bits, so the rate is coarse.")
         say(0.7)
-        if rate == 96 and (call or {}).get("mode") != HALF_RATE_VOICE:
-            if any(v is not None for frame in found["frames"] for v in frame["voice"]):
-                notes.append(NXDN96_NOTE if call else NXDN96_UNKNOWN_NOTE)
-            return
-        voice = voice_frames(found, instants, rate)
-        if voice is not None:
-            values["nxdn_voice_frames"] = voice["frames"]
-            if frames_dir is not None and n:
-                write_frames(voice, n, frames_dir, rate)
-                # A call read as ciphered is held back; one whose cipher was not read (only a TX_REL) is handed over.
-                if values.get("nxdn_cipher") not in (None, "none"):
-                    notes.append(ENCRYPTED_NOTE.format(cipher=values["nxdn_cipher"]))
-                    if decoder:
-                        values.update(voice_decoded=False, voice_reason=ENCRYPTED_REASON)
-                elif decoder:
-                    voice_values, voice_notes = voice_hook.decode(
-                        "nxdn",
-                        decoder,
-                        frames_dir / f"{n}.frames",
-                        n,
-                        voice_dir,
-                        capped,
-                        voice_t0_s=keyup_t0_s + voice["t0"] + VOICE_PAYLOAD_OFFSET_S[rate],
-                        max_analysed_s=self.max_analysed_s,
-                    )
-                    values.update(voice_values)
-                    notes.extend(voice_notes)
 
-    def run(
-        self,
-        audio: KeyAudio,
-        *,
-        near_gap: bool = False,
-        progress=None,
-        expect: bool = False,
-        n: int | None = None,
-        voice_dir: Path | None = None,
-        frames_dir: Path | None = None,
-        decoder: dict | None = None,
-    ) -> dict | Skipped:
-        say = progress or (lambda frac: None)
-        skipped, candidates, n_cap = self.select_clocks(audio, expect=expect)
-        if skipped is not None:
+    def project(self, over, audio, analysed_s, capped, near_gap, expect, say):
+        skipped, measured, line, offset, core = over.clock_skip, over.rate, over.line, over.offset, over.core
+        if core is None:
             if not expect:
                 return skipped
-            if not candidates:
-                return self.short_diagnostic(skipped, n_cap, audio, near_gap, say)
-        bb, analysed_s, capped = self.capped_baseband(audio, n_cap)
-        say(0.0)
-        offset, full, core = self.discriminator(bb)
-        setup = self.sync_eye(full, core, candidates)
-        if setup is None:
+            return self.short_diagnostic(skipped, round(analysed_s * audio.rate), audio, near_gap, say)
+        if over.sync is None:
             if not expect:
                 return Skipped(NO_EYE)
-            values = self.diagnostic_clock(None, candidates[0][1], offset, analysed_s)
+            values = self.diagnostic_clock(None, line, offset, analysed_s)
             notes = self.diagnostic_notes(skipped, "An eye fit is needed to search for NXDN frame sync.")
             notes.extend([NO_EYE, *self.capture_notes(capped, near_gap)])
             return self.diagnostic(values, notes, say)
-        rate, line, sps, matched_view, instants, found = setup
+        rate, sps, matched_view, found = over.sync.protocol_rate, over.sync.sps, over.sync.matched_view, over.found
         if found is None and not expect:
             return Skipped(NO_SYNC)
         say(0.5)
         matched, _, symbols = matched_view
         nominal_outer, nominal_inner = nxdn.NOMINAL_HZ[rate]
-        baud = nxdn.SYMBOL_RATE[rate]
-        measured = dsp.sym_rate(audio.core_freq[:n_cap], audio.rate)[0]
-        if abs(measured - baud) > RATE_TOLERANCE_HZ:  # the strongest line is not the clock: no finer figure
-            measured = float(baud) if line >= MIN_LINE else None
         try:
             views = self.fit_synced_views(core, matched_view, "nxdn", sps=sps)
         except ValueError as error:
@@ -331,20 +345,7 @@ class NxdnAnalyser(Fsk4Analyser):
         if found is not None:
             if skipped is not None:
                 notes.extend(self.diagnostic_notes(skipped, "NXDN frame sync was found."))
-            self.protocol_results(
-                rate,
-                found,
-                instants,
-                values,
-                notes,
-                say,
-                n,
-                frames_dir,
-                voice_dir,
-                decoder,
-                capped,
-                keyup_t0_s=audio.t0 + audio.a0 / audio.rate,
-            )
+            self.protocol_results(found, values, notes, say)
         else:
             values.update(sync=False, nxdn_frames=0)
             notes.extend(self.diagnostic_notes(skipped, "No NXDN frame sync was found."))

@@ -8,8 +8,9 @@ from pathlib import Path
 
 import numpy as np
 
-from workbench.analysis import digital_options, voice_hook
-from workbench.analysis.builtins.fsk4 import MIN_CLOCK_S, NO_EYE, SYNC_VALUE, Fsk4Analyser, Skipped, _clean
+from workbench.analysis import digital_options, framed_voice, voice_hook
+from workbench.analysis.builtins.framed_fsk import FramedFskAnalyser, FrameSync
+from workbench.analysis.builtins.fsk4 import NO_EYE, SYNC_VALUE, Skipped, _clean
 from workbench.analysis.declare import units, value
 from workbench.analysis.keyup_audio import KeyAudio
 from workbench.analysis.result import source_sha256
@@ -126,6 +127,10 @@ def voice_frames(frames: list[dict], instants: np.ndarray) -> dict | None:
         "frames": len(out) // 19,
         "erasures": sum(1 for i in range(0, len(out), 19) if out[i] == 1),
         "t0": float(instants[voiced[0]["start"]]) / dsp.F4,
+        "records": [
+            (index * framed_voice.FRAME_S, "lost" if out[byte] else "received")
+            for index, byte in enumerate(range(0, len(out), 19))
+        ],
     }
 
 
@@ -140,6 +145,7 @@ def write_frames(voice: dict, n: int, folder: Path) -> None:
         "erasures": voice["erasures"],
         "t0": round(voice["t0"], 4),
         "layout": FRAMES_LAYOUT,
+        "record_t0_s": [round(voice["t0"] + VOICE_PAYLOAD_OFFSET_S + offset, 7) for offset, _ in voice["records"]],
     }
     (folder / f"{n}.json").write_text(json.dumps(description, indent=2) + "\n", encoding="utf-8")
 
@@ -177,36 +183,73 @@ def _frame_values(found: dict, total_dibits: int) -> tuple[dict, list[str]]:
         )
         if not good:
             notes.append("No link control word passed its Reed-Solomon check: the IDs shown may be wrong.")
-    crypto = [(f["ok"], f["algid"], f["kid"]) for f in frames if "algid" in f]
-    if crypto:
-        trusted = [item[1:] for item in crypto if item[0]] or [item[1:] for item in crypto]
-        algid, kid = _common(trusted)
-        values.update(p25_encrypted=algid != p25.ALGID_CLEAR, p25_algid=algid, p25_kid=kid)
+    values.update(_crypto_values(frames))
     return values, notes
 
 
-class P25Analyser(Fsk4Analyser):
+def _crypto_values(frames):
+    crypto = [(f["ok"], f["algid"], f["kid"]) for f in frames if "algid" in f]
+    if not crypto:
+        return {}
+    trusted = [item[1:] for item in crypto if item[0]] or [item[1:] for item in crypto]
+    algid, kid = _common(trusted)
+    return {"p25_encrypted": algid != p25.ALGID_CLEAR, "p25_algid": algid, "p25_kid": kid}
+
+
+class P25Analyser(FramedFskAnalyser):
     name = NAME
     version = VERSION
     sha256 = SHA256
     scope = SCOPE
     units = UNITS
+    voice_count_key = "p25_imbe_frames"
 
-    def sync_eye(self, full, core, say):
+    def sync_eye(self, full, core, clocks, *, fit):
         rx = p25.rx_taps(dsp.SPS)
         matched_view = self.fit_matched_eye(core, rx)
         if matched_view is None:
             return None
-        slope = matched_view[0]["slope"]
-        say(0.3)
-        levels, instants = dsp.slice_symbols(full, rx, slope)
+        levels, instants = dsp.slice_symbols(full, rx, matched_view[0]["slope"], fit=fit)
         found = p25.inspect(p25.to_dibits(levels))
-        return matched_view, levels, instants, found
+        symbols = len(levels) if fit is None else int(np.searchsorted(instants, fit.stop))
+        return FrameSync(matched_view, instants, found if found["frames"] else None, symbols)
 
-    def protocol_results(
-        self, found, levels, instants, values, notes, say, n, frames_dir, voice_dir, decoder, capped, *, keyup_t0_s
-    ):
-        frame_values, frame_notes = _frame_values(found, len(levels))
+    @staticmethod
+    def has_voice(over):
+        return any(f["kind"] in ("LDU1", "LDU2") and f["complete"] for f in over.found["frames"])
+
+    @staticmethod
+    def verified_sync(over):
+        return any(f["nid_errors"] == 0 and f["complete"] for f in over.found["frames"])
+
+    @staticmethod
+    def write_over_frames(voice, n, folder, acquisition):
+        write_frames(voice, n, folder)
+
+    def describe_voice(self, over):
+        if over.found is None:
+            return framed_voice.VoiceOver(over, reason="No P25 frame sync with a valid NID was found.")
+        instants = over.keyup_instants()
+        frames = over.found["frames"]
+        signals = []
+        last_end = 0.0
+        for frame in frames:
+            start = float(instants[frame["start"]]) / dsp.F4
+            last_end = start + p25.FRAME_DIBITS.get(frame["kind"], 57) / dsp.BAUD
+            if frame["complete"] and frame["kind"] not in ("LDU1", "LDU2"):
+                signals.append((start, last_end))
+        voice = voice_frames(frames, instants)
+        crypto = _crypto_values(frames)
+        if voice is None:
+            reason = "No complete P25 voice frames were found."
+        else:
+            reason = ENCRYPTED_REASON if crypto.get("p25_encrypted") else None
+        note = ENCRYPTED_NOTE.format(algid=crypto["p25_algid"]) if voice and reason else None
+        bounds = float(instants[frames[0]["start"]]) / dsp.F4, last_end
+        return framed_voice.VoiceOver(over, voice, reason, note, VOICE_PAYLOAD_OFFSET_S, signals, bounds)
+
+    def protocol_results(self, found, symbol_count, values, notes, say):
+        frame_values, frame_notes = _frame_values(found, symbol_count)
         values.update(frame_values)
         notes.extend(frame_notes)
         errors, bits, counted = found["ber"]
@@ -218,62 +261,22 @@ class P25Analyser(Fsk4Analyser):
         elif bits < 2000:
             notes.append(f"BER covers only {bits} bits, so the rate is coarse.")
         say(0.7)
-        voice = voice_frames(found["frames"], instants)
-        if voice is not None:
-            values["p25_imbe_frames"] = voice["frames"]
-            if frames_dir is not None and n:
-                write_frames(voice, n, frames_dir)
-                if values.get("p25_encrypted"):
-                    note = ENCRYPTED_NOTE.format(algid=values["p25_algid"])
-                    notes.append(note)
-                    if decoder:
-                        values.update(voice_decoded=False, voice_reason=ENCRYPTED_REASON)
-                elif decoder:
-                    voice_values, voice_notes = voice_hook.decode(
-                        "p25",
-                        decoder,
-                        frames_dir / f"{n}.frames",
-                        n,
-                        voice_dir,
-                        capped,
-                        voice_t0_s=keyup_t0_s + voice["t0"] + VOICE_PAYLOAD_OFFSET_S,
-                        max_analysed_s=self.max_analysed_s,
-                    )
-                    values.update(voice_values)
-                    notes.extend(voice_notes)
 
-    def run(
-        self,
-        audio: KeyAudio,
-        *,
-        near_gap: bool = False,
-        expect: bool = False,
-        progress=None,
-        n: int | None = None,
-        voice_dir: Path | None = None,
-        frames_dir: Path | None = None,
-        decoder: dict | None = None,
-    ) -> dict | Skipped:
-        say = progress or (lambda frac: None)
-        skipped, rate, line, n_cap = self.gate(audio, expect=expect)
-        if skipped is not None:
+    def project(self, over, audio, analysed_s, capped, near_gap, expect, say):
+        skipped, rate, line, offset, core = over.clock_skip, over.rate, over.line, over.offset, over.core
+        if core is None:
             if not expect:
                 return skipped
-            if n_cap < MIN_CLOCK_S * audio.rate:
-                return self.short_diagnostic(skipped, n_cap, audio, near_gap, say)
-        bb, analysed_s, capped = self.capped_baseband(audio, n_cap)
-        say(0.0)
-        offset, full, core = self.discriminator(bb)
-        setup = self.sync_eye(full, core, say)
-        if setup is None:
+            return self.short_diagnostic(skipped, round(analysed_s * audio.rate), audio, near_gap, say)
+        if over.sync is None:
             if not expect:
                 return Skipped(NO_EYE)
             values = self.diagnostic_clock(rate, line, offset, analysed_s)
             notes = self.diagnostic_notes(skipped, "An eye fit is needed to search for P25 frame sync.")
             notes.extend([NO_EYE, *self.capture_notes(capped, near_gap)])
             return self.diagnostic(values, notes, say)
-        matched_view, levels, instants, found = setup
-        if not found["frames"] and not expect:
+        matched_view, found = over.sync.matched_view, over.found
+        if not found and not expect:
             return Skipped(NO_SYNC)
         say(0.5)
         matched, _, symbols = matched_view
@@ -285,13 +288,11 @@ class P25Analyser(Fsk4Analyser):
             if not expect:
                 return Skipped(NO_EYE)
             values = self.diagnostic_clock(rate, line, offset, analysed_s)
-            values.update(p25_frames=len(found["frames"]), eye_snr_db=_clean(matched["eye_snr_db"], 1))
-            sync_note = (
-                "P25 frame sync was found." if found["frames"] else "No P25 frame sync with a valid NID was found."
-            )
+            values.update(p25_frames=len(found["frames"]) if found else 0, eye_snr_db=_clean(matched["eye_snr_db"], 1))
+            sync_note = "P25 frame sync was found." if found else "No P25 frame sync with a valid NID was found."
             notes = self.diagnostic_notes(skipped, sync_note)
             notes.extend(["The raw eye could not be fitted.", *self.capture_notes(capped, near_gap)])
-            return self.diagnostic(values, notes, say, sync=bool(found["frames"]))
+            return self.diagnostic(values, notes, say, sync=bool(found))
         nominal_outer, nominal_inner = p25.NOMINAL_HZ
         values = self.clock_values(rate, line, offset, matched, analysed_s)
         values.update(self.eye_values(matched, views["raw"][0]))
@@ -299,23 +300,10 @@ class P25Analyser(Fsk4Analyser):
         self.add_reliability(values, notes, matched)
         self.add_nominal(values, (nominal_outer, nominal_inner))
         self.compare_nominal(values, matched)
-        if found["frames"]:
+        if found:
             if skipped is not None:
                 notes.extend(self.diagnostic_notes(skipped, "P25 frame sync with a valid NID was found."))
-            self.protocol_results(
-                found,
-                levels,
-                instants,
-                values,
-                notes,
-                say,
-                n,
-                frames_dir,
-                voice_dir,
-                decoder,
-                capped,
-                keyup_t0_s=audio.t0 + audio.a0 / audio.rate,
-            )
+            self.protocol_results(found, over.sync.symbols, values, notes, say)
         else:
             values.update(sync=False, p25_frames=0)
             notes.extend(self.diagnostic_notes(skipped, "No P25 frame sync with a valid NID was found."))
