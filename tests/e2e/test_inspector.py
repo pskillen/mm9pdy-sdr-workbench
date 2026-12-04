@@ -3,7 +3,11 @@ from playwright.sync_api import expect
 
 from scripts.demo_shot import (
     DemoServer,
+    dmr_transmissions_config,
+    dmr_transmissions_iq,
+    dmr_transmissions_project,
     inspect_keyup,
+    open_dmr_transmissions,
     open_shell,
     record_and_show,
     start_server,
@@ -91,6 +95,49 @@ def test_playing_the_clip_moves_the_playhead_across_the_lanes(browser, fixture_s
         assert not errors, errors
     finally:
         page.close()
+
+
+def test_joined_digital_span_plays_across_silence(browser, tmp_path):
+    with start_server(
+        demo_iq=dmr_transmissions_iq(tmp_path / "dmr.u8"),
+        projects=(dmr_transmissions_project(tmp_path),),
+        config=dmr_transmissions_config(tmp_path),
+    ) as server:
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        try:
+            errors = watch_errors(page)
+            open_shell(page, server)
+            voice_map = open_dmr_transmissions(page, server)
+            player = inspector(page).get_by_role("group", name="Audio player")
+            audio = player.locator("audio").element_handle()
+            duration = voice_map["voice_timeline_s"]
+            origin = voice_map["voice_timeline_t0_s"]
+            first, middle, last = voice_map["transmissions"]
+            page.wait_for_function("audio => Number.isFinite(audio.duration)", arg=audio)
+            assert audio.evaluate("audio => audio.duration") == pytest.approx(duration, abs=0.001)
+            source = audio.evaluate("audio => audio.currentSrc")
+            audio.evaluate("audio => { audio.playbackRate = 1.5; }")
+            player.get_by_role("button", name="Play", exact=True).click()
+
+            def wait_for_cursor(capture_time):
+                page.wait_for_function(
+                    """([audio, elapsed, duration]) => {
+                        const left = parseFloat(document.querySelector(".playhead").style.left);
+                        const percent = 100 * (audio.currentTime + 0.2) / (duration + 0.4);
+                        return !audio.paused && audio.currentTime >= elapsed && Math.abs(left - percent) < 2;
+                    }""",
+                    arg=[audio, capture_time - origin, duration],
+                    timeout=7000,
+                )
+
+            wait_for_cursor(first["voice_t0_s"])
+            wait_for_cursor((middle["t0_s"] + middle["t1_s"]) / 2)
+            assert audio.evaluate("audio => audio.currentTime") < last["voice_t0_s"] - origin
+            wait_for_cursor(last["voice_t0_s"])
+            assert audio.evaluate("audio => audio.isConnected && audio.currentSrc") == source
+            assert not errors, errors
+        finally:
+            page.close()
 
 
 def test_zoom_and_pan_move_every_lane_together(browser, fixture_server):
