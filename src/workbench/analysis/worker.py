@@ -1039,12 +1039,14 @@ def analyse_keyup(
     export: bool = True,
     plugin_memory_bytes: int | None = None,
     voice_decoders: dict | None = None,
+    mesh_key_block: dict | None = None,
 ) -> dict:
     """Stage one Analyse as edit against the current finished revision.
 
     For lane publication use point=False, then persist the returned analysis block and the emitted edit together.
     """
     source, previous = _pinned_summary(run_dir, base_rev)
+    owner_keys, key_notes = mesh_keys.load(mesh_key_block or {})
     record = json.loads(inside(run_dir, Path("run.json")).read_text(encoding="utf-8"))
     edits = KeyupEdits.from_record(record)
     rows = previous.get("keyups", [])
@@ -1141,7 +1143,9 @@ def analyse_keyup(
                 options,
                 expect,
                 voice_decoders,
-                _more_options(settings, levels_options),
+                _more_options(settings, levels_options, mesh_key_block),
+                owner_keys=owner_keys,
+                key_notes=key_notes,
                 retained=retained,
             )
         else:
@@ -1775,6 +1779,7 @@ def main(argv: list[str] | None = None) -> int:
                 export=False,
                 plugin_memory_bytes=args.plugin_memory_bytes,
                 voice_decoders=_decoder_settings(args.decoders),
+                mesh_key_block=json.loads(args.mesh_keys) if args.mesh_keys else {},
             )
             return 0
         if args.tests_only:

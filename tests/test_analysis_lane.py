@@ -269,7 +269,8 @@ def test_worker_cli_dispatches_typed_edits_without_pointing(tmp_path, monkeypatc
     monkeypatch.setattr(worker.os, "nice", Mock())
     monkeypatch.setattr(worker, "analyse_keyup", targeted)
     monkeypatch.setattr(worker, "analyse_run", full)
-    args = [str(tmp_path), "--rev", "4", "--no-point", "--threshold-db", "17"]
+    block = {"meshcore": [{"name": "home", "key_env": "TEST_MESH_KEY"}], "meshcore_hashtags": ["#scotland"]}
+    args = [str(tmp_path), "--rev", "4", "--no-point", "--threshold-db", "17", "--mesh-keys", json.dumps(block)]
     edit = KeyupChoiceJob(base_rev=3, number=2, analyser=None)
     assert worker.main([*args, "--keyup-edit", edit.model_dump_json()]) == 0
     targeted.assert_called_once_with(
@@ -283,6 +284,7 @@ def test_worker_cli_dispatches_typed_edits_without_pointing(tmp_path, monkeypatc
         export=False,
         plugin_memory_bytes=None,
         voice_decoders={},
+        mesh_key_block=block,
     )
     manual = ManualEditsJob(base_rev=3, edits=SAVED)
     assert worker.main([*args, "--keyup-edit", manual.model_dump_json()]) == 0
@@ -291,4 +293,5 @@ def test_worker_cli_dispatches_typed_edits_without_pointing(tmp_path, monkeypatc
     assert options["edits"] == SAVED
     assert options["base_rev"] == 3
     assert options["threshold_db"] == 17
+    assert options["mesh_key_block"] == block
     assert options["point"] is options["export"] is False

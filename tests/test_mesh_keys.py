@@ -9,7 +9,7 @@ import pytest
 
 from tests.fsk4_helpers import analyse_to, whole
 from tests.test_mesh_analysers import _manifest
-from workbench.analysis import mesh_keys
+from workbench.analysis import mesh_keys, worker
 from workbench.mesh import meshtastic
 from workbench.sdk import synthetic
 from workbench.server.analysis_lane import AnalysisLane, Job
@@ -87,6 +87,21 @@ def test_hashtag_project_and_config(tmp_path):
             mesh_key_block=block,
         )
         assert whole(run, analyser="meshcore")[0]["1"]["packets"][0]["decrypted_with"] == expected
+
+
+def test_single_keyup_reanalysis_uses_owner_keys_and_hashtags(tmp_path, monkeypatch):
+    secret = os.urandom(16)
+    monkeypatch.setenv("TEST_MESH_KEY", base64.b64encode(secret).decode())
+    hashtag_secret = hashlib.sha256(b"#scotland").digest()[:16]
+    for name, key, block, expected in [
+        ("key", secret, {"meshcore": [{"name": "home", "key_env": "TEST_MESH_KEY"}]}, "your key home"),
+        ("hashtag", hashtag_secret, {"meshcore_hashtags": ["#scotland"]}, "#scotland (hashtag)"),
+    ]:
+        iq = synthetic.lora_packet(synthetic.meshcore_group_text(key=key), sync_word=0x12)
+        run = analyse_to(tmp_path, iq, name=name, manifest=_manifest(8, 62500, meshcore={"mode": "expect"}))
+        assert whole(run, analyser="meshcore")[0]["1"]["packets"][0]["decrypted_with"] is None
+        worker.analyse_keyup(run, 2, base_rev=1, number=1, analyser="meshcore", mesh_key_block=block)
+        assert whole(run, 2, analyser="meshcore")[0]["1"]["packets"][0]["decrypted_with"] == expected
 
 
 def test_lane_passes_names_only(tmp_path, monkeypatch):
