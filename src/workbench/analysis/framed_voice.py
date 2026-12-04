@@ -1,11 +1,11 @@
-"""Per-transmission voice records and coverage for P25 and NXDN."""
+"""Per-transmission voice records and coverage on the capture clock."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
 
@@ -13,8 +13,8 @@ from workbench import decoders
 from workbench.analysis import voice_hook
 
 if TYPE_CHECKING:
-    from workbench.analysis.builtins.framed_fsk import Acquisition
     from workbench.analysis.keyup_audio import KeyAudio
+    from workbench.analysis.transmissions import TransmissionCandidate
 
 _RATE = decoders.WAV_RATE
 FRAME_S = decoders.FRAME_SAMPLES / _RATE
@@ -25,15 +25,21 @@ def over_frames_dir(folder: Path, n: int) -> Path:
     return folder / "transmissions" / f"k{n:02d}"
 
 
+class _TransmissionSource(Protocol):
+    @property
+    def candidate(self) -> TransmissionCandidate | None: ...
+
+
 @dataclass
 class VoiceOver:
-    acquisition: Acquisition
+    acquisition: _TransmissionSource
     voice: dict | None = None
     reason: str | None = None
     note: str | None = None
     payload_offset_s: float = 0.0
     signalling: list[tuple[float, float]] = field(default_factory=list)
     rf_bounds: tuple[float, float] | None = None
+    frame_s: float = FRAME_S
 
     @property
     def voice_start(self) -> float | None:
@@ -66,7 +72,7 @@ def _coverage(over: VoiceOver, start: float, stop: float, origin: float, decoded
         for offset, kind in over.voice["records"]:
             at = over.voice_start + offset
             state = {"non_voice": 1, "lost": 2, "received": 3 if decoded else 0}[kind]
-            paint(at, at + FRAME_S, state)
+            paint(at, at + over.frame_s, state)
     cuts = [0, *(np.flatnonzero(np.diff(coverage)) + 1), len(coverage)]
     return [
         {
@@ -83,8 +89,8 @@ def analyse_voice(
     mode,
     audio: KeyAudio,
     analysed_s: float,
-    acquired: list[Acquisition],
-    primary: Acquisition,
+    acquired: list[_TransmissionSource],
+    primary: _TransmissionSource,
     *,
     describe,
     write_frames,
@@ -98,7 +104,7 @@ def analyse_voice(
 ) -> tuple[dict, dict, list[str]]:
     """Write the primary legacy files and process each extractable over once."""
     origin = audio.t0 + audio.a0 / audio.rate
-    voice_map = {"analysed_t0_s": origin, "analysed_t1_s": origin + analysed_s, "transmissions": []}
+    voice_map = new_map(origin, analysed_s)
     primary_values, primary_notes = {}, []
     overs = _reconcile(describe, acquired, audio.rate)
     for index, (over, (start, stop)) in enumerate(overs, 1):
@@ -149,20 +155,40 @@ def analyse_voice(
             if over.voice is not None:
                 values[count_key] = over.voice["frames"]
             primary_values, primary_notes = values, notes
-        first_voiced = over.first_voiced
         voice_map["transmissions"].append(
-            {
-                "id": ident,
-                "t0_s": origin + start,
-                "t1_s": origin + stop,
-                "voice_t0_s": origin + first_voiced if first_voiced is not None else None,
-                "frames": sum(kind == "received" for _, kind in over.voice["records"]) if over.voice else 0,
-                "frames_missing": sum(kind == "lost" for _, kind in over.voice["records"]) if over.voice else 0,
-                "reason": reason,
-                "runs": _coverage(over, start, stop, origin, bool(values.get("voice_decoded"))),
-            }
+            transmission(over, ident, start, stop, origin, reason, bool(values.get("voice_decoded")))
         )
     return voice_map, primary_values, primary_notes
+
+
+def new_map(origin: float, analysed_s: float) -> dict:
+    return {"analysed_t0_s": origin, "analysed_t1_s": origin + analysed_s, "transmissions": []}
+
+
+def transmission(over, ident, start, stop, origin, reason, decoded):
+    first_voiced = over.first_voiced
+    records = over.voice["records"] if over.voice else []
+    return {
+        "id": ident,
+        "t0_s": origin + start,
+        "t1_s": origin + stop,
+        "voice_t0_s": origin + first_voiced if first_voiced is not None else None,
+        "frames": sum(kind == "received" for _, kind in records),
+        "frames_missing": sum(kind == "lost" for _, kind in records),
+        "reason": reason,
+        "runs": _coverage(over, start, stop, origin, decoded),
+    }
+
+
+def voice_coverage(audio, analysed_s, acquired, describe):
+    """Describe candidates even when no voice decode can run."""
+    origin = audio.t0 + audio.a0 / audio.rate
+    result = new_map(origin, analysed_s)
+    for i, (over, (start, stop)) in enumerate(_reconcile(describe, acquired, audio.rate), 1):
+        start, stop = max(0.0, start), min(analysed_s, stop)
+        if stop > start:
+            result["transmissions"].append(transmission(over, f"over-{i:02d}", start, stop, origin, over.reason, False))
+    return result
 
 
 def _reconcile(describe, acquired, rate):

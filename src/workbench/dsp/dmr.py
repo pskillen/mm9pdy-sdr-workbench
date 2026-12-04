@@ -642,6 +642,73 @@ def inspect(f192: np.ndarray, alpha: float = 0.2) -> dict:
     counts of the BER estimate, and for a voice burst `vocoder`, its 216 bits with the centre 48 cut out), `instants`
     (the sample of every decoded symbol), `rate_hz` (from the SYNC train), `cc`, `ccs_seen`, `lc`, `lc_from`,
     `lc_ok`, `embedded_ok`, `embedded_blocks`, `ber` (errors, bits, bursts), `ber_parts`, and `notes`."""
+    g = signal.fftconvolve(f192, rrc_taps(alpha), "same") if len(f192) >= 48 * SPS else f192
+    return _inspect_grid(g, find_syncs(g) if len(g) >= 48 * SPS else [])
+
+
+def inspect_overs(f192: np.ndarray, regions: list[tuple[int, int]]) -> list[dict]:
+    """Split checked calls and incompatible RF candidates before fitting slot clocks.
+
+    RF candidate contexts are half-open discriminator sample ranges. A fade can
+    divide one direct-mode call into several candidates. Retain its erasures when
+    the voice syncs still share a superframe cadence and no call boundary was read.
+    """
+    if len(f192) < 48 * SPS:
+        return []
+    g = signal.fftconvolve(f192, rrc_taps(0.2), "same")
+    hits = find_syncs(g)
+    grouped: list[list[dict]] = []
+    current: list[dict] = []
+    last_voice = None
+    closed = False
+    region = None
+    starts = np.array([lo for lo, _ in regions])
+    for hit in hits:
+        index = int(np.searchsorted(starts, hit["at"], side="right")) - 1
+        owner = index if index >= 0 and hit["at"] < regions[index][1] else None
+        is_voice = hit["sync"].endswith("voice")
+        boundary = _checked_boundary(g, hit) if not is_voice else None
+        next_call = boundary == 1 and last_voice is not None
+        after_end = closed and (is_voice or boundary == 1)
+        split = next_call or after_end
+        if current and owner != region and owner is not None:
+            anchor = last_voice if is_voice else current[-1]
+            cadence = 12 if is_voice else 1
+            compatible = anchor is not None and _on_cadence(anchor["at"], hit["at"], cadence)
+            split = split or not compatible
+        if split:
+            grouped.append(current)
+            current, last_voice, closed = [], None, False
+        current.append(hit)
+        region = owner
+        if is_voice:
+            last_voice = hit
+        if boundary == 2:
+            closed = True
+    if current:
+        grouped.append(current)
+    if not grouped:
+        return []
+    limits = [*(group[0]["at"] - SYNC_AT * SPS for group in grouped[1:]), None]
+    return [_inspect_grid(g, group, stop=stop) for group, stop in zip(grouped, limits, strict=True)]
+
+
+def _on_cadence(a: int, b: int, slots: int) -> bool:
+    step = slots * SLOT_SYMBOLS * SPS
+    gap = b - a
+    return abs(gap - round(gap / step) * step) <= GRID_TOLERANCE * SPS
+
+
+def _checked_boundary(g: np.ndarray, hit: dict) -> int | None:
+    known = sync_symbols(hit["sync"]).astype(float)
+    fitted = _fit_burst(g, hit["at"] - SYNC_AT * SPS, known, None)
+    decoded = _decode_data(symbols_to_bits(fitted[0])) if fitted is not None else None
+    if decoded and decoded["lc_ok"]:
+        return decoded["data_type"]
+    return None
+
+
+def _inspect_grid(g: np.ndarray, candidates: list[dict], *, stop: int | None = None) -> dict:
     result: dict = {
         "sync_found": False,
         "bursty": True,
@@ -660,10 +727,7 @@ def inspect(f192: np.ndarray, alpha: float = 0.2) -> dict:
         "ber_parts": {},
         "notes": [],
     }
-    if len(f192) < 48 * SPS:
-        return result
-    g = signal.fftconvolve(f192, rrc_taps(alpha), "same")
-    hits, a, b = _grid(find_syncs(g))
+    hits, a, b = _grid(candidates)
     if not hits:
         return result
     period = _period_slots(hits)
@@ -702,14 +766,15 @@ def inspect(f192: np.ndarray, alpha: float = 0.2) -> dict:
     taken = {b["slot"] for b in sync_bursts}
     voice_a = [b for b in sync_bursts if b["kind"] == "voice"]
     followers: list[dict] = []
-    candidates: list[dict] = []
+    candidates = []
     for sf, a_burst in enumerate(voice_a):
         a_burst["sf"] = sf
         for i, letter in enumerate("BCDEF", start=1):
             slot = a_burst["slot"] + i * period
-            if slot in taken:
+            start = a + b * slot - SYNC_AT * SPS
+            if slot in taken or (stop is not None and start + BURST_SYMBOLS * SPS > stop):
                 continue
-            fitted = _fit_burst(g, a + b * slot - SYNC_AT * SPS, None, _levels_near(sync_bursts, slot))
+            fitted = _fit_burst(g, start, None, _levels_near(sync_bursts, slot))
             if fitted is None:
                 continue
             symbols, levels, first = fitted

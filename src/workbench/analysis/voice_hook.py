@@ -100,13 +100,18 @@ def measure_voice(
     capped: bool,
     *,
     voice_t0_s: float | None = None,
+    playback_pcm: np.ndarray | None = None,
     max_analysed_s: float = DEFAULT_MAX_ANALYSED_S,
 ) -> tuple[dict, list[str]]:
     """The values and notes of decoded audio, whoever decoded it: the readings, the flags, the 8 kHz WAV
     (`voice_dir/k{n:02d}-voice.wav`, when both are given) and its MP3. `counts` is (frames, missing, skipped);
-    `rate` is the codec's, and only 3200 gives the Codec 2-only readings."""
+    `rate` is the codec's, and only 3200 gives the Codec 2-only readings. Pass `playback_pcm` when a capture-timed
+    WAV contains additional gaps between the decoded slots."""
     frames, missing, skipped = counts
     read = voice_levels.measure(pcm, slots, rate)
+    if playback_pcm is not None:
+        read["voice_s"] = len(playback_pcm) / voice_levels.RATE
+        pcm = playback_pcm
     marks = voice_levels.flags(read)
     rounding = {
         "voice_s": 3,

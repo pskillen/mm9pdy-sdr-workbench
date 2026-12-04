@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
-from workbench.analysis import digital_options, voice_hook
+from workbench.analysis import digital_options, framed_voice, voice_hook
 from workbench.analysis.builtins import fsk4
 from workbench.analysis.builtins.fsk4 import SYNC_VALUE, Fsk4Analyser, Skipped, _clean
 from workbench.analysis.declare import units, value
 from workbench.analysis.keyup_audio import KeyAudio
 from workbench.analysis.result import source_sha256
+from workbench.analysis.transmissions import TransmissionCandidate
 from workbench.dsp import dmr
 from workbench.dsp import fsk4 as dsp
 
@@ -108,7 +110,7 @@ CONTINUOUS_NOTE = (
 )
 
 
-def voice_frames(found: dict) -> dict | None:
+def voice_frames(found: dict, *, advance: int = 0) -> dict | None:
     """The key-up's AMBE+2 frames file: `{"data": bytes, "frames", "erasures", "t0", "slot"}`, or None without voice
     bursts. Every voice burst gives three 72-bit frames; a burst missing from its superframe, or a whole superframe
     missing between two found ones, is erasures, so the time stays right. No vocoder FEC or de-interleave is done.
@@ -123,6 +125,8 @@ def voice_frames(found: dict) -> dict | None:
         return None
     superframe_s = 6 * found["period_symbols"] / dsp.BAUD
     out = bytearray()
+    records = []
+    anchor = superframes[min(superframes)]["A"]["start"]
     previous = None
     for sf in sorted(superframes):
         got = superframes[sf]
@@ -130,9 +134,13 @@ def voice_frames(found: dict) -> dict | None:
         if previous is not None:  # whole superframes whose A was not found
             missing = max(round((start - previous) / dsp.F4 / superframe_s) - 1, 0)
             out += ERASURE * 18 * missing
+            first_lost = (previous - anchor) / dsp.F4 + superframe_s
+            records.extend((first_lost + i * framed_voice.FRAME_S, "lost") for i in range(18 * missing))
         previous = start
-        for letter in "ABCDEF":
+        for index, letter in enumerate("ABCDEF"):
             burst = got.get(letter)
+            at = (start - anchor) / dsp.F4 + index * 3 * framed_voice.FRAME_S
+            records.extend((at + i * framed_voice.FRAME_S, "received" if burst else "lost") for i in range(3))
             if burst is None:
                 out += ERASURE * 3
                 continue
@@ -145,7 +153,8 @@ def voice_frames(found: dict) -> dict | None:
         "data": bytes(out),
         "frames": len(out) // 10,
         "erasures": sum(1 for i in range(0, len(out), 10) if out[i] == 1),
-        "t0": first["start"] / dsp.F4,
+        "t0": (anchor + advance) / dsp.F4,
+        "records": records,
         "slot": 1 if sync.startswith("dm1") else 2 if sync.startswith("dm2") else None,
     }
 
@@ -161,6 +170,7 @@ def write_frames(voice: dict, n: int, folder: Path) -> None:
         "erasures": voice["erasures"],
         "t0": round(voice["t0"], 4),
         "slot": voice["slot"],
+        "record_t0_s": [voice["t0"] + offset for offset, _ in voice["records"]],
         "layout": FRAMES_LAYOUT,
     }
     (folder / f"{n}.json").write_text(json.dumps(description, indent=2) + "\n", encoding="utf-8")
@@ -212,6 +222,38 @@ def _dmr_values(found: dict, analysed_s: float, on_air: float, frames: dict | No
     return values, notes
 
 
+@dataclass
+class DmrOver:
+    found: dict | None
+    candidate: TransmissionCandidate | None = None
+    rf_bounds: tuple[float, float] | None = None
+
+
+def _describe_voice(over: DmrOver) -> framed_voice.VoiceOver:
+    found = over.found
+    if found is None:
+        return framed_voice.VoiceOver(over, reason="No DMR burst sync was confirmed.")
+    advance = dsp.FRONT_END_ADVANCE
+    voice = voice_frames(found, advance=advance)
+    bursts = found["bursts"]
+    starts = [(burst["start"] + advance) / dsp.F4 for burst in bursts]
+    burst_s = dmr.BURST_SYMBOLS / dsp.BAUD
+    signals = [(at, at + burst_s) for at, burst in zip(starts, bursts, strict=True) if burst["kind"] == "data"]
+    reason = note = None
+    if voice is None and any(burst["kind"] == "voice" for burst in bursts):
+        reason = "DMR voice on a continuous carrier cannot be separated by slot."
+        note = CONTINUOUS_NOTE
+    elif voice is None:
+        reason = "No DMR voice bursts were found."
+    return framed_voice.VoiceOver(
+        over, voice, reason, note, signalling=signals, rf_bounds=over.rf_bounds or (starts[0], starts[-1] + burst_s)
+    )
+
+
+def _write_over_frames(voice, n, folder, acquisition):
+    write_frames(voice, n, folder)
+
+
 class DmrAnalyser(Fsk4Analyser):
     name = NAME
     version = VERSION
@@ -238,13 +280,35 @@ class DmrAnalyser(Fsk4Analyser):
             return self.short_diagnostic(skipped, n_cap, audio, near_gap, say) if expect else skipped
         bb, analysed_s, capped = self.capped_baseband(audio, n_cap)
         mask, on_air, bursty = dsp.burst_mask(bb)
-        if skipped is not None and not bursty and not expect:
-            return skipped
         say(0.0)
         offset, full, core = self.discriminator(bb)
         searched = len(full) >= 48 * dsp.SPS
-        bursts = dmr.inspect(full) if searched else None
-        found = bursts if bursts and sum(1 for b in bursts["bursts"] if b["sync"]) >= 2 else None
+        candidates = audio.transmission_candidates(n_cap)
+        scale = dsp.F4 // audio.rate
+        regions = [
+            (
+                candidate.context_start * scale - dsp.FRONT_END_ADVANCE,
+                candidate.context_stop * scale - dsp.FRONT_END_ADVANCE,
+            )
+            for candidate in candidates
+        ]
+        inspected = dmr.inspect_overs(full, regions) if searched else []
+        acquired = [DmrOver(bursts) for bursts in inspected if sum(1 for b in bursts["bursts"] if b["sync"]) >= 2]
+        confirmed = len(acquired)
+        for over in acquired:
+            over.rf_bounds = _describe_voice(over).rf_bounds
+        for candidate in candidates:
+            lo, hi = candidate.start / audio.rate, candidate.stop / audio.rate
+            matched = [over for over in acquired if lo < over.rf_bounds[1] and over.rf_bounds[0] < hi]
+            if len(matched) == 1:
+                over = matched[0]
+                over.rf_bounds = min(lo, over.rf_bounds[0]), max(hi, over.rf_bounds[1])
+        primary = next(
+            (over for over in acquired if any(b["kind"] == "voice" for b in over.found["bursts"])),
+            acquired[0] if acquired else None,
+        )
+        found = primary.found if primary else None
+        acquired.extend(DmrOver(None, candidate) for candidate in candidates)
         if skipped is not None and found is not None and bursty:
             line = dsp.sym_rate(np.where(mask[:n_cap], audio.core_freq[:n_cap], 0.0), audio.rate)[1]
         if found is None and not expect:
@@ -274,7 +338,7 @@ class DmrAnalyser(Fsk4Analyser):
         )
         evidence = {"dmr_sync_found": found is not None}
         if searched:
-            evidence["dmr_bursts"] = len(bursts["bursts"])
+            evidence["dmr_bursts"] = len(found["bursts"]) if found else sum(len(o["bursts"]) for o in inspected)
         sync_note = (
             "DMR burst sync was found."
             if found is not None
@@ -288,13 +352,19 @@ class DmrAnalyser(Fsk4Analyser):
             values = self.diagnostic_clock(rate, line, offset, analysed_s) | evidence | {"protocol": NAME}
             notes = self.diagnostic_notes(skipped, sync_note)
             notes.extend([eye.reason, *self.capture_notes(capped, near_gap)])
-            return self.diagnostic(values, notes, say, sync=found is not None)
+            result = self.diagnostic(values, notes, say, sync=found is not None)
+            voice_map = framed_voice.voice_coverage(audio, analysed_s, acquired, _describe_voice)
+            if voice_map["transmissions"]:
+                result["voice_map"] = voice_map
+            return result
         values, notes = eye.values, eye.notes
         values.update(evidence)
         if found is not None:
             notes.append(DMR_VIEW_NOTE)
-            self.protocol_results(
-                found,
+            voice_map = self.protocol_results(
+                audio,
+                acquired,
+                primary,
                 analysed_s,
                 on_air,
                 values,
@@ -304,9 +374,10 @@ class DmrAnalyser(Fsk4Analyser):
                 frames_dir,
                 voice_dir,
                 decoder,
-                keyup_t0_s=audio.t0 + audio.a0 / audio.rate,
+                confirmed=confirmed,
             )
         else:
+            voice_map = framed_voice.voice_coverage(audio, analysed_s, acquired, _describe_voice)
             values["sync"] = False
             notes.extend(self.diagnostic_notes(skipped, sync_note))
             if keep is not None and eye.table is not None:
@@ -324,34 +395,59 @@ class DmrAnalyser(Fsk4Analyser):
         values["protocol"] = NAME
         self.add_nominal(values, NOMINAL)
         self.compare_nominal(values, values)
-        return self.finish_eye(eye, full, core, say, response_skip=HF_BURST_NOTE if bursty else None)
+        result = self.finish_eye(eye, full, core, say, response_skip=HF_BURST_NOTE if bursty else None)
+        if voice_map["transmissions"]:
+            result["voice_map"] = voice_map
+        return result
 
     def protocol_results(
-        self, found, analysed_s, on_air, values, notes, capped, n, frames_dir, voice_dir, decoder, *, keyup_t0_s
+        self,
+        audio,
+        acquired,
+        primary,
+        analysed_s,
+        on_air,
+        values,
+        notes,
+        capped,
+        n,
+        frames_dir,
+        voice_dir,
+        decoder,
+        *,
+        confirmed,
     ):
-        frames = voice_frames(found)
-        readings, decode_notes = _dmr_values(found, analysed_s, on_air, frames)
+        over = _describe_voice(primary)
+        measurement_s = analysed_s
+        if confirmed > 1:
+            lo, hi = over.rf_bounds
+            measurement_s = hi - lo
+            lo, hi = round(lo * audio.rate), round(hi * audio.rate)
+            _, on_air, _ = dsp.burst_mask(audio.bb[audio.a0 + lo : audio.a0 + hi])
+        readings, decode_notes = _dmr_values(primary.found, measurement_s, on_air, over.voice)
         values.update(readings)
         notes.extend(decode_notes)
-        if frames is None and found["period_symbols"] == dmr.SLOT_SYMBOLS and values["dmr_voice_bursts"]:
-            notes.append(CONTINUOUS_NOTE)
-        errors, bits, counted = found["ber"]
+        errors, bits, counted = primary.found["ber"]
         values.update(ber_est=_clean(errors / bits, 5) if bits else None, ber_bits=bits, ber_frames=counted)
-        if frames is not None and frames_dir is not None and n:
-            write_frames(frames, n, frames_dir)
-            if decoder:
-                voice_values, voice_notes = voice_hook.decode(
-                    NAME,
-                    decoder,
-                    frames_dir / f"{n}.frames",
-                    n,
-                    voice_dir,
-                    capped,
-                    voice_t0_s=keyup_t0_s + frames["t0"],
-                    max_analysed_s=self.max_analysed_s,
-                )
-                values.update(voice_values)
-                notes.extend(voice_notes)
+        voice_map, voice_values, voice_notes = framed_voice.analyse_voice(
+            NAME,
+            audio,
+            analysed_s,
+            acquired,
+            primary,
+            describe=_describe_voice,
+            write_frames=_write_over_frames,
+            n=n,
+            frames_dir=frames_dir,
+            voice_dir=voice_dir,
+            decoder=decoder,
+            capped=capped,
+            max_analysed_s=self.max_analysed_s,
+            count_key="dmr_voice_frames",
+        )
+        values.update(voice_values)
+        notes.extend(voice_notes)
+        return voice_map
 
 
 def run(

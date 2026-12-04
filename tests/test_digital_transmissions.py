@@ -1,15 +1,20 @@
 """Independent frame synchronization on the capture clock."""
 
 import json
+import wave
 
 import numpy as np
 import pytest
 
 from tests.decoder_helpers import fake_decoder, setting
+from tests.fsk4_helpers import lab_tables
+from tests.test_m17_voice import _result, _setup, _stream
 from workbench import decoders
 from workbench.analysis import keyup_audio
-from workbench.analysis.builtins import nxdn, p25
+from workbench.analysis.builtins import dmr, m17, nxdn, p25
 from workbench.analysis.stream import WINDOW_AUDIO, detect
+from workbench.dsp import codec2
+from workbench.dsp import m17 as dsp_m17
 from workbench.sdk import synthetic
 
 FS = 240_000
@@ -177,3 +182,150 @@ def test_p25_recovers_unclaimed_voice_after_a_confirmed_over(tmp_path):
     first, second = result["voice_map"]["transmissions"]
     assert (first["frames"], second["frames"]) == (18, 54)
     assert first["t1_s"] < second["t0_s"] < second["voice_t0_s"]
+
+
+def test_dmr_late_entry_and_in_over_loss_keep_frame_positions(tmp_path):
+    iq = synthetic.dmr_voice(5, drop=(0, 1, 2, 3, 9, *range(13, 19)), seed=2)
+    audio = _load(tmp_path, iq, whole_capture=True)
+    result = dmr.run(audio, n=1, frames_dir=tmp_path)
+    (over,) = result["voice_map"]["transmissions"]
+    description = json.loads((tmp_path / "1.json").read_text())
+    assert over["voice_t0_s"] == pytest.approx(0.921, abs=0.001)
+    assert over["t0_s"] < over["voice_t0_s"]
+    assert (over["frames"], over["frames_missing"]) == (51, 21)
+    records = (tmp_path / "1.frames").read_bytes()
+    assert list(records[::10]) == [0] * 6 + [1] * 3 + [0] * 9 + [1] * 18 + [0] * 36
+    assert description["record_t0_s"][36] == pytest.approx(0.921 + 0.72, abs=0.001)
+
+
+@pytest.mark.parametrize("gap", [0, 0.007, 0.011, 0.015, 0.017, 0.020, 0.050, 0.320, 1.007, 1.040])
+def test_dmr_decodes_each_over_on_and_off_the_slot_grid(tmp_path, gap, monkeypatch):
+    signalling = gap != 0.017  # Exercise the RF candidate split without a checked boundary.
+    first = synthetic.dmr_voice(2 if gap == 0.011 else 3, seed=2, src=1002, header=signalling, terminator=signalling)
+    second = synthetic.dmr_voice(5 if gap == 0.011 else 3, seed=4, src=1004, header=signalling, terminator=signalling)
+    audio = _load(tmp_path, np.concatenate([first, synthetic.noise(gap, sigma=1), second]), whole_capture=True)
+    if gap == 0.320:  # Calls share the full superframe cadence. Only the checked signalling separates them.
+        audio.hot_windows[:] = False
+    calls = []
+    original = decoders.run
+
+    def track(*args):
+        calls.append(args[1])
+        return original(*args)
+
+    monkeypatch.setattr(decoders, "run", track)
+    decoder = decoders.validate("dmr", setting(fake_decoder(tmp_path, record=10), 30))
+    result = dmr.run(audio, n=1, frames_dir=tmp_path, voice_dir=tmp_path, decoder=decoder)
+    left, right = result["voice_map"]["transmissions"]
+    assert len(calls) == 2
+    assert result["values"]["dmr_src"] == 1002
+    assert (left["frames"], right["frames"]) == ((36, 90) if gap == 0.011 else (54, 54))
+    assert left["frames_missing"] == right["frames_missing"] == 0
+    onset = 0.561 if signalling else 0.501
+    assert left["voice_t0_s"] == pytest.approx(onset, abs=0.001)
+    assert right["voice_t0_s"] == pytest.approx(len(first) / 2 / FS + gap + onset, abs=0.001)
+    for over in (left, right):
+        states = {run["state"] for run in over["runs"]}
+        assert "decoded" in states and ("non_voice" in states) == signalling
+        folder = tmp_path / "transmissions" / "k01" / over["id"]
+        description = json.loads((folder / "1.json").read_text())
+        assert description["record_t0_s"][0] == pytest.approx(over["voice_t0_s"])
+        assert (folder / "1.frames").stat().st_size == 10 * over["frames"]
+
+
+def _m17_lab_iq(crop=None):
+    burst, _ = lab_tables()
+    if crop is not None:
+        start, stop = crop
+        burst = burst[round(start * 8000) : round(stop * 8000) if stop is not None else None]
+    return synthetic.m17_lab_capture(burst, np.empty(0))
+
+
+def test_m17_decodes_each_off_grid_stream_with_its_own_setup(tmp_path, monkeypatch):
+    if not codec2.available()[0]:
+        pytest.skip("libcodec2 is unavailable")
+    first = _m17_lab_iq()
+    second = _m17_lab_iq((0.25, None))  # The LSF is gone, but later LICH cycles are intact.
+    third = _m17_lab_iq((0.25, 0.39))  # Fewer than six LICH fragments cannot provide a setup.
+    isolated_root = tmp_path / "isolated"
+    isolated_root.mkdir()
+    isolated = m17.run(_load(isolated_root, second, whole_capture=True))
+    (late,) = isolated["voice_map"]["transmissions"]
+    assert late["frames"] == 43 and late["reason"] is None
+    shift = synthetic.noise(0.013, sigma=1)
+    audio = _load(tmp_path, np.concatenate([first, shift, second, shift, third]), whole_capture=True)
+    calls = []
+    original = codec2.decode
+
+    def track(slots, rate):
+        calls.append((len(slots), rate))
+        return original(slots, rate)
+
+    monkeypatch.setattr(codec2, "decode", track)
+    result = m17.run(audio, expect=True, n=1, voice_dir=tmp_path)
+    left, right, missing = result["voice_map"]["transmissions"]
+    assert calls == [(96, 3200), (86, 3200)]
+    assert result["values"]["m17_src"] == "MM9PDY"
+    assert result["values"]["voice_frames"] == left["frames"] == 48
+    assert right["frames"] == 43 and right["reason"] is None
+    assert missing["frames"] == 0 and missing["reason"] == dsp_m17.NO_SETUP
+    second_origin = (len(first) + len(shift)) / 2 / FS
+    assert right["voice_t0_s"] == pytest.approx(second_origin + late["voice_t0_s"], abs=0.001)
+    assert right["voice_t0_s"] == pytest.approx(second_origin + 0.531, abs=0.001)
+    assert right["t0_s"] < right["voice_t0_s"]
+    assert {"decoded", "non_voice"} <= {run["state"] for run in left["runs"]}
+    assert any(run["state"] == "decoded" for run in right["runs"])
+    sidecar = tmp_path / "transmissions" / "k01" / right["id"] / "1.json"
+    saved = json.loads(sidecar.read_text())
+    assert all(frame["kind"] != "LSF" for frame in saved["frames"])
+    assert saved["lich_lsf"][0]["source"] == "MM9PDY"
+    assert saved["slot_t0_s"][0] == pytest.approx(right["voice_t0_s"])
+    assert (tmp_path / "k01-voice.wav").is_file()
+
+
+@pytest.mark.parametrize(("setup", "width"), [("0805", 160), ("0807", 320)])
+def test_m17_late_entry_does_not_shift_later_voice(setup, width, tmp_path, monkeypatch):
+    # A late entry into a signed stream, followed by signature frames, a wrap,
+    # one lost frame and a large counter jump. The decoded blocks mark each slot.
+    frames = [
+        {**_stream(number), "time_s": at}
+        for number, at in [(0x7FFA, 0.12), (0x7FFB, 0.16), (0x7FFC, 0.20), (0, 0.36), (2, 0.44), (5000, 1.12)]
+    ]
+    plan = dsp_m17.voice_plan(_result(frames, lich=[_setup(setup, kind="lich")]))
+    assert (plan.frames, plan.missing, plan.skipped) == (4, 1, 2)
+    assert plan.non_voice_times_s == [0.16, 0.20]
+    blocks = np.repeat([1000 * index if slot else 0 for index, slot in enumerate(plan.slots, 1)], width).astype("<i2")
+    monkeypatch.setattr(codec2, "available", lambda: (True, None))
+    monkeypatch.setattr(codec2, "decode", lambda slots, rate: blocks)
+    values, _ = m17._voice(plan, 1, tmp_path, False, keyup_t0_s=0, max_analysed_s=10, analysed_s=1.16)
+    assert values["voice_decoded"] is True and values["voice_active_share"] == 1.0
+    assert values["voice_s"] == pytest.approx(1.04)
+    with wave.open(str(tmp_path / "k01-voice.wav"), "rb") as audio:
+        placed = np.frombuffer(audio.readframes(audio.getnframes()), dtype="<i2")
+    assert len(placed) == round((1.16 - 0.12) * 8000)
+    stride = 320 // width
+    for index, at in enumerate((0.12, 0.36, 0.40, 0.44, 1.12)):
+        start = round((at - 0.12) * 8000)
+        assert np.array_equal(placed[start : start + 320], blocks[index * stride * width : (index + 1) * 320])
+    assert not placed[320 : round((0.36 - 0.12) * 8000)].any()
+    assert not placed[round((0.48 - 0.12) * 8000) : round((1.12 - 0.12) * 8000)].any()
+
+
+def test_m17_checked_link_setups_scope_encryption_to_their_stream(monkeypatch):
+    frames = [
+        {**frame, "time_s": at, "sync_quality": 1.0, "bit_errors": 0}
+        for frame, at in [
+            (_setup("0015"), 0.10),
+            (_stream(0), 0.14),
+            (_stream(1), 0.18),
+            (_setup("0007"), 0.231),
+            (_stream(0), 0.271),
+            (_stream(1), 0.311),
+        ]
+    ]
+    monkeypatch.setattr(dsp_m17, "_frame_candidates", lambda audio, rate: [(1.0, frame) for frame in frames])
+    encrypted, clear = dsp_m17.inspect_streams([], 48000)
+    assert dsp_m17.has_voice(encrypted)
+    assert dsp_m17.voice_plan(encrypted).reason.startswith("Encrypted (AES 128)")
+    plan = dsp_m17.voice_plan(clear)
+    assert plan.reason is None and plan.rate == 1600 and plan.slot_times_s == [0.271, 0.311]

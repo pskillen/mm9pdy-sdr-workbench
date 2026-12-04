@@ -1027,7 +1027,7 @@ def _remove_artifacts(staging: Path, name: str, number: int) -> None:
         paths += [f"{number}.frames", f"{number}.json"]
     for path in paths:
         inside(staging, Path(folder) / path).unlink(missing_ok=True)
-    if name in ("nxdn", "p25"):
+    if name in ("dmr", "m17", "nxdn", "p25"):
         overs = inside(staging, over_frames_dir(Path(folder), number))
         if overs.is_dir():
             shutil.rmtree(overs)
