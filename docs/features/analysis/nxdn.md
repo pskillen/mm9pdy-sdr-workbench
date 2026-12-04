@@ -18,6 +18,11 @@ and noise get no result. They are listed with the reason under `skipped` in the 
 In Detect this gate requires its own frame sync. Expect can return a diagnostic without sync, marked
 `values.sync: false`; Off excludes the mode.
 
+For a joined or manually selected key-up, each [RF candidate](transmission-candidates.md) gets its own clock, eye
+and frame sync search. When candidate evidence is inconclusive, the analyser can search the capped prefix for
+sync. The card and existing downloads describe the first confirmed over with voice, or the first confirmed over
+if all are signalling.
+
 ## What a result holds
 
 | Part | Content |
@@ -26,6 +31,7 @@ In Detect this gate requires its own frame sync. Expect can return a diagnostic 
 | `table` | The raw and `nxdn` views: outer, inner, ratio, eye SNR, eye opening and the four levels |
 | `density` | The two eyes as 2-D histograms (96 by 80), like `fsk4`'s |
 | `series` | `histogram`: the symbol values of the `nxdn` view |
+| `voice_map` | Analysed bounds and ordered transmissions with RF and voice times, received and missing record counts, plain reasons and coverage runs. Present in the full result when there are transmissions to report. |
 | `notes` | The view used, a closed eye's reason, lost frames, BER coverage, a ciphered call, NXDN96 voice, the voice notes |
 
 In the revision the shared `nxdn.json` keeps a light copy (values, units and notes) and `nxdn/k{n:02d}.json` the whole
@@ -47,14 +53,14 @@ descrambles them and writes them to `nxdn/{n}.frames`. At NXDN48, FACCH1 halves 
 NXDN96 (voice option 2), each voice RF frame contains four records and alternates with a FACCH1 frame, which adds
 no audio time. A missing voice RF frame yields four erasures at either rate.
 The workbench has no AMBE+2 decoder: when the owner sets one in the workbench config (`decoders.nxdn`, the same shape
-as `decoders.dmr`; see [Voice decoder](../../guide/voice-decoder.md)), the analysis runs it once per key-up on that
-file and reads the WAV it writes like M17 voice: the same readings, flags, WAV and MP3, with `voice_codec` 2450
+as `decoders.dmr`; see [Voice decoder](../../guide/voice-decoder.md)), the analysis runs it independently for each over eligible for voice decode
+and reads the returned WAV like M17 voice: the same readings, flags, WAV and MP3, with `voice_codec` 2450
 (AMBE+2).
 
 A call read as ciphered (`nxdn_cipher` is `scramble`, `des` or `aes`) is never handed to the decoder: its frames file
 is written, as cipher text, with a note, and with a decoder set `voice_decoded` is false with the reason. A call whose
 cipher was not read can still be decoded when the voice format is known. A decoder that fails, hangs or writes the
-wrong kind of WAV costs the key-up only its voice.
+wrong kind of WAV affects voice coverage for that over.
 
 The real-capture test analyses an over from a DM-32UV. It checks that the SHA-256 digest of the 40 extracted
 half-rate NXDN96 records matches the digest from an independent extraction and that there are zero erasures.
@@ -85,6 +91,6 @@ The decoder is written from the NXDN common air interface's structure.
   keeps its line down to a far weaker signal.
 - Trunking control channels (RCCH), UDCH and FACCH2 data and the call-type and cipher code points beyond those named
   above are not decoded.
-- The first 10 s of a key-up only, as in `fsk4`.
+- Analysis covers the first 10 s of a key-up by default. The project can set a different cap.
 - The results list and `keyups.csv` have no NXDN columns, and the Inspector header's voice badges come from `fsk4`
   only; `results.json` and project tests have every value.

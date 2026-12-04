@@ -27,7 +27,7 @@ It is a program that reads one file and writes one file.
 
 | | |
 | --- | --- |
-| **Input** | The mode's frames file, `analysis/rev-N/<mode>/{n}.frames`: one record per 20 ms voice frame (10 bytes for DMR and NXDN, 19 for P25), erasures marked. The formats are in the table above. |
+| **Input** | The mode's frames file for the over being decoded: one record per 20 ms voice frame (10 bytes for DMR and NXDN, 19 for P25), erasures marked. The formats are in the table above. |
 | **Output** | A WAV file: **mono, 16-bit, 8000 Hz**. One 20 ms block (160 samples) per input record, in order, with silence for an erasure, so the audio lines up with the frames. A WAV of another length is cut or padded and a note says so. Any other format is refused with a plain reason. |
 | **Exit code** | 0 on success. Anything else is a failure. |
 | **Time** | 60 s by default. Slower is stopped (change it with `--timeout`). |
@@ -85,5 +85,6 @@ note shows the last line it printed.
 The header's **⋯** menu has one line per mode: "DMR voice: <program name>" or "P25 voice: not set".
 
 Open the **DMR**, **P25** or **NXDN** card in the Inspector for the Decoded voice row. The WAV and MP3 are
-stored in the revision folder named for the mode, including `m17/` for M17. Older combined DMR and M17 results
+stored in the revision folder named for the mode, including `m17/` for M17. In a joined P25 or NXDN key-up,
+these downloads describe the primary over. Older combined DMR and M17 results
 play from their original `fsk4/` folder.

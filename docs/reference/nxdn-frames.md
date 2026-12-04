@@ -8,9 +8,13 @@ key-ups into the analysis revision. NXDN96 half-rate voice is identified by voic
 | `analysis/rev-N/nxdn/{n}.frames` | The frames, in time order. `n` is the key-up number; the path from the run folder is `analysis/rev-N/nxdn/{n}.frames`. |
 | `analysis/rev-N/nxdn/{n}.json` | A description of the frames file. |
 
+For a joined key-up, the usual files describe the first confirmed over with voice. The analyser also writes each
+over's extractable frames and sidecar under `analysis/rev-N/nxdn/transmissions/kNN/over-NN/`, using the same
+`{n}.frames` and `{n}.json` names inside each directory. The full key-up result lists these overs by ID.
+
 **The workbench does not decode these frames itself.** It has no AMBE+2 decoder and applies no vocoder error
 correction or de-interleave. When the owner names a decoder in the workbench config (`decoders.nxdn`, see
-[Voice decoder](../guide/voice-decoder.md)), the workbench runs it on each key-up's `{n}.frames` and reads back its WAV
+[Voice decoder](../guide/voice-decoder.md)), the workbench runs it on each eligible over's frames file and reads back its WAV
 like M17 voice. Nothing in the repository names, ships or links a decoder.
 
 ## `{n}.frames`
@@ -66,6 +70,7 @@ Extractable voice from a call with an unread cipher can still be decoded. Full-r
 | `t0` | Seconds from the start of the analysed key-up to the sync word of the first RF frame with voice. Its payload starts 48 symbols later (20 ms at NXDN48, 10 ms at NXDN96) |
 | `rate` | 48 or 96 |
 | `layout` | The layout above in one line |
+| `record_t0_s` | Optional array of voice record times in file order, in seconds from the analysed key-up start with the payload offset included |
 
-The key-up is read from the first 10 s only. A key-up that is analysed again keeps its files in the new revision when
+Analysis covers the first 10 s of a key-up by default, subject to the project cap. A key-up that is analysed again keeps its files in the new revision when
 `nxdn` is not re-run.

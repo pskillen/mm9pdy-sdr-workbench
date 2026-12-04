@@ -31,7 +31,8 @@ key-up are written out as they are made, so the count of key-ups does not raise 
    See [DMR](dmr.md) for the TDMA gate and [M17](m17.md) for its sync check. `fm` gates on analog FM voice
    (see [fm](fm.md)). The AM and SSB gates independently check the complex baseband. [AM](am.md) · [SSB](ssb.md)
    `p25` needs the 4800 Bd clock and then a P25 frame sync (see [p25](p25.md)). `nxdn` needs a 2400 or 4800 Bd
-   clock and then NXDN frame sync words on a frame grid (see [nxdn](nxdn.md)). `lora` reads original-rate IQ and requires a valid LoRa header in Detect (see [LoRa](lora.md)).
+   clock and then NXDN frame sync words on a frame grid (see [nxdn](nxdn.md)). Both acquire the clock, eye and sync
+   separately for each RF candidate within the mode cap. `lora` reads original-rate IQ and requires a valid LoRa header in Detect (see [LoRa](lora.md)).
    [Meshtastic](meshtastic.md) and [MeshCore](meshcore.md) share that LoRa scan, even with LoRa's card off.
 4. **Export.** The worker rewrites the run's `export/` folder as its last step (see
    [export](../../reference/export.md)).
@@ -49,7 +50,10 @@ where to look for them (project, then shared, then built-in), and `--no-export` 
 
 The [Inspector](../results-review/README.md#inspector) uses the applied **Analyse as** choice or the stored
 preferred mode for playback and measurements. Digital voice results can carry `voice_t0_s` to place WAV
-sample zero on the capture clock. See the [analyser result format](../../reference/analyser-result.md).
+sample zero on the capture clock. The full P25 and NXDN key-up results also carry `voice_map` when there are
+transmissions to report. It gives the analysed prefix, RF bounds, first voice timing, frame counts, failure reasons
+and coverage runs. The cards and downloads show the first confirmed over with voice, or the first confirmed over
+if all are signalling. See the [analyser result format](../../reference/analyser-result.md).
 
 The detector reads `analysers.detector.options` from the run's project snapshot, including on re-analysis.
 `hang_s` joins nearby hot runs and defaults to 0.06 s. `whole_capture` measures one key-up over all complete
@@ -172,8 +176,10 @@ hidden on a provisional list) while the run is still recording.
 
 ## Known gaps
 
-- Digital analysers use a shared span clock or frame grid within a key-up. Separate transmissions in a joined
-  span can be lost, displaced or concatenated. A WAV origin gives the position of its first sample.
+- DMR and M17 use a shared span clock or frame grid within a key-up. Separate transmissions in a joined span can
+  be lost, displaced or concatenated.
+- The P25 and NXDN player uses the primary over's WAV. Continuous playback across all overs in a joined key-up
+  is pending.
 
 - LoRa has capture and detection limits. [LoRa known gaps](lora.md#known-gaps)
 - Meshtastic and MeshCore await a live receiver check. MeshCore hashtag channels can be read when their names are configured. [Meshtastic](meshtastic.md) · [MeshCore](meshcore.md)

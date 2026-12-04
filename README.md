@@ -103,6 +103,8 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   NXDN48 and half-rate NXDN96 voice frames go to an [AMBE+2 frames file](docs/reference/nxdn-frames.md).
   Set up a [voice decoder](docs/guide/voice-decoder.md) to play the decoded audio in the Inspector's NXDN card.
   See [nxdn](docs/features/analysis/nxdn.md).
+  P25 and NXDN acquire and decode each over independently when a key-up contains several transmissions.
+  The Inspector plays the primary over. Analysis saves frame files for each over with extractable voice.
 - Measure LoRa frames, check CRCs and preview payloads. Read Meshtastic and MeshCore packet headers and supported
   public-channel contents and configured private or hashtag channels in the Inspector. [LoRa](docs/features/analysis/lora.md) · [Meshtastic](docs/features/analysis/meshtastic.md) · [MeshCore](docs/features/analysis/meshcore.md) · [Capture guide](docs/guide/lora-capture.md)
 - See what you can use: the **Catalog** tab lists the built-in analysers (version, scope, options, every value with
