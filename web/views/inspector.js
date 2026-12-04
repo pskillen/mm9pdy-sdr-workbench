@@ -8,10 +8,12 @@ import { SpanEditor, SpanFeedback } from "./span-editor.js";
 import { keyupBlock } from "../id-model.js";
 import { CopyRef, runFields } from "./copy-ref.js";
 import { attachGestures, createAxis } from "../plots/axis.js";
-import { axisLane, clipLane, packetLane, spectrogramLane, traceLane, traceScale } from "../plots/lanes.js";
+import { axisLane, clipLane, packetLane, spectrogramLane, traceLane, traceScale, voiceLane } from "../plots/lanes.js";
 import { REPLACED, voiceBadges } from "../eye-model.js";
 import { loadCapture, loadKeyup } from "../results-cache.js";
-import { builtinResult, inspectorAudio, playbackPlot } from "../inspector-audio.js";
+import { builtinResult, decodedVoiceSeconds, inspectorAudio, playbackPlot } from "../inspector-audio.js";
+import { playbackWindow } from "../listen-model.js";
+import { Listen, ListenPlayer } from "./listen.js";
 import { DecodePanel } from "./decode-panel.js";
 import { EyePanel, EyeSkipped, VoiceRow } from "./eye-panel.js";
 import { P25Card } from "./p25-card.js";
@@ -29,7 +31,7 @@ const BUILTIN_CARDS = ["fm", "levels", "spectra", "audio", "lora", "meshtastic",
 const ANALOG_CARDS = ["am", "ssb"];
 const LORA_CARDS = ["lora", "meshtastic", "meshcore"];
 const EYE_CARDS = ["dmr", "m17", "fsk4"];
-const SKIPS_INPUT = new Set(["INPUT", "TEXTAREA", "SELECT", "BUTTON", "SUMMARY", "A"]);
+const NO_RUNS = [];
 
 function number(value, digits = 1) {
   return value == null ? "—" : value.toFixed(digits).replace("-", "−");
@@ -70,7 +72,7 @@ function MeasurementTiles({ player, levels, results }) {
       am: [["+ Depth", number(v.positive_depth_pct), "%"], ["− Depth", number(v.negative_depth_pct), "%"]],
       ssb: [["PEP", number(v.peak_envelope_dbfs), "dBFS"], ["Crest", number(v.crest_factor_db), "dB"]],
     };
-    const digitalReadings = [["Outer", number(v.outer_hz, 0), "Hz dev"], ["Voice", number(v.voice_s ?? v.voice_seconds), "s"]];
+    const digitalReadings = [["Outer", number(v.outer_hz, 0), "Hz dev"], ["Voice", number(decodedVoiceSeconds(player, v)), "s"]];
     const fmReadings = [["Peak", number(levels.peak_dev_hz, 0), "Hz dev"], ["RMS", number(levels.rms_dev_audio_hz), "Hz dev"]];
     modeTiles = [...signal, ...(digital ? digitalReadings : readings[mode] ?? fmReadings)];
   }
@@ -78,34 +80,18 @@ function MeasurementTiles({ player, levels, results }) {
   return html`<div class="tiles">${tiles.map(([label, value, unit, title]) => html`<${Tile} key=${label} ...${{ label, value, unit, title }} />`)}</div>`;
 }
 
-function VoiceCoverage({ axis, start, duration, row, voiceMap }) {
+function VoiceCoverage({ axis, runs, voiceMap }) {
   const bars = useRef(null);
-  const ranges = useMemo(() => voiceMap
-    ? voiceMap.transmissions.flatMap((over) => over.runs.filter((run) => run.state === "decoded"))
-    : [{ t0_s: start, t1_s: start + duration }], [voiceMap, start, duration]);
+  const visible = useMemo(() => runs.filter((run) => run.state !== "non_voice"), [runs]);
   const reason = voiceMap?.transmissions.map((over, i) => over.reason && `Over ${i + 1}. ${over.reason}`)
     .filter(Boolean).join(" ");
-  useEffect(() => {
-    const place = () => {
-      ranges.forEach((range, i) => {
-        const lo = Math.max(axis.view.t0, row.t0, range.t0_s);
-        const hi = Math.min(axis.view.t1, row.t1, range.t1_s);
-        const bar = bars.current.children[i];
-        bar.hidden = hi <= lo;
-        if (hi <= lo) return;
-        bar.style.left = `${axis.toX(lo, 100)}%`;
-        bar.style.right = `${100 - axis.toX(hi, 100)}%`;
-      });
-    };
-    place();
-    return axis.subscribe(place);
-  }, [axis, ranges, row]);
   const label = voiceMap ? "Decoded voice coverage" : "Approximate decoded voice coverage";
+  useEffect(() => voiceLane(bars.current, axis, visible), [axis, visible]);
   return html`<div class="lane">
     <div class="lane-label"><strong>${voiceMap ? "Voice" : "Voice (approx.)"}</strong></div>
     <div ref=${bars} class="voice-coverage" role="img" aria-label=${reason ? `${label}. ${reason}` : label}
       title=${reason || label}>
-      ${ranges.map(() => html`<span></span>`)}
+      ${visible.map((run) => html`<span class=${`voice-run voice-${run.state}`}></span>`)}
     </div>
   </div>`;
 }
@@ -251,25 +237,21 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisa
   const [capture, setCapture] = useState(null);
   const [zoomed, setZoomed] = useState(false);
   const [rawKey, setRawKey] = useState(null);
-  const [playing, setPlaying] = useState(false);
-  const [time, setTime] = useState(0);
-  const [playError, setPlayError] = useState("");
-  const audio = useRef(null);
+  const [skipKey, setSkipKey] = useState(null);
+  const seekRef = useRef(null);
+  const playOverRef = useRef(null);
   const plots = useRef(null);
   const canvases = { rf: useRef(null), af: useRef(null), deviation: useRef(null), snr: useRef(null), packets: useRef(null), clip: useRef(null), axis: useRef(null) };
   const extraCanvases = useRef({});
   const playhead = useRef(null);
-  const toggleRef = useRef(null);
 
   useEffect(() => {
     let live = true;
     setLoaded(null);
     setCapture(null);
-    setPlaying(false);
     setRawKey(null);
+    setSkipKey(null);
     setZoomed(false);
-    setPlayError("");
-    setTime(0);
     loadKeyup(run, rev, n).then(
       (data) => live && setLoaded({ key, data }),
       (failure) => live && setLoaded({ key, error: true, status: failure?.status }),
@@ -285,7 +267,8 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisa
   const rf = series(results?.spectra, "rf");
   const deviation = series(results?.levels, "deviation");
   const clip = series(capture, "clip_frac");
-  const player = row ? inspectorAudio(results, row, run, rev, n, ready && loaded.data.skipped) : {};
+  const skipped = ready ? loaded.data.skipped : null;
+  const player = useMemo(() => row ? inspectorAudio(results, row, run, rev, n, skipped) : {}, [results, row, key, skipped]);
   const activeAudio = player.available ? player : (rawKey === key ? player.raw : null);
   const af = playbackPlot(results, player, activeAudio);
   const measured = builtinResult(results, player.mode);
@@ -297,10 +280,25 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisa
   const power = player.packet ? series(capture, "channel_power") : null;
   const snr = player.packet ? null : series(results?.levels, "snr");
   const spans = useMemo(() => packetSpans(measured?.table), [measured]);
-  const media = activeAudio ?? player.raw;
   const hasClip = Boolean(activeAudio);
-  const clipStart = media?.start;
-  const voiceDuration = player.duration;
+  const overs = player.voiceMap?.transmissions ?? NO_RUNS;
+  const windows = useMemo(() => overs.map((over) => playbackWindow(over, player.available ? player : null)), [overs, player]);
+  const playable = useMemo(() => windows.filter(Boolean), [windows]);
+  const runs = useMemo(() => {
+    if (player.voiceMap) return overs.flatMap((over) => over.runs);
+    if (player.digital && player.duration > 0) {
+      const t0_s = Math.max(row.t0, player.start);
+      const t1_s = Math.min(row.t1, player.start + player.duration);
+      return [{ t0_s, t1_s, state: "decoded" }];
+    }
+    return NO_RUNS;
+  }, [player, overs, row]);
+  const coverage = useMemo(() => {
+    if (!activeAudio) return NO_RUNS;
+    if (player.voiceMap && activeAudio === player) return runs.filter((run) => run.state === "decoded");
+    return [{ t0_s: activeAudio.start, t1_s: activeAudio.start + (activeAudio.duration ?? Infinity) }];
+  }, [activeAudio, player, runs]);
+  const skip = skipKey === key;
   // The project's own results, alphabetically; the series each names in its LANES (the summary row) get a lane.
   const own = Object.values(results ?? {}).filter((result) => result?.source === "plugin").sort((a, b) => a.name.localeCompare(b.name));
   const laneNames = (result) => revision.plugins?.[result.name]?.lanes ?? result.lanes ?? [];
@@ -368,60 +366,8 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisa
 
   useEffect(() => {
     if (!ready || !axis) return;
-    const seek = (t) => {
-      const element = audio.current;
-      if (!element || !hasClip) return;
-      const at = Math.min(Math.max(t - clipStart, 0), element.duration || Infinity);
-      element.currentTime = at;
-      axis.setPlayhead(clipStart + at);
-      setTime(at);
-    };
-    return attachGestures(plots.current, axis, seek, canvases.axis.current);
-  }, [ready, axis, hasClip, clipStart]);
-
-  // The playhead follows the clip's clock while it plays.
-  useEffect(() => {
-    if (!playing || !axis) return;
-    let frame = requestAnimationFrame(function step() {
-      const element = audio.current;
-      if (element) {
-        axis.setPlayhead(clipStart + element.currentTime);
-        setTime(element.currentTime);
-      }
-      frame = requestAnimationFrame(step);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [playing, axis, clipStart]);
-
-  function toggle(raw = false) {
-    const element = audio.current;
-    if (!element || (!hasClip && !raw)) return;
-    if (raw) setRawKey(key);
-    if (!element.paused) {
-      element.pause();
-      return;
-    }
-    // Start at the key-up itself: the clip opens with 200 ms of context that holds the receiver's noise click.
-    const startAt = Math.max(0, row.t0 - clipStart);
-    if (element.ended || element.currentTime < startAt) element.currentTime = startAt;
-    setPlayError("");
-    element.play().catch(() => {
-      if (element === audio.current) setPlayError(element.error ? REPLACED : "The browser would not play this clip.");
-    });
-  }
-  toggleRef.current = hasClip ? toggle : null;
-
-  useEffect(() => {
-    const onKey = (event) => {
-      if (event.code !== "Space" || event.ctrlKey || event.metaKey || event.altKey) return;
-      if (SKIPS_INPUT.has(event.target?.tagName) || event.target?.isContentEditable) return;
-      if (!toggleRef.current || document.querySelector("dialog[open]")) return;
-      event.preventDefault();
-      toggleRef.current();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, []);
+    return attachGestures(plots.current, axis, (t) => seekRef.current?.(t), canvases.axis.current);
+  }, [ready, axis]);
 
   if (!row) return html`<p class="live-muted">That key-up is not in this revision.</p>`;
   const levels = results?.levels?.values ?? row.values;
@@ -452,21 +398,12 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisa
     ${loaded?.key === key && loaded.error && html`<p class="live-muted" role="alert">${loaded.status === 404 ? REPLACED : "Could not load this key-up. Use Re-analyse in the run header above."}</p>`}
     ${!ready && !(loaded?.key === key && loaded.error) && html`<p class="live-muted">Loading key-up…</p>`}
     ${ready && html`
-      <div class=${player.packet ? "player player-packets" : "player"} role="group" aria-label=${player.packet ? "Packet mode" : "Audio player"}>
-        ${!player.packet && html`<button type="button" class="primary" disabled=${!hasClip} aria-label=${playing ? "Pause" : "Play"} onClick=${() => toggle()}>${playing ? "❚❚ Pause" : "▶ Play"}</button>`}
-        ${hasClip && html`<span class="player-time" aria-label="Playback position">${Math.min(row.length_s, Math.max(0, clipStart + time - row.t0)).toFixed(2)} / ${row.length_s.toFixed(2)} s</span>
-          <span>${activeAudio.label}</span>
-          <span class="player-hint">Space plays and pauses. Click a lane to seek.</span>`}
-        ${!hasClip && html`<span class="player-reason">${player.reason}</span>`}
-        ${!hasClip && player.raw && html`<button type="button" onClick=${() => toggle(true)}>Play raw FM</button>`}
-        ${zoomed && html`<button type="button" onClick=${() => axis.reset()}>Reset zoom</button>`}
-        ${playError && html`<span class="badge badge-silent" role="alert">${playError}</span>`}
-        ${media && html`<audio key=${media.src} ref=${audio} src=${media.src} preload=${hasClip ? "auto" : "none"}
-          onError=${() => setPlayError(REPLACED)} onPlay=${() => setPlaying(true)} onPause=${() => setPlaying(false)} onEnded=${() => setPlaying(false)}></audio>`}
-      </div>
+      <${ListenPlayer} key=${key} player=${player} activeAudio=${activeAudio} axis=${axis} row=${row} runs=${runs}
+        windows=${playable} skip=${skip} seekRef=${seekRef} playOverRef=${playOverRef}
+        onRaw=${() => setRawKey(key)} zoomed=${zoomed} />
       <div class="lanes" ref=${plots} aria-label="Lanes on one time axis. Scroll to zoom, drag to pan.">
         <${Lane} kind="rf" name="RF" sub=${rf && range(rf)} canvasRef=${canvases.rf} missing=${!rf && "No RF plot saved."} />
-        ${player.digital && voiceDuration > 0 && html`<${VoiceCoverage} axis=${axis} row=${row} start=${player.start} duration=${voiceDuration} voiceMap=${player.voiceMap} />`}
+        ${(player.voiceMap || runs.length > 0) && html`<${VoiceCoverage} axis=${axis} runs=${runs} voiceMap=${player.voiceMap} />`}
         ${!player.packet && html`<${Lane} kind="af" name=${af && (player.mode === "fm" || player.mode === "fsk2" || activeAudio === player.raw) ? "FM audio" : "Audio"}
           source=${activeAudio?.label} sub=${af && range(af)} canvasRef=${canvases.af}
           missing=${af ? null : hasClip ? "No plot saved for this audio." : "No audio selected."} />`}
@@ -484,6 +421,9 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisa
         <div class="lane lane-axis"><div class="lane-label"><span>s from start</span></div><canvas ref=${canvases.axis} aria-label="Time axis"></canvas></div>
         <div class="playhead-layer" aria-hidden="true"><div class="playhead" ref=${playhead} hidden></div></div>
       </div>
+      <${Listen} row=${row} axis=${axis} overs=${overs} windows=${windows} skip=${skip}
+        onSkip=${(enabled) => setSkipKey(enabled ? key : null)} onPlayOver=${(window) => playOverRef.current?.(window)}
+        series=${af} coverage=${coverage} />
       <${DecodePanel} result=${results.fsk2} run=${run} rev=${rev} onRerun=${rerun} />
       ${EYE_CARDS.map((name) => results[name]
         ? html`<${EyePanel} key=${`${key}/${name}`} result=${results[name]} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`
