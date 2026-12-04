@@ -252,7 +252,7 @@ def current_hash(folder: Path) -> str:
     """The content hash of the folder as it is on disk now, whether or not it still loads."""
     try:
         raw = json.loads((folder / MANIFEST).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         raw = None
     return hash_files(block_files(folder, raw))
 
@@ -299,6 +299,23 @@ def discover_analysers(folder: Path) -> list[Analyser]:
 
 
 MAX_JSON_BYTES = 1 << 20
+MAX_JSON_DEPTH = 64  # lists and objects; a real project nests about 6 deep
+
+
+def _json_depth(value: object, limit: int = MAX_JSON_DEPTH) -> int:
+    """How deeply `value` nests lists and objects; stops counting once past `limit`. Iterative, so it cannot recurse."""
+    peak = 0
+    stack = [(value, 1)]
+    while stack:
+        item, depth = stack.pop()
+        if isinstance(item, dict | list):
+            if depth > limit:
+                return depth
+            peak = max(peak, depth)
+            stack.extend((child, depth + 1) for child in (item.values() if isinstance(item, dict) else item))
+    return peak
+
+
 README_LIMIT = 256 * 1024
 
 
@@ -314,16 +331,22 @@ def _read_json(path: Path, source: str) -> tuple[object, list[Problem]]:
     big = _too_big(path, MAX_JSON_BYTES)
     if big:
         return None, [Problem(source, big, "Trim the file; a project's JSON is small, keep data elsewhere")]
+    # Python's own limit depends on the process's stack size (twice as deep on a 16 MB stack as on 8 MB), so the
+    # depth is also checked explicitly and the answer is the same on every machine.
+    deep = [Problem(source, "The JSON is nested too deeply", "Flatten the structure")]
     try:
-        return json.loads(path.read_text(encoding="utf-8")), []
+        value = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None, [Problem(source, "File not found", f"Create {source}, or remove the entry that names it")]
     except OSError as error:
         return None, [Problem(source, f"Could not be read: {error.strerror or error}", "Check the file's permissions")]
     except RecursionError:
-        return None, [Problem(source, "The JSON is nested too deeply", "Flatten the structure")]
+        return None, deep
     except ValueError as error:
         return None, [Problem(source, f"Not valid JSON: {error}", "Fix the JSON syntax at the position given")]
+    if _json_depth(value) > MAX_JSON_DEPTH:
+        return None, deep
+    return value, []
 
 
 def read_text_limited(folder: Path, relative: str, limit: int) -> str | None:

@@ -14,10 +14,10 @@ def _current(client):
     return next(row["id"] for row in client.get("/api/projects").json() if row["current"])
 
 
-def _client_from_config(tmp_path, folders):
+def _client_from_config(tmp_path, folders, *, demo=False):
     config = tmp_path / "config.json"
     config.write_text(json.dumps({"projects": [str(folder) for folder in folders]}), encoding="utf-8")
-    app = create_app(load_config(config, data=tmp_path / "data"), demo=False)
+    app = create_app(load_config(config, data=tmp_path / "data"), demo=demo)
     return config, TestClient(app, base_url="http://127.0.0.1:49152")
 
 
@@ -50,7 +50,8 @@ def test_refresh_shows_a_project_that_now_fails_with_its_errors_and_does_not_cra
 
 
 def test_refresh_during_a_run_is_refused_when_it_would_drop_the_runs_project(tmp_path):
-    config, client = _client_from_config(tmp_path, [UV5R])
+    # demo=True: this test starts a run, and without the demo recorder that run records from a real RTL-SDR.
+    config, client = _client_from_config(tmp_path, [UV5R], demo=True)
     with client:
         authorize(client)
         client.post("/api/projects/current", json={"id": "uv5r-mini-messaging"})
