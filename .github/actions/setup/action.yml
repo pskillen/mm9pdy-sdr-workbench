@@ -5,9 +5,11 @@ runs:
   steps:
     - name: System libraries
       shell: bash
+      # A slow mirror once took 18 minutes for 25 MB: time out and retry rather than eat the job's budget.
       run: |
-        sudo apt-get update -q
-        sudo apt-get install -y -q --no-install-recommends $APT_PACKAGES
+        apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+        timeout 600 sudo apt-get "${apt_opts[@]}" update -q
+        timeout 600 sudo apt-get "${apt_opts[@]}" install -y -q --no-install-recommends $APT_PACKAGES
     - uses: astral-sh/setup-uv@v6
       with:
         enable-cache: true
@@ -27,7 +29,9 @@ runs:
             assert ok, f'{name}: {why}'
             print(name, 'ok')
         "
-        command -v c2enc c2dec node
+        for tool in c2enc c2dec node; do
+          command -v "$tool" >/dev/null || { echo "::error::$tool is not installed"; exit 1; }
+        done
         node --version
         fc-match sans-serif
         fc-match "Ubuntu Sans Mono"

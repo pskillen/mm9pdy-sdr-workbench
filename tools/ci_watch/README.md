@@ -26,7 +26,7 @@ Each run of `scripts/check.sh` writes `tmp/gate/` in the checkout it runs in (gi
 |---|---|
 | `run.json` | start time, branch, HEAD, pid, args; at the end the finish time, exit code and each step's result and seconds |
 | `last.json` | the previous `run.json`, so its step times give the ETA |
-| `ruff-check.log`, `ruff-format.log`, `unit.log`, `e2e.log` | each step's output, tee'd (the terminal sees the same) |
+| `ruff-check.log`, `ruff-format.log`, `collect.log`, `unit.log`, `slow.log`, `e2e.log` | each step's output, tee'd (the terminal sees the same) |
 
 The ETA for a pytest step comes from the `[ NN%]` markers in its log once past 5 %. Failing that, a step's expected time
 is the first of these that has one (only **passed** steps of **finished** runs count, so a killed run's cut-short step

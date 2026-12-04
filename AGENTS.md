@@ -40,8 +40,8 @@ The `--e2e` flag adds `.venv/bin/pytest -q -n "${GATE_WORKERS:-2}" -m e2e`.
 
 GitHub Actions (`.github/workflows/ci.yml`) runs the same checks on every pull request, whatever its base branch,
 and on every push to `main`: lint and collect, unit (`-n 4`), slow, and e2e in four shards (`E2E_SHARD=k/4`, whole
-files per shard, set in `tests/e2e/conftest.py`). Its setup installs Codec 2 and LAME from apt and fails if they or
-`node` are missing, so their tests never skip there. Run one shard locally with
+files per shard, set in `tests/e2e/conftest.py`). Its setup installs Codec 2, LAME and the fonts `web/styles.css` asks for first (Ubuntu Sans Mono, Adwaita Sans) from
+apt, and fails if Codec 2, LAME, `c2enc`, `c2dec` or `node` are missing, so their tests never skip there. Run one shard locally with
 `E2E_SHARD=2/4 .venv/bin/pytest -q -n 2 -m e2e`.
 
 Use branches named `feat/<phase-or-topic>-<slug>` or `fix/<slug>`. Write conventional commits.
