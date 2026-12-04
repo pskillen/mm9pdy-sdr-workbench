@@ -122,3 +122,40 @@ def test_a_historical_am_plugin_uses_its_own_card(browser, analog_server):
         expect(card.locator("audio")).to_have_count(0)
     finally:
         page.close()
+
+
+def test_mode_lanes_follow_the_selected_source(browser, analog_server):
+    page = browser.new_page(viewport=DESKTOP)
+
+    def ssb_without_audio(route):
+        body = route.fetch().json()
+        body["results"]["ssb"]["values"].pop("voice_file")
+        route.fulfill(json=body)
+
+    try:
+        errors = watch_errors(page)
+        page.route("**/revs/1/keyups/2", ssb_without_audio)
+        rows = show_keyups(page, analog_server)
+        rows.first.click()
+        panel = page.locator(".inspector")
+        player = panel.get_by_role("group", name="Audio player")
+        audio_lane = panel.locator(".lane-af")
+        expect(panel.get_by_label("Signed envelope lane")).to_be_visible()
+        expect(panel.get_by_label("FM deviation lane")).to_have_count(0)
+        expect(audio_lane).to_have_attribute("data-source", "AM demodulated audio")
+        expect(audio_lane.get_by_label("Audio lane")).to_be_visible()
+        expect(player.locator("audio")).to_have_attribute("src", re.compile(r"voice/1\.wav\?analyser=am$"))
+
+        rows.nth(1).click()
+        expect(panel.get_by_label("Envelope power lane")).to_be_visible()
+        expect(panel.get_by_label("Signed envelope lane")).to_have_count(0)
+        expect(audio_lane.get_by_text("No audio selected.")).to_be_visible()
+        expect(audio_lane.locator("canvas")).to_have_count(0)
+        player.get_by_role("button", name="Play raw FM").click()
+        expect(player.locator("audio")).to_have_attribute("src", re.compile(r"/clips/2\.wav$"))
+        expect(audio_lane).to_have_attribute("data-source", "FM-demodulated clip")
+        expect(audio_lane.get_by_label("FM audio lane")).to_be_visible()
+        expect(panel.get_by_label("Envelope power lane")).to_be_visible()
+        assert not errors, errors
+    finally:
+        page.close()

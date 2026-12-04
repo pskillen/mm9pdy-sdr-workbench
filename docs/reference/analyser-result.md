@@ -30,6 +30,20 @@ Every analyser returns one JSON object. `workbench.analysis.result.validate` che
 | `notes` | Plain-words remarks (a clipped key-up, a truncated measurement) |
 | `images`, `source`, `rev`, `profiles`, `references` | Only on a project's own analyser's result, with `source: "plugin"`: its images (`{file, caption, path}`, `path` inside the revision), the revision, the decode profiles and the SHA-256 of each reference file. Its `verdict` is `{status, reason, refs?}`. A read of a result may also show status `stale` with a `stale` reason. See the [analyser contract](analyser-contract.md) |
 
+AM and SSB WAVs can carry `values.voice_t0_s`, the capture time in seconds of sample zero. Their duration is
+`values.voice_seconds`. The FM clip uses `values.start_s` and `values.duration_s`. See
+[digital voice timing](#digital-voice-timing) for primary and listen WAVs.
+
+The optional spectrogram named `playback audio` is computed from the quantized PCM of the WAV selected by the
+Inspector. A joined digital span uses the listen WAV when available. A single over uses the primary WAV.
+Its `t0` is the capture time of the centre of the first FFT window. It uses at most 400 rows and 160
+frequency columns and sits in the complete per-key-up result referenced by `series_file`. Older FM
+results may have only the discriminator's `af` plot. The Inspector uses `playback audio` for its audio lane.
+
+LoRa, Meshtastic and MeshCore tables have `t_s` (preamble start in capture seconds) and `airtime_ms`
+(the matching frame's time on air in milliseconds). The mesh analysers include both fields in each parsed
+packet as well. Historical rows can omit `airtime_ms`. Read the table fields by column name.
+
 `fsk4`, `dmr` and `m17` can use x-y series for their `histogram` (`x` in hertz, `y` in symbols), `response` (hertz, dB) and `coherence`, a
 `table` of their three views, and `density` for the eyes (see [fsk4](../features/analysis/fsk4.md)).
 
@@ -46,8 +60,8 @@ signal cannot support them. Detect instead records a skip when that mode's own s
 ## Digital voice timing
 
 For DMR, P25, NXDN and M17, `values.voice_t0_s` is the capture time of sample zero of the primary over's 8 kHz PCM.
-It is available when decoding without writing a WAV. `values.voice_s` is that primary audio's duration.
-AM and SSB use `values.voice_seconds` for duration.
+It is available when decoding without writing a WAV. `values.voice_s` is that primary audio's duration. The
+primary WAV can cover discontinuous audio.
 
 The full per-key-up analyser result can also contain a top-level `voice_map`. Times in this map are seconds
 on the capture clock. `GET .../revs/{rev}/keyups/{n}` supplies the map from the requested revision.

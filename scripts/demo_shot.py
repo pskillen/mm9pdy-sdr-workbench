@@ -395,19 +395,20 @@ def decoded_scene(page: Page, server: DemoServer) -> None:
 
 
 # For each lane canvas of the open inspector: whether real data has been drawn on it. The dashed key-up marks and
-# the zone fill do not count: spectrogram lanes need many distinct colours in the middle of the lane, trace lanes
-# pixels of the trace colour, and the clip and time-axis lanes (text only) anything but one flat colour.
+# the zone fill do not count for a trace. RF and FM audio need many distinct colours. Decoded voice can be
+# silent, so its audio lane needs only a painted background. Other lanes need more than one flat colour.
 LANES_DRAWN_JS = """() => [...document.querySelectorAll(".inspector .lanes canvas")].map((canvas) => {
   const kind = canvas.closest(".lane").className;
   const { width, height } = canvas;
   const data = canvas.getContext("2d").getImageData(0, 0, width, height).data;
   const x0 = Math.floor(width * 0.3), x1 = Math.floor(width * 0.7);
+  if (kind.includes("lane-af") && canvas.getAttribute("aria-label") === "Audio lane") return data[3] > 0;
   if (/lane-(rf|af)/.test(kind)) {
     const colours = new Set();
     for (let y = 0; y < height; y++) for (let x = x0; x < x1; x++) { const i = (y * width + x) * 4; colours.add(data[i] << 16 | data[i + 1] << 8 | data[i + 2]); }
     return colours.size > 12;
   }
-  if (/lane-(deviation|snr)/.test(kind)) {
+  if (/lane-(deviation|snr|power)/.test(kind)) {
     const probe = document.createElement("canvas").getContext("2d");
     probe.fillStyle = getComputedStyle(canvas).getPropertyValue("--accent").trim();
     probe.fillRect(0, 0, 1, 1);
@@ -447,16 +448,16 @@ DEVIATION_OUTSIDE_ZONE_JS = """() => {
 }"""
 
 
-def wait_for_lanes(page: Page, count: int = 6) -> None:
-    """Wait until the inspector has all its lane canvases (RF, audio, deviation, SNR, clip, axis) and each shows something."""
+def wait_for_lanes(page: Page, count: int | None = None) -> None:
+    """Wait for painted Inspector canvases. A scene can require a count when it knows the mode's plots."""
     page.wait_for_function(
-        f"count => {{ const drawn = ({LANES_DRAWN_JS})(); return drawn.length === count && drawn.every(Boolean); }}",
+        f"count => {{ const drawn = ({LANES_DRAWN_JS})(); return drawn.length > 0 && (count === null || drawn.length === count) && drawn.every(Boolean); }}",
         arg=count,
         timeout=10_000,
     )
 
 
-def inspect_keyup(page: Page, results, row, lanes: int = 6) -> None:
+def inspect_keyup(page: Page, results, row, lanes: int | None = None) -> None:
     """Click a results row and wait for the inspector to fill. `results` is the Results region."""
     row.click()
     inspector = page.get_by_role("region", name="Inspector", exact=True)
@@ -968,7 +969,7 @@ def inspector_lora_scene(page: Page, server: DemoServer) -> None:
     results = record_and_show(page, server, 3)
     row = results.locator("tbody tr").first
     expect(row.locator("td.decode")).to_contain_text("LoRa SF8 · 62.5 kHz · CRC ok · 2 frames")
-    inspect_keyup(page, results, row)
+    inspect_keyup(page, results, row, lanes=5)
     card = page.locator('[data-analyser="lora"]')
     expect(card).to_be_visible()
     expect(card).to_have_js_property("open", True)  # LoRa decoded this key-up, so its card starts open
@@ -981,7 +982,7 @@ def inspector_mesh_scene(page: Page, server: DemoServer, mode: str, decode: str,
     results = record_and_show(page, server, 3)
     row = results.locator("tbody tr").first
     expect(row.locator("td.decode")).to_have_text(decode)
-    inspect_keyup(page, results, row)
+    inspect_keyup(page, results, row, lanes=5)
     card = page.locator(f'[data-analyser="{mode}"]')
     expect(card).to_be_visible()
     # The card that decoded the key-up starts open; the others stay folded.

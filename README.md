@@ -69,9 +69,9 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   with sync word, length and CRC) and the list shows "FSK 1200 · CRC ok · seq 3" or "no sync", marked **inferred**
   until a profile is verified.
 - Inspect a key-up: click a row (or use the up and down arrows) and the **Inspector** opens beside the list with
-  RF and FM audio spectrograms, FM deviation or symbols, SNR and clipping on one shared time axis. The Inspector
-  plays the selected mode's audio, including decoded digital voice when its capture time is known. **Play raw FM**
-  uses the same cursor when the selected voice is unavailable. LoRa and mesh modes show packet readings. A strip above the
+  RF, clipping and mode-specific plots on one time axis. The audio spectrogram follows the selected playback
+  source, including **Play raw FM**. AM shows the signed envelope, SSB shows envelope power, and digital modes
+  show symbols. LoRa and mesh show packet airtime and in-channel power. A strip above the
   list shows the whole capture. Nothing on screen changes when a new analysis arrives until you press **Show**.
 - Edit a finished run's key-ups. Use **Analyse as** to measure one key-up with a chosen analyser, or **Mark key-up**
   to add a span on the capture plots. Use the Inspector to edit or remove a manual span. Press **Show** to open

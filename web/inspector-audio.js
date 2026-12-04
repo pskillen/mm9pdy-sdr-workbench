@@ -51,7 +51,7 @@ export function inspectorAudio(results, row, run, rev, n, skipped) {
   }
 
   // AM/SSB WAVs start after the analysers trim 20 ms from the leading edge.
-  const start = digital ? value.voice_t0_s : row.t0 + 0.02;
+  const start = value.voice_t0_s ?? (digital ? null : row.t0 + 0.02);
   const duration = value.voice_s ?? value.voice_seconds;
   if (value.voice_file && Number.isFinite(start)) {
     const label = `${mode.toUpperCase()} ${digital ? "decoded voice" : "demodulated audio"}`;
@@ -61,4 +61,13 @@ export function inspectorAudio(results, row, run, rev, n, skipped) {
     ? "Play the voice in its analyser card. This recording has no capture time for the voice."
     : value.voice_reason || skipped?.[mode] || "No audio is available for this mode.";
   return { ...model, reason, raw };
+}
+
+// A historical FM clip can use the saved discriminator plot. Voice has its own PCM and clock.
+export function playbackPlot(results, player, activeAudio) {
+  if (!activeAudio) return null;
+  const fromClip = activeAudio === player.raw || player.mode === "fm" || player.mode === "fsk2";
+  const plots = (mode) => builtinResult(results, mode)?.series ?? [];
+  return plots(fromClip ? "audio" : player.mode).find((item) => item.name === "playback audio")
+    ?? (fromClip ? plots("spectra").find((item) => item.name === "af") : null);
 }

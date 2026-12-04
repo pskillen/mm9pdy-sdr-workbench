@@ -35,7 +35,11 @@ selects the measured sideband. Expect can measure a fixed-sideband tone without 
 | `rf_occupied_bw_hz` | Width in Hz of the central 99% of measured noise-corrected in-channel RF power, including resolved carrier and mirror power. Only spectrum bins clearly above the noise count, so a weak, broad signal near the noise floor reads narrower than it is (this also applies to the audio edges); compare widths on strong captures. |
 | `audio_low_hz`, `audio_high_hz` | The 0.5th and 99.5th percentile edges of wanted power in positive audio Hz. If the filter limits a bandwidth measurement, the affected reading is omitted and a note explains why. |
 | `mean_power_dbfs`, `peak_envelope_dbfs`, `crest_factor_db` | Mean and 99.9th-percentile wanted complex power in dBFS relative to 127.5² IQ counts, and their difference in dB. Compare power at fixed receiver gain. |
-| `analysed_s`, `voice_file`, `voice_seconds` | Measured duration in seconds, plus the WAV basename and playback duration when a WAV was written. |
+| `analysed_s`, `voice_file`, `voice_seconds`, `voice_t0_s` | Measured duration in seconds, plus the WAV basename, playback duration and capture time of sample zero when a WAV was written. |
+
+The Inspector plots envelope power on the capture axis with a guide at the measured PEP. The audio lane
+uses the quantized WAV samples and their exact start time. Older results can have envelope power and a WAV
+without a saved playback spectrogram.
 
 The SSB card in the Inspector shows the signed RF spectrum around the dial and a peak envelope-power trace.
 **Demodulated audio** plays or downloads the 16-bit, 16 kHz mono WAV. The WAV is peak-normalized after

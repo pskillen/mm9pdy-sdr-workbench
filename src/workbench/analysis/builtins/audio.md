@@ -11,4 +11,7 @@ re-analysis never changes or removes a clip that is playing: it writes the new r
 - Values: `clip` (the file name inside `clips/`, for example `k01.wav`), `duration_s`, `rate` (48000), `start_s` (the
   capture time of the first sample).
 - A key-up longer than 120 s is cut at 120 s and a note says so.
-- `--only fsk2` or `--only levels` carries the previous revision's clips over by copying them.
+- The `playback audio` spectrogram uses the same int16 PCM as the WAV. It is stored in
+  `rev-N/audio/kNN.json` and restored by the key-up route. Historical FM can use the `spectra` analyser's
+  saved `af` series when a playback plot is unavailable.
+- `--only fsk2` or `--only levels` copies the previous revision's clips and the applicable `audio/` results.

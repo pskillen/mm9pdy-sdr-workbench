@@ -6,6 +6,11 @@ Set `analysers.lora.mode` to `detect` to show decoded frames, `expect` to also s
 
 Record short runs: 1.024 MS/s uses about 7.4 GB an hour against the default 10 GiB disk cap. A 60-second run at that rate analysed in about 17 seconds on a desktop PC during development; expect it to vary with the machine. Open the results and select a key-up. The Decode cell identifies LoRa; open the LoRa card for the frame table, CRC, signal measurements, symbol plot and hexadecimal payload preview. A cut-off frame has no CRC result. The live waterfall shows only ±25 kHz even when the recording covers more.
 
+The Inspector's **Packets** lane starts each bar at the preamble and extends it through the measured airtime
+shown in the packet table. Older revisions may show start markers for packets without saved airtime. The
+**Power** lane shows the detector's in-channel power in dB on the same capture clock. The Inspector's **RF**
+lane displays roughly −12.5 to +9.9 kHz around the marked frequency.
+
 If bursts are missed, the key-up detector's default 10 dB threshold may be too high: two real MeshCore fixtures needed 6 dB. Frames under 50 ms can be missed. See [LoRa analysis](../features/analysis/lora.md) for limits.
 
 ## Read mesh packets
