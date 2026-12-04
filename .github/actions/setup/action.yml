@@ -30,4 +30,6 @@ runs:
         command -v c2enc c2dec node
         node --version
         fc-match sans-serif
+        fc-match "Ubuntu Sans Mono"
+        fc-match "Adwaita Sans"
         echo "stack limit: $(ulimit -s)"

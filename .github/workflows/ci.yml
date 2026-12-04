@@ -16,8 +16,10 @@ permissions:
 env:
   # Codec 2 (voice decode and the c2enc/c2dec round trips) and LAME (MP3 export) are loaded at run time and their
   # tests skip when they are missing, so the setup step checks they are really there.
-  # Noto Sans is the dev box's sans-serif; the layout tests (no sideways scroll, nothing clipped) were tuned with it.
-  APT_PACKAGES: codec2 libcodec2-1.2 libmp3lame0 fonts-noto-core
+  # The layout tests (no sideways scroll, nothing clipped) were tuned with the dev box's fonts, so install the ones
+  # web/styles.css asks for first: Ubuntu Sans Mono (--mono, fonts-ubuntu) and Adwaita Sans (--font), plus Noto Sans.
+  # Without Ubuntu Sans Mono the tables fall back to the wider DejaVu Sans Mono and the Results list overflows.
+  APT_PACKAGES: codec2 libcodec2-1.2 libmp3lame0 fonts-noto-core fonts-ubuntu fonts-adwaita-sans
   FORCE_COLOR: "1"
 
 jobs:
