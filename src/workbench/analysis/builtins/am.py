@@ -96,9 +96,12 @@ def run(
     if stop - start < dsp.MIN_ANALYSED_S * rate:
         return Skipped("Too short to measure AM audio.")
 
-    carrier = dsp.gate(audio.bb[start:stop], rate, upper_hz, explicit=explicit if expect is None else expect)
+    expect = explicit if expect is None else expect
+    iq = audio.bb[start:stop]
+    carrier = dsp.gate(iq, rate, upper_hz, explicit=expect)
     if isinstance(carrier, str):
         return Skipped(carrier)
+    auto_match = not expect or not isinstance(dsp.gate(iq, rate, upper_hz, explicit=False), str)
     lo, hi = max(0, start - 2 * edge), min(len(audio.bb), stop + 2 * edge)
     signed, offset, amplitude = dsp.coherent(audio.bb[lo:hi], rate, carrier.offset_hz, start - lo, stop - lo)
     values = {
@@ -167,4 +170,5 @@ def run(
         units={key: unit for key, unit in UNITS.items() if key in values},
         series=series,
         notes=notes,
+        auto_mode_match=auto_match,
     )

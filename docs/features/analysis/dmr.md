@@ -11,6 +11,10 @@ revision also stores [AMBE+2 frames](../../reference/dmr-frames.md). If a decode
 the **Decoded voice** row plays the 8 kHz mono WAV and offers the WAV and MP3 made at analysis time.
 See [grading DMR](../../guide/writing-a-project.md#grading-dmr) for project expressions.
 
+`voice_t0_s` gives the capture time of WAV sample zero at the start of the first retained A burst. The
+main Inspector player uses that origin when this mode is selected. Older WAVs can still be played in the
+analyser card.
+
 ## Burst measurements and signalling
 
 `dsp/dmr.py` decodes direct-mode and continuous DMR from ETSI TS 102 361-1 and -2:

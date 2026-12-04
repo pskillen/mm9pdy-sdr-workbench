@@ -46,7 +46,9 @@ run again), and the tests and the results table read them like analyser results.
 (repeatable; default `bk4819-2fsk@1`) lists the decode profiles `fsk2` tries, `--project-dir` and `--data-dir` say
 where to look for them (project, then shared, then built-in), and `--no-export` skips the export folder.
 
-When AM or SSB has demodulated audio, the Inspector player uses that audio and offers the FM-demodulated clip separately. Otherwise the player uses the FM-demodulated clip when available.
+The [Inspector](../results-review/README.md#inspector) uses the applied **Analyse as** choice or the stored
+preferred mode for playback and measurements. Digital voice results can carry `voice_t0_s` to place WAV
+sample zero on the capture clock. See the [analyser result format](../../reference/analyser-result.md).
 
 The detector reads `analysers.detector.options` from the run's project snapshot, including on re-analysis.
 `hang_s` joins nearby hot runs and defaults to 0.06 s. `whole_capture` measures one key-up over all complete
@@ -169,6 +171,9 @@ hidden on a provisional list) while the run is still recording.
 
 ## Known gaps
 
+- Digital analysers use a shared span clock or frame grid within a key-up. Separate transmissions in a joined
+  span can be lost, displaced or concatenated. A WAV origin gives the position of its first sample.
+
 - LoRa has capture and detection limits. [LoRa known gaps](lora.md#known-gaps)
 - Meshtastic and MeshCore await a live receiver check. MeshCore hashtag channels can be read when their names are configured. [Meshtastic](meshtastic.md) · [MeshCore](meshcore.md)
 
@@ -212,7 +217,8 @@ See [mode migration](mode-migration.md) for backing up and updating a project. N
 unless the mode is Off; physical measurement gates still apply.
 
 Each summary row adds `decode_mode: {mode, values, sync?}` or null. Confirmed 2-FSK sync wins first, followed
-by confirmed M17, DMR, NXDN, P25, Meshtastic, MeshCore and LoRa in that order, then FM, AM and SSB, then no-sync
+by confirmed M17, DMR, NXDN, P25, Meshtastic, MeshCore and LoRa in that order. AM and SSB results whose
+strict automatic gate passed can win next. The remaining fallback order is FM, AM, SSB and then no-sync
 digital diagnostics. Among those diagnostics the applied **Analyse as** choice comes first, followed by the same
 digital order. The old `decode` and `eye` fields remain for older readers. `skip_visibility` is a list
 of mode names whose stored skip reasons are relevant to the revision; targeted reruns carry the prior policy for

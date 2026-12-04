@@ -2,6 +2,7 @@
 the decoder is set. Runs on the demo source, never the dongle."""
 
 import re
+import time
 
 import pytest
 from playwright.sync_api import expect
@@ -61,5 +62,65 @@ def test_without_a_decoder_the_menu_says_not_set_and_the_card_points_at_the_guid
             card = page.get_by_role("region", name="DMR", exact=True)
             expect(card).to_contain_text("Set up a decoder: see Voice decoder in the guide")
             expect(card.locator(".eye-voice")).to_have_count(0)
+        finally:
+            page.close()
+
+
+@pytest.mark.parametrize("decoded", [True, False], ids=["decoded-voice", "raw-fm"])
+def test_digital_playback_and_raw_fm_follow_the_capture_cursor(browser, tmp_path, decoded):
+    config = {"decoders": {"dmr": setting(fake_decoder(tmp_path), 30)}} if decoded else {}
+    with start_server(demo_iq=dmr_iq(tmp_path / "dmr.u8"), config=config) as server:
+        page = browser.new_page(viewport=DESKTOP)
+        try:
+            errors = watch_errors(page)
+            open_shell(page, server)
+            results = record_and_show(page, server, 1.8)
+            row = results.locator("tbody tr").first
+            inspect_keyup(page, results, row)
+            panel = page.get_by_role("group", name="Audio player")
+            play = panel.get_by_role("button", name="Play", exact=True)
+            raw = panel.get_by_role("button", name="Play raw FM", exact=True)
+            audio = panel.locator("audio")
+            run = server.api("GET", "/api/runs/current")
+            rev = run["analysis"]["current_rev"]
+            prefix = f"/api/runs/current/revs/{rev}"
+            span = server.api("GET", f"{prefix}/summary")["keyups"][0]
+            stored = server.api("GET", f"{prefix}/keyups/{span['n']}")["results"]
+
+            if decoded:
+                expect(raw).to_have_count(0)
+                expect(audio).to_have_attribute("src", re.compile(rf"/revs/{rev}/voice/1\.wav\?analyser=dmr$"))
+                start = stored["dmr"]["values"]["voice_t0_s"]
+                capture_time = start + 0.2
+                play.click()
+            else:
+                expect(play).to_be_disabled()
+                expect(page.locator(".playhead")).to_be_hidden()
+                raw.click()
+                expect(audio).to_have_attribute("src", re.compile(rf"/revs/{rev}/clips/1\.wav$"))
+                start = stored["audio"]["values"]["start_s"]
+                capture_time = span["t0"] + 0.2
+
+            pause = panel.get_by_role("button", name="Pause", exact=True)
+            expect(pause).to_be_visible()
+            expect(page.locator(".playhead")).to_be_visible()
+            axis_start, axis_end = span["t0"] - 0.2, span["t1"] + 0.2
+            cursor_follows_audio = """([start, lo, hi]) => {
+                const elapsed = document.querySelector('.player audio').currentTime;
+                const left = parseFloat(document.querySelector('.playhead').style.left);
+                return elapsed > 0.08 && Math.abs(left - 100 * (start + elapsed - lo) / (hi - lo)) < 3;
+            }"""
+            deadline = time.monotonic() + 5
+            while not page.evaluate(cursor_follows_audio, [start, axis_start, axis_end]):
+                assert time.monotonic() < deadline, "The playhead did not follow the audio's capture position."
+                page.wait_for_timeout(50)
+            pause.click()
+            lane = page.locator(".lane-deviation canvas")
+            lane.scroll_into_view_if_needed()
+            box = lane.bounding_box()
+            fraction = (capture_time - axis_start) / (axis_end - axis_start)
+            lane.click(position={"x": box["width"] * fraction, "y": box["height"] / 2}, force=True)
+            assert audio.evaluate("a => a.currentTime") == pytest.approx(capture_time - start, abs=0.025)
+            assert not errors, errors
         finally:
             page.close()

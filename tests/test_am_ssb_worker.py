@@ -125,3 +125,31 @@ def test_speech_pauses_joined_by_project_detector_hang(tmp_path):
     assert summary["keyups"][0]["length_s"] > 1
     result, _ = whole(folder, analyser="ssb")
     assert result["1"]["values"]["voice_file"]
+
+
+def test_automatic_lsb_wins_when_fm_also_succeeds(tmp_path):
+    iq = np.concatenate([synthetic.ssb_voice(1.0, sideband="lsb", pauses=False), synthetic.fm_voice(1.0)])
+    folder = build_run(tmp_path, iq)
+    analyse_run(folder, 1)
+
+    assert load(folder, "fm.json")["keyups"]["1"]["status"] == "ok"
+    assert load(folder, "ssb/k01.json")["auto_mode_match"] is True
+    assert load(folder, "ssb.json")["keyups"]["1"]["auto_mode_match"] is True
+    first, second = load(folder, "summary.json")["keyups"]
+    assert first["decode_mode"] == {"mode": "ssb", "values": {"sideband": "lsb"}}
+    assert second["decode_mode"]["mode"] == "fm"
+
+
+@pytest.mark.parametrize(("mode", "options"), [("am", {}), ("ssb", {"sideband": "lsb"})])
+def test_relaxed_analogue_does_not_claim_an_automatic_match(tmp_path, mode, options):
+    iq = (
+        synthetic.am_voice(0.7, depth=0)
+        if mode == "am"
+        else synthetic.ssb_voice(0.7, sideband="lsb", tones=((1010, 1),), pauses=False)
+    )
+    folder = build_run(tmp_path, iq, manifest={"analysers": {mode: {"mode": "expect", "options": options}}})
+    analyse_run(folder, 1)
+    results, skipped = whole(folder, analyser=mode)
+    assert not skipped
+    assert results["1"]["status"] == "ok"
+    assert results["1"]["auto_mode_match"] is False

@@ -35,6 +35,7 @@ def make_result(
     density: list[dict] | None = None,
     notes: list[str] | None = None,
     error: str | None = None,
+    auto_mode_match: bool | None = None,
 ) -> dict:
     result = {
         "name": name,
@@ -48,6 +49,8 @@ def make_result(
         "verdict": None,
         "notes": notes or [],
     }
+    if auto_mode_match is not None:
+        result["auto_mode_match"] = auto_mode_match
     if table is not None:
         result["table"] = table
     if density is not None:
@@ -135,6 +138,8 @@ def validate(result: dict) -> dict:
         _check(result.get("verdict") is None, "verdict must be null for built-ins")
     _check(isinstance(result["values"], dict) and isinstance(result["units"], dict), "values and units are objects")
     _check(all(isinstance(note, str) for note in result["notes"]), "notes are strings")
+    if "auto_mode_match" in result and not plugin:
+        _check(isinstance(result["auto_mode_match"], bool), "auto_mode_match is a boolean")
     if result["status"] != "ok":
         _check(isinstance(result.get("error"), str), "a failed result carries an error")
     for series in result["series"]:

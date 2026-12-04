@@ -22,8 +22,8 @@ against the cap.
 
    ![A run of another project: the amber header with Switch to Default project](img/viewer-other.png)
 
-3. Click a key-up row to open it in the Inspector: its numbers, the RF and audio spectrograms, deviation, SNR and
-   clipping on one time axis, and **Play**. Scroll to zoom, drag to pan, double-click to reset.
+3. Click a key-up row to open it in the Inspector: its numbers, the RF and FM audio spectrograms, FM deviation or symbols, SNR and
+   clipping on one time axis. Scroll to zoom, drag to pan or double-click to reset.
 4. **Re-analyse** in the run header repeats the analysis; the list only changes when you press **Show** on the new
    revision. Re-analysis uses the run's saved project settings. Changes to the project settings apply to new runs.
 5. To compare, choose **Compare...** in the verdict card or the Inspector: the open key-up becomes **A**; pick a run
@@ -61,12 +61,20 @@ server snaps the saved edges to the segment's 10 ms grid, so a detection within 
 change the count. Saved spans and analyser choices survive **Re-analyse**. See
 [key-up editing](../features/results-review/keyup-edits.md).
 
-## Listen to AM and SSB
+## Listen to the selected mode
 
-When AM or SSB audio is available, the Inspector's main **Play** button uses it. Use **FM-demodulated clip**
-to open the generic clip separately when available. The mode card also has **Play** and **WAV** in the
-**Demodulated audio** row. Its player pauses the main player. The WAV belongs to the revision on screen,
-and its volume is peak-normalized for listening.
+**Analyse as** selects the mode for the Inspector. In automatic mode the Inspector follows the mode saved
+in the revision. Use **Play** for FM, AM or SSB audio or for decoded DMR, M17, P25 or NXDN voice with capture
+timing. On a 2-FSK key-up, **Play** uses the FM-demodulated clip. Click or tap a lane to seek on the same
+capture clock. The **Voice (approx.)** bar shows the decoded WAV's start and duration. The sound and cursor
+can drift apart across breaks inside a key-up.
+
+When the Inspector cannot play the selected mode, it shows the reason. Use **Play raw FM** when a clip is
+available. LoRa, Meshtastic and MeshCore show packet readings and have no playback buttons.
+
+The AM, SSB and digital voice cards offer their own player and downloads when audio exists. Use the card
+player for older digital WAVs that lack capture timing. The two players pause each other and use files from the revision on screen.
+AM and SSB WAVs are peak-normalized for listening.
 
 The AM card shows the signed envelope and modulation depth. A clean idle carrier measured on explicit
 request has carrier readings and a no-audio note. The SSB card shows which sideband it used and explains

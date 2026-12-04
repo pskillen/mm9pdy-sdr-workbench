@@ -101,6 +101,8 @@ VIEW_NOTE = (
     "outer and +-600 Hz inner there."
 )
 ENCRYPTED_REASON = "The call is encrypted: its voice is not handed to the decoder."
+# The first IMBE payload starts this long after its LDU sync.
+VOICE_PAYLOAD_OFFSET_S = 0.011875
 ENCRYPTED_NOTE = "The call is encrypted (algorithm ID 0x{algid:02X}): the frames file holds cipher text and was not handed to the decoder."
 
 
@@ -201,7 +203,9 @@ class P25Analyser(Fsk4Analyser):
         found = p25.inspect(p25.to_dibits(levels))
         return matched_view, levels, instants, found
 
-    def protocol_results(self, found, levels, instants, values, notes, say, n, frames_dir, voice_dir, decoder, capped):
+    def protocol_results(
+        self, found, levels, instants, values, notes, say, n, frames_dir, voice_dir, decoder, capped, *, keyup_t0_s
+    ):
         frame_values, frame_notes = _frame_values(found, len(levels))
         values.update(frame_values)
         notes.extend(frame_notes)
@@ -232,6 +236,7 @@ class P25Analyser(Fsk4Analyser):
                         n,
                         voice_dir,
                         capped,
+                        voice_t0_s=keyup_t0_s + voice["t0"] + VOICE_PAYLOAD_OFFSET_S,
                         max_analysed_s=self.max_analysed_s,
                     )
                     values.update(voice_values)
@@ -298,7 +303,18 @@ class P25Analyser(Fsk4Analyser):
             if skipped is not None:
                 notes.extend(self.diagnostic_notes(skipped, "P25 frame sync with a valid NID was found."))
             self.protocol_results(
-                found, levels, instants, values, notes, say, n, frames_dir, voice_dir, decoder, capped
+                found,
+                levels,
+                instants,
+                values,
+                notes,
+                say,
+                n,
+                frames_dir,
+                voice_dir,
+                decoder,
+                capped,
+                keyup_t0_s=audio.t0 + audio.a0 / audio.rate,
             )
         else:
             values.update(sync=False, p25_frames=0)

@@ -26,3 +26,85 @@ for (const results of [{{audio, am: {{status: "ok", values: {{voice_file: "v.wav
     assert ssb["src"].endswith("/voice/1.wav?analyser=ssb") and ssb["start"] == 1.02
     assert fm["src"].endswith("/clips/1.wav") and fm["start"] == 0.8
     assert am["genericClip"] and not empty["available"]
+
+
+def test_selected_mode_controls_audio_and_explicit_raw_fm():
+    script = (
+        f'import {{ inspectorAudio }} from "{WEB / "inspector-audio.js"}";\n'
+        + """
+import assert from "node:assert/strict";
+
+const ok = (values, fields = {}) => ({ status: "ok", values, ...fields });
+const row = { t0: 2, t1: 3, decode_mode: { mode: "p25" } };
+const results = {
+  p25: ok({ voice_file: "p25/k01-voice.wav", voice_s: 0.54, voice_t0_s: 2.13 }),
+  am: ok({ voice_file: "k01-voice.wav", voice_seconds: 0.96 }, { auto_mode_match: true }),
+  ssb: ok({ voice_file: "k01-voice.wav", voice_seconds: 0.96 }),
+  audio: ok({ clip: "clips/k01.wav", start_s: 1.8, duration_s: 1.4 }),
+};
+const choose = (stored = row, data = results, skipped, rev = 3) => inspectorAudio(data, stored, "proj/run", rev, 1, skipped);
+const explicit = (analyser) => ({ ...row, analyse_as: { analyser } });
+const stored = (mode) => ({ ...row, decode_mode: { mode } });
+
+const source = ({ src, start, duration, label }) => ({ src, start, duration, label });
+assert.deepEqual(source(choose()), {
+  src: "api/runs/proj/run/revs/3/voice/1.wav?analyser=p25", start: 2.13, duration: 0.54, label: "P25 decoded voice",
+});
+assert.equal(choose(explicit("am")).start, 2.02);
+assert.equal(choose(explicit("am")).duration, 0.96);
+assert.match(choose(explicit("am")).src, /analyser=am$/);
+assert.equal(choose(explicit("plugin")).mode, "p25");
+assert.ok(choose(row, results, undefined, 2).src.includes("/revs/2/"));
+
+const fm = choose(explicit("fm"));
+assert.equal(fm.start, 1.8);
+assert.equal(fm.src, "api/runs/proj/run/revs/3/clips/1.wav");
+assert.equal(choose(stored("fm")).mode, "ssb");  // historical FM label with an older SSB WAV
+assert.equal(choose({ t0: 2 }, { audio: results.audio }).mode, "fm");
+const oldAm = ok({ voice_file: "old.wav" });
+assert.equal(choose({ t0: 2 }, { ...results, am: oldAm }).mode, "am");
+assert.equal(choose({ t0: 2 }, { am: { ...oldAm, source: "plugin" } }).mode, "fm");
+assert.equal(choose(stored("ssb"), { ssb: ok({ voice_file: "old.wav" }, { source: "plugin" }) }).available, false);
+
+const missed = choose(row, { ...results, p25: ok({ voice_reason: "No clear voice." }) });
+assert.equal(missed.available, false);
+assert.deepEqual(missed.raw, source(fm));
+assert.equal(missed.reason, "No clear voice.");
+const legacy = choose(row, { ...results, p25: ok({ voice_file: "old.wav", voice_s: 0.54 }) });
+assert.equal(legacy.available, false);
+assert.match(legacy.reason, /analyser card/);
+assert.equal(legacy.raw.src, fm.src);
+assert.equal(choose(row, { audio: results.audio }, { p25: "No P25 sync." }).reason, "No P25 sync.");
+assert.equal(choose(row, {}).raw, null);
+assert.equal(choose(row, { audio: ok({ clip: "custom.wav" }, { source: "plugin" }) }).raw, null);
+
+for (const mode of ["lora", "meshtastic", "meshcore"]) {
+  for (const selection of [explicit(mode), stored(mode)]) {
+    const packet = choose(selection);
+    assert.equal(packet.mode, mode);
+    assert.equal(packet.packet, true);
+    assert.equal(packet.available, false);
+    assert.equal(packet.raw, undefined);
+  }
+}
+"""
+    )
+    out = subprocess.run(
+        ["node", "--input-type=module", "-e", script], capture_output=True, text=True, timeout=30, check=False
+    )
+    assert out.returncode == 0, out.stderr
+
+
+def test_2fsk_keeps_the_fm_clip_as_its_primary_audio():
+    script = f"""import {{ inspectorAudio }} from "{WEB / "inspector-audio.js"}";
+const row = {{ t0: 1, decode_mode: {{ mode: "fsk2" }} }};
+const results = {{ audio: {{ status: "ok", values: {{ clip: "k02.wav", start_s: 0.8 }} }} }};
+console.log(JSON.stringify(inspectorAudio(results, row, "p/r", 1, 2)));
+"""
+    out = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True)
+    player = json.loads(out.stdout)
+    assert player["mode"] == "fsk2"
+    assert player["available"]
+    assert player["src"] == "api/runs/p/r/revs/1/clips/2.wav"
+    assert player["start"] == 0.8
+    assert player.get("raw") is None

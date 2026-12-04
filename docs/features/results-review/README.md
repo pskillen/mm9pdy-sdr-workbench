@@ -9,7 +9,7 @@ the page reads the displayed revision and submits edits as requests for a new re
 
 | Page | Covers |
 | --- | --- |
-| This page | Results list, overview, Inspector, lanes, decode panel, the stay-put rules |
+| This page | Results list, overview, Inspector mode selection, playback and lanes, decode panel, the stay-put rules |
 | [Key-up editing](keyup-edits.md) | Analyse as, manual spans, suppression and selection after Show |
 | [library.md](library.md) | **Runs**: every run in one list, search, labels and notes, open a past run, re-analyse, downloads, delete |
 | [Tests and verdicts](../tests-and-verdicts/README.md) | The verdict chip per key-up, the verdict block at the top of the Inspector, the run verdict card and your override |
@@ -74,15 +74,21 @@ power lanes are scaled to their own range. There is no audio or spectrogram, as 
 ## Inspector
 
 Header: key-up number, `silent`, `clip 5.2 %` and `after gap` badges, capture time and length, and previous/next
-buttons, and **Copy unique reference** ([copy-reference](../copy-reference/README.md)). Then six tiles (level, SNR, offset, peak deviation, RMS deviation, clip share; the offset tile's tooltip
-gives `offset_demod_hz`), the audio player, the lanes and the decode panel. Stored `fsk4`, `dmr` and `m17` results get
+buttons, and **Copy unique reference** ([copy-reference](../copy-reference/README.md)). Then six measurement
+tiles, the audio player, the lanes and the decode panel. Level and clip share stay at the ends of the tile row.
+FM shows peak and RMS deviation. AM shows positive and negative modulation depth. SSB shows peak envelope
+power and crest factor. Digital voice modes show outer deviation and decoded duration when available.
+LoRa and mesh show LoRa channel readings and packet counts. Stored `fsk4`, `dmr` and `m17` results get
 their [Eye, DMR and M17 cards](eye-panel.md) under the decode panel. Under those come the [analyser cards](../plugins/cards.md):
 the built-ins as one line each, then the project's own analysers alphabetically; a project analyser that names
 series in `LANES` adds a lane under the built-in lanes. Analysers of capture scope show on a **Run** card above the
 key-up list.
 
 The header also shows the **manual** and **analysed as** badges when applicable. **Analyse as** changes the
-analyser choice for the open key-up. Manual key-ups also offer **Edit span** and **Remove key-up**.
+analyser choice for the open key-up. The applied built-in mode drives the Inspector, with the stored preferred
+mode used in automatic mode. Older analogue results with no automatic-match field can still select their
+AM or SSB WAV when the summary says FM or lacks a mode. Manual key-ups also offer **Edit span** and
+**Remove key-up**.
 
 ### Lanes and the shared axis
 
@@ -92,8 +98,9 @@ plus 200 ms either side; the dashed lines mark the key-up's start and end on eve
 | Lane | Source | Drawn as |
 | --- | --- | --- |
 | RF | `spectra` series `rf` | Spectrogram, frequency up, kHz labels |
-| Audio | `spectra` series `af` | Spectrogram, 0 to 3.7 kHz |
-| Deviation | `levels` series `deviation` | Trace on a symmetric scale, `zones` shaded and labelled (the ±100 Hz "dead carrier") |
+| FM audio | `spectra` series `af` | Spectrogram, 0 to 3.7 kHz |
+| FM deviation or Symbols | `levels` series `deviation` | Trace on a symmetric scale, `zones` shaded and labelled (the ±100 Hz "dead carrier") |
+| Voice (approx.) | Digital voice WAV start and duration | Approximate decoded coverage on the capture axis |
 | SNR | `levels` series `snr` | Trace |
 | Clip | detector `clip_frac` | Bars for steps over 1 %, full height at 20 % |
 
@@ -104,10 +111,13 @@ therefore sits inside the shaded zone.
 - **Zoom** with the wheel (around the pointer) or by pinching, **pan** by dragging, **double-click** or
   **Reset zoom** to return. Every lane moves together. Lanes redraw on a change of the axis, a resize or a colour
   scheme change, never on playhead movement.
-- **Playhead.** One overlay line across all lanes, driven by the clip's clock. Click or tap a lane to seek.
-- **Audio.** The main player uses AM or SSB audio when available, with the playhead aligned to its 20 ms trim.
-  **FM-demodulated clip** opens the generic clip separately. When the main player uses the generic clip, it starts
-  at the key-up itself and skips the leading context. **Space** plays and pauses when focus is outside buttons and fields.
+- **Playhead** follows the selected WAV across all lanes. Click or tap a lane to seek. AM and SSB WAVs start
+  after a 20 ms trim. Digital voice starts at the stored capture time of WAV sample zero.
+- **Playback** starts at the key-up edge or at WAV sample zero if voice starts later. On a 2-FSK key-up,
+  the player uses the FM-demodulated clip. When the selected voice
+  is unavailable, **Play raw FM** starts the FM clip on the same axis. Older digital WAVs without capture timing
+  play in the analyser card. LoRa, Meshtastic and MeshCore show packet readings without playback controls.
+  **Space** plays and pauses when focus is outside buttons and fields.
 
 The spectrogram cells are the packed u8 values from the analysis (`db[0] + v/255 * (db[1] - db[0])` dB) coloured
 with the same five colour tokens as the live waterfall.
@@ -154,6 +164,9 @@ Browser checks: `tests/e2e/test_inspector.py`; screenshots with `scripts/demo_sh
 
 - The key-up's marker is not part of the revision summary, so the inspector header does not show it yet.
 - The overview does not mark the zoomed window of the inspector.
+- The discriminator still supplies the **FM audio** spectrogram in every mode. Decoded voice coverage is
+  approximate across discontinuities. Per-transmission playback, source-matched lanes and a voice spectrum
+  are future work.
 - Playback does not follow the playhead past a zoomed view, and there is no loop or speed control.
 - The clip has no deviation or level meter; use the lanes.
 - Zoom, pan and seek on the lanes are pointer-only; the player and the list have keyboard controls, the lanes do not.

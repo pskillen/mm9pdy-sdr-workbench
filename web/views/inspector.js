@@ -10,8 +10,8 @@ import { CopyRef, runFields } from "./copy-ref.js";
 import { attachGestures, createAxis } from "../plots/axis.js";
 import { axisLane, clipLane, spectrogramLane, traceLane, traceScale } from "../plots/lanes.js";
 import { REPLACED, voiceBadges } from "../eye-model.js";
-import { clipUrl, loadCapture, loadKeyup } from "../results-cache.js";
-import { inspectorAudio } from "../inspector-audio.js";
+import { loadCapture, loadKeyup } from "../results-cache.js";
+import { builtinResult, inspectorAudio } from "../inspector-audio.js";
 import { DecodePanel } from "./decode-panel.js";
 import { EyePanel, EyeSkipped, VoiceRow } from "./eye-panel.js";
 import { P25Card } from "./p25-card.js";
@@ -43,6 +43,60 @@ export function range(series, unit = 1000) {
 
 function Tile({ label, value, unit, title }) {
   return html`<div class="tile" title=${title}><span class="tile-label">${label}</span><strong>${value}</strong><span class="tile-unit">${unit}</span></div>`;
+}
+
+function MeasurementTiles({ player, levels, results }) {
+  const { mode, digital, packet } = player;
+  const v = builtinResult(results, mode)?.values ?? {};
+  const resultOffset = results?.levels?.values?.offset_demod_hz;
+  const lora = builtinResult(results, "lora")?.values ?? {};
+  let modeTiles;
+  if (packet) {
+    const frames = lora.lora_frames;
+    const crcOk = lora.lora_frames_crc_ok;
+    const packets = mode === "lora" ? (frames == null || crcOk == null ? number(frames, 0) : `${crcOk}/${frames}`) : number(v[`${mode}_packets`], 0);
+    const packetUnit = mode === "lora" && crcOk != null ? "CRC ok" : "";
+    const channel = [lora.lora_bw_hz == null ? null : `${number(lora.lora_bw_hz / 1000)} kHz`, lora.lora_cr].filter(Boolean).join(" · ");
+    modeTiles = [
+      ["LoRa SNR", number(lora.lora_snr_db), "dB"],
+      ["CFO", number(lora.lora_cfo_hz, 0), "Hz"],
+      ["SF", number(lora.lora_sf, 0), channel],
+      ["Packets", packets, packetUnit],
+    ];
+  } else {
+    const offsetTitle = resultOffset == null ? "Centre offset from the spectrum" : `Centre offset from the spectrum. Mean of the demodulated signal: ${number(resultOffset, 0)} Hz`;
+    const signal = [["SNR", number(levels.snr_db), "dB"], ["Offset", number(levels.offset_hz, 0), "Hz", offsetTitle]];
+    const readings = {
+      am: [["+ Depth", number(v.positive_depth_pct), "%"], ["− Depth", number(v.negative_depth_pct), "%"]],
+      ssb: [["PEP", number(v.peak_envelope_dbfs), "dBFS"], ["Crest", number(v.crest_factor_db), "dB"]],
+    };
+    const digitalReadings = [["Outer", number(v.outer_hz, 0), "Hz dev"], ["Voice", number(v.voice_s ?? v.voice_seconds), "s"]];
+    const fmReadings = [["Peak", number(levels.peak_dev_hz, 0), "Hz dev"], ["RMS", number(levels.rms_dev_audio_hz), "Hz dev"]];
+    modeTiles = [...signal, ...(digital ? digitalReadings : readings[mode] ?? fmReadings)];
+  }
+  const tiles = [["Level", number(levels.level_db), "dB"], ...modeTiles, ["Clip", number(levels.clip_frac * 100), "%"]];
+  return html`<div class="tiles">${tiles.map(([label, value, unit, title]) => html`<${Tile} key=${label} ...${{ label, value, unit, title }} />`)}</div>`;
+}
+
+function VoiceCoverage({ axis, start, duration, row }) {
+  const bar = useRef(null);
+  useEffect(() => {
+    const place = () => {
+      const lo = Math.max(axis.view.t0, row.t0, start);
+      const hi = Math.min(axis.view.t1, row.t1, start + duration);
+      bar.current.hidden = hi <= lo;
+      bar.current.style.left = `${axis.toX(lo, 100)}%`;
+      bar.current.style.right = `${100 - axis.toX(hi, 100)}%`;
+    };
+    place();
+    return axis.subscribe(place);
+  }, [axis, start, duration, row]);
+  return html`<div class="lane">
+    <div class="lane-label"><strong>Voice (approx.)</strong></div>
+    <div class="voice-coverage" role="img" aria-label="Approximate decoded voice coverage">
+      <span ref=${bar} title="Approximate decoded voice coverage"></span>
+    </div>
+  </div>`;
 }
 
 export function Lane({ name, sub, canvasRef, kind }) {
@@ -137,6 +191,7 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisa
   const [loaded, setLoaded] = useState(null);
   const [capture, setCapture] = useState(null);
   const [zoomed, setZoomed] = useState(false);
+  const [rawKey, setRawKey] = useState(null);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [playError, setPlayError] = useState("");
@@ -152,6 +207,8 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisa
     setLoaded(null);
     setCapture(null);
     setPlaying(false);
+    setRawKey(null);
+    setZoomed(false);
     setPlayError("");
     setTime(0);
     loadKeyup(run, rev, n).then(
@@ -163,7 +220,7 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisa
   }, [key]);
 
   const axis = useMemo(() => row && createAxis(row.t0 - MARGIN_S, row.t1 + MARGIN_S, [row.t0, row.t1]), [key]);
-  const ready = loaded?.key === key && loaded.data && capture;
+  const ready = Boolean(loaded?.key === key && loaded.data && capture);
   const results = ready ? loaded.data.results : null;
   const series = (result, name) => result?.series?.find((s) => s.name === name);
   const rf = series(results?.spectra, "rf");
@@ -171,8 +228,12 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisa
   const deviation = series(results?.levels, "deviation");
   const snr = series(results?.levels, "snr");
   const clip = series(capture, "clip_frac");
-  const player = row ? inspectorAudio(results, row, run, rev, n) : {};
-  const { mode: voiceMode, genericClip, available: hasClip, start: clipStart, src: playerSrc } = player;
+  const player = row ? inspectorAudio(results, row, run, rev, n, ready && loaded.data.skipped) : {};
+  const activeAudio = player.available ? player : (rawKey === key ? player.raw : null);
+  const media = activeAudio ?? player.raw;
+  const hasClip = Boolean(activeAudio);
+  const clipStart = media?.start;
+  const voiceDuration = player.duration;
   // The project's own results, alphabetically; the series each names in its LANES (the summary row) get a lane.
   const own = Object.values(results ?? {}).filter((result) => result?.source === "plugin").sort((a, b) => a.name.localeCompare(b.name));
   const laneNames = (result) => revision.plugins?.[result.name]?.lanes ?? result.lanes ?? [];
@@ -208,6 +269,16 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisa
     };
     place();
     const unsubscribers = [axis.subscribe(place), axis.onPlayhead(place)];
+    return () => {
+      unsubscribe();
+      unsubscribers.forEach((fn) => fn());
+      scheme.removeEventListener("change", refresh);
+      lanes.forEach((lane) => lane.destroy());
+    };
+  }, [ready, axis]);
+
+  useEffect(() => {
+    if (!ready || !axis) return;
     const seek = (t) => {
       const element = audio.current;
       if (!element || !hasClip) return;
@@ -216,15 +287,8 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisa
       axis.setPlayhead(clipStart + at);
       setTime(at);
     };
-    const detach = attachGestures(plots.current, axis, seek, canvases.axis.current);
-    return () => {
-      detach();
-      unsubscribe();
-      unsubscribers.forEach((fn) => fn());
-      scheme.removeEventListener("change", refresh);
-      lanes.forEach((lane) => lane.destroy());
-    };
-  }, [ready, axis]);
+    return attachGestures(plots.current, axis, seek, canvases.axis.current);
+  }, [ready, axis, hasClip, clipStart]);
 
   // The playhead follows the clip's clock while it plays.
   useEffect(() => {
@@ -240,35 +304,38 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisa
     return () => cancelAnimationFrame(frame);
   }, [playing, axis, clipStart]);
 
-  function toggle() {
+  function toggle(raw = false) {
     const element = audio.current;
-    if (!element || !hasClip) return;
+    if (!element || (!hasClip && !raw)) return;
+    if (raw) setRawKey(key);
     if (!element.paused) {
       element.pause();
       return;
     }
     // Start at the key-up itself: the clip opens with 200 ms of context that holds the receiver's noise click.
-    const startAt = row.t0 - clipStart;
+    const startAt = Math.max(0, row.t0 - clipStart);
     if (element.ended || element.currentTime < startAt) element.currentTime = startAt;
     setPlayError("");
-    element.play().catch(() => setPlayError("The browser would not play this clip."));
+    element.play().catch(() => {
+      if (element === audio.current) setPlayError(element.error ? REPLACED : "The browser would not play this clip.");
+    });
   }
-  toggleRef.current = toggle;
+  toggleRef.current = hasClip ? toggle : null;
 
   useEffect(() => {
     const onKey = (event) => {
       if (event.code !== "Space" || event.ctrlKey || event.metaKey || event.altKey) return;
       if (SKIPS_INPUT.has(event.target?.tagName) || event.target?.isContentEditable) return;
-      if (document.querySelector("dialog[open]")) return; // an open modal keeps its keys
+      if (!toggleRef.current || document.querySelector("dialog[open]")) return;
       event.preventDefault();
-      toggleRef.current?.();
+      toggleRef.current();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
   if (!row) return html`<p class="live-muted">That key-up is not in this revision.</p>`;
-  const v = results?.levels?.values ?? row.values;
+  const levels = results?.levels?.values ?? row.values;
   return html`<div class="inspector" data-keyup=${n} data-rev=${rev}>
     <header class="inspector-head">
       ${onBack && html`<button type="button" class="back" onClick=${onBack}>← Back</button>`}
@@ -292,33 +359,27 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisa
     ${row.manual && onManualSubmit && html`<${ManualSpanControls} key=${key} row=${row} revision=${revision} disabled=${manualDisabled}
       request=${manualRequest} onSubmit=${onManualSubmit} onCancel=${onManualCancel} />`}
     <${KeyupVerdict} run=${run} rev=${rev} n=${n} onSelect=${onSelect} />
-    <div class="tiles">
-      <${Tile} label="Level" value=${number(v.level_db)} unit="dB" />
-      <${Tile} label="SNR" value=${number(v.snr_db)} unit="dB" />
-      <${Tile} label="Offset" value=${number(v.offset_hz, 0)} unit="Hz" title=${results?.levels?.values.offset_demod_hz == null ? "Centre offset from the spectrum" : `Centre offset from the spectrum. Mean of the demodulated signal: ${number(results.levels.values.offset_demod_hz, 0)} Hz`} />
-      <${Tile} label="Peak" value=${number(v.peak_dev_hz, 0)} unit="Hz dev" />
-      <${Tile} label="RMS" value=${number(v.rms_dev_audio_hz)} unit="Hz dev" />
-      <${Tile} label="Clip" value=${number(v.clip_frac * 100)} unit="%" />
-    </div>
+    <${MeasurementTiles} player=${player} levels=${levels} results=${results} />
     ${loaded?.key === key && loaded.error && html`<p class="live-muted" role="alert">${loaded.status === 404 ? REPLACED : "Could not load this key-up. Use Re-analyse in the run header above."}</p>`}
     ${!ready && !(loaded?.key === key && loaded.error) && html`<p class="live-muted">Loading key-up…</p>`}
     ${ready && html`
-      <div class="player" role="group" aria-label="Audio player">
-        <button type="button" class="primary" disabled=${!hasClip} aria-label=${playing ? "Pause" : "Play"} onClick=${toggle}>${playing ? "❚❚ Pause" : "▶ Play"}</button>
-        <span class="player-time" aria-label="Playback position">${Math.min(row.length_s, Math.max(0, time - (row.t0 - clipStart))).toFixed(2)} / ${row.length_s.toFixed(2)} s</span>
-        <span class="player-hint">${hasClip ? "Space plays and pauses. Click a lane to seek." : "No audio clip for this key-up."}</span>
-        ${voiceMode && html`<span>${voiceMode.toUpperCase()} demodulated audio</span>`}
-        ${genericClip && voiceMode && html`<a href=${clipUrl(run, rev, n)} target="_blank" rel="noopener">FM-demodulated clip</a>`}
-        ${genericClip && !voiceMode && html`<span>FM-demodulated clip</span>`}
+      <div class=${player.packet ? "player player-packets" : "player"} role="group" aria-label=${player.packet ? "Packet mode" : "Audio player"}>
+        ${!player.packet && html`<button type="button" class="primary" disabled=${!hasClip} aria-label=${playing ? "Pause" : "Play"} onClick=${() => toggle()}>${playing ? "❚❚ Pause" : "▶ Play"}</button>`}
+        ${hasClip && html`<span class="player-time" aria-label="Playback position">${Math.min(row.length_s, Math.max(0, clipStart + time - row.t0)).toFixed(2)} / ${row.length_s.toFixed(2)} s</span>
+          <span>${activeAudio.label}</span>
+          <span class="player-hint">Space plays and pauses. Click a lane to seek.</span>`}
+        ${!hasClip && html`<span class="player-reason">${player.reason}</span>`}
+        ${!hasClip && player.raw && html`<button type="button" onClick=${() => toggle(true)}>Play raw FM</button>`}
         ${zoomed && html`<button type="button" onClick=${() => axis.reset()}>Reset zoom</button>`}
         ${playError && html`<span class="badge badge-silent" role="alert">${playError}</span>`}
-        ${hasClip && html`<audio ref=${audio} src=${playerSrc} preload="auto"
+        ${media && html`<audio key=${media.src} ref=${audio} src=${media.src} preload=${hasClip ? "auto" : "none"}
           onError=${() => setPlayError(REPLACED)} onPlay=${() => setPlaying(true)} onPause=${() => setPlaying(false)} onEnded=${() => setPlaying(false)}></audio>`}
       </div>
       <div class="lanes" ref=${plots} aria-label="Lanes on one time axis. Scroll to zoom, drag to pan.">
         ${rf && html`<${Lane} kind="rf" name="RF" sub=${range(rf)} canvasRef=${canvases.rf} />`}
-        ${af && html`<${Lane} kind="af" name="Audio" sub=${`0 … ${(af.f1 / 1000).toFixed(1)} kHz`} canvasRef=${canvases.af} />`}
-        ${deviation && html`<${Lane} kind="deviation" name="Deviation" sub=${`±${traceScale(deviation, { symmetric: true }).hi} Hz · red = dead carrier`} canvasRef=${canvases.deviation} />`}
+        ${player.digital && voiceDuration > 0 && html`<${VoiceCoverage} axis=${axis} row=${row} start=${player.start} duration=${voiceDuration} />`}
+        ${af && html`<${Lane} kind="af" name="FM audio" sub=${`0 … ${(af.f1 / 1000).toFixed(1)} kHz`} canvasRef=${canvases.af} />`}
+        ${deviation && html`<${Lane} kind="deviation" name=${player.digital ? "Symbols" : "FM deviation"} sub=${`±${traceScale(deviation, { symmetric: true }).hi} Hz · red = dead carrier`} canvasRef=${canvases.deviation} />`}
         ${snr && html`<${Lane} kind="snr" name="SNR" sub=${`0 … ${traceScale(snr).hi} dB`} canvasRef=${canvases.snr} />`}
         ${clip && html`<${Lane} kind="clip" name="Clip" sub="over 1 %" canvasRef=${canvases.clip} />`}
         ${extraLanes.map((lane) => html`<${Lane} key=${lane.key} kind="custom" name=${lane.analyser} sub=${`${lane.series.name}${lane.series.unit ? " · " + lane.series.unit : ""}`}
@@ -342,9 +403,9 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisa
           return reason && html`<p key=${name} class="eye-skipped" role="status" data-analyser=${name}><strong>${name.toUpperCase()}</strong> · ${reason}</p>`;
         })}
         ${BUILTIN_CARDS.filter((name) => results[name]).map((name) => {
-          // The LoRa-family card that decoded this key-up (Decode column) starts open: its packet table is the point.
-          const decoded = LORA_CARDS.includes(name) && name === row.decode_mode?.mode;
-          return html`<${AnalyserCard} key=${decoded ? `${name}/decoded` : name} result=${results[name]} builtin compact open=${decoded}
+          // Open the selected packet analyser so its table or diagnostic is visible.
+          const selectedPacket = LORA_CARDS.includes(name) && name === player.mode;
+          return html`<${AnalyserCard} key=${selectedPacket ? `${name}/selected` : name} result=${results[name]} builtin compact open=${selectedPacket}
             spectrograms=${name !== "spectra"} run=${run} rev=${rev} onRerun=${rerun} />`;
         })}
         ${own.map((result) => html`<${AnalyserCard} key=${result.name} result=${result} run=${run} rev=${rev} lanes=${laneNames(result)} onRerun=${rerun} />`)}

@@ -761,6 +761,7 @@ dialog form { margin: 0; }
 .player button.primary { min-width: 92px; padding: 6px 12px; }
 .player-time { font: 12px var(--mono); }
 .player-hint { color: var(--muted); font-size: 12px; }
+.player-reason { color: var(--muted); font-size: 12px; }
 
 .lanes {
   --gutter: 92px;
@@ -773,6 +774,8 @@ dialog form { margin: 0; }
 }
 .lane { display: contents; }
 .lane canvas { display: block; width: 100%; border-bottom: 1px solid var(--line); }
+.voice-coverage { position: relative; overflow: hidden; align-self: center; height: 5px; background: var(--line); }
+.voice-coverage span { position: absolute; inset-block: 0; background: var(--accent); }
 .lane-rf canvas { height: 92px; }
 .lane-af canvas { height: 72px; }
 .lane-deviation canvas { height: 84px; }
@@ -959,6 +962,7 @@ dialog form { margin: 0; }
     box-shadow: 0 -4px 14px #0003;
   }
   .inspector { padding-bottom: 64px; }
+  .player-packets { position: static; box-shadow: none; }
   .player-hint { display: none; }
   .eye-panel { padding: 8px; scroll-margin-top: 112px; }
   .eye-figures { font-size: 12px; }

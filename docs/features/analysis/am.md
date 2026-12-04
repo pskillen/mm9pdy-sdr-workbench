@@ -16,6 +16,9 @@ For broadcasts with fades, see the [detector options](../../../src/workbench/ana
 
 ## Readings
 
+A successful result stores top-level `auto_mode_match`. It is true when the strict Detect gate passes,
+including during an Expect measurement. This evidence can select AM ahead of FM in the summary.
+
 | Value | Meaning |
 | --- | --- |
 | `carrier_dbfs`, `carrier_offset_hz` | Fitted carrier amplitude in dBFS relative to 127.5 IQ counts, and its frequency offset from the marked frequency in Hz. Compare levels at fixed receiver gain. |

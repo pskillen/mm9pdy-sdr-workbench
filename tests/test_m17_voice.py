@@ -99,3 +99,21 @@ def test_no_setup_and_no_stream_frames_have_their_own_reasons():
     assert m17.voice_plan(_result([_stream(0)])).reason == m17.NO_SETUP
     assert m17.voice_plan(_result([_setup()])).reason == m17.NO_FRAMES
     assert m17.voice_plan(_result([_setup("2100"), _stream(0x7FFD)])).reason == m17.NO_FRAMES
+
+
+@pytest.mark.parametrize(("setup", "offsets"), [("0805", [0, 0.02]), ("0807", [0])])
+def test_m17_voice_plan_keeps_slot_times(setup, offsets):
+    frames = [
+        _setup(setup),
+        {**_stream(0x7FFA), "time_s": 0.12},
+        {**_stream(0x7FFB), "time_s": 0.16},
+        {**_stream(0), "time_s": 0.36},
+        {**_stream(2), "time_s": 0.44},
+        {**_stream(5000), "time_s": 1.12},
+    ]
+    plan = m17.voice_plan(_result(frames))
+    assert (plan.frames, plan.missing, plan.skipped) == (4, 1, 1)
+    assert plan.slot_times_s == pytest.approx(
+        [start + offset for start in (0.12, 0.36, 0.4, 0.44, 1.12) for offset in offsets]
+    )
+    assert plan.slots[2 * len(offsets) : 3 * len(offsets)] == [None] * len(offsets)
