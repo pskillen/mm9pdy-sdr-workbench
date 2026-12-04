@@ -15,13 +15,20 @@ See [grading DMR](../../guide/writing-a-project.md#grading-dmr) for project expr
 main Inspector player uses that origin when this mode is selected. Older WAVs can still be played in the
 analyser card.
 
+Each confirmed over has its own slot grid. The analyser uses RF candidate boundaries and checked voice headers
+and terminators to separate calls. A fade between voice syncs on the same superframe cadence can stay within one
+over, with erasures in their original positions. The full result's `voice_map` records each over's first A burst,
+frame counts and coverage on the capture clock. The card and existing downloads describe the first confirmed
+over with voice, or the first confirmed over if all are signalling. A configured decoder runs separately on each
+over with extractable frames.
+
 ## Burst measurements and signalling
 
 `dsp/dmr.py` decodes direct-mode and continuous DMR from ETSI TS 102 361-1 and -2:
 
 - **SYNC search.** The 24-symbol pattern of each of the nine SYNCs of Table 9.2 is correlated, normalised, with the
   symbol stream of an RRC alpha 0.2 filter (DMR's receive filter) at every one of the 40 sample phases. The strongest
-  hit anchors a 30 ms slot grid (144 symbols); a line through every hit's position against its slot number follows a
+  hit in each over anchors a 30 ms slot grid (144 symbols); a line through every hit's position against its slot number follows a
   clock that is not exactly 4800 Bd, and a hit more than 2 symbols off the grid is dropped, so a SYNC-like run inside
   vocoder bits cannot make a burst. A voice SYNC is burst A; B to F follow at the burst period (60 ms direct, 30 ms
   continuous) and are kept when their EMB is within distance 2 of a QR(16,7,6) codeword and carries the over's colour code.
@@ -63,6 +70,9 @@ Each committed DMR slice keeps 0.5 s of leading noise and the first 1.5 s of a s
 Both recordings came from a trial build with a poor DMR signal.
 
 ## Known gaps
+
+- A fade and a later call can look alike when both calls share the superframe cadence and neither supplies a
+  checked header or terminator.
 
 - A DMR key-up under 0.29 s stays skipped (a lone CSBK pair is 0.23 s).
 - The DMR decode is direct-mode and continuous Tier I/II only as far as the committed captures go: MS-sourced SYNCs

@@ -85,6 +85,6 @@ note shows the last line it printed.
 The header's **⋯** menu has one line per mode: "DMR voice: <program name>" or "P25 voice: not set".
 
 Open the **DMR**, **P25** or **NXDN** card in the Inspector for the Decoded voice row. The WAV and MP3 are
-stored in the revision folder named for the mode, including `m17/` for M17. In a joined P25 or NXDN key-up,
+stored in the revision folder named for the mode, including `m17/` for M17. In a joined digital key-up,
 these downloads describe the primary over. Older combined DMR and M17 results
 play from their original `fsk4/` folder.

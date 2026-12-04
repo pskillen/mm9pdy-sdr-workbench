@@ -50,7 +50,7 @@ where to look for them (project, then shared, then built-in), and `--no-export` 
 
 The [Inspector](../results-review/README.md#inspector) uses the applied **Analyse as** choice or the stored
 preferred mode for playback and measurements. Digital voice results can carry `voice_t0_s` to place WAV
-sample zero on the capture clock. The full P25 and NXDN key-up results also carry `voice_map` when there are
+sample zero on the capture clock. The full DMR, M17, P25 and NXDN key-up results also carry `voice_map` when there are
 transmissions to report. It gives the analysed prefix, RF bounds, first voice timing, frame counts, failure reasons
 and coverage runs. The cards and downloads show the first confirmed over with voice, or the first confirmed over
 if all are signalling. See the [analyser result format](../../reference/analyser-result.md).
@@ -91,7 +91,8 @@ pointed at. Revisions are immutable.
 | `fsk4/k02.json`, ... | A key-up's whole `fsk4` result: `values`, `table`, the `histogram`, `response` and `coherence` series and the three `density` eyes (about 120 KB); `GET .../keyups/{n}` puts it back |
 | `dmr.json`, `m17.json` | Light mode results and skip reasons, with the complete figures in `dmr/kNN.json` and `m17/kNN.json`. |
 | `dmr/kNN-voice.wav`, `m17/kNN-voice.wav` | Decoded 8 kHz mono WAV, with an MP3 alongside when made. The selected voice URL uses `?analyser=dmr` or `?analyser=m17`. |
-| `dmr/2.frames`, `dmr/2.json` | A DMR key-up's AMBE+2 voice frames, **not decoded** (the workbench has no AMBE+2 decoder), and the file's description. Layout: [DMR frames file](../../reference/dmr-frames.md) |
+| `dmr/2.frames`, `dmr/2.json` | The primary DMR over's AMBE+2 voice frames and description. Layout: [DMR frames file](../../reference/dmr-frames.md) |
+| `dmr/transmissions/kNN/over-NN/`, `m17/transmissions/kNN/over-NN/` | Per-over frame records and capture timing for joined spans. See [DMR](dmr.md) and [M17](m17.md). |
 | `clips/k01.wav`, ... | One WAV per key-up, written by `audio` and named by its `clip` value |
 | `meta.json` | Revision number, provisional flag and byte limit |
 
@@ -176,9 +177,7 @@ hidden on a provisional list) while the run is still recording.
 
 ## Known gaps
 
-- DMR and M17 use a shared span clock or frame grid within a key-up. Separate transmissions in a joined span can
-  be lost, displaced or concatenated.
-- The P25 and NXDN player uses the primary over's WAV. Continuous playback across all overs in a joined key-up
+- The digital player uses the primary over's WAV. Continuous playback across all overs in a joined key-up
   is pending.
 
 - LoRa has capture and detection limits. [LoRa known gaps](lora.md#known-gaps)
