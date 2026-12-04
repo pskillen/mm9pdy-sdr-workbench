@@ -137,7 +137,7 @@ def test_the_keyup_route_returns_the_whole_m17_result(tmp_path):
         base = f"/api/runs/{ref['project']}/{ref['id']}/revs/1"
         found = client.get(f"{base}/keyups/1").json()["results"]["m17"]
         assert "series_file" not in found and found["values"]["mode"] == "4fsk"
-        assert [s["name"] for s in found["series"]] == ["response", "coherence", "histogram"]
+        assert [s["name"] for s in found["series"]] == ["response", "coherence", "histogram", "playback audio"]
         assert [d["name"] for d in found["density"]] == ["raw", "rrc0.5", "rrc0.2"]
         assert found["values"]["m17_src"] == "MM9PDY"
         summary = client.get(f"{base}/summary").json()
