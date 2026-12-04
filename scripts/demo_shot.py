@@ -955,7 +955,7 @@ def inspector_lora_scene(page: Page, server: DemoServer) -> None:
     inspect_keyup(page, results, row)
     card = page.locator('[data-analyser="lora"]')
     expect(card).to_be_visible()
-    card.locator("summary").click()
+    expect(card).to_have_js_property("open", True)  # LoRa decoded this key-up, so its card starts open
     expect(card.locator(".acard-table tbody tr")).to_have_count(2)
     card.evaluate("element => element.scrollIntoView({ block: 'start' })")
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
@@ -968,7 +968,9 @@ def inspector_mesh_scene(page: Page, server: DemoServer, mode: str, decode: str,
     inspect_keyup(page, results, row)
     card = page.locator(f'[data-analyser="{mode}"]')
     expect(card).to_be_visible()
-    card.locator("summary").click()
+    # The card that decoded the key-up starts open; the others stay folded.
+    expect(card).to_have_js_property("open", True)
+    expect(page.locator('[data-analyser="lora"]')).to_have_js_property("open", False)
     rows = card.locator(".acard-table tbody tr")
     expect(rows).to_have_count(2)
     for index, message in enumerate(messages):

@@ -11,7 +11,7 @@ a node name, type, optional position and a signature the analyser checks. The Pu
 supported group messages. Group text sender names are unverified. Encrypted direct messages stay unreadable. Private
 channels can be opened with your own keys in the [workbench config](../../reference/config.md#mesh_keys), labelled `your key <name>`. Restart the server after changing keys, then re-analyse for a new revision. Hashtag channels need no secret: list names such as `#scotland` in the config or the project analyser’s `options.hashtags`; their label is `#scotland (hashtag)`. Set `decrypt` to `off` to leave channel contents encrypted.
 
-The Inspector lists one row per packet. The first packet provides the scalar readings for project
+The Inspector opens this card when the key-up decoded as this protocol and lists one row per packet. The first packet provides the scalar readings for project
 tests and CSV. The revision JSON and JSON export carry the parsed packets. Results and exports can
 contain other people's public-channel texts and positions. [Export format](../../reference/export.md#mesh-packets)
 
