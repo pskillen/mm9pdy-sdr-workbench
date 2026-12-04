@@ -76,6 +76,19 @@ def test_deeply_nested_json_is_a_problem_not_a_crash(tmp_path):
     assert [item.message for item in report.errors] == ["The JSON is nested too deeply"] and report.errors[0].fix
 
 
+def test_project_json_may_nest_64_levels_and_not_65(tmp_path):
+    # The limit is the loader's own, not the interpreter's stack, so it holds on every machine.
+    folder = copy_project(UV5R, tmp_path / "p")
+    timeline = folder / "timelines" / "bench2.json"
+    timeline.write_text(deep(64), encoding="utf-8")
+    assert not any("nested too deeply" in item.message for item in validate_project(folder).errors)
+    timeline.write_text(deep(65), encoding="utf-8")
+    assert any(
+        "nested too deeply" in item.message and item.where == "timelines/bench2.json"
+        for item in validate_project(folder).errors
+    )
+
+
 def test_a_bad_registered_project_does_not_stop_the_server_starting(tmp_path):
     folder = copy_project(UV5R, tmp_path / "p")
     (folder / "project.json").write_text(deep(100_000), encoding="utf-8")

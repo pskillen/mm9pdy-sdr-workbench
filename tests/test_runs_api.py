@@ -181,6 +181,9 @@ def test_failed_final_write_keeps_terminal_state_and_blocks_start(client, tmp_pa
         return write_json(target, record)
 
     monkeypatch.setattr(runs, "write_json", fail_terminal_write)
+    # A saved finish queues the run's analysis, whose commit rewrites run.json (state "stopped") about a second
+    # later on a slow machine: keep that second writer out of the count.
+    monkeypatch.setattr(client.app.state.wb.recording, "on_stopped", None)
     assert client.post("/api/runs/current/stop").status_code == 204
     assert len(attempted) == 1
     part, value = publish.call_args.args

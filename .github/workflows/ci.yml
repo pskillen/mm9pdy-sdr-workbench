@@ -1,0 +1,79 @@
+name: CI
+
+# Every PR runs the full set, whatever branch it targets (stacked PRs too), and so does every push to main.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  # PR runs replace each other; every push to main keeps its own run (a shared group would drop a queued one).
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  # Codec 2 (voice decode and the c2enc/c2dec round trips) and LAME (MP3 export) are loaded at run time and their
+  # tests skip when they are missing, so the setup step checks they are really there.
+  # The layout tests (no sideways scroll, nothing clipped) were tuned with the dev box's fonts, so install the ones
+  # web/styles.css asks for first: Ubuntu Sans Mono (--mono, fonts-ubuntu) and Adwaita Sans (--font), plus Noto Sans.
+  # Without Ubuntu Sans Mono the tables fall back to the wider DejaVu Sans Mono and the Results list overflows.
+  APT_PACKAGES: codec2 libcodec2-1.2 libmp3lame0 fonts-noto-core fonts-ubuntu fonts-adwaita-sans
+  FORCE_COLOR: "1"
+
+jobs:
+  lint:
+    name: lint and collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Install
+        run: |
+          uv venv --python 3.14 .venv
+          uv pip install --python .venv/bin/python -e '.[dev,reader]'
+      - run: .venv/bin/ruff check .
+      - run: .venv/bin/ruff format --check .
+      # Two test files with one basename stop pytest with "import file mismatch"; catch it here in seconds.
+      - name: Collect every test
+        run: .venv/bin/pytest -q --collect-only -p no:xdist
+
+  unit:
+    name: unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: .venv/bin/pytest -q -rs -n 4 -m "not e2e and not hardware and not slow"
+
+  slow:
+    name: slow (memory and cost)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: .venv/bin/pytest -q -rs -n 2 -m "slow and not hardware"
+
+  e2e:
+    name: e2e ${{ matrix.shard }}/4
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      E2E_SHARD: ${{ matrix.shard }}/4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Chrome
+        run: google-chrome --version
+      - run: .venv/bin/pytest -q -rs -n 2 -m e2e

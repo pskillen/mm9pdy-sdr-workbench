@@ -157,7 +157,7 @@ class State(unittest.TestCase):
     def test_e2e_flag_adds_a_pending_step(self):
         write_run(self.tmp, args="--e2e", steps=[{"name": "ruff-check", "state": "running", "started": 1000}])
         g = cw.gate_state(self.tmp, 1001, [], alive=lambda pid: True)
-        self.assertEqual([s["name"] for s in g["steps"]], ["ruff-check", "ruff-format", "unit", "e2e"])
+        self.assertEqual([s["name"] for s in g["steps"]], ["ruff-check", "ruff-format", "collect", "unit", "e2e"])
         self.assertTrue(g["eta_partial"])
 
     def test_long_step_with_no_estimate_is_unknown_not_100(self):
@@ -355,7 +355,12 @@ class CheckSh(unittest.TestCase):
         bindir = root / ".venv" / "bin"
         bindir.mkdir(parents=True)
         (bindir / "ruff").write_text('#!/bin/bash\necho ruff "$@"\n')
-        (bindir / "pytest").write_text(f"#!/bin/bash\necho '..F.   [ 50%]'\necho 'pytest '\"$@\"\nexit {pytest_exit}\n")
+        # The collect step (--collect-only) always passes, so `pytest_exit` is what the test runs return.
+        (bindir / "pytest").write_text(
+            "#!/bin/bash\n"
+            '[[ " $* " == *" --collect-only "* ]] && { echo "3 tests collected"; exit 0; }\n'
+            f"echo '..F.   [ 50%]'\necho 'pytest '\"$@\"\nexit {pytest_exit}\n"
+        )
         for f in bindir.iterdir():
             f.chmod(0o755)
         subprocess.run(["git", "init", "-q", str(root)], check=True)
@@ -375,7 +380,7 @@ class CheckSh(unittest.TestCase):
         run = json.loads((gdir / "run.json").read_text())
         self.assertEqual(run["exit"], 0)
         self.assertEqual(run["args"], "--e2e")
-        self.assertEqual([s["name"] for s in run["steps"]], ["ruff-check", "ruff-format", "unit", "e2e"])
+        self.assertEqual([s["name"] for s in run["steps"]], ["ruff-check", "ruff-format", "collect", "unit", "e2e"])
         self.assertTrue(all(s["state"] == "passed" for s in run["steps"]))
         self.assertIn("..F.", (gdir / "unit.log").read_text())
         self.run_gate(root)  # a second run keeps the first as last.json
@@ -388,14 +393,14 @@ class CheckSh(unittest.TestCase):
         self.assertEqual(r.returncode, 3)
         run = json.loads((root / "tmp" / "gate" / "run.json").read_text())
         self.assertEqual(run["exit"], 3)
-        self.assertEqual([s["state"] for s in run["steps"]], ["passed", "passed", "failed"])
+        self.assertEqual([s["state"] for s in run["steps"]], ["passed", "passed", "passed", "failed"])
         g = cw.gate_state(root, run["finished"] + 5, [])
         self.assertEqual((g["state"], g["counts"]["failed"]), ("failed", 1))
 
 
 class ExpectedSteps(unittest.TestCase):
     def test_the_gate_flags_add_slow_then_e2e(self):
-        base = ["ruff-check", "ruff-format", "unit"]
+        base = ["ruff-check", "ruff-format", "collect", "unit"]
         self.assertEqual(cw.expected_steps(""), base)
         self.assertEqual(cw.expected_steps("--e2e"), base + ["e2e"])
         self.assertEqual(cw.expected_steps("--e2e --slow"), base + ["slow", "e2e"])

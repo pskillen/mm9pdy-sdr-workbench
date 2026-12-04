@@ -1,0 +1,39 @@
+name: Set up the workbench
+description: System libraries, Python 3.14 and the project in .venv, then check the optional libraries are really there.
+runs:
+  using: composite
+  steps:
+    - name: System libraries
+      shell: bash
+      # A slow mirror once took 18 minutes for 25 MB: time out and retry rather than eat the job's budget.
+      run: |
+        apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+        timeout 600 sudo apt-get "${apt_opts[@]}" update -q
+        timeout 600 sudo apt-get "${apt_opts[@]}" install -y -q --no-install-recommends $APT_PACKAGES
+    - uses: astral-sh/setup-uv@v6
+      with:
+        enable-cache: true
+    - name: Install
+      shell: bash
+      run: |
+        uv venv --python 3.14 .venv
+        uv pip install --python .venv/bin/python -e '.[dev,reader]'
+    # Tests that need these skip without them; in CI a missing one is a setup bug, not a skip.
+    - name: Check optional libraries and tools
+      shell: bash
+      run: |
+        .venv/bin/python -c "
+        from workbench.dsp import codec2
+        from workbench.store import mp3
+        for name, (ok, why) in (('libcodec2', codec2.available()), ('libmp3lame', mp3.available())):
+            assert ok, f'{name}: {why}'
+            print(name, 'ok')
+        "
+        for tool in c2enc c2dec node; do
+          command -v "$tool" >/dev/null || { echo "::error::$tool is not installed"; exit 1; }
+        done
+        node --version
+        fc-match sans-serif
+        fc-match "Ubuntu Sans Mono"
+        fc-match "Adwaita Sans"
+        echo "stack limit: $(ulimit -s)"
