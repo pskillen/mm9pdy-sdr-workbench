@@ -1063,8 +1063,21 @@ def open_dmr_transmissions(page: Page, server: DemoServer) -> dict:
 
 def inspector_dmr_transmissions_scene(page: Page, server: DemoServer) -> None:
     """Two playable DMR overs with an unconfirmed DMR candidate between them."""
-    open_dmr_transmissions(page, server)
-    page.locator(".inspector").evaluate("element => element.scrollIntoView({ block: 'start' })")
+    voice_map = open_dmr_transmissions(page, server)
+    first = voice_map["transmissions"][0]
+    run = max(
+        (run for run in first["runs"] if run["state"] == "decoded"),
+        key=lambda run: run["t1_s"] - run["t0_s"],
+    )
+    lane = page.get_by_label("Audio lane", exact=True)
+    lane.evaluate("element => element.scrollIntoView({ block: 'center' })")
+    at = (run["t0_s"] + run["t1_s"]) / 2
+    origin = voice_map["analysed_t0_s"]
+    length = voice_map["analysed_t1_s"] - origin
+    lane.click(position={"x": lane.bounding_box()["width"] * (at - origin + 0.2) / (length + 0.4), "y": 12})
+    expect(page.get_by_label("Cursor spectrum", exact=True)).to_be_visible()
+    target = ".listen" if page.viewport_size["width"] <= 700 else ".inspector"
+    page.locator(target).evaluate("element => element.scrollIntoView({ block: 'start' })")
 
 
 def inspector_expect_scene(page: Page, server: DemoServer) -> None:
