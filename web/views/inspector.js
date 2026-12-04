@@ -27,6 +27,7 @@ const MARGIN_S = 0.2;
 export { REPLACED };
 const BUILTIN_CARDS = ["fm", "levels", "spectra", "audio", "lora", "meshtastic", "meshcore"];
 const ANALOG_CARDS = ["am", "ssb"];
+const LORA_CARDS = ["lora", "meshtastic", "meshcore"];
 const EYE_CARDS = ["dmr", "m17", "fsk4"];
 const SKIPS_INPUT = new Set(["INPUT", "TEXTAREA", "SELECT", "BUTTON", "SUMMARY", "A"]);
 
@@ -340,7 +341,12 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisa
           const reason = loaded.data.skipped?.[name];
           return reason && html`<p key=${name} class="eye-skipped" role="status" data-analyser=${name}><strong>${name.toUpperCase()}</strong> · ${reason}</p>`;
         })}
-        ${BUILTIN_CARDS.filter((name) => results[name]).map((name) => html`<${AnalyserCard} key=${name} result=${results[name]} builtin compact spectrograms=${name !== "spectra"} run=${run} rev=${rev} onRerun=${rerun} />`)}
+        ${BUILTIN_CARDS.filter((name) => results[name]).map((name) => {
+          // The LoRa-family card that decoded this key-up (Decode column) starts open: its packet table is the point.
+          const decoded = LORA_CARDS.includes(name) && name === row.decode_mode?.mode;
+          return html`<${AnalyserCard} key=${decoded ? `${name}/decoded` : name} result=${results[name]} builtin compact open=${decoded}
+            spectrograms=${name !== "spectra"} run=${run} rev=${rev} onRerun=${rerun} />`;
+        })}
         ${own.map((result) => html`<${AnalyserCard} key=${result.name} result=${result} run=${run} rev=${rev} lanes=${laneNames(result)} onRerun=${rerun} />`)}
         ${Object.entries(row.external ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([name, values]) => html`<${AnalyserCard} key=${"action:" + name} compact
           result=${{ name, source: "action", status: "ok", values, units: {}, series: [], notes: [] }} run=${run} rev=${rev}

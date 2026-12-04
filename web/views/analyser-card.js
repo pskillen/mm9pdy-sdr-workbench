@@ -23,7 +23,7 @@ const VERDICTS = { pass: "pass", warn: "warn", fail: "fail", unrated: "unrated" 
 //
 // Props: `result`; `builtin` (a built-in analyser: no Re-run of a plug-in's file, badge "built-in"); `run`
 // ("project/id"), `rev` and `lanes` (series names drawn in lanes instead of here); `compact` (one line, values on
-// demand); `extra` (a node after the badges, for the fsk4 card's mode); `label` and `className` (the section's aria
+// demand); `open` (a compact card starts open); `extra` (a node after the badges, for the fsk4 card's mode); `label` and `className` (the section's aria
 // text and extra class); children replace the default body. `onRerun(name)` returns a promise; the card shows its
 // progress and the result arrives through the toast like any other.
 
@@ -210,10 +210,10 @@ export function RerunButton({ name, run, onRerun, state, setState }) {
   }}>${busy ? "Re-running…" : "Re-run"}</button>`;
 }
 
-export function AnalyserCard({ result, builtin = false, run, rev, lanes = [], spectrograms = true, compact = false, extra = null, label, className = "", onRerun: askRerun, beforeValues, children }) {
+export function AnalyserCard({ result, builtin = false, run, rev, lanes = [], spectrograms = true, compact = false, open = false, extra = null, label, className = "", onRerun: askRerun, beforeValues, children }) {
   let onRerun = askRerun;
   const [rerun, setRerun] = useState(null);
-  const [opened, setOpened] = useState(Boolean(result.status) && result.status !== "ok"); // a compact card that failed opens
+  const [opened, setOpened] = useState(open || (Boolean(result.status) && result.status !== "ok")); // a compact card that failed opens
   const [tailOpen, setTailOpen] = useState(() => !matchMedia("(max-width: 700px)").matches);
   const status = result.status ?? "ok";
   const noSync = noFrameSync(result);

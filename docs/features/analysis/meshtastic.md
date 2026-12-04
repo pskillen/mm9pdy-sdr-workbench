@@ -12,6 +12,6 @@ channel hash, including on encrypted packets. Where contents are readable, the a
 the application port and reads text, positions, node information and supported telemetry. The default
 public key can open public-channel content. Configure your own channel keys in the [workbench config](../../reference/config.md#mesh_keys) to read supported private channel packets; their label is `your key <name>`. Restart the server after changing keys, then re-analyse for a new revision. Encrypted direct messages remain unreadable. Set `decrypt` to `off` to leave channel contents encrypted.
 
-The Inspector lists one row per packet. The first packet provides the scalar readings for project
+The Inspector opens this card when the key-up decoded as this protocol and lists one row per packet. The first packet provides the scalar readings for project
 tests and CSV. The revision JSON and JSON export carry the parsed packets. Results and exports can
 contain other people's public-channel texts and positions. [Export format](../../reference/export.md#mesh-packets)
