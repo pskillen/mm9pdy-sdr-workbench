@@ -2,6 +2,7 @@
 the decoder is set. Runs on the demo source, never the dongle."""
 
 import re
+import time
 
 import pytest
 from playwright.sync_api import expect
@@ -102,17 +103,17 @@ def test_digital_playback_and_raw_fm_follow_the_capture_cursor(browser, tmp_path
 
             pause = panel.get_by_role("button", name="Pause", exact=True)
             expect(pause).to_be_visible()
-            page.wait_for_function("document.querySelector('.player audio').currentTime > 0.08")
             expect(page.locator(".playhead")).to_be_visible()
             axis_start, axis_end = span["t0"] - 0.2, span["t1"] + 0.2
-            page.wait_for_function(
-                """([start, lo, hi]) => {
-                    const time = document.querySelector('.player audio').currentTime + start;
-                    const left = parseFloat(document.querySelector('.playhead').style.left);
-                    return Math.abs(left - 100 * (time - lo) / (hi - lo)) < 3;
-                }""",
-                arg=[start, axis_start, axis_end],
-            )
+            cursor_follows_audio = """([start, lo, hi]) => {
+                const elapsed = document.querySelector('.player audio').currentTime;
+                const left = parseFloat(document.querySelector('.playhead').style.left);
+                return elapsed > 0.08 && Math.abs(left - 100 * (start + elapsed - lo) / (hi - lo)) < 3;
+            }"""
+            deadline = time.monotonic() + 5
+            while not page.evaluate(cursor_follows_audio, [start, axis_start, axis_end]):
+                assert time.monotonic() < deadline, "The playhead did not follow the audio's capture position."
+                page.wait_for_timeout(50)
             pause.click()
             lane = page.locator(".lane-deviation canvas")
             lane.scroll_into_view_if_needed()
