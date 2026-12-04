@@ -13,6 +13,7 @@ reason and a note, and never costs the key-up its other results.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -173,6 +174,7 @@ def decode(
     *,
     voice_t0_s: float | None = None,
     max_analysed_s: float = DEFAULT_MAX_ANALYSED_S,
+    on_pcm: Callable[[np.ndarray], None] | None = None,
 ) -> tuple[dict, list[str]]:
     """Hand a key-up's frames file to the owner's decoder for `mode`. Returns (values, notes)."""
     who = {
@@ -207,4 +209,6 @@ def decode(
             values.pop(key, None)
     if decoded.note:
         notes.append(decoded.note)
+    if on_pcm is not None:
+        on_pcm(decoded.pcm)
     return {**values, **who}, notes

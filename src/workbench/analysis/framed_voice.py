@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
+from functools import partial
 from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
@@ -11,6 +13,7 @@ import numpy as np
 
 from workbench import decoders
 from workbench.analysis import voice_hook
+from workbench.store.wav import write_wav
 
 if TYPE_CHECKING:
     from workbench.analysis.keyup_audio import KeyAudio
@@ -23,6 +26,49 @@ _STATES = ("unavailable", "non_voice", "lost", "decoded")
 
 def over_frames_dir(folder: Path, n: int) -> Path:
     return folder / "transmissions" / f"k{n:02d}"
+
+
+TIMELINE_MODES = ("dmr", "m17", "nxdn", "p25")
+
+
+def listen_name(n: int) -> str:
+    return f"k{n:02d}-listen.wav"
+
+
+class ListenTimeline:
+    """Place decoded blocks on the analysed span's 8 kHz sample clock."""
+
+    def __init__(self, analysed_s: float):
+        self.pcm = np.zeros(round(analysed_s * _RATE), dtype="<i2")
+        self.playable = False
+
+    def place(self, pcm: np.ndarray, width: int, slots: Iterable[tuple[float, bool]]) -> None:
+        for block, (at, received) in zip(pcm.reshape(-1, width), slots, strict=True):
+            if not received:
+                continue
+            first = round(at * _RATE)
+            lo, hi = max(0, first), min(len(self.pcm), first + width)
+            if lo < hi:
+                self.pcm[lo:hi] = block[lo - first : hi - first]
+                self.playable = True
+
+    def place_records(self, over: VoiceOver, pcm: np.ndarray) -> None:
+        self.place(
+            pcm,
+            decoders.FRAME_SAMPLES,
+            ((over.voice_start + offset, kind == "received") for offset, kind in over.voice["records"]),
+        )
+
+    def write(self, voice_map: dict, folder: Path, n: int) -> None:
+        if self.playable:
+            folder.mkdir(parents=True, exist_ok=True)
+            name = listen_name(n)
+            write_wav(folder / name, self.pcm, _RATE)
+            voice_map.update(
+                voice_timeline_file=f"{folder.name}/{name}",
+                voice_timeline_t0_s=voice_map["analysed_t0_s"],
+                voice_timeline_s=len(self.pcm) / _RATE,
+            )
 
 
 class _TransmissionSource(Protocol):
@@ -105,6 +151,7 @@ def analyse_voice(
     """Write the primary legacy files and process each extractable over once."""
     origin = audio.t0 + audio.a0 / audio.rate
     voice_map = new_map(origin, analysed_s)
+    timeline = ListenTimeline(analysed_s) if voice_dir is not None and n and decoder else None
     primary_values, primary_notes = {}, []
     overs = _reconcile(describe, acquired, audio.rate)
     for index, (over, (start, stop)) in enumerate(overs, 1):
@@ -119,10 +166,9 @@ def analyse_voice(
         if over.voice is not None:
             frames_file = None
             if frames_dir is not None and n:
-                if len(overs) > 1:
-                    folder = over_frames_dir(frames_dir, n) / ident
-                    write_frames(over.voice, n, folder, acquisition)
-                    frames_file = folder / f"{n}.frames"
+                folder = over_frames_dir(frames_dir, n) / ident
+                write_frames(over.voice, n, folder, acquisition)
+                frames_file = folder / f"{n}.frames"
                 if is_primary:
                     write_frames(over.voice, n, frames_dir, acquisition)
                     frames_file = frames_dir / f"{n}.frames"
@@ -146,6 +192,7 @@ def analyse_voice(
                     capped,
                     voice_t0_s=origin + over.voice_start,
                     max_analysed_s=max_analysed_s,
+                    on_pcm=None if timeline is None else partial(timeline.place_records, over),
                 )
                 notes.extend(voice_notes)
                 reason = values.get("voice_reason")
@@ -158,6 +205,8 @@ def analyse_voice(
         voice_map["transmissions"].append(
             transmission(over, ident, start, stop, origin, reason, bool(values.get("voice_decoded")))
         )
+    if timeline is not None:
+        timeline.write(voice_map, voice_dir, n)
     return voice_map, primary_values, primary_notes
 
 

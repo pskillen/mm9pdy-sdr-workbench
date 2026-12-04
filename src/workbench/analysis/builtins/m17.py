@@ -170,6 +170,7 @@ def _voice(
     keyup_t0_s: float,
     max_analysed_s: float,
     analysed_s: float,
+    timeline: framed_voice.ListenTimeline | None = None,
 ) -> tuple[dict, list[str]]:
     """Decode one stream, keeping the captured spacing of its Codec 2 slots."""
     try:
@@ -181,7 +182,7 @@ def _voice(
         pcm = codec2.decode(plan.slots, plan.rate)
         playback = _position_voice(pcm, plan, analysed_s)
         first_slot = plan.slot_times_s[0]
-        return voice_hook.measure_voice(
+        result = voice_hook.measure_voice(
             pcm,
             plan.slots,
             plan.rate,
@@ -198,6 +199,13 @@ def _voice(
             "voice_decoded": False,
             "voice_reason": f"The voice could not be decoded: {voice_hook.one_line(error)}",
         }, []
+    if timeline is not None:
+        timeline.place(
+            pcm,
+            codec2.FRAME_SIZES[plan.rate][0],
+            ((at, slot is not None) for at, slot in zip(plan.slot_times_s, plan.slots, strict=True)),
+        )
+    return result
 
 
 @dataclass
@@ -450,6 +458,7 @@ class M17Analyser(Fsk4Analyser):
 
     def voice_results(self, plans, primary, origin, analysed_s, n, voice_dir, capped, *, decode=True):
         mapped = framed_voice.new_map(origin, analysed_s)
+        timeline = framed_voice.ListenTimeline(analysed_s) if decode and n and voice_dir is not None else None
         values, notes = {}, []
         for index, (stream, plan) in enumerate(plans, 1):
             ident = f"over-{index:02d}"
@@ -461,7 +470,7 @@ class M17Analyser(Fsk4Analyser):
             if stream.frames and not decode:
                 reason = plan.reason or "The signal could not be measured for voice decode."
             if stream.frames and decode:
-                if n and voice_dir is not None and len(plans) > 1:
+                if n and voice_dir is not None:
                     _write_stream(framed_voice.over_frames_dir(voice_dir, n) / ident, n, plan, stream)
                 readings, stream_notes = _voice(
                     plan,
@@ -471,12 +480,15 @@ class M17Analyser(Fsk4Analyser):
                     keyup_t0_s=origin,
                     max_analysed_s=self.max_analysed_s,
                     analysed_s=analysed_s,
+                    timeline=timeline,
                 )
                 reason, decoded = readings.get("voice_reason"), readings.get("voice_decoded", False)
                 if stream is primary:
                     values, notes = readings, stream_notes
             over = _describe_stream(stream, plan)
             mapped["transmissions"].append(framed_voice.transmission(over, ident, start, stop, origin, reason, decoded))
+        if timeline is not None:
+            timeline.write(mapped, voice_dir, n)
         return mapped, values, notes
 
 
