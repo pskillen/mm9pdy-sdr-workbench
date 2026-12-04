@@ -70,8 +70,9 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   until a profile is verified.
 - Inspect a key-up: click a row (or use the up and down arrows) and the **Inspector** opens beside the list with
   RF, clipping and mode-specific plots on one time axis. The audio spectrogram follows the selected playback
-  source, including **Play raw FM**. AM shows the signed envelope, SSB shows envelope power, and digital modes
-  show symbols. LoRa and mesh show packet airtime and in-channel power. A strip above the
+  source, including **Play raw FM**. Play one digital transmission or listen across the span in **Real time**
+  or **Skip gaps**. Read the cursor spectrum alongside the whole-voice average and seek from the pinned strip
+  on a phone. AM shows the signed envelope, SSB shows envelope power, and digital modes show symbols. LoRa and mesh show packet airtime and in-channel power. A strip above the
   list shows the whole capture. Nothing on screen changes when a new analysis arrives until you press **Show**.
 - Edit a finished run's key-ups. Use **Analyse as** to measure one key-up with a chosen analyser, or **Mark key-up**
   to add a span on the capture plots. Use the Inspector to edit or remove a manual span. Press **Show** to open

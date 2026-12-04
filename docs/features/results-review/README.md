@@ -10,6 +10,7 @@ the page reads the displayed revision and submits edits as requests for a new re
 | Page | Covers |
 | --- | --- |
 | This page | Results list, overview, Inspector mode selection, source-matched audio and mode lanes, decode panel, revision behaviour |
+| [Inspector Listen](listen.md) | Bounded over playback, gap modes, Voice strip, audio spectrum and phone scrub |
 | [Key-up editing](keyup-edits.md) | Analyse as, manual spans, suppression and selection after Show |
 | [library.md](library.md) | **Runs**: every run in one list, search, labels and notes, open a past run, re-analyse, downloads, delete |
 | [Tests and verdicts](../tests-and-verdicts/README.md) | The verdict chip per key-up, the verdict block at the top of the Inspector, the run verdict card and your override |
@@ -25,8 +26,8 @@ the page reads the displayed revision and submits edits as requests for a new re
 - **While recording.** Results and Inspector sit below the live columns. Choosing **Analyse now** gives a
   provisional revision, and a click on a row opens the inspector there.
 - **Phone.** The **Results** tab shows the overview strip and the list. Tapping a row opens the inspector full
-  width with a **Back** button; the browser's Back button does the same and stays on the Results tab. The player is pinned above the tab bar so Play stays in reach while the lanes and
-  the decode scroll.
+  width with a **Back** button; the browser's Back button does the same and stays on the Results tab. The player and scrub strip are pinned above the tab bar while the lanes,
+  transmission list and spectrum scroll.
 
 ## Run verdict card
 
@@ -75,9 +76,9 @@ power lanes are scaled to their own range. There is no audio or spectrogram, as 
 
 Header: key-up number, `silent`, `clip 5.2 %` and `after gap` badges, capture time and length, and previous/next
 buttons, and **Copy unique reference** ([copy-reference](../copy-reference/README.md)). Then six measurement
-tiles, the audio player, the lanes and the decode panel. Level and clip share stay at the ends of the tile row.
+tiles, the audio player, the lanes, the Listen section and the decode panel. Level and clip share stay at the ends of the tile row.
 FM shows peak and RMS deviation. AM shows positive and negative modulation depth. SSB shows peak envelope
-power and crest factor. Digital voice modes show outer deviation and decoded duration when available.
+power and crest factor. Digital voice modes show outer deviation and voice duration. Joined spans sum decoded coverage across all overs.
 LoRa and mesh show LoRa channel readings and packet counts. Stored `fsk4`, `dmr` and `m17` results get
 their [Eye, DMR and M17 cards](eye-panel.md) under the decode panel. Under those come the [analyser cards](../plugins/cards.md):
 the built-ins as one line each, then the project's own analysers alphabetically; a project analyser that names
@@ -103,8 +104,8 @@ plus 200 ms either side; the dashed lines mark the key-up's start and end on eve
 | Signed envelope | AM series `signed envelope` | Irregular capture-time samples, with zero marked and negative excursions highlighted |
 | Envelope power | SSB series `envelope power` | Capture-time peaks and a guide at the measured PEP |
 | Symbols | `levels` series `deviation` and nominal levels from the selected digital analyser | Symmetric trace with nominal levels where stored |
-| Voice | Joined digital voice map | Decoded intervals, with gaps and failed overs left blank. The bar names any failed over in its tooltip. |
-| Voice (approx.) | Single-over or historical digital WAV start and duration | Approximate decoded coverage on the capture axis |
+| Voice | Selected digital voice map | Decoded, lost and unavailable intervals. The transmission list gives reasons for missing voice. |
+| Voice (approx.) | Digital WAV start and duration saved without a voice map | Approximate decoded coverage on the capture axis |
 | SNR | `levels` series `snr` | Trace for analogue and digital modes |
 | Packets | Selected LoRa or mesh packet table | One span from `t_s` to `t_s + airtime_ms / 1000`, or a start marker when airtime is absent |
 | Power | Revision detector series `channel_power` | In-channel power in dB for packet modes |
@@ -128,7 +129,8 @@ therefore sits inside the shaded zone.
   the player uses the FM-demodulated clip. When the selected voice
   is unavailable, **Play raw FM** starts the FM clip on the same axis. Older digital WAVs without capture timing
   play in the analyser card. LoRa, Meshtastic and MeshCore show packet readings without playback controls.
-  **Space** plays and pauses when focus is outside buttons and fields.
+  **Space** plays and pauses when focus is outside buttons and fields. The [Listen section](listen.md) offers
+  **Real time**, **Skip gaps**, per-over playback and the audio spectrum.
 
 The spectrogram cells are the packed u8 values from the analysis (`db[0] + v/255 * (db[1] - db[0])` dB) coloured
 with the same five colour tokens as the live waterfall.
@@ -168,14 +170,14 @@ The list, the overview and the inspector take an immutable revision object as pr
 `results-list.js`, `overview.js`, `inspector.js` (its header links to [Compare](compare.md) and holds the [Copy unique reference](../copy-reference/README.md) button), `decode-panel.js`, `eye-panel.js`, `analyser-card.js`, `run-cards.js`, `web/plots/axis.js`, `web/plots/lanes.js`,
 `web/results-cache.js` (fetch-once, frozen). `ReviewPanels` in `results.js` is the Results and Inspector pair, used by
 the Bench and by an opened past run alike. Selection lives in `selectedKeyup` in `web/state.js`.
-Browser checks are in `tests/e2e/test_inspector.py`. Demo scenes include `inspector-voice`, `inspector-dead`,
+Browser checks are in `tests/e2e/test_inspector.py` and `tests/e2e/test_inspector_listen.py`. Demo scenes include `inspector-voice`, `inspector-dead`,
 `inspector-fsk` and `inspector-dmr-transmissions`.
 
 ## Known gaps
 
 - The key-up's marker is not part of the revision summary, so the inspector header does not show it yet.
 - The overview does not mark the zoomed window of the inspector.
-- The primary-WAV coverage bar uses the WAV's start and length, so it approximates coverage across discontinuities.
+- Historical results without a voice map have approximate coverage based on the WAV's start and length.
 - Playback does not follow the playhead past a zoomed view, and there is no loop or speed control.
 - The clip has no deviation or level meter; use the lanes.
 - Zoom, pan and seek on the lanes are pointer-only; the player and the list have keyboard controls, the lanes do not.

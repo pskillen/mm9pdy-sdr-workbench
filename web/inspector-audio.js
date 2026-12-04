@@ -31,19 +31,19 @@ export function inspectorAudio(results, row, run, rev, n, skipped) {
     src: clipUrl(run, rev, n), start: clip.start_s ?? row.t0 - 0.2,
     duration: clip.duration_s, label: "FM-demodulated clip",
   } : null;
-  const model = { mode, digital, packet, genericClip: Boolean(raw), available: false };
+  const voiceMap = TIMELINE_MODES.includes(mode) ? result?.voice_map : undefined;
+  const model = { mode, digital, packet, genericClip: Boolean(raw), available: false, voiceMap };
   if (packet) return { ...model, reason: `${PACKETS[mode]} carries packets.` };
   // The 2-FSK profile decodes frames from the FM discriminator, which is also its listening source.
   if (mode === "fm" || mode === "fsk2") {
     return { ...model, ...raw, available: Boolean(raw), reason: raw ? null : "No audio clip for this key-up." };
   }
 
-  const voiceMap = result?.voice_map;
-  if (TIMELINE_MODES.includes(mode) && voiceMap?.transmissions?.length >= 2 && voiceMap.voice_timeline_file
+  if (voiceMap?.transmissions?.length >= 2 && voiceMap.voice_timeline_file
       && Number.isFinite(voiceMap.voice_timeline_t0_s) && Number.isFinite(voiceMap.voice_timeline_s)
       && voiceMap.voice_timeline_s > 0) {
     return {
-      ...model, available: true, voiceMap,
+      ...model, available: true,
       src: voiceUrl(run, rev, n, "wav", false, mode, { timeline: true }),
       start: voiceMap.voice_timeline_t0_s, duration: voiceMap.voice_timeline_s,
       label: `${mode.toUpperCase()} decoded voice`,
@@ -70,4 +70,12 @@ export function playbackPlot(results, player, activeAudio) {
   const plots = (mode) => builtinResult(results, mode)?.series ?? [];
   return plots(fromClip ? "audio" : player.mode).find((item) => item.name === "playback audio")
     ?? (fromClip ? plots("spectra").find((item) => item.name === "af") : null);
+}
+
+export function decodedVoiceSeconds(player, values) {
+  const overs = player.voiceMap?.transmissions;
+  if (!(overs?.length >= 2)) return values.voice_s ?? values.voice_seconds;
+  return overs.reduce((total, over) => total + over.runs.reduce(
+    (seconds, run) => seconds + (run.state === "decoded" ? run.t1_s - run.t0_s : 0), 0,
+  ), 0);
 }

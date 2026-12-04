@@ -366,3 +366,20 @@ export function packetLane(canvas, axis, spans) {
     }
   });
 }
+
+// Interval lane with the same capture coordinates and view changes as the canvas lanes.
+export function voiceLane(strip, axis, runs) {
+  const place = () => {
+    runs.forEach((run, i) => {
+      const left = Math.max(0, axis.toX(run.t0_s, 100));
+      const right = Math.min(100, axis.toX(run.t1_s, 100));
+      const bar = strip.children[i];
+      bar.hidden = right <= left;
+      if (bar.hidden) return;
+      bar.style.left = `${left}%`;
+      bar.style.right = `${100 - right}%`;
+    });
+  };
+  place();
+  return axis.subscribe(place);
+}

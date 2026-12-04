@@ -784,8 +784,57 @@ dialog form { margin: 0; }
   color: var(--muted);
   font-size: 12px;
 }
-.voice-coverage { position: relative; overflow: hidden; align-self: center; height: 5px; background: var(--line); }
-.voice-coverage span { position: absolute; inset-block: 0; background: var(--accent); }
+.inspector {
+  --voice-decoded: var(--accent);
+  --voice-lost: var(--danger);
+  --voice-unavailable: var(--muted);
+}
+.voice-coverage {
+  position: relative;
+  overflow: hidden;
+  height: 14px;
+  background: var(--panel-alt);
+  border-block-end: 1px solid var(--line);
+}
+.voice-run { position: absolute; inset-block: 25%; }
+.voice-decoded { background: var(--voice-decoded); }
+.voice-lost {
+  background: repeating-linear-gradient(135deg, var(--voice-lost) 0 2px, transparent 2px 4px);
+}
+.voice-unavailable { background: var(--voice-unavailable); }
+.listen {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-alt);
+}
+.listen h3, .listen h4, .listen p { margin: 0; }
+.listen h3, .listen h4 { font-size: 13px; }
+.listen p { font-size: 12px; color: var(--muted); }
+.listen-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.listen-mode button[aria-pressed="true"] { box-shadow: inset 0 -3px var(--accent); background: var(--chip); }
+.listen-overs { list-style: none; margin: 0; padding: 0; }
+.listen-overs li { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.listen-overs button { min-width: 40px; }
+.listen-over-time { margin-left: 8px; color: var(--muted); font: 11px var(--mono); }
+.listen-spectrum-plots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 8px;
+  margin-top: 6px;
+}
+.listen-spectrum figure { margin: 0; min-width: 0; }
+.listen-spectrum figcaption { font-size: 12px; font-weight: 650; }
+.listen-spectrum canvas { display: block; width: 100%; height: 130px; }
+.listen-spectrum canvas[hidden] { display: none; }
+.listen-spectrum figure p { min-height: 130px; display: grid; place-items: center; text-align: center; }
+.listen-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); font-size: 11px; }
+.listen-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.listen-legend i { position: static; width: 12px; height: 6px; }
+.listen-scrub { display: none; }
 .lane-rf canvas { height: 92px; }
 .lane-af canvas { height: 72px; }
 .lane-deviation canvas { height: 84px; }
@@ -966,13 +1015,52 @@ dialog form { margin: 0; }
     right: 10px;
     bottom: calc(58px + env(safe-area-inset-bottom));
     z-index: 2;
-    padding: 6px 8px;
+    row-gap: 2px;
+    padding: 4px 8px;
     border: 1px solid var(--line);
     border-radius: 8px;
     background: var(--panel);
     box-shadow: 0 -4px 14px #0003;
   }
-  .inspector { padding-bottom: 64px; }
+  .inspector { padding-bottom: 120px; }
+  .listen .listen-mode button, .listen-overs button { min-height: 44px; }
+  .player-source { font-size: 12px; }
+  .listen-scrub {
+    --scrub-height: 32px;
+    position: relative;
+    display: grid;
+    align-items: center;
+    flex-basis: 100%;
+    height: var(--scrub-height);
+  }
+  .listen-scrub-track {
+    position: relative;
+    height: 12px;
+    margin: 0 7px;
+    border-radius: 4px;
+    background: var(--line);
+  }
+  .listen-scrub-cursor {
+    position: absolute;
+    inset-block: -3px;
+    width: 2px;
+    background: var(--ink);
+    transform: translateX(-50%);
+  }
+  .listen-scrub:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
+  .listen-scrub input[type="range"] {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+    touch-action: none;
+    appearance: none;
+  }
+  .listen-scrub input[type="range"]::-webkit-slider-thumb { appearance: none; width: 14px; height: var(--scrub-height); }
+  .listen-scrub input[type="range"]::-moz-range-thumb { width: 14px; height: var(--scrub-height); border: 0; }
   .player-packets { position: static; box-shadow: none; }
   .player-hint { display: none; }
   .eye-panel { padding: 8px; scroll-margin-top: 112px; }
