@@ -59,7 +59,7 @@ from workbench.analysis.builtins import (
     spectra,
     ssb,
 )
-from workbench.analysis.framed_voice import over_frames_dir
+from workbench.analysis.framed_voice import TIMELINE_MODES, listen_name, over_frames_dir
 from workbench.analysis.keyup_edits import (
     EDIT_JOB,
     CaptureGrid,
@@ -804,6 +804,8 @@ def analyse_run(
                 if isinstance(result, fsk4.Skipped):
                     skipped[name][str(keyup.n)] = result.reason
                     continue
+                if name in TIMELINE_MODES and result["status"] != "ok":
+                    _remove_artifacts(staging.path, name, keyup.n)
                 if name in _OFFLOAD:
                     result = _offload_series(result, staging, keyup.n, _OFFLOAD[name])
                 results[name][str(keyup.n)] = result
@@ -1021,13 +1023,15 @@ def _remove_artifacts(staging: Path, name: str, number: int) -> None:
         return
     key = f"k{number:02d}"
     paths = [audio.clip_name(number)] if name == "audio" else [f"{key}.json"]
-    if name in ("dmr", "m17", "nxdn", "p25", *ANALOG_MODES):
+    if name in (*TIMELINE_MODES, *ANALOG_MODES):
         paths += [f"{key}-voice.wav", f"{key}-voice.mp3"]
+    if name in TIMELINE_MODES:
+        paths.append(listen_name(number))
     if name in ("dmr", "nxdn", "p25"):
         paths += [f"{number}.frames", f"{number}.json"]
     for path in paths:
         inside(staging, Path(folder) / path).unlink(missing_ok=True)
-    if name in ("dmr", "m17", "nxdn", "p25"):
+    if name in TIMELINE_MODES:
         overs = inside(staging, over_frames_dir(Path(folder), number))
         if overs.is_dir():
             shutil.rmtree(overs)
@@ -1521,6 +1525,7 @@ _OFFLOAD = {
 
 
 def _carry_folder(source: Path | None, staging: Path, folder: str) -> None:
+    """Carry full results and their audio and per-transmission files together."""
     if source is not None and (directory := inside(source, Path(folder))).is_dir():
         shutil.copytree(directory, staging / folder, dirs_exist_ok=True)
 
@@ -1528,8 +1533,7 @@ def _carry_folder(source: Path | None, staging: Path, folder: str) -> None:
 def _offload_series(result: dict, staging: revs.Staging, n: int, folder: str = "spectra") -> dict:
     """Write a key-up's full result (a spectra result is ~285 KB, an fsk4 result holds its density) to
     `<folder>/k{n:02d}.json` and keep only a light copy in the shared file: `series_file` instead of `series`, and no
-    `density`, `table` or mesh `packets`, so memory and the shared file stay flat as key-ups pile up. `GET .../keyups/{n}` puts the
-    whole result back."""
+    `density`, `table`, mesh `packets` or `voice_map`. `GET .../keyups/{n}` puts the whole result back."""
     if result.get("status") != "ok":
         return result
     (staging.path / folder).mkdir(exist_ok=True)

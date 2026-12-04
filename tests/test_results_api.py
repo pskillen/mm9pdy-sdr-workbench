@@ -133,6 +133,57 @@ def test_voice_selector_reads_the_named_analyser_in_a_mixed_revision(tmp_path, e
         assert client.get(url, params={"analyser": "../fsk4"}).status_code == 422
 
 
+def test_timeline_wav_is_authenticated_and_revision_pinned(tmp_path):
+    from tests.fsk4_helpers import rev_dir
+    from workbench.analysis import revs, worker
+
+    with make_client(tmp_path) as client:
+        ref = client.app.state.wb.recording.store.create("default", "free", {})
+        base = f"/api/runs/{ref.project}/{ref.id}/revs"
+        for rev, audio in [(1, b"first timeline"), (2, b"second timeline")]:
+            staging = revs.Staging(ref.dir, rev)
+            result = {
+                "name": "dmr",
+                "status": "ok",
+                "values": {},
+                "voice_map": {"voice_timeline_file": "dmr/k01-listen.wav", "voice_timeline_t0_s": rev},
+            }
+            light = worker._offload_series(result, staging, 1, "dmr")
+            assert "voice_map" not in light
+            (staging.path / "dmr/k01-listen.wav").write_bytes(audio)
+            (staging.path / "dmr/k01-voice.wav").write_bytes(b"primary voice")
+            revs.write_rev(
+                ref.dir,
+                rev,
+                {"dmr.json": {"keyups": {"1": light}}},
+                provisional=False,
+                upto_bytes=None,
+                staging=staging,
+            )
+        selector = {"analyser": "dmr", "timeline": "1"}
+        url = f"{base}/1/voice/1.wav"
+        assert client.get(url, params=selector).status_code == 401
+        assert client.get(f"{base}/1/keyups/1").status_code == 401
+        authorize(client)
+        first = client.get(url, params={**selector, "download": "1"})
+        assert first.status_code == 200 and first.content == b"first timeline"
+        assert first.headers["content-type"] == "audio/wav"
+        assert "k01-listen.wav" in first.headers["content-disposition"]
+        assert first.headers["cache-control"] == "private, max-age=31536000, immutable"
+        assert client.get(f"{base}/2/voice/1.wav", params=selector).content == b"second timeline"
+        assert client.get(url, params={"analyser": "dmr"}).content == b"primary voice"
+        assert client.get(f"{base}/1/keyups/1").json()["results"]["dmr"]["voice_map"]["voice_timeline_t0_s"] == 1
+        assert client.get(url, params={"timeline": "1"}).status_code == 422
+        for mode in ("am", "ssb", "fsk4", "../dmr"):
+            assert client.get(url, params={**selector, "analyser": mode}).status_code == 422
+        assert client.get(url, params={**selector, "timeline": "yes"}).status_code == 422
+        assert client.get(url, params={**selector, "analyser": "p25"}).status_code == 404
+        outside = tmp_path / "outside.wav"
+        outside.write_bytes(b"outside")
+        (rev_dir(ref.dir) / "dmr/k02-listen.wav").symlink_to(outside)
+        assert client.get(f"{base}/1/voice/2.wav", params=selector).status_code == 404
+
+
 def test_preferred_decode_orders_sync_analogue_diagnostics_and_fallback():
     from workbench.analysis.worker import PER_KEYUP, _preferred_decode
 

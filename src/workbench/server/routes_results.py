@@ -21,6 +21,7 @@ from workbench.analysis.builtins import (
     mode_intent,
     snapshot_analyser_settings,
 )
+from workbench.analysis.framed_voice import TIMELINE_MODES, listen_name
 from workbench.analysis.keyup_edits import CaptureGrid, EditError, KeyupEdits, ManualIdentity
 from workbench.analysis.stream import gap_free_segments
 from workbench.analysis.verdicts import run_verdict_view
@@ -247,7 +248,7 @@ def _revision(request: Request, rev: int, name: str, project: str, run: str | No
 
 
 def _with_series(ref: RunRef, rev: int, result: dict) -> dict:
-    """A result whose series sit in their own file (`series_file`, see the worker) comes back whole."""
+    """Read the full analyser result, including any voice map, from the pinned revision."""
     name = result.get("series_file")
     if isinstance(name, str):
         whole = _read(ref, rev, name)
@@ -550,20 +551,25 @@ def _voice_file(
     download: int,
     ext: str,
     analyser: WavAnalyser | None,
+    *,
+    timeline: bool = False,
 ):
     ref = _resolve(request, project, run)
     if isinstance(ref, JSONResponse):
         return ref
+    if timeline and analyser not in TIMELINE_MODES:
+        return _error("Choose DMR, M17, NXDN or P25 for the listen WAV", 422)
+    filename = listen_name(n) if timeline else f"k{n:02d}-voice.{ext}"
     for folder in (analyser,) if analyser else VOICE_FOLDERS:
         try:
-            path = inside(revs.rev_dir(ref.dir, rev), Path(folder) / f"k{n:02d}-voice.{ext}")
+            path = inside(revs.rev_dir(ref.dir, rev), Path(folder) / filename)
         except PathError:
             return _error("That voice file is not available", 404)
         if path.is_file():
             break
     else:
         return _error("That voice file is not available", 404)
-    name = f"{ref.id}-k{n:02d}-voice.{ext}" if download else None
+    name = f"{ref.id}-{filename}" if download else None
     media = "audio/wav" if ext == "wav" else "audio/mpeg"
     return FileResponse(path, media_type=media, filename=name, headers=_headers(project))
 
@@ -578,9 +584,10 @@ def voice(
     run: str | None = None,
     download: int = 0,
     analyser: WavAnalyser | None = None,
+    timeline: Literal["1"] | None = None,
 ):
-    """The decoded or demodulated mono WAV of key-up `n`. `?download=1` saves it as `<run id>-k03-voice.wav`."""
-    return _voice_file(request, rev, n, project, run, download, "wav", analyser)
+    """The mono WAV of key-up `n`. Use `timeline=1` with a digital analyser for the capture-timed listen WAV."""
+    return _voice_file(request, rev, n, project, run, download, "wav", analyser, timeline=timeline == "1")
 
 
 @router.get("/api/runs/current/revs/{rev}/voice/{n}.mp3")
