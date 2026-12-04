@@ -29,3 +29,5 @@ runs:
         "
         command -v c2enc c2dec node
         node --version
+        fc-match sans-serif
+        echo "stack limit: $(ulimit -s)"
