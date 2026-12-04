@@ -386,11 +386,11 @@ def _more_options(settings: dict, levels_options: dict | None, mesh_key_block: d
 
 
 def _candidate_windows(chosen, more_options: dict) -> int:
-    """Complete detector windows inside the largest requested P25 or NXDN prefix."""
+    """Complete detector windows inside the largest requested digital analysis prefix."""
     limit = max(
         (
             more_options.get(name, {}).get(digital_options.LIMIT, digital_options.DEFAULT_MAX_ANALYSED_S)
-            for name in ("p25", "nxdn")
+            for name in DIGITAL_MODES
             if name in chosen
         ),
         default=0,

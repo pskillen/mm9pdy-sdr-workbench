@@ -7,10 +7,10 @@ import numpy as np
 import pytest
 
 from tests.decoder_helpers import fake_decoder, setting
-from tests.fsk4_helpers import lab_tables
+from tests.fsk4_helpers import build_run, lab_tables, load
 from tests.test_m17_voice import _result, _setup, _stream
 from workbench import decoders
-from workbench.analysis import keyup_audio
+from workbench.analysis import keyup_audio, worker
 from workbench.analysis.builtins import dmr, m17, nxdn, p25
 from workbench.analysis.stream import WINDOW_AUDIO, detect
 from workbench.dsp import codec2
@@ -329,3 +329,35 @@ def test_m17_checked_link_setups_scope_encryption_to_their_stream(monkeypatch):
     assert dsp_m17.voice_plan(encrypted).reason.startswith("Encrypted (AES 128)")
     plan = dsp_m17.voice_plan(clear)
     assert plan.reason is None and plan.rate == 1600 and plan.slot_times_s == [0.271, 0.311]
+
+
+@pytest.mark.parametrize("mode", ["dmr", "m17"])
+def test_worker_finds_each_over_when_only_its_mode_runs(tmp_path, mode):
+    if mode == "dmr":
+        # Without headers or terminators the detector candidates separate the off-grid overs.
+        first = synthetic.dmr_voice(3, seed=2, header=False, terminator=False)
+        second = synthetic.dmr_voice(3, seed=4, header=False, terminator=False)
+        counts, anchors = (54, 54), (0.501, 0.501)
+    else:
+        first = _m17_lab_iq()
+        second = _m17_lab_iq((0.25, None))
+        counts, anchors = (48, 43), (0.581, 0.531)
+    gap = synthetic.noise(0.017, sigma=1)
+    second_start = (len(first) + len(gap)) / (2 * FS)
+    iq = np.concatenate([first, gap, second])
+    manifest = {"analysers": {"detector": {"options": {"whole_capture": True}}}}
+    folder = build_run(tmp_path, iq, manifest=manifest)
+
+    worker.analyse_run(folder, 1, only=mode, export=False)
+    assert len(load(folder, "summary.json")["keyups"]) == 1
+    worker.analyse_keyup(folder, 2, base_rev=1, number=1, analyser=mode, export=False)
+
+    for rev in (1, 2):
+        overs = load(folder, f"{mode}/k01.json", rev)["voice_map"]["transmissions"]
+        assert len(overs) == 2
+        left, right = overs
+        assert (left["frames"], right["frames"]) == counts
+        assert left["voice_t0_s"] == pytest.approx(anchors[0], abs=0.001)
+        assert right["voice_t0_s"] == pytest.approx(second_start + anchors[1], abs=0.001)
+        # The RF candidate supplies the onset before the first retained frame of the late-entry M17 stream.
+        assert right["t0_s"] == pytest.approx(second_start + 0.5, abs=0.015)
