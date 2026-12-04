@@ -7,7 +7,7 @@
 | [web-ui](web-ui/README.md) | Browser shell, themes, presence and WebSocket updates | In progress |
 | [recording](recording/README.md) | Free runs, capture status, recorder process and disk cap | In progress |
 | [live-view](live-view/README.md) | Live RF plots, ON AIR, markers and completed key-ups | In progress |
-| [results-review](results-review/README.md) | Results list, capture overview, Inspector mode lanes and source-matched audio across joined digital overs, Analyse as, manual key-ups, runs library and Compare | In progress |
+| [results-review](results-review/README.md) | Results list, capture overview, Inspector mode lanes, transmission playback, audio spectrum and phone scrub, Analyse as, manual key-ups, runs library and Compare | In progress |
 | [timelines](timelines/README.md) | A project's timeline driving a run: steps, tags, the recording window, skip, redo, abort and typed input, and the results table grouped by tags | In progress |
 | [actions](actions/README.md) | A project's allow-listed commands as timeline steps: checks with Override, actions with a running clock and cue, streamed output, secrets by name, no shell; an action can write a results file that shows as a card | In progress |
 | [projects](projects/README.md) | Project folders: `project.json` format, registration, validate, the current project and run snapshots | In progress |

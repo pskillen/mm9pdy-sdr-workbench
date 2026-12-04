@@ -55,7 +55,8 @@ transmissions to report. It gives the analysed prefix, RF bounds, first voice ti
 and coverage runs. When any over has playable voice, analysis writes an 8 kHz listen WAV across the analysed prefix.
 The Inspector uses it for joined spans and uses the primary WAV with `voice_t0_s` for a single over. The cards
 and downloads show the first confirmed over with voice, or the first confirmed over if all are signalling.
-See the [analyser result format](../../reference/analyser-result.md#digital-voice-timing).
+See the [analyser result format](../../reference/analyser-result.md#digital-voice-timing) and
+[Inspector Listen](../results-review/listen.md) for how the browser uses these fields.
 
 Playback spectrograms use the quantized samples of the selected WAV and are stored with the complete per-key-up
 result. LoRa and mesh tables carry per-packet preamble starts and airtime. See the

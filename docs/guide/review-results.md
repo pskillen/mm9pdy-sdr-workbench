@@ -66,10 +66,18 @@ change the count. Saved spans and analyser choices survive **Re-analyse**. See
 **Analyse as** selects the mode for the Inspector. In automatic mode the Inspector follows the mode saved
 in the revision. Use **Play** for FM, AM or SSB audio or for decoded DMR, M17, P25 or NXDN voice with capture
 timing. On a 2-FSK key-up, **Play** uses the FM-demodulated clip. Click or tap a lane to seek on the same
-capture clock. In a joined digital key-up, playback keeps the elapsed time through quiet gaps, missing frames
-and overs without audio. The **Voice** bar marks decoded intervals. Hover over the bar for any unavailable over's
-reason. Playback ends at the analysed limit even if the key-up continues. For a single over, **Voice (approx.)**
-shows the start and duration of the primary WAV.
+capture clock. On a phone, tap or drag the strip in the player above the tabs, or focus it and use the arrow keys.
+
+For a digital key-up with a saved transmission list, each row shows the over's start, duration and any reason
+voice is missing. Press **▶** beside an over to play just that over. **Real time** plays through gaps as silence.
+Choose **Skip gaps** to jump between playable overs and stop after the last one. Missing frames within a
+playable over keep their timing. Seeking into a gap in **Skip gaps** moves the cursor to the next playable
+over if one remains. The **Voice** strip shows decoded, lost and unavailable coverage. A joined span's **Voice**
+tile counts decoded time across all overs. Playback ends at the analysed limit even if the key-up continues.
+
+Below the lanes, **Audio spectrum** shows the estimate at the cursor and the average from the saved audio
+spectrogram. For decoded voice, the cursor plot blanks in gaps or unavailable voice and the **Whole-voice
+average** remains visible.
 
 When the Inspector cannot play the selected mode, it shows the reason. Use **Play raw FM** when a clip is
 available. The audio spectrogram follows the selected WAV. Older FM results can use their saved FM audio
