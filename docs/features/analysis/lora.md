@@ -8,6 +8,11 @@ The Inspector's LoRa card holds a row per frame, and starts open when LoRa is th
 
 The revision's `lora.json` contains light results and skip reasons; `lora/kNN.json` holds the complete result. See [capturing LoRa](../../guide/lora-capture.md) for settings.
 
+The **Packets** lane uses each row's `t_s` (preamble start on the capture clock) and `airtime_ms` (that frame's
+time on air in milliseconds). Older results without airtime show a marker at the preamble. **Power** comes from
+the revision detector's `channel_power` series. The shared **RF** lane shows roughly −12.5 to +9.9 kHz around
+the marked frequency. The LoRa card's chirp plot shows a wider frequency span.
+
 ## Known gaps
 
 - Detection needs about +10 dB SNR in the LoRa channel; the key-up detector can miss short narrow bursts at its default 10 dB threshold. Two real MeshCore fixtures needed 6 dB.

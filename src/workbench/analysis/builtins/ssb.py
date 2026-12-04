@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from workbench.analysis.builtins.fsk4 import Skipped
+from workbench.analysis.builtins.spectra import playback_audio
 from workbench.analysis.declare import option, units, value
 from workbench.analysis.keyup_audio import KeyAudio
 from workbench.analysis.result import make_result, source_sha256
@@ -47,6 +48,7 @@ VALUES = {
     "crest_factor_db": value("dB", "Difference between the reported peak and mean powers."),
     "analysed_s": value("s", "Usable measurement duration after trimming key-up edges."),
     "voice_file": value(None, "Basename of the normalized demodulated audio WAV.", "a WAV file was written"),
+    "voice_t0_s": value("s", "Capture time of the first demodulated WAV sample.", "a WAV file was written"),
     "voice_seconds": value("s", "Duration of the demodulated audio WAV.", "a WAV file was written"),
 }
 UNITS = units(VALUES)
@@ -97,6 +99,7 @@ def run(
     audio_bw_hz: float = dsp.DEFAULT_BW_HZ,
     n: int | None = None,
     voice_dir: Path | None = None,
+    playback_plot: bool = False,
 ) -> dict | Skipped:
     """Measure SSB and optionally write its WAV. `explicit` is the legacy name for `expect`."""
     expect = explicit if expect is None else expect
@@ -107,6 +110,7 @@ def run(
     edge = round(dsp.EDGE_S * rate)
     capped = min(audio.a1, audio.a0 + dsp.MAX_ANALYSED_S * rate)
     start, stop = audio.a0 + edge, capped - edge
+    start_s = audio.t0 + start / rate
     minimum = dsp.MIN_FIXED_S if fixed else dsp.MIN_AUTO_S
     if stop - start < minimum * rate:
         return Skipped("Too short to measure SSB audio.")
@@ -155,13 +159,16 @@ def run(
     if spectrum.audio_edges_hz is not None:
         low, high = spectrum.audio_edges_hz
         values.update(audio_low_hz=round(low, 2), audio_high_hz=round(high, 2))
+    series = _plots(spectrum, wanted, start_s, upper_hz)
     if voice_dir is not None and n is not None:
         voice_dir.mkdir(parents=True, exist_ok=True)
         filename = f"k{n:02d}-voice.wav"
         voice = wanted.real
-        pcm = np.rint(voice * (wav.PEAK / np.max(np.abs(voice))))
+        pcm = np.rint(voice * (wav.PEAK / np.max(np.abs(voice)))).astype("<i2")
         wav.write_wav(voice_dir / filename, pcm, dsp.AUDIO_RATE)
-        values.update(voice_file=filename, voice_seconds=len(voice) / dsp.AUDIO_RATE)
+        values.update(voice_file=filename, voice_seconds=len(pcm) / dsp.AUDIO_RATE, voice_t0_s=start_s)
+        if playback_plot:
+            series.extend(playback_audio(pcm, dsp.AUDIO_RATE, start_s))
     return make_result(
         NAME,
         VERSION,
@@ -169,7 +176,7 @@ def run(
         SCOPE,
         values=values,
         units={key: unit for key, unit in UNITS.items() if key in values},
-        series=_plots(spectrum, wanted, audio.t0 + start / rate, upper_hz),
+        series=series,
         notes=notes,
         auto_mode_match=auto_match,
     )

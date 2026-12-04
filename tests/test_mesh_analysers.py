@@ -241,3 +241,28 @@ def test_real_meshcore_hashtag_fixture_opens_with_its_hashtag(tmp_path):
     assert packet["decrypted_with"] == "#scotland (hashtag)"
     assert packet["content"]["text"]
     assert results["1"]["values"]["meshcore_decrypted_with"] == "#scotland (hashtag)"
+
+
+@pytest.mark.parametrize(
+    ("analyser", "sync", "payloads"),
+    [
+        (meshtastic, 0x2B, [synthetic.meshtastic_frame(data=b"x" * length) for length in (4, 42)]),
+        (meshcore, 0x12, [synthetic.meshcore_group_text(text="x" * length) for length in (4, 42)]),
+    ],
+)
+def test_mesh_packets_carry_their_matching_frame_airtime(analyser, sync, payloads):
+    from workbench.dsp.core import _complex_from
+
+    rate = 240_000
+    raw = np.concatenate([synthetic.lora_packet(payload, sync_word=sync, rf_hz=0, pad=0.04) for payload in payloads])
+    key = keyup_iq.KeyIQ(
+        _complex_from(raw, 0, rate, 0), rate, 4.2, 0, len(raw) // 2, None, {"sfs": (8,), "bws": (62_500,)}
+    )
+    first, second = key.lora_scan.frames
+    assert first.time_on_air_s < second.time_on_air_s
+    result = analyser.run(key)
+    table = result["table"]
+    starts, times = (table["columns"].index(name) for name in ("t_s", "airtime_ms"))
+    for packet, row, frame in zip(result["packets"], table["rows"], (first, second), strict=True):
+        assert packet["t_s"] == row[starts] == pytest.approx(key.t0 + frame.t0_s)
+        assert packet["airtime_ms"] == row[times] == pytest.approx(1000 * frame.time_on_air_s)

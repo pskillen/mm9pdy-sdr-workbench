@@ -49,13 +49,17 @@ run again), and the tests and the results table read them like analyser results.
 where to look for them (project, then shared, then built-in), and `--no-export` skips the export folder.
 
 The [Inspector](../results-review/README.md#inspector) uses the applied **Analyse as** choice or the stored
-preferred mode for playback and measurements. Digital voice results can carry `voice_t0_s` to place WAV
+preferred mode for playback and measurements. AM, SSB and digital voice can carry `voice_t0_s` to place WAV
 sample zero on the capture clock. The full DMR, M17, P25 and NXDN key-up results also carry `voice_map` when there are
 transmissions to report. It gives the analysed prefix, RF bounds, first voice timing, frame counts, failure reasons
 and coverage runs. When any over has playable voice, analysis writes an 8 kHz listen WAV across the analysed prefix.
 The Inspector uses it for joined spans and uses the primary WAV with `voice_t0_s` for a single over. The cards
 and downloads show the first confirmed over with voice, or the first confirmed over if all are signalling.
 See the [analyser result format](../../reference/analyser-result.md#digital-voice-timing).
+
+Playback spectrograms use the quantized samples of the selected WAV and are stored with the complete per-key-up
+result. LoRa and mesh tables carry per-packet preamble starts and airtime. See the
+[Inspector lanes](../results-review/README.md#lanes-and-the-shared-axis).
 
 The detector reads `analysers.detector.options` from the run's project snapshot, including on re-analysis.
 `hang_s` joins nearby hot runs and defaults to 0.06 s. `whole_capture` measures one key-up over all complete
@@ -75,7 +79,8 @@ pointed at. Revisions are immutable.
 | `summary.json` | `{rev, provisional, upto_bytes, keyups: [{n, t0, t1, length_s, after_gap, near_gap, values, decode, decode_mode, eye, tags, step, marker, superseded, input}], errors}` for lists; the last five are bound from the run's timeline keys (see [timelines](../timelines/README.md): tags in force when the key-up started, the active step uid, the nearest marker, whether a redo set it aside, the typed input that covers its time); `decode` is a short `fsk2` summary or null, `eye` a short sync-confirmed `m17` or `dmr` summary with a generic `fsk4` fallback (mode, outer and inner deviation, ratio, eye opening and SNR, protocol, M17 source, destination and CRC, BER estimate, preamble levels, the voice flags and level readings) or null |
 | `tests.json`, `table.json` | The votes and the computed run verdict; the [results table](../timelines/results-table.md) grouped by the project's tags. Both are rewritten by a tests-only pass |
 | `detector.json` | One [analyser result](../../reference/analyser-result.md): floor, threshold, key-up table, `power`, `snr`, `channel_power` and `clip_frac` series |
-| `levels.json`, `spectra.json`, `audio.json`, `fsk2.json` | `{keyups: {"1": result, ...}}`, one analyser result per key-up number. In `spectra.json` each result has `series: []` and a `series_file` |
+| `levels.json`, `spectra.json`, `audio.json`, `fsk2.json` | `{keyups: {"1": result, ...}}`, one analyser result per key-up number. In `spectra.json` and `audio.json` successful results have `series: []` and a `series_file` |
+| `audio/kNN.json` | Complete `audio` result, including the packed FM clip spectrogram when available |
 | `fsk4.json` | `{keyups: {"2": light result, ...}, skipped: {"1": "no 4800 Bd symbol clock (strongest line 5295 Hz)", ...}}`. Only key-ups that pass the gate appear under `keyups`; the others are under `skipped` with the reason. Each light result keeps its `values`, `units` and `notes`, and has `series: []`, a `series_file` and no `density` or `table` (under 2.5 KB) |
 | `am.json`, `ssb.json` | Per-key-up results in `keyups`, gate reasons in `skipped` and `explicit: true` when that mode was named in a rerun. |
 | `am/kNN.json`, `ssb/kNN.json` | Offloaded AM or SSB plots, when present. |
@@ -110,7 +115,7 @@ is never cut off; `--only` copies the previous clips over when it keeps the prev
 | `detector` | capture | 1.3.0 | key-up times, noise floor and where it came from, power, SNR, in-channel power and clipping series |
 | `levels` | key-up | 1.2.0 | level, SNR, offset (centroid and median), peak and RMS deviation (over the bursts only on a TDMA key-up), on-air share, `silent`, clip share, deviation and SNR series |
 | `spectra` | key-up | 1.0.0 | packed RF and audio spectrograms (series kind `spectrogram`) |
-| `audio` | key-up | 1.0.0 | a 48 kHz WAV clip (`clip`, `duration_s`) |
+| `audio` | key-up | 1.0.0 | a 48 kHz FM WAV clip with its start time, duration and playback spectrogram |
 | `fsk2` | key-up | 1.0.0 | a generic 2-FSK decode under a [decode profile](../../reference/decode-profile.md): sync, CRC, bit rate, tones, `fields` |
 | `fsk4` | key-up | 2.0.0 | Generic 4800 Bd eyes, deviation, preamble, histogram and H(f). [Details](fsk4.md) |
 | `dmr` | key-up | 1.0.0 | Burst eyes, signalling, BER and voice frames. [Details](dmr.md) |

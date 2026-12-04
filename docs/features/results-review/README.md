@@ -9,7 +9,7 @@ the page reads the displayed revision and submits edits as requests for a new re
 
 | Page | Covers |
 | --- | --- |
-| This page | Results list, overview, Inspector mode selection, playback and lanes, decode panel, the stay-put rules |
+| This page | Results list, overview, Inspector mode selection, source-matched audio and mode lanes, decode panel, revision behaviour |
 | [Key-up editing](keyup-edits.md) | Analyse as, manual spans, suppression and selection after Show |
 | [library.md](library.md) | **Runs**: every run in one list, search, labels and notes, open a past run, re-analyse, downloads, delete |
 | [Tests and verdicts](../tests-and-verdicts/README.md) | The verdict chip per key-up, the verdict block at the top of the Inspector, the run verdict card and your override |
@@ -92,18 +92,26 @@ AM or SSB WAV when the summary says FM or lacks a mode. Manual key-ups also offe
 
 ### Lanes and the shared axis
 
-Five lanes and a time scale draw against **one** axis object (`web/plots/axis.js`). The axis covers the key-up
+The lanes and time scale draw against **one** axis object (`web/plots/axis.js`). The axis covers the key-up
 plus 200 ms either side; the dashed lines mark the key-up's start and end on every lane.
 
 | Lane | Source | Drawn as |
 | --- | --- | --- |
-| RF | `spectra` series `rf` | Spectrogram, frequency up, kHz labels |
-| FM audio | `spectra` series `af` | Spectrogram, 0 to 3.7 kHz |
-| FM deviation or Symbols | `levels` series `deviation` | Trace on a symmetric scale, `zones` shaded and labelled (the ±100 Hz "dead carrier") |
+| RF | `spectra` series `rf` | Spectrogram, roughly −12.5 to +9.9 kHz around the marked frequency |
+| Audio | `playback audio` from the active WAV's analyser | Spectrogram on the WAV's capture clock. FM and raw FM use `audio`, with the historical `spectra.af` as a fallback |
+| FM deviation | `levels` series `deviation` | Symmetric trace with the ±100 Hz dead-carrier zone |
+| Signed envelope | AM series `signed envelope` | Irregular capture-time samples, with zero marked and negative excursions highlighted |
+| Envelope power | SSB series `envelope power` | Capture-time peaks and a guide at the measured PEP |
+| Symbols | `levels` series `deviation` and nominal levels from the selected digital analyser | Symmetric trace with nominal levels where stored |
 | Voice | Joined digital voice map | Decoded intervals, with gaps and failed overs left blank. The bar names any failed over in its tooltip. |
 | Voice (approx.) | Single-over or historical digital WAV start and duration | Approximate decoded coverage on the capture axis |
-| SNR | `levels` series `snr` | Trace |
-| Clip | detector `clip_frac` | Bars for steps over 1 %, full height at 20 % |
+| SNR | `levels` series `snr` | Trace for analogue and digital modes |
+| Packets | Selected LoRa or mesh packet table | One span from `t_s` to `t_s + airtime_ms / 1000`, or a start marker when airtime is absent |
+| Power | Revision detector series `channel_power` | In-channel power in dB for packet modes |
+| Clip | Revision detector series `clip_frac` | Bars for steps over 1 %, full height at 20 % |
+
+Voice from an older revision can play with an empty plot if the revision predates playback series. Plot
+availability follows the displayed revision. The Inspector gives a plain reason for missing audio or plots.
 
 The deviation scale fits the 99th percentile of |deviation| (at least 1.5 times the zone), so a one-sample click
 at the key-up's edge cannot flatten the trace; it is drawn clipped at the lane edge. A silent key-up's trace
@@ -113,8 +121,9 @@ therefore sits inside the shaded zone.
   **Reset zoom** to return. Every lane moves together. Lanes redraw on a change of the axis, a resize or a colour
   scheme change, never on playhead movement.
 - **Playhead** follows the selected WAV across all lanes. Click or tap a lane to seek. AM and SSB WAVs start
-  after a 20 ms trim. Joined DMR, M17, P25 and NXDN key-ups use a listen WAV that starts at the analysed span edge
-  and runs through silence. Single overs use the primary WAV at its stored `voice_t0_s`.
+  after a 20 ms trim. WAV sample zero sets the capture origin for the audio lane and cursor. Older AM and SSB
+  results use the historical 20 ms offset. Joined DMR, M17, P25 and NXDN key-ups use the listen WAV, which begins
+  at the analysed span edge and runs through silence. Single overs use the primary WAV at its stored `voice_t0_s`.
 - **Playback** starts at the key-up edge or at WAV sample zero if voice starts later. On a 2-FSK key-up,
   the player uses the FM-demodulated clip. When the selected voice
   is unavailable, **Play raw FM** starts the FM clip on the same axis. Older digital WAVs without capture timing
@@ -166,8 +175,7 @@ Browser checks are in `tests/e2e/test_inspector.py`. Demo scenes include `inspec
 
 - The key-up's marker is not part of the revision summary, so the inspector header does not show it yet.
 - The overview does not mark the zoomed window of the inspector.
-- The discriminator still supplies the **FM audio** spectrogram in every mode. The single-over coverage bar
-  uses the WAV's start and length. A detailed per-over player, source-matched lanes and a voice spectrum are future work.
+- The primary-WAV coverage bar uses the WAV's start and length, so it approximates coverage across discontinuities.
 - Playback does not follow the playhead past a zoomed view, and there is no loop or speed control.
 - The clip has no deviation or level meter; use the lanes.
 - Zoom, pan and seek on the lanes are pointer-only; the player and the list have keyboard controls, the lanes do not.

@@ -13,6 +13,7 @@ reason and a note, and never costs the key-up its other results.
 
 from __future__ import annotations
 
+import wave
 from collections.abc import Callable
 from pathlib import Path
 
@@ -20,6 +21,7 @@ import numpy as np
 
 from workbench import decoders
 from workbench.analysis.builtins import fsk4
+from workbench.analysis.builtins.spectra import playback_audio
 from workbench.analysis.declare import value
 from workbench.analysis.digital_options import DEFAULT_MAX_ANALYSED_S
 from workbench.dsp import voice as voice_levels
@@ -102,6 +104,7 @@ def measure_voice(
     *,
     voice_t0_s: float | None = None,
     playback_pcm: np.ndarray | None = None,
+    playback_series: list[dict] | None = None,
     max_analysed_s: float = DEFAULT_MAX_ANALYSED_S,
 ) -> tuple[dict, list[str]]:
     """The values and notes of decoded audio, whoever decoded it: the readings, the flags, the 8 kHz WAV
@@ -144,6 +147,8 @@ def measure_voice(
         name = f"k{n:02d}-voice.wav"
         write_wav(voice_dir / name, pcm, voice_levels.RATE)
         values["voice_file"] = f"{voice_dir.name}/{name}"
+        if voice_t0_s is not None and playback_series is not None:
+            playback_series.extend(playback_audio(np.asarray(pcm, "<i2"), voice_levels.RATE, voice_t0_s))
         if mp3_ready:
             try:
                 (voice_dir / f"k{n:02d}-voice.mp3").write_bytes(mp3.encode(pcm, voice_levels.RATE))
@@ -157,6 +162,23 @@ def measure_voice(
     if mp3_note:
         notes.append(mp3_note)
     return values, notes
+
+
+def playback_spectrogram(voice_dir: Path | None, values: dict, voice_map: dict) -> list[dict]:
+    """Plot the same saved voice WAV the Inspector selects for this key-up."""
+    if voice_dir is None:
+        return []
+    if len(voice_map["transmissions"]) >= 2 and voice_map.get("voice_timeline_file"):
+        filename = voice_map["voice_timeline_file"]
+        start = voice_map["voice_timeline_t0_s"]
+    else:
+        filename = values.get("voice_file")
+        start = values.get("voice_t0_s")
+    if not filename or start is None:
+        return []
+    with wave.open(str(voice_dir / Path(filename).name), "rb") as wav:
+        pcm = np.frombuffer(wav.readframes(wav.getnframes()), "<i2")
+        return playback_audio(pcm, wav.getframerate(), start)
 
 
 def _last_line(text: str) -> str:

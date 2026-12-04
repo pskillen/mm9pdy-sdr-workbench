@@ -31,7 +31,7 @@ VALUES = {
     "meshtastic_text": value(None, "First packet's message text when readable."),
     "meshtastic_decrypted_with": value(None, "Label of the channel key that opened the first packet."),
 }
-_COLUMNS = ["t_s", "from", "to", "id", "hops", "channel_hash", "port", "key", "summary"]
+_COLUMNS = ["t_s", "from", "to", "id", "hops", "channel_hash", "port", "key", "airtime_ms", "summary"]
 
 
 def _row(packet: dict) -> list:
@@ -47,6 +47,7 @@ def _row(packet: dict) -> list:
         f"0x{packet['channel_hash']:02X}",
         packet["port"],
         packet["decrypted_with"] or "none",
+        packet["airtime_ms"],
         summary,
     ]
 

@@ -149,3 +149,39 @@ assert.equal(choose({}, map, "dmr", "plugin").available, false);
         ["node", "--input-type=module", "-e", script], capture_output=True, text=True, timeout=30, check=False
     )
     assert out.returncode == 0, out.stderr
+
+
+def test_plot_follows_the_active_wav_with_only_a_historical_fm_fallback():
+    script = (
+        f'import {{ inspectorAudio, playbackPlot }} from "{WEB / "inspector-audio.js"}";\n'
+        + """
+import assert from "node:assert/strict";
+
+const fm = { name: "playback audio", t0: 3 };
+const am = { name: "playback audio", t0: 4 };
+const historic = { name: "af", t0: 5 };
+const results = {
+  audio: { status: "ok", values: { clip: "k01.wav", start_s: 1.8 }, series: [fm] },
+  am: { status: "ok", values: { voice_file: "k01-voice.wav", voice_t0_s: 2.020123 }, series: [am] },
+  spectra: { status: "ok", series: [historic] },
+};
+const choose = (mode) => inspectorAudio(results, { t0: 2, analyse_as: { analyser: mode } }, "p/r", 1, 1);
+
+const amPlayer = choose("am");
+assert.equal(amPlayer.start, 2.020123);
+assert.equal(playbackPlot(results, amPlayer, amPlayer), am);
+const fmPlayer = choose("fm");
+assert.equal(playbackPlot(results, fmPlayer, fmPlayer), fm);
+
+const dmr = choose("dmr");
+assert.equal(playbackPlot(results, dmr, null), null);
+assert.equal(playbackPlot(results, dmr, dmr.raw), fm);
+const older = { ...results, audio: { ...results.audio, series: [] }, am: { ...results.am, series: [] } };
+assert.equal(playbackPlot(older, dmr, dmr.raw), historic);
+assert.equal(playbackPlot(older, amPlayer, amPlayer), null);
+"""
+    )
+    out = subprocess.run(
+        ["node", "--input-type=module", "-e", script], capture_output=True, text=True, timeout=30, check=False
+    )
+    assert out.returncode == 0, out.stderr

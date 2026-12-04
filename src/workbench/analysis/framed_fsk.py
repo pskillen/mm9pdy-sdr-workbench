@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from workbench.analysis import framed_voice
+from workbench.analysis import framed_voice, voice_hook
 from workbench.analysis.builtins.fsk4 import MIN_CLOCK_S, MIN_S, Fsk4Analyser, Skipped
 from workbench.analysis.keyup_audio import KeyAudio
 from workbench.analysis.transmissions import TransmissionCandidate
@@ -85,6 +85,7 @@ class FramedFskAnalyser(Fsk4Analyser):
             result["values"].update(values)
             result["units"].update({key: unit for key, unit in self.units.items() if key in values})
             result["notes"].extend(notes)
+            result["series"].extend(voice_hook.playback_spectrogram(voice_dir, values, voice_map))
         if voice_map["transmissions"]:
             result["voice_map"] = voice_map
         say(1.0)

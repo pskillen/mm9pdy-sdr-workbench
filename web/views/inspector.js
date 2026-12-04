@@ -8,10 +8,10 @@ import { SpanEditor, SpanFeedback } from "./span-editor.js";
 import { keyupBlock } from "../id-model.js";
 import { CopyRef, runFields } from "./copy-ref.js";
 import { attachGestures, createAxis } from "../plots/axis.js";
-import { axisLane, clipLane, spectrogramLane, traceLane, traceScale } from "../plots/lanes.js";
+import { axisLane, clipLane, packetLane, spectrogramLane, traceLane, traceScale } from "../plots/lanes.js";
 import { REPLACED, voiceBadges } from "../eye-model.js";
 import { loadCapture, loadKeyup } from "../results-cache.js";
-import { builtinResult, inspectorAudio } from "../inspector-audio.js";
+import { builtinResult, inspectorAudio, playbackPlot } from "../inspector-audio.js";
 import { DecodePanel } from "./decode-panel.js";
 import { EyePanel, EyeSkipped, VoiceRow } from "./eye-panel.js";
 import { P25Card } from "./p25-card.js";
@@ -110,11 +110,59 @@ function VoiceCoverage({ axis, start, duration, row, voiceMap }) {
   </div>`;
 }
 
-export function Lane({ name, sub, canvasRef, kind }) {
-  return html`<div class=${"lane lane-" + kind}>
+export function Lane({ name, sub, canvasRef, kind, missing, source }) {
+  return html`<div class=${"lane lane-" + kind} data-source=${source}>
     <div class="lane-label"><strong>${name}</strong>${sub && html`<span>${sub}</span>`}</div>
-    <canvas ref=${canvasRef} aria-label=${`${name} lane`}></canvas>
+    ${missing ? html`<div class="lane-missing">${missing}</div>`
+      : html`<canvas ref=${canvasRef} aria-label=${`${name} lane`}></canvas>`}
   </div>`;
+}
+
+function packetSpans(table) {
+  const startColumn = table?.columns.indexOf("t_s") ?? -1;
+  if (startColumn < 0) return [];
+  const airtimeColumn = table.columns.indexOf("airtime_ms");
+  return table.rows.flatMap((row) => {
+    const start = row[startColumn];
+    const airtime = row[airtimeColumn];
+    return Number.isFinite(start) ? [{ start, end: airtime > 0 ? start + airtime / 1000 : null }] : [];
+  });
+}
+
+function fittedScale(values, reference = null) {
+  let lo = reference ?? Infinity;
+  let hi = reference ?? -Infinity;
+  for (const value of values) {
+    if (!Number.isFinite(value)) continue;
+    lo = Math.min(lo, value);
+    hi = Math.max(hi, value);
+  }
+  if (!Number.isFinite(lo)) return { lo: -1, hi: 1 };
+  const pad = Math.max(1, (hi - lo) * 0.1);
+  return { lo: lo - pad, hi: hi + pad };
+}
+
+function signalOptions(series, player, values) {
+  if (player.mode === "am") {
+    return {
+      scale: fittedScale(series.y, 0),
+      markNegative: true,
+      guides: [{ value: 0, label: values.over_modulation ? "0 % · over-modulation" : "0 %", danger: values.over_modulation }],
+    };
+  }
+  if (player.mode === "ssb") {
+    const pep = values.peak_envelope_dbfs;
+    return {
+      scale: fittedScale(series.y, pep),
+      guides: Number.isFinite(pep) ? [{ value: pep, label: `PEP ${pep} dBFS` }] : [],
+    };
+  }
+  const nominal = player.digital
+    ? [values.nominal_outer_hz, values.nominal_inner_hz].filter((hz) => Number.isFinite(hz) && hz > 0)
+    : [];
+  const label = nominal.map((hz) => `±${hz}`).join(" / ");
+  const guides = nominal.flatMap((hz, i) => [{ value: -hz }, { value: hz, label: i === 0 ? `${label} Hz` : null }]);
+  return { scale: traceScale(series, { symmetric: true, guides }), unit: series.unit, guides };
 }
 
 function AnalogCard({ result, run, rev, n, onRerun }) {
@@ -123,7 +171,7 @@ function AnalogCard({ result, run, rev, n, onRerun }) {
     <${VoiceRow} row=${{ decoded: true, wav: true, seconds: values.voice_seconds }} label="Demodulated audio"
       run=${run} rev=${rev} n=${n} analyser=${name} />`;
   return html`<${AnalyserCard} result=${result} builtin compact run=${run} rev=${rev}
-    label=${`${name.toUpperCase()} analyser`} onRerun=${onRerun} beforeValues=${audio} />`;
+    spectrograms=${false} label=${`${name.toUpperCase()} analyser`} onRerun=${onRerun} beforeValues=${audio} />`;
 }
 
 function AnalyseAs({ row, run, rev, disabled, job, onEditQueued, onEditFailed }) {
@@ -208,7 +256,7 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisa
   const [playError, setPlayError] = useState("");
   const audio = useRef(null);
   const plots = useRef(null);
-  const canvases = { rf: useRef(null), af: useRef(null), deviation: useRef(null), snr: useRef(null), clip: useRef(null), axis: useRef(null) };
+  const canvases = { rf: useRef(null), af: useRef(null), deviation: useRef(null), snr: useRef(null), packets: useRef(null), clip: useRef(null), axis: useRef(null) };
   const extraCanvases = useRef({});
   const playhead = useRef(null);
   const toggleRef = useRef(null);
@@ -235,12 +283,20 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisa
   const results = ready ? loaded.data.results : null;
   const series = (result, name) => result?.series?.find((s) => s.name === name);
   const rf = series(results?.spectra, "rf");
-  const af = series(results?.spectra, "af");
   const deviation = series(results?.levels, "deviation");
-  const snr = series(results?.levels, "snr");
   const clip = series(capture, "clip_frac");
   const player = row ? inspectorAudio(results, row, run, rev, n, ready && loaded.data.skipped) : {};
   const activeAudio = player.available ? player : (rawKey === key ? player.raw : null);
+  const af = playbackPlot(results, player, activeAudio);
+  const measured = builtinResult(results, player.mode);
+  const analogue = player.mode === "am" || player.mode === "ssb";
+  const envelope = series(measured, player.mode === "am" ? "signed envelope" : "envelope power");
+  const signal = analogue ? envelope : deviation;
+  const signalName = player.mode === "am" ? "Signed envelope" : player.mode === "ssb" ? "Envelope power"
+    : player.digital ? "Symbols" : "FM deviation";
+  const power = player.packet ? series(capture, "channel_power") : null;
+  const snr = player.packet ? null : series(results?.levels, "snr");
+  const spans = useMemo(() => packetSpans(measured?.table), [measured]);
   const media = activeAudio ?? player.raw;
   const hasClip = Boolean(activeAudio);
   const clipStart = media?.start;
@@ -258,8 +314,30 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisa
     const lanes = [];
     const add = (lane) => lane && lanes.push(lane);
     if (rf) add(spectrogramLane(canvases.rf.current, axis, rf, { ticks: [-10000, 0, 10000] }));
-    if (af) add(spectrogramLane(canvases.af.current, axis, af, { ticks: [0, 1000, 2000, 3000] }));
-    if (deviation) add(traceLane(canvases.deviation.current, axis, deviation, { scale: traceScale(deviation, { symmetric: true }), unit: deviation.unit }));
+    if (af) {
+      const { start, duration } = activeAudio;
+      add(spectrogramLane(canvases.af.current, axis, af, {
+        ticks: [0, 1000, 2000, 3000, 4000].filter((f) => f >= af.f0 && f <= af.f1),
+        timeRange: duration > 0 ? { t0: start, t1: start + duration } : null,
+      }));
+    }
+    if (player.packet) {
+      if (spans.length) add(packetLane(canvases.packets.current, axis, spans));
+    } else if (signal) {
+      const trace = player.digital ? { ...signal, zones: [] } : signal;
+      const options = signalOptions(trace, player, measured?.values ?? {});
+      add(traceLane(canvases.deviation.current, axis, trace, options));
+    }
+    if (power) {
+      const start = Math.max(0, Math.ceil((axis.domain.t0 - power.t0) / power.dt));
+      const stop = Math.floor((axis.domain.t1 - power.t0) / power.dt) + 1;
+      const scale = fittedScale(power.y.slice(start, Math.max(start, stop)));
+      const guides = [0.25, 0.75].map((part) => {
+        const value = Math.round(scale.lo + part * (scale.hi - scale.lo));
+        return { value, label: `${value} dB` };
+      });
+      add(traceLane(canvases.snr.current, axis, power, { scale, guides }));
+    }
     if (snr) add(traceLane(canvases.snr.current, axis, snr, { unit: snr.unit }));
     if (clip) add(clipLane(canvases.clip.current, axis, clip));
     for (const lane of extraLanes) {
@@ -286,7 +364,7 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisa
       scheme.removeEventListener("change", refresh);
       lanes.forEach((lane) => lane.destroy());
     };
-  }, [ready, axis]);
+  }, [ready, axis, results, capture, af, player.mode]);
 
   useEffect(() => {
     if (!ready || !axis) return;
@@ -387,12 +465,20 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisa
           onError=${() => setPlayError(REPLACED)} onPlay=${() => setPlaying(true)} onPause=${() => setPlaying(false)} onEnded=${() => setPlaying(false)}></audio>`}
       </div>
       <div class="lanes" ref=${plots} aria-label="Lanes on one time axis. Scroll to zoom, drag to pan.">
-        ${rf && html`<${Lane} kind="rf" name="RF" sub=${range(rf)} canvasRef=${canvases.rf} />`}
+        <${Lane} kind="rf" name="RF" sub=${rf && range(rf)} canvasRef=${canvases.rf} missing=${!rf && "No RF plot saved."} />
         ${player.digital && voiceDuration > 0 && html`<${VoiceCoverage} axis=${axis} row=${row} start=${player.start} duration=${voiceDuration} voiceMap=${player.voiceMap} />`}
-        ${af && html`<${Lane} kind="af" name="FM audio" sub=${`0 … ${(af.f1 / 1000).toFixed(1)} kHz`} canvasRef=${canvases.af} />`}
-        ${deviation && html`<${Lane} kind="deviation" name=${player.digital ? "Symbols" : "FM deviation"} sub=${`±${traceScale(deviation, { symmetric: true }).hi} Hz · red = dead carrier`} canvasRef=${canvases.deviation} />`}
-        ${snr && html`<${Lane} kind="snr" name="SNR" sub=${`0 … ${traceScale(snr).hi} dB`} canvasRef=${canvases.snr} />`}
-        ${clip && html`<${Lane} kind="clip" name="Clip" sub="over 1 %" canvasRef=${canvases.clip} />`}
+        ${!player.packet && html`<${Lane} kind="af" name=${af && (player.mode === "fm" || player.mode === "fsk2" || activeAudio === player.raw) ? "FM audio" : "Audio"}
+          source=${activeAudio?.label} sub=${af && range(af)} canvasRef=${canvases.af}
+          missing=${af ? null : hasClip ? "No plot saved for this audio." : "No audio selected."} />`}
+        ${player.packet
+          ? html`<${Lane} kind="packets" name="Packets" sub=${spans.some(({ end }) => end == null) ? "Start markers where airtime is unknown" : "Time on air"} canvasRef=${canvases.packets} missing=${!spans.length && "No packet timings saved."} />`
+          : html`<${Lane} kind="deviation" name=${signalName}
+              sub=${signal && (analogue ? signal.unit : player.digital ? "Hz" : `±${traceScale(signal, { symmetric: true }).hi} Hz · red = dead carrier`)}
+              canvasRef=${canvases.deviation} missing=${!signal && "No measurement plot saved."} />`}
+        ${player.packet
+          ? html`<${Lane} kind="power" name="Power" sub="In-channel dB" canvasRef=${canvases.snr} missing=${!power && "No channel power plot saved."} />`
+          : snr && html`<${Lane} kind="snr" name="SNR" sub=${`0 … ${traceScale(snr).hi} dB`} canvasRef=${canvases.snr} />`}
+        <${Lane} kind="clip" name="Clip" sub="over 1 %" canvasRef=${canvases.clip} missing=${!clip && "No clipping plot saved."} />
         ${extraLanes.map((lane) => html`<${Lane} key=${lane.key} kind="custom" name=${lane.analyser} sub=${`${lane.series.name}${lane.series.unit ? " · " + lane.series.unit : ""}`}
           canvasRef=${(element) => { extraCanvases.current[lane.key] = element; }} />`)}
         <div class="lane lane-axis"><div class="lane-label"><span>s from start</span></div><canvas ref=${canvases.axis} aria-label="Time axis"></canvas></div>

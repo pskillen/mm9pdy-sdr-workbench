@@ -33,7 +33,7 @@ VALUES = {
     "meshcore_text": value(None, "First packet's group text when readable."),
     "meshcore_decrypted_with": value(None, "Label of the channel key that opened the first packet."),
 }
-_COLUMNS = ["t_s", "route", "payload", "hops", "path", "key", "summary"]
+_COLUMNS = ["t_s", "route", "payload", "hops", "path", "key", "airtime_ms", "summary"]
 
 
 def _row(packet: dict) -> list:
@@ -47,6 +47,7 @@ def _row(packet: dict) -> list:
         packet["hops"],
         " ".join(packet["path"]),
         packet["decrypted_with"] or "none",
+        packet["airtime_ms"],
         summary,
     ]
 

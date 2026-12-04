@@ -91,7 +91,7 @@ function label(ctx, text, x, y, style, align = "left") {
 
 // A spectrogram series is `{t0, dt, f0, f1, db, rows}`, rows of packed u8 (time down, frequency across). It is
 // drawn with time across and frequency up. `ticks` are frequencies (Hz) to label.
-export function spectrogramLane(canvas, axis, series, { ticks = [], unit = 1000, suffix = "kHz" } = {}) {
+export function spectrogramLane(canvas, axis, series, { ticks = [], unit = 1000, suffix = "kHz", timeRange } = {}) {
   const { t0, dt, f0, f1, rows } = series;
   let cached = null;
 
@@ -120,8 +120,17 @@ export function spectrogramLane(canvas, axis, series, { ticks = [], unit = 1000,
     if (rows.length) {
       const left = axis.toX(t0 - dt / 2, width);
       const right = axis.toX(t0 + (rows.length - 0.5) * dt, width);
+      ctx.save();
+      if (timeRange) {
+        const start = axis.toX(timeRange.t0, width);
+        const stop = axis.toX(timeRange.t1, width);
+        ctx.beginPath();
+        ctx.rect(start, 0, stop - start, height);
+        ctx.clip();
+      }
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(bitmap(style), left, 0, right - left, height);
+      ctx.restore();
     }
     ctx.save();
     ctx.setLineDash([2, 4]);
@@ -156,13 +165,14 @@ function niceCeil(value) {
 // The vertical range a trace lane will use, so the gutter can print it. A series with `zones` always shows the
 // whole zone with room around it. A symmetric scale (deviation) fits the 99th percentile of |y|, so a one-sample
 // click at the key-up's edge cannot flatten the rest; the lane clips what lies beyond.
-export function traceScale(series, { symmetric = false } = {}) {
+export function traceScale(series, { symmetric = false, guides = [] } = {}) {
   const values = series.y.filter((v) => v != null);
   if (symmetric) {
     const sorted = values.map(Math.abs).sort((a, b) => a - b);
     const near = sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))] : 0;
     const zoneEdge = Math.max(0, ...(series.zones ?? []).flatMap((z) => [Math.abs(z.lo), Math.abs(z.hi)]));
-    const reach = niceCeil(Math.max(near * 1.15, zoneEdge * 1.5, 1));
+    const guideEdge = Math.max(0, ...guides.map((guide) => Math.abs(guide.value)));
+    const reach = niceCeil(Math.max(near * 1.15, zoneEdge * 1.5, guideEdge * 1.15, 1));
     return { lo: -reach, hi: reach };
   }
   const lo = values.reduce((a, b) => Math.min(a, b), 0);
@@ -170,9 +180,9 @@ export function traceScale(series, { symmetric = false } = {}) {
   return { lo, hi: niceCeil(Math.max(hi, 1) * 1.1) };
 }
 
-// A `t0/dt` series as a line, with optional shaded zones. Long series are drawn as a min/max envelope per pixel.
-export function traceLane(canvas, axis, series, { scale = traceScale(series), unit = "" } = {}) {
-  const { t0, dt, y: values, zones = [] } = series;
+// Draw sampled traces, including irregular x/y pairs. Long regular series use a min/max envelope per pixel.
+export function traceLane(canvas, axis, series, { scale = traceScale(series), unit = "", guides = [], markNegative = false } = {}) {
+  const { t0, dt, x: times, y: values, zones = [] } = series;
   const { lo, hi } = scale;
 
   return mount(canvas, axis, (ctx, width, height, style) => {
@@ -209,17 +219,18 @@ export function traceLane(canvas, axis, series, { scale = traceScale(series), un
       ctx.lineTo(width, Math.round(yOf(0)) + 0.5);
       ctx.stroke();
     }
-    const first = Math.max(0, Math.floor((axis.view.t0 - t0) / dt) - 1);
-    const last = Math.min(values.length - 1, Math.ceil((axis.view.t1 - t0) / dt) + 1);
+    const first = times ? 0 : Math.max(0, Math.floor((axis.view.t0 - t0) / dt) - 1);
+    const last = times ? values.length - 1 : Math.min(values.length - 1, Math.ceil((axis.view.t1 - t0) / dt) + 1);
+    const xOf = (i) => axis.toX(times ? times[i] : t0 + i * dt, width);
     ctx.strokeStyle = token(style, "--accent");
     ctx.lineWidth = 1.2;
     ctx.lineJoin = "round";
     const perPixel = (last - first) / width;
     ctx.beginPath();
-    if (perPixel > 2) {
+    if (!times && perPixel > 2) {
       for (let px = 0; px < width; px++) {
-        const a = Math.max(first, Math.floor(first + px * perPixel));
-        const b = Math.min(last, Math.floor(first + (px + 1) * perPixel));
+        const a = Math.max(first, Math.ceil((axis.toT(px, width) - t0) / dt));
+        const b = Math.min(last, Math.ceil((axis.toT(px + 1, width) - t0) / dt) - 1);
         let min = Infinity;
         let max = -Infinity;
         for (let i = a; i <= b; i++) {
@@ -240,13 +251,39 @@ export function traceLane(canvas, axis, series, { scale = traceScale(series), un
           pen = false;
           continue;
         }
-        const x = axis.toX(t0 + i * dt, width);
+        const x = xOf(i);
         if (pen) ctx.lineTo(x, yOf(v));
         else ctx.moveTo(x, yOf(v));
         pen = true;
       }
     }
     ctx.stroke();
+    if (markNegative) {
+      ctx.strokeStyle = token(style, "--danger");
+      ctx.beginPath();
+      for (let i = first + 1; i <= last; i++) {
+        const a = values[i - 1];
+        const b = values[i];
+        if (a == null || b == null || (a >= 0 && b >= 0)) continue;
+        const x0 = xOf(i - 1);
+        const x1 = xOf(i);
+        const crossing = a < 0 && b < 0 ? x0 : x0 + (x1 - x0) * -a / (b - a);
+        ctx.moveTo(a < 0 ? x0 : crossing, yOf(Math.min(a, 0)));
+        ctx.lineTo(b < 0 ? x1 : crossing, yOf(Math.min(b, 0)));
+      }
+      ctx.stroke();
+    }
+    for (const guide of guides) {
+      const y = Math.min(height - 1, Math.max(1, yOf(guide.value)));
+      ctx.strokeStyle = token(style, guide.danger ? "--danger" : "--muted");
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(width, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (guide.label) label(ctx, guide.label, width - 5, Math.max(1, y - 15), style, "right");
+    }
     // Zone names go on last, on a patch of the lane colour, so the trace never hides them.
     ctx.font = `11px ${token(style, "--mono") || "monospace"}`;
     ctx.textAlign = "right";
@@ -310,5 +347,22 @@ export function axisLane(canvas, axis, origin) {
       const half = ctx.measureText(text).width / 2;
       ctx.fillText(text, Math.min(Math.max(x, half + 1), width - half - 1), 5);
     });
+  });
+}
+
+// Packet starts and ends are capture times. An old result with only a start gets a single stroke.
+export function packetLane(canvas, axis, spans) {
+  return mount(canvas, axis, (ctx, width, height, style) => {
+    ctx.fillStyle = token(style, "--panel-alt");
+    ctx.fillRect(0, 0, width, height);
+    for (const { start, end } of spans) {
+      const x = axis.toX(start, width);
+      const right = end == null ? x : axis.toX(end, width);
+      if (right < 0 || x > width) continue;
+      ctx.fillStyle = token(style, end == null ? "--accent" : "--band-on-air");
+      ctx.fillRect(x, height * 0.25, Math.max(2, right - x), height * 0.5);
+      ctx.fillStyle = token(style, "--accent");
+      ctx.fillRect(x, height * 0.25, 2, height * 0.5);
+    }
   });
 }

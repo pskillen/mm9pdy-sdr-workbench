@@ -22,8 +22,8 @@ against the cap.
 
    ![A run of another project: the amber header with Switch to Default project](img/viewer-other.png)
 
-3. Click a key-up row to open it in the Inspector: its numbers, the RF and FM audio spectrograms, FM deviation or symbols, SNR and
-   clipping on one time axis. Scroll to zoom, drag to pan or double-click to reset.
+3. Click a key-up row to open it in the Inspector. RF, clipping, mode measurements and the selected audio plot
+   share one time axis. Scroll to zoom, drag to pan or double-click to reset.
 4. **Re-analyse** in the run header repeats the analysis; the list only changes when you press **Show** on the new
    revision. Re-analysis uses the run's saved project settings. Changes to the project settings apply to new runs.
 5. To compare, choose **Compare...** in the verdict card or the Inspector: the open key-up becomes **A**; pick a run
@@ -72,7 +72,14 @@ reason. Playback ends at the analysed limit even if the key-up continues. For a 
 shows the start and duration of the primary WAV.
 
 When the Inspector cannot play the selected mode, it shows the reason. Use **Play raw FM** when a clip is
-available. LoRa, Meshtastic and MeshCore show packet readings and have no playback buttons.
+available. The audio spectrogram follows the selected WAV. Older FM results can use their saved FM audio
+plot. Other older results may have playable audio with no saved plot. Re-analyse to see the matching plot.
+
+FM shows deviation and digital modes show **Symbols** with nominal levels when available. AM shows the signed
+envelope with excursions below zero highlighted. SSB shows envelope power with a peak envelope power (PEP)
+guide. LoRa, Meshtastic and MeshCore show **Packets** and **Power** in place of playback and SNR. Their older
+packet results may show start markers where airtime was unavailable. The **RF** lane in the Inspector displays
+roughly −12.5 to +9.9 kHz around the marked frequency. Wide LoRa and mesh channels can extend beyond it.
 
 The AM, SSB and digital voice cards offer their own player and downloads when audio exists. Use the card
 player for older digital WAVs that lack capture timing. The two players pause each other and use files from the revision on screen.

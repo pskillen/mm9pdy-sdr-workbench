@@ -54,6 +54,7 @@ _COLUMNS = [
     "crc_ok",
     "cfo_hz",
     "snr_db",
+    "airtime_ms",
     "payload_hex",
 ]
 _LIMITS = "Detection needs about +10 dB in the LoRa channel and misses frames shorter than 50 ms."
@@ -91,6 +92,7 @@ def _row(frame: LoraFrame, t0: float) -> list:
         frame.crc_ok,
         frame.cfo_hz,
         frame.snr_db,
+        1000 * frame.time_on_air_s,
         frame.payload[:16].hex() + ("…" if len(frame.payload) > 16 else ""),
     ]
 

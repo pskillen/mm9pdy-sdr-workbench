@@ -1,6 +1,8 @@
 # spectra 1.0.0
 
-Key-up scope. Two packed spectrograms of one key-up, for the inspector to draw. It reports no verdict.
+Key-up scope. Two packed spectrograms of one key-up. It reports no verdict. The Inspector uses `rf`
+and can fall back to `af` for historical FM playback. New playback plots live with the analyser that
+wrote the audio file.
 
 - Span: the key-up plus 200 ms of context either side (clipped at the capture or a recorder gap), as complex
   baseband at exactly 48 kHz (the same span `levels` measures). A key-up longer than 120 s is cut at 120 s and a note
@@ -12,7 +14,7 @@ Key-up scope. Two packed spectrograms of one key-up, for the inspector to draw. 
 - Both are limited to 400 rows (the hop widens for a long key-up; `dt` says by how much) and packed to at most 160
   columns by taking the maximum of each group of neighbouring bins. The columns are 8-bit levels scaled between the
   5th percentile and the maximum power, and `db: [low, high]` gives those two powers so a reader can recover decibels.
-  Packing drops the bins left over after the last whole group, so `rf` ends a little under +12.5 kHz: `f1` is the
+  Packing drops the bins left over after the last whole group, so `rf` ends near +9.9 kHz. `f1` is the
   frequency of the last column.
 - Series kind `spectrogram`: `{name, kind: "spectrogram", t0, dt, f0, f1, db, rows}`. `t0` is the capture time at
   the centre of the first row, `dt` the row spacing in seconds, `rows[i][j]` the level of time step `i` and column

@@ -774,12 +774,23 @@ dialog form { margin: 0; }
 }
 .lane { display: contents; }
 .lane canvas { display: block; width: 100%; border-bottom: 1px solid var(--line); }
+.lane-missing {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-alt);
+  color: var(--muted);
+  font-size: 12px;
+}
 .voice-coverage { position: relative; overflow: hidden; align-self: center; height: 5px; background: var(--line); }
 .voice-coverage span { position: absolute; inset-block: 0; background: var(--accent); }
 .lane-rf canvas { height: 92px; }
 .lane-af canvas { height: 72px; }
 .lane-deviation canvas { height: 84px; }
-.lane-snr canvas { height: 48px; }
+:is(.lane-snr, .lane-power) canvas { height: 48px; }
+.lane-packets canvas { height: 38px; }
 .lane-custom canvas { height: 56px; }
 .lane-clip canvas { height: 30px; }
 .lane-axis canvas { height: 22px; border-bottom: 0; }
@@ -945,7 +956,7 @@ dialog form { margin: 0; }
   .lane-rf canvas { height: 76px; }
   .lane-af canvas { height: 62px; }
   .lane-deviation canvas { height: 76px; }
-  .lane-snr canvas { height: 44px; }
+  :is(.lane-snr, .lane-power) canvas { height: 44px; }
   .lane-custom canvas { height: 48px; }
   .lane-clip canvas { height: 28px; }
   /* Always in reach: pinned above the tab bar while the lanes and decode scroll underneath. */
@@ -1956,7 +1967,7 @@ dialog.cap-sheet[open] { display: flex; flex-direction: column; }
      above the pinned player. */
   .inspector-panel .lane-rf canvas, .inspector-panel .lane-deviation canvas { height: 72px; }
   .inspector-panel .lane-af canvas { height: 58px; }
-  .inspector-panel .lane-snr canvas { height: 40px; }
+  .inspector-panel :is(.lane-snr, .lane-power) canvas { height: 40px; }
 }
 
 .timeline-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }

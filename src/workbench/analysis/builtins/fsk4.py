@@ -429,10 +429,12 @@ class Fsk4Analyser:
             notes.append(f"The clock check reported {clock_skip.reason}.")
         return notes
 
-    def finish_synced(self, views, symbols, values, notes, say, *, sps: int = dsp.SPS) -> dict:
+    def finish_synced(
+        self, views, symbols, values, notes, say, *, sps: int = dsp.SPS, playback_series: list[dict] | None = None
+    ) -> dict:
         radius = dsp.view_radius(views["raw"][0]["levels_hz"])
         table, density = self.render_views(views, radius, sps=sps)
-        series = [self.histogram(symbols, radius)]
+        series = [self.histogram(symbols, radius), *(playback_series or [])]
         say(1.0)
         return self.result(values, series, table, density, notes)
 

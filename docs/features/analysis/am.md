@@ -27,7 +27,11 @@ including during an Expect measurement. This evidence can select AM ahead of FM 
 | `hum_share` | Fraction of modulation power from 30 Hz to the configured upper edge that falls below 300 Hz. |
 | `audio_rms_pct`, `audio_bw_hz` | Voice-band RMS as a percentage of carrier amplitude, and the frequency in Hz below which 99% of voice-band power lies. These require usable voice-band modulation. |
 | `audio_pause_contrast_db` | Power ratio in dB of the loudest and quietest tenths of 20 ms voice blocks. Available with at least 20 blocks and a spread of at least 6 dB. |
-| `analysed_s`, `voice_file`, `voice_seconds` | Measured duration in seconds, plus the WAV basename and playback duration when a WAV was written. |
+| `analysed_s`, `voice_file`, `voice_seconds`, `voice_t0_s` | Measured duration in seconds, plus the WAV basename, playback duration and capture time of sample zero when a WAV was written. |
+
+The Inspector plots the irregular signed envelope samples on the capture axis, with a zero guide and negative
+excursions highlighted. The audio lane uses the peak-normalized WAV's quantized samples and its exact start time.
+Older results can have the envelope and WAV without a saved playback spectrogram.
 
 The AM card in the Inspector shows the signed envelope, audio spectrum and any notes. **Demodulated audio**
 plays or downloads the peak-normalized 16-bit, 16 kHz mono WAV when available. Playback volume has its own
