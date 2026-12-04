@@ -41,6 +41,7 @@ def _evidence(key: KeyIQ, frame: LoraFrame, packet: dict) -> dict:
     return {
         **packet,
         "t_s": key.t0 + frame.t0_s,
+        "airtime_ms": 1000 * frame.time_on_air_s,
         "sync_word": frame.sync_word,
         "crc_ok": frame.crc_ok,
     }

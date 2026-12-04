@@ -140,3 +140,18 @@ def test_load_caps_long_keyup_and_reports_truncation(tmp_path):
     assert key.a1 == 20 * rate
     assert len(key.iq) == round(20.2 * rate)
     assert "Only the first 20 s of this key-up were analysed." in lora.run(key, expect=True)["notes"]
+
+
+def test_each_lora_packet_has_its_own_airtime():
+    rate = 240_000
+    raw = np.concatenate([synthetic.lora_packet(payload, rf_hz=0, pad=0.04) for payload in (b"short", b"longer" * 9)])
+    key = keyup_iq.KeyIQ(
+        core._complex_from(raw, 0, rate, 0), rate, 3.25, 0, len(raw) // 2, None, lora.scan_options(sf=8, bw_hz=62_500)
+    )
+    first, second = key.lora_scan.frames
+    assert first.time_on_air_s < second.time_on_air_s
+    table = lora.run(key)["table"]
+    start, airtime = (table["columns"].index(name) for name in ("t_s", "airtime_ms"))
+    for row, frame in zip(table["rows"], (first, second), strict=True):
+        assert row[start] == pytest.approx(key.t0 + frame.t0_s)
+        assert row[airtime] == pytest.approx(1000 * frame.time_on_air_s)
