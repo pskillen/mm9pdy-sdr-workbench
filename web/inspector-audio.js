@@ -1,14 +1,47 @@
 import { clipUrl, voiceUrl } from "./results-cache.js";
 
-// AM and SSB WAVs start after the analysers trim 20 ms from the key-up's leading edge.
-export function inspectorAudio(results, row, run, rev, n) {
-  const mode = ["am", "ssb"].find((name) => results?.[name]?.status === "ok" && results[name].values?.voice_file);
-  const genericClip = Boolean(results?.audio?.values?.clip);
-  return {
-    mode,
-    genericClip,
-    available: Boolean(mode || genericClip),
-    start: mode ? row.t0 + 0.02 : (results?.audio?.values?.start_s ?? row.t0 - 0.2),
-    src: mode ? voiceUrl(run, rev, n, "wav", false, mode) : clipUrl(run, rev, n),
-  };
+const ANALOGUE = ["am", "ssb"];
+const DIGITAL = ["dmr", "p25", "nxdn", "m17", "fsk4", "fsk2"];
+const PACKETS = { lora: "LoRa", meshtastic: "Meshtastic", meshcore: "MeshCore" };
+const SUPPORTED = new Set(["fm", ...ANALOGUE, ...DIGITAL, ...Object.keys(PACKETS)]);
+
+export function builtinResult(results, mode) {
+  const result = results?.[mode];
+  return result?.status === "ok" && result.source !== "plugin" ? result : null;
+}
+
+export function inspectorAudio(results, row, run, rev, n, skipped) {
+  const explicit = row.analyse_as?.analyser;
+  const stored = row.decode_mode?.mode;
+  // Older summaries could say FM while the Inspector played a successful AM/SSB WAV.
+  const legacy = (!stored || stored === "fm") && ANALOGUE.find((name) => {
+    const result = builtinResult(results, name);
+    return result?.auto_mode_match === undefined && result?.values?.voice_file;
+  });
+  const mode = SUPPORTED.has(explicit) ? explicit : legacy || (SUPPORTED.has(stored) ? stored : "fm");
+  const digital = DIGITAL.includes(mode);
+  const packet = Object.hasOwn(PACKETS, mode);
+  const value = builtinResult(results, mode)?.values ?? {};
+  const clipResult = results?.audio;
+  const clip = clipResult?.source !== "plugin" && (clipResult?.status == null || clipResult.status === "ok")
+    ? clipResult?.values : null;
+  const raw = !packet && clip?.clip ? {
+    src: clipUrl(run, rev, n), start: clip.start_s ?? row.t0 - 0.2,
+    duration: clip.duration_s, label: "FM-demodulated clip",
+  } : null;
+  const model = { mode, digital, packet, genericClip: Boolean(raw), available: false };
+  if (packet) return { ...model, reason: `${PACKETS[mode]} carries packets.` };
+  if (mode === "fm") return { ...model, ...raw, available: Boolean(raw), reason: raw ? null : "No audio clip for this key-up." };
+
+  // AM/SSB WAVs start after the analysers trim 20 ms from the leading edge.
+  const start = digital ? value.voice_t0_s : row.t0 + 0.02;
+  const duration = value.voice_s ?? value.voice_seconds;
+  if (value.voice_file && Number.isFinite(start)) {
+    const label = `${mode.toUpperCase()} ${digital ? "decoded voice" : "demodulated audio"}`;
+    return { ...model, available: true, src: voiceUrl(run, rev, n, "wav", false, mode), start, duration, label };
+  }
+  const reason = value.voice_file && digital
+    ? "Play the voice in its analyser card. This recording has no capture time for the voice."
+    : value.voice_reason || skipped?.[mode] || "No audio is available for this mode.";
+  return { ...model, reason, raw };
 }

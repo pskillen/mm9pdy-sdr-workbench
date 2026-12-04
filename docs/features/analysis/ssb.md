@@ -24,6 +24,9 @@ For pauses in speech, see the [detector options](../../../src/workbench/analysis
 
 ## Readings
 
+A successful result stores top-level `auto_mode_match`. It is true when the strict Detect gate
+selects the measured sideband. Expect can measure a fixed-sideband tone without that evidence.
+
 | Value | Meaning |
 | --- | --- |
 | `sideband`, `sideband_source` | `usb` or `lsb`, and `detected` for automatic selection or `project` for an explicit fixed selection. |

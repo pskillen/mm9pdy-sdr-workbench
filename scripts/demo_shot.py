@@ -924,7 +924,7 @@ def inspector_fsk_scene(page: Page, server: DemoServer) -> None:
 def inspector_fm_scene(page: Page, server: DemoServer) -> None:
     """The default demo source: open the voice key-up and its fm card (deviation, tone, audio)."""
     results = record_and_show(page, server, 12)
-    expect(results.locator("tbody tr").first.locator("td.decode")).to_contain_text("FM voice")
+    expect(results.locator("tbody tr").first.locator("td.decode")).to_contain_text("FM tone")
     inspect_keyup(page, results, results.locator("tbody tr").first)
     card = page.locator('.acard[data-analyser="fm"]')
     card.locator("summary").click()
