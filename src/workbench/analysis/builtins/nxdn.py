@@ -117,6 +117,7 @@ ENCRYPTED_NOTE = (
 NXDN96_NOTE = "Voice not handled: NXDN96 full-rate voice is unsupported."
 NXDN96_UNKNOWN_NOTE = "Voice not extracted: the NXDN96 voice option could not be read."
 HALF_RATE_VOICE = 2
+VOICE_PAYLOAD_OFFSET_S = {48: 0.02, 96: 0.01}  # 48 symbols from RF frame sync to the voice payload
 
 
 def voice_frames(found: dict, instants: np.ndarray, rate: int) -> dict | None:
@@ -212,7 +213,9 @@ class NxdnAnalyser(Fsk4Analyser):
                 fallback = setup
         return fallback
 
-    def protocol_results(self, rate, found, instants, values, notes, say, n, frames_dir, voice_dir, decoder, capped):
+    def protocol_results(
+        self, rate, found, instants, values, notes, say, n, frames_dir, voice_dir, decoder, capped, *, keyup_t0_s
+    ):
         if found["rans_seen"] > 1:
             notes.append(f"{found['rans_seen']} different RANs were read in this key-up.")
         call = found["call"]
@@ -254,6 +257,7 @@ class NxdnAnalyser(Fsk4Analyser):
                         n,
                         voice_dir,
                         capped,
+                        voice_t0_s=keyup_t0_s + voice["t0"] + VOICE_PAYLOAD_OFFSET_S[rate],
                         max_analysed_s=self.max_analysed_s,
                     )
                     values.update(voice_values)
@@ -327,7 +331,20 @@ class NxdnAnalyser(Fsk4Analyser):
         if found is not None:
             if skipped is not None:
                 notes.extend(self.diagnostic_notes(skipped, "NXDN frame sync was found."))
-            self.protocol_results(rate, found, instants, values, notes, say, n, frames_dir, voice_dir, decoder, capped)
+            self.protocol_results(
+                rate,
+                found,
+                instants,
+                values,
+                notes,
+                say,
+                n,
+                frames_dir,
+                voice_dir,
+                decoder,
+                capped,
+                keyup_t0_s=audio.t0 + audio.a0 / audio.rate,
+            )
         else:
             values.update(sync=False, nxdn_frames=0)
             notes.extend(self.diagnostic_notes(skipped, "No NXDN frame sync was found."))

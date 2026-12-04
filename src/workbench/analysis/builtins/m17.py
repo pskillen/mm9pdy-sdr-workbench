@@ -47,6 +47,7 @@ VALUES = {
     "voice_decoded": value(None, "True when the voice was decoded to audio.", _VOICED),
     "voice_reason": value(None, "The plain reason the voice was not decoded, or null when it was.", _VOICED),
     "voice_codec": value("bit/s", "Codec 2 rate: 3200 or 1600.", _VOICE),
+    "voice_t0_s": voice_hook.VOICE_ORIGIN,
     "voice_s": value("s", "Length of the decoded audio, the silence made up for missing frames included.", _VOICE),
     "voice_frames": value("frames", "M17 stream frames the voice was decoded from.", _VOICE),
     "voice_frames_missing": value(
@@ -141,7 +142,7 @@ def _decode(full: np.ndarray, analysed_s: float) -> tuple[dict, dict]:
 
 
 def _voice(
-    result: dict, n: int | None, voice_dir: Path | None, capped: bool, *, max_analysed_s: float
+    result: dict, n: int | None, voice_dir: Path | None, capped: bool, *, keyup_t0_s: float, max_analysed_s: float
 ) -> tuple[dict, list[str]]:
     """Decode the key-up's M17 voice and read its levels. Returns (values, notes). The decode never costs the eye its
     result: any failure becomes `voice_decoded` false with a plain reason. The 8 kHz WAV is written to `voice_dir`
@@ -154,6 +155,7 @@ def _voice(
         if plan.reason:
             return {"voice_decoded": False, "voice_reason": plan.reason}, []
         pcm = codec2.decode(plan.slots, plan.rate)
+        first_slot = plan.slot_times_s[0]
         return voice_hook.measure_voice(
             pcm,
             plan.slots,
@@ -162,6 +164,7 @@ def _voice(
             n,
             voice_dir,
             capped,
+            voice_t0_s=None if first_slot is None else keyup_t0_s + first_slot,
             max_analysed_s=max_analysed_s,
         )
     except Exception as error:  # noqa: BLE001
@@ -237,7 +240,14 @@ class M17Analyser(Fsk4Analyser):
             notes.extend(self.diagnostic_notes(skipped, sync_note))
         say(0.7)
         if synced:
-            voice_values, voice_notes = _voice(found, n, voice_dir, capped, max_analysed_s=self.max_analysed_s)
+            voice_values, voice_notes = _voice(
+                found,
+                n,
+                voice_dir,
+                capped,
+                keyup_t0_s=audio.t0 + audio.a0 / audio.rate,
+                max_analysed_s=self.max_analysed_s,
+            )
             values.update(voice_values)
             notes.extend(voice_notes)
         say(0.8)

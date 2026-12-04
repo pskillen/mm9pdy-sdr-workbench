@@ -293,7 +293,19 @@ class DmrAnalyser(Fsk4Analyser):
         values.update(evidence)
         if found is not None:
             notes.append(DMR_VIEW_NOTE)
-            self.protocol_results(found, analysed_s, on_air, values, notes, capped, n, frames_dir, voice_dir, decoder)
+            self.protocol_results(
+                found,
+                analysed_s,
+                on_air,
+                values,
+                notes,
+                capped,
+                n,
+                frames_dir,
+                voice_dir,
+                decoder,
+                keyup_t0_s=audio.t0 + audio.a0 / audio.rate,
+            )
         else:
             values["sync"] = False
             notes.extend(self.diagnostic_notes(skipped, sync_note))
@@ -314,7 +326,9 @@ class DmrAnalyser(Fsk4Analyser):
         self.compare_nominal(values, values)
         return self.finish_eye(eye, full, core, say, response_skip=HF_BURST_NOTE if bursty else None)
 
-    def protocol_results(self, found, analysed_s, on_air, values, notes, capped, n, frames_dir, voice_dir, decoder):
+    def protocol_results(
+        self, found, analysed_s, on_air, values, notes, capped, n, frames_dir, voice_dir, decoder, *, keyup_t0_s
+    ):
         frames = voice_frames(found)
         readings, decode_notes = _dmr_values(found, analysed_s, on_air, frames)
         values.update(readings)
@@ -327,7 +341,14 @@ class DmrAnalyser(Fsk4Analyser):
             write_frames(frames, n, frames_dir)
             if decoder:
                 voice_values, voice_notes = voice_hook.decode(
-                    NAME, decoder, frames_dir / f"{n}.frames", n, voice_dir, capped, max_analysed_s=self.max_analysed_s
+                    NAME,
+                    decoder,
+                    frames_dir / f"{n}.frames",
+                    n,
+                    voice_dir,
+                    capped,
+                    voice_t0_s=keyup_t0_s + frames["t0"],
+                    max_analysed_s=self.max_analysed_s,
                 )
                 values.update(voice_values)
                 notes.extend(voice_notes)

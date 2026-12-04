@@ -370,7 +370,9 @@ NO_FRAMES = "No voice frames were decoded."
 class VoicePlan:
     """The Codec 2 frames of a key-up's voice, in order, ready to decode. `reason` is None when there is voice to
     decode, else the plain reason there is none. `slots` holds one entry per Codec 2 frame (two per stream frame at
-    3200, one at 1600); a `None` entry is a stream frame that was not decoded and becomes silence."""
+    3200, one at 1600); a `None` entry is silence for a missed frame. `slot_times_s` gives each slot's time from
+    the start of the analysed samples. Missing slots follow the last retained frame's grid, and a slot has no time
+    if its source frame had none."""
 
     reason: str | None
     rate: int | None = None
@@ -379,12 +381,20 @@ class VoicePlan:
     missing: int = 0
     skipped: int = 0
     type_hex: str | None = None
+    slot_times_s: list[float | None] = field(default_factory=list)
 
 
 def _setup_frames(result) -> list[dict]:
     """Every link setup the key-up gave: the CRC-good LSF frames first, then those rebuilt from LICH chunks."""
     direct = [f for f in result["frames"] if f["kind"] == "LSF" and f.get("crc_ok")]
     return [*direct, *result.get("lich_lsf", [])]
+
+
+def _append_voice_slots(plan: VoicePlan, start: float | None, step: float, data: bytes | None) -> None:
+    # 3200: two 20 ms codec frames. 1600: one 40 ms frame, and the other 8 bytes are data (spec Table 2.11).
+    for index in range(2 if plan.rate == 3200 else 1):
+        plan.slots.append(None if data is None else data[index * 8 : (index + 1) * 8])
+        plan.slot_times_s.append(None if start is None else start + index * step)
 
 
 def voice_plan(result) -> VoicePlan:
@@ -410,7 +420,9 @@ def voice_plan(result) -> VoicePlan:
         return plan
     plan.rate = 3200 if setup["data_type"] == "voice" else 1600
     signed = any(item.get("signed") for item in setups)
+    slot_step = 0.02 if plan.rate == 3200 else 0.04
     previous = None
+    previous_time = None
     for frame in (f for f in result["frames"] if f["kind"] == "stream"):
         number = frame["number"]
         if signed and number in SIGNATURE_FRAMES:
@@ -419,12 +431,15 @@ def voice_plan(result) -> VoicePlan:
         if previous is not None:
             gap = (number - previous) % FRAME_WRAP - 1
             if 0 < gap <= MAX_FILL:
-                plan.missing += gap
-                plan.slots.extend([None] * gap * (2 if plan.rate == 3200 else 1))
+                for step in range(1, gap + 1):
+                    if signed and (previous + step) % FRAME_WRAP in SIGNATURE_FRAMES:
+                        continue
+                    plan.missing += 1
+                    start = None if previous_time is None else previous_time + step * 0.04
+                    _append_voice_slots(plan, start, slot_step, None)
         previous = number
-        data = bytes.fromhex(frame["payload_hex"])
-        # 3200: two 20 ms codec frames. 1600: one 40 ms frame, and the other 8 bytes are data (spec Table 2.11).
-        plan.slots.extend([data[:8], data[8:16]] if plan.rate == 3200 else [data[:8]])
+        previous_time = frame.get("time_s")
+        _append_voice_slots(plan, previous_time, slot_step, bytes.fromhex(frame["payload_hex"]))
         plan.frames += 1
     if not plan.frames:
         plan.reason = NO_FRAMES

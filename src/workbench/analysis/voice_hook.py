@@ -33,6 +33,7 @@ CODEC2_VALUES = ("voice_frames_skipped", "c2_energy_median", "c2_lsp1_min_share"
 
 DECODER = "a voice decoder is set for the mode and the key-up has voice frames"
 VOICE = "the voice was decoded"
+VOICE_ORIGIN = value("s", "Capture time at sample zero of the decoded voice, when known.", VOICE)
 
 
 def values_declared(mode: str) -> dict:
@@ -51,6 +52,7 @@ def values_declared(mode: str) -> dict:
             None, "SHA-256 of that program's file. Null when the file could not be read.", DECODER
         ),
         "voice_codec": value("bit/s", f"The voice's codec rate ({CODECS[mode]}).", VOICE),
+        "voice_t0_s": VOICE_ORIGIN,
         "voice_s": value("s", "Length of the decoded audio, the silence for erasure frames included.", VOICE),
         "voice_frames": value("frames", "Frames received (not erasures) the voice was decoded from.", VOICE),
         "voice_frames_missing": value("frames", "Erasure frames: silence in the audio.", VOICE),
@@ -97,6 +99,7 @@ def measure_voice(
     voice_dir: Path | None,
     capped: bool,
     *,
+    voice_t0_s: float | None = None,
     max_analysed_s: float = DEFAULT_MAX_ANALYSED_S,
 ) -> tuple[dict, list[str]]:
     """The values and notes of decoded audio, whoever decoded it: the readings, the flags, the 8 kHz WAV
@@ -126,6 +129,8 @@ def measure_voice(
         "voice_file": None,
         "voice_mp3_file": None,
     }
+    if voice_t0_s is not None:
+        values["voice_t0_s"] = voice_t0_s
     mp3_ready, mp3_why = mp3.available()
     mp3_note = None if mp3_ready else mp3_why
     if voice_dir is not None and n:
@@ -161,6 +166,7 @@ def decode(
     voice_dir: Path | None,
     capped: bool,
     *,
+    voice_t0_s: float | None = None,
     max_analysed_s: float = DEFAULT_MAX_ANALYSED_S,
 ) -> tuple[dict, list[str]]:
     """Hand a key-up's frames file to the owner's decoder for `mode`. Returns (values, notes)."""
@@ -174,7 +180,15 @@ def decode(
         missing = sum(slot is None for slot in slots)
         counts = (len(slots) - missing, missing, 0)
         values, notes = measure_voice(
-            decoded.pcm, slots, RATES[mode], counts, n, voice_dir, capped, max_analysed_s=max_analysed_s
+            decoded.pcm,
+            slots,
+            RATES[mode],
+            counts,
+            n,
+            voice_dir,
+            capped,
+            voice_t0_s=voice_t0_s,
+            max_analysed_s=max_analysed_s,
         )
     except decoders.DecoderError as error:
         # The card's row already says why: the note adds what the decoder printed, or says it again when it printed nothing.
