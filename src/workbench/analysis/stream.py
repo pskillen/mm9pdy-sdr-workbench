@@ -199,6 +199,9 @@ class Detection:
     channel_power: list[np.ndarray] = field(default_factory=list)  # dB in the channel, same 20 ms steps as `snr`
     total_samples: int = 0
     floor_from: str = "capture"  # "capture", "quiet" or "snr": see `_floor`
+    quiet_base_db: float | None = None
+    hot: list[np.ndarray] = field(default_factory=list)  # before joining runs, on each segment's power grid
+    hot_w0: int = 0  # targeted evidence starts at the requested key-up, full evidence at segment start
 
     @property
     def floor_db(self) -> float:
@@ -225,6 +228,12 @@ class Detection:
         i0 = max(0, int(np.floor((t0 - first) / dt)))
         i1 = min(len(trace), int(np.ceil((t1 - first) / dt)))
         return first + i0 * dt, (trace[i0:i1].tolist() if i1 > i0 else [])
+
+    def hot_between(self, keyup: KeyUp, windows: int) -> np.ndarray:
+        if not self.hot:
+            return np.zeros(0, dtype=bool)
+        first = keyup.w0 - self.hot_w0
+        return self.hot[keyup.segment][first : first + min(windows, keyup.w1 - keyup.w0)]
 
 
 def detect(
@@ -273,13 +282,15 @@ def detect(
     snr_dt = hop / sample_rate
     window_snr = [_snr_per_window(len(p), s, snr_t0, snr_dt) for p, s in zip(power_arrays, snr_arrays, strict=True)]
     floor, floor_from, quiet_base = _floor(pooled, np.concatenate(window_snr))
-    hot_level = floor * 10 ** (threshold_db / 10.0)
+    hot_windows = [
+        _hot_windows(p, s, floor, floor_from, quiet_base, threshold_db)
+        for p, s in zip(power_arrays, window_snr, strict=True)
+    ]
     keyups: list[KeyUp] = []
-    for index, powers in enumerate(power_arrays):
-        hot = window_snr[index] >= quiet_base + threshold_db if floor_from == "snr" else powers > hot_level
+    for index, hot in enumerate(hot_windows):
         spans = (
-            [(0, len(powers))]
-            if whole_capture and len(powers)
+            [(0, len(hot))]
+            if whole_capture and len(hot)
             else _runs_with_gap_join(hot, gap=math.ceil(hang_s / WINDOW_S - 1e-9))
         )
         for w0, w1 in spans:
@@ -297,6 +308,8 @@ def detect(
         total_samples=total,
         channel_power=[np.concatenate(c) if c else empty for c in chan],
         floor_from=floor_from,
+        quiet_base_db=quiet_base,
+        hot=hot_windows,
     )
 
 
@@ -324,17 +337,30 @@ def keyup_detection(
     offset_hz: float,
     gaps: Sequence[dict],
     keyup: KeyUp,
-    floor: float,
+    floor: float | None,
     threshold_db: float,
     *,
     measure_levels: bool,
+    candidate_windows: int = 0,
+    floor_from: str | None = None,
+    quiet_base_db: float | None = None,
 ) -> Detection:
-    """Reconstruct one key-up on the original capture grid, measuring traces only when Levels needs them."""
+    """Restore one key-up's grid, with optional Levels traces and bounded candidate evidence."""
     win, hop = window_raw(rate), round(0.02 * rate)
     total = iq.stat().st_size // 2
     segments = gap_free_segments(total, rate, gaps)
     start, stop = segments[keyup.segment]
-    det = Detection(rate, offset_hz, threshold_db, floor, segments, [keyup], total_samples=total)
+    det = Detection(
+        rate,
+        offset_hz,
+        threshold_db,
+        floor if floor is not None else 1.0,
+        segments,
+        [keyup],
+        total_samples=total,
+        floor_from=floor_from or "capture",
+        quiet_base_db=quiet_base_db,
+    )
     if measure_levels:
         size = (stop - start) // win
         det.power = [np.zeros(0) for _ in segments]
@@ -353,16 +379,74 @@ def keyup_detection(
             det.power[keyup.segment][w : w + len(p)] = p
             det.clip[keyup.segment][w : w + len(clip)] = clip
             det.snr[keyup.segment][j : j + len(snr)] = snr
+    nwin = min(candidate_windows, keyup.w1 - keyup.w0)
+    if nwin > 0:
+        power, snr = _candidate_traces(iq, det, gaps, keyup, nwin)
+        if floor is None or floor_from is None or (floor_from == "snr" and quiet_base_db is None):
+            local_floor, local_source, local_baseline = _floor(power, snr)
+            det.floor_from = floor_from or local_source
+            if quiet_base_db is None:
+                det.quiet_base_db = local_baseline
+            if floor is None:
+                det.floor = local_floor
+        det.hot = [np.zeros(0, dtype=bool) for _ in segments]
+        det.hot[keyup.segment] = _hot_windows(power, snr, det.floor, det.floor_from, det.quiet_base_db, threshold_db)
+        det.hot_w0 = keyup.w0
     return det
 
 
-def _snr_per_window(nwin: int, snr: np.ndarray, t0: float, dt: float) -> np.ndarray:
+def _candidate_traces(
+    iq: Path, det: Detection, gaps: Sequence[dict], keyup: KeyUp, nwin: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """Read the requested windows and the neighbouring SNR hops, on the full pass's chunk grid."""
+    rate = det.sample_rate
+    win, hop = window_raw(rate), round(0.02 * rate)
+    start, stop = det.segments[keyup.segment]
+    first = start + keyup.w0 * win
+    lo, hi = max(start, first - SNR_NFFT - hop), min(stop, first + nwin * win + hop)
+    powers, traces = [], []
+    chunks = iter_chunks(iq, rate, gaps=gaps, span=(lo, hi), upto_bytes=2 * det.total_samples)
+    first_chunk = next(chunks)
+    for chunk in itertools.chain((first_chunk,), chunks):
+        power, _, snr, _ = _chunk_traces(chunk, rate, det.offset_hz, win, hop)
+        powers.append(power)
+        traces.append(snr)
+    w0 = (first - first_chunk.start) // win
+    power = np.concatenate(powers)[w0 : w0 + nwin]
+    snr = _snr_per_window(
+        nwin,
+        np.concatenate(traces),
+        SNR_NFFT / 2 / rate,
+        hop / rate,
+        first_window=keyup.w0,
+        first_snr=(first_chunk.start - start) // hop,
+    )
+    return power, snr
+
+
+def _hot_windows(
+    power: np.ndarray,
+    snr: np.ndarray,
+    floor: float,
+    floor_from: str,
+    quiet_base_db: float | None,
+    threshold_db: float,
+) -> np.ndarray:
+    if floor_from == "snr":
+        assert quiet_base_db is not None
+        return snr >= quiet_base_db + threshold_db
+    return power > floor * 10 ** (threshold_db / 10.0)
+
+
+def _snr_per_window(
+    nwin: int, snr: np.ndarray, t0: float, dt: float, *, first_window: int = 0, first_snr: int = 0
+) -> np.ndarray:
     """The SNR point nearest each 10 ms power window's centre (NaN where the trace has none)."""
     out = np.full(nwin, np.nan)
     if nwin == 0 or len(snr) == 0:
         return out
-    centres = (np.arange(nwin) + 0.5) * WINDOW_S
-    index = np.clip(np.round((centres - t0) / dt).astype(int), 0, len(snr) - 1)
+    centres = (np.arange(first_window, first_window + nwin) + 0.5) * WINDOW_S
+    index = np.clip(np.round((centres - t0) / dt).astype(int) - first_snr, 0, len(snr) - 1)
     out[:] = snr[index]
     return out
 

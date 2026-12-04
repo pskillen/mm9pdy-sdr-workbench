@@ -11,6 +11,7 @@ share that key-up's 48 kHz baseband (about 23 MB a minute, cut at 120 s). `level
 key-up are written out as they are made, so the count of key-ups does not raise the peak.
 
 [Key-up edits](keyup-edits.md) covers the targeted **Analyse as** pass, manual spans and the edit API.
+[Transmission candidates](transmission-candidates.md) covers RF intervals and decode context within a key-up.
 
 ## Pipeline
 

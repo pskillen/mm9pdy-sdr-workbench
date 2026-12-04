@@ -72,7 +72,15 @@ from workbench.analysis.keyup_edits import (
     merge_keyups,
 )
 from workbench.analysis.result import make_result
-from workbench.analysis.stream import Detection, KeyUp, detect, gap_free_segments, keyup_detection
+from workbench.analysis.stream import (
+    AUDIO_RATE,
+    WINDOW_AUDIO,
+    Detection,
+    KeyUp,
+    detect,
+    gap_free_segments,
+    keyup_detection,
+)
 from workbench.profiles import ProfileError, resolve_profile
 from workbench.project.loader import discover_analysers
 from workbench.store.export import nearest_marker, write_export
@@ -376,6 +384,19 @@ def _more_options(settings: dict, levels_options: dict | None, mesh_key_block: d
     return more
 
 
+def _candidate_windows(chosen, more_options: dict) -> int:
+    """Complete detector windows inside the largest requested P25 or NXDN prefix."""
+    limit = max(
+        (
+            more_options.get(name, {}).get(digital_options.LIMIT, digital_options.DEFAULT_MAX_ANALYSED_S)
+            for name in ("p25", "nxdn")
+            if name in chosen
+        ),
+        default=0,
+    )
+    return (int(limit * AUDIO_RATE) + 1) // WINDOW_AUDIO
+
+
 def _capture(run_dir: Path, record: dict) -> tuple[Path, int, float, list]:
     dongle = record["dongle"]
     rec = _read_json(inside(run_dir, Path("rec.json"))) or {}
@@ -394,6 +415,8 @@ def _geometry(det: Detection) -> dict:
         "segments": [list(pair) for pair in det.segments],
         "offset_hz": det.offset_hz,
         "floor": det.floor,
+        "floor_from": det.floor_from,
+        "quiet_base_db": det.quiet_base_db,
         "windows": {str(keyup.n): grid.span(keyup).model_dump() for keyup in det.keyups},
     }
 
@@ -554,7 +577,7 @@ def _measure_keyup(
         return made
     step("spectra", 0.7)
     try:
-        loaded = keyup_audio.load(det, keyup, iq)
+        loaded = keyup_audio.load(det, keyup, iq, _candidate_windows(wanted, more_options))
     except Exception as error:  # noqa: BLE001
         return made | {name: _failure(MODULES[name], error) for name in wanted}
     if "spectra" in wanted:
@@ -1120,15 +1143,19 @@ def analyse_keyup(
         floor = geometry["floor"]
         if floor is None and "levels" in chosen:
             raise EditError("Re-analyse this run to recover the key-up's noise floor.")
+        more_options = _more_options(settings, levels_options, mesh_key_block)
         det = keyup_detection(
             iq,
             rate,
             offset_hz,
             gaps,
             keyup,
-            floor if floor is not None else 1.0,
+            floor,
             threshold,
             measure_levels="levels" in chosen,
+            candidate_windows=_candidate_windows(chosen, more_options),
+            floor_from=geometry.get("floor_from", detector_values.get("floor_from")),
+            quiet_base_db=geometry.get("quiet_base_db"),
         )
         if chosen:
             profile_list, profile_error = (
@@ -1149,7 +1176,7 @@ def analyse_keyup(
                 options,
                 expect,
                 voice_decoders,
-                _more_options(settings, levels_options, mesh_key_block),
+                more_options,
                 owner_keys=owner_keys,
                 key_notes=key_notes,
                 retained=retained,
@@ -1503,7 +1530,7 @@ def _offload_series(result: dict, staging: revs.Staging, n: int, folder: str = "
     (staging.path / folder).mkdir(exist_ok=True)
     name = f"{folder}/k{n:02d}.json"
     (staging.path / name).write_text(json.dumps(result), encoding="utf-8")
-    light = {key: value for key, value in result.items() if key not in ("density", "table", "packets")}
+    light = {key: value for key, value in result.items() if key not in ("density", "table", "packets", "voice_map")}
     if folder in ("fsk4", "dmr", "m17"):
         light["units"] = {}  # the whole result has them; this keeps the light copy under 2.5 KB
     return {**light, "series": [], "series_file": name}
