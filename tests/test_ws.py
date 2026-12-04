@@ -122,6 +122,39 @@ def test_worker_updates_are_coalesced(client, bearer):
         assert updates[-1]["other"] == {"rev": 1, "value": {"enabled": True}}
 
 
+def test_a_worker_threads_state_updates_reach_the_client_and_the_latest_wins(client, bearer):
+    # The test above applies its burst on the hub's loop so the revision count is exact. This one keeps the path a
+    # worker really uses: publish_state from another thread. Updates still queued when the loop drains are replaced
+    # by newer ones, so the revision count depends on load; the latest value and the order of parts do not.
+    hub = client.app.state.wb.hub
+
+    def publish():
+        for number in range(50):
+            hub.publish_state("meter", {"number": number})
+        hub.publish_state("other", {"enabled": True})
+        deadline = time.monotonic() + 2
+        while hub._pending or hub._flush is not None or hub._state._dirty:
+            if time.monotonic() > deadline:
+                raise AssertionError("the published state was not sent")
+            time.sleep(0.01)
+        hub.publish("test_done", {})
+
+    with client.websocket_connect(_WS, headers=bearer) as socket:
+        assert socket.receive_json()["type"] == "hello"
+        worker = Thread(target=publish)
+        worker.start()
+        updates = []
+        while (message := socket.receive_json())["type"] != "test_done":
+            assert message["type"] == "state"
+            updates.append(message["state"])
+        worker.join()
+        meter = [update["meter"] for update in updates if "meter" in update]
+        assert meter, "no meter update reached the client"
+        assert meter[-1]["value"] == {"number": 49}
+        assert 1 <= meter[-1]["rev"] <= 50
+        assert updates[-1]["other"] == {"rev": 1, "value": {"enabled": True}}
+
+
 def test_overflow_drops_oldest_waterfall_and_resyncs_only_slow_client(tmp_path):
     hub = create_app(Config(data_dir=tmp_path)).state.wb.hub
     slow, fast = _Client("token"), _Client("token")
