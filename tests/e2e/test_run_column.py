@@ -109,6 +109,21 @@ def test_keys_are_unmarked_until_the_step_registers_them(desktop):
     expect(page.locator("[data-keys-ready]")).to_have_count(0)
     card = _start(page)
     expect(card.locator(".rstep-body")).to_have_attribute("data-keys-ready", "")
+    # Across a step change the mark must drop before the next step's keys bind and come back once they have, or
+    # _key would press into the gap. Record, per mutation batch, whether any step body is marked.
+    card.evaluate(
+        """(card) => {
+            window.__keysReady = [];
+            new MutationObserver(() => window.__keysReady.push(!!card.querySelector(".rstep-body[data-keys-ready]")))
+                .observe(card, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-keys-ready"] });
+        }"""
+    )
+    _button(card, "Next").click()
+    _at(card, "Key up on voice")
+    expect(card.locator(".rstep-body")).to_have_attribute("data-keys-ready", "")
+    seen = page.evaluate("window.__keysReady")
+    assert False in seen, seen
+    assert seen[-1] is True and seen.index(False) < len(seen) - 1, seen
     assert not _unexpected(errors), errors
 
 

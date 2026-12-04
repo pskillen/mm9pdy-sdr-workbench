@@ -146,6 +146,7 @@ def test_a_worker_threads_state_updates_reach_the_client_and_the_latest_wins(cli
         updates = []
         while (message := socket.receive_json())["type"] != "test_done":
             assert message["type"] == "state"
+            assert "server" not in message["state"]
             updates.append(message["state"])
         worker.join()
         meter = [update["meter"] for update in updates if "meter" in update]
