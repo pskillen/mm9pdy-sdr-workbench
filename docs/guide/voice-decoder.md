@@ -2,7 +2,7 @@
 
 The workbench decodes M17 voice itself. It does **not** decode DMR, P25 or NXDN voice: that needs an AMBE+2 (DMR,
 NXDN) or IMBE (P25) decoder, and the workbench ships none, names none and links none. If you have one, you can plug it
-in, one program per mode. The workbench then hands it each key-up's voice frames and treats the WAV it writes exactly
+in, one program per mode. The workbench then hands it each over's voice frames and treats the WAV it writes exactly
 like M17 voice: the **Decoded voice** row with a player and downloads, the level readings and warning badges, and the
 Results list.
 
@@ -84,7 +84,9 @@ note shows the last line it printed.
 
 The header's **⋯** menu has one line per mode: "DMR voice: <program name>" or "P25 voice: not set".
 
-Open the **DMR**, **P25** or **NXDN** card in the Inspector for the Decoded voice row. The WAV and MP3 are
-stored in the revision folder named for the mode, including `m17/` for M17. In a joined digital key-up,
-these downloads describe the primary over. Older combined DMR and M17 results
-play from their original `fsk4/` folder.
+Use the main Inspector player to listen across a joined digital key-up. The decoder runs for each eligible over.
+Playback keeps quiet gaps and failed overs silent and continues into later decoded voice. A single over uses its
+primary WAV at the saved voice start.
+
+Open the mode card for the Decoded voice row. Its WAV and MP3 describe the primary over and are stored in the
+revision folder named for the mode. Older combined DMR and M17 results play from their original `fsk4/` folder.

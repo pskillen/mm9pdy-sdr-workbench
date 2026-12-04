@@ -52,8 +52,10 @@ The [Inspector](../results-review/README.md#inspector) uses the applied **Analys
 preferred mode for playback and measurements. Digital voice results can carry `voice_t0_s` to place WAV
 sample zero on the capture clock. The full DMR, M17, P25 and NXDN key-up results also carry `voice_map` when there are
 transmissions to report. It gives the analysed prefix, RF bounds, first voice timing, frame counts, failure reasons
-and coverage runs. The cards and downloads show the first confirmed over with voice, or the first confirmed over
-if all are signalling. See the [analyser result format](../../reference/analyser-result.md).
+and coverage runs. When any over has playable voice, analysis writes an 8 kHz listen WAV across the analysed prefix.
+The Inspector uses it for joined spans and uses the primary WAV with `voice_t0_s` for a single over. The cards
+and downloads show the first confirmed over with voice, or the first confirmed over if all are signalling.
+See the [analyser result format](../../reference/analyser-result.md#digital-voice-timing).
 
 The detector reads `analysers.detector.options` from the run's project snapshot, including on re-analysis.
 `hang_s` joins nearby hot runs and defaults to 0.06 s. `whole_capture` measures one key-up over all complete
@@ -92,7 +94,8 @@ pointed at. Revisions are immutable.
 | `dmr.json`, `m17.json` | Light mode results and skip reasons, with the complete figures in `dmr/kNN.json` and `m17/kNN.json`. |
 | `dmr/kNN-voice.wav`, `m17/kNN-voice.wav` | Decoded 8 kHz mono WAV, with an MP3 alongside when made. The selected voice URL uses `?analyser=dmr` or `?analyser=m17`. |
 | `dmr/2.frames`, `dmr/2.json` | The primary DMR over's AMBE+2 voice frames and description. Layout: [DMR frames file](../../reference/dmr-frames.md) |
-| `dmr/transmissions/kNN/over-NN/`, `m17/transmissions/kNN/over-NN/` | Per-over frame records and capture timing for joined spans. See [DMR](dmr.md) and [M17](m17.md). |
+| `<mode>/transmissions/kNN/over-NN/` | Available per-over frame records and timing for DMR, P25 and NXDN, or stream descriptions and slot times for M17. |
+| `<mode>/kNN-listen.wav` | 8 kHz mono PCM for the analysed span, with silence wherever there is no playable voice. |
 | `clips/k01.wav`, ... | One WAV per key-up, written by `audio` and named by its `clip` value |
 | `meta.json` | Revision number, provisional flag and byte limit |
 
@@ -153,7 +156,7 @@ shows its current revision on load.
 | `GET .../revs/{rev}/keyups/{n}` | `{n, results: {levels: result, spectra: result, audio: result, fsk2: result, fsk4: result, dmr: result, m17: result, fm: result, am: result, ssb: result, p25: result, nxdn: result}}`. Built-in measurements depend on each mode's gate. |
 | `GET .../revs/{rev}/capture` | the detector's result and series |
 | `GET .../revs/{rev}/clips/{n}.wav` | the key-up's WAV clip (`audio/wav`) |
-| `GET .../revs/{rev}/voice/{n}.wav`, `.mp3` | The decoded voice or demodulated audio. Use `?analyser=am` or `?analyser=ssb` on the WAV route for those modes. An absent file returns 404. `?download=1` saves it as `<run id>-k03-voice.wav`. |
+| `GET .../revs/{rev}/voice/{n}.wav`, `.mp3` | The decoded voice or demodulated audio. On the WAV route, `timeline=1` selects the listen WAV and requires `analyser=dmr`, `m17`, `nxdn` or `p25`. An absent file returns 404. `download=1` adds the run ID to the WAV or MP3 filename. |
 | `GET /api/runs/{project}/{id}/export/{name}` | a download (`Content-Disposition: attachment`): `results.json`, `keyups.csv`, `power_snr.csv`, `table.csv`, `iq.u8` or `run.json`; any other name is 404 |
 
 The key-up route exposes relevant gate reasons in `skipped` using the revision’s frozen `skip_visibility` list.
@@ -176,9 +179,6 @@ phone the level, SNR, offset and RMS columns are hidden to make room for the dec
 hidden on a provisional list) while the run is still recording.
 
 ## Known gaps
-
-- The digital player uses the primary over's WAV. Continuous playback across all overs in a joined key-up
-  is pending.
 
 - LoRa has capture and detection limits. [LoRa known gaps](lora.md#known-gaps)
 - Meshtastic and MeshCore await a live receiver check. MeshCore hashtag channels can be read when their names are configured. [Meshtastic](meshtastic.md) · [MeshCore](meshcore.md)

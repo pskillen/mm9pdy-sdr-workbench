@@ -104,7 +104,8 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   Set up a [voice decoder](docs/guide/voice-decoder.md) to play the decoded audio in the Inspector's NXDN card.
   See [nxdn](docs/features/analysis/nxdn.md).
   DMR, M17, P25 and NXDN acquire and decode each over independently when a key-up contains several transmissions.
-  The Inspector plays the primary over. Analysis saves frame files for each over with extractable voice.
+  The Inspector plays joined spans on the capture clock, with silence between overs. The mode card and its downloads
+  describe the primary over, and analysis saves available records and timings for each over.
 - Measure LoRa frames, check CRCs and preview payloads. Read Meshtastic and MeshCore packet headers and supported
   public-channel contents and configured private or hashtag channels in the Inspector. [LoRa](docs/features/analysis/lora.md) · [Meshtastic](docs/features/analysis/meshtastic.md) · [MeshCore](docs/features/analysis/meshcore.md) · [Capture guide](docs/guide/lora-capture.md)
 - See what you can use: the **Catalog** tab lists the built-in analysers (version, scope, options, every value with

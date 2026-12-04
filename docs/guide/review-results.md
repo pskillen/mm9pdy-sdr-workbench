@@ -66,8 +66,10 @@ change the count. Saved spans and analyser choices survive **Re-analyse**. See
 **Analyse as** selects the mode for the Inspector. In automatic mode the Inspector follows the mode saved
 in the revision. Use **Play** for FM, AM or SSB audio or for decoded DMR, M17, P25 or NXDN voice with capture
 timing. On a 2-FSK key-up, **Play** uses the FM-demodulated clip. Click or tap a lane to seek on the same
-capture clock. The **Voice (approx.)** bar shows the decoded WAV's start and duration. The sound and cursor
-can drift apart across breaks inside a key-up.
+capture clock. In a joined digital key-up, playback keeps the elapsed time through quiet gaps, missing frames
+and overs without audio. The **Voice** bar marks decoded intervals. Hover over the bar for any unavailable over's
+reason. Playback ends at the analysed limit even if the key-up continues. For a single over, **Voice (approx.)**
+shows the start and duration of the primary WAV.
 
 When the Inspector cannot play the selected mode, it shows the reason. Use **Play raw FM** when a clip is
 available. LoRa, Meshtastic and MeshCore show packet readings and have no playback buttons.

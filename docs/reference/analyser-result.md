@@ -30,11 +30,6 @@ Every analyser returns one JSON object. `workbench.analysis.result.validate` che
 | `notes` | Plain-words remarks (a clipped key-up, a truncated measurement) |
 | `images`, `source`, `rev`, `profiles`, `references` | Only on a project's own analyser's result, with `source: "plugin"`: its images (`{file, caption, path}`, `path` inside the revision), the revision, the decode profiles and the SHA-256 of each reference file. Its `verdict` is `{status, reason, refs?}`. A read of a result may also show status `stale` with a `stale` reason. See the [analyser contract](analyser-contract.md) |
 
-Decoded DMR, P25, NXDN and M17 voice can include `values.voice_t0_s`, the capture time in seconds of
-sample zero of the 8 kHz PCM. The field is also available when decoding without writing a WAV. Digital
-duration remains in `values.voice_s` and AM/SSB duration remains in `values.voice_seconds`. A digital WAV
-can cover discontinuous audio. Its duration and origin do not describe the timing of every original frame.
-
 `fsk4`, `dmr` and `m17` can use x-y series for their `histogram` (`x` in hertz, `y` in symbols), `response` (hertz, dB) and `coherence`, a
 `table` of their three views, and `density` for the eyes (see [fsk4](../features/analysis/fsk4.md)).
 
@@ -47,3 +42,23 @@ Capture-scope results are stored as `analysis/rev-N/<name>.json`; key-up results
 For M17, DMR, NXDN and P25 in Expect, an unsynced diagnostic is still `status: "ok"` with
 `values.sync: false`. It is a measurement, not confirmation of the mode; some values may be absent when the
 signal cannot support them. Detect instead records a skip when that mode's own sync is absent.
+
+## Digital voice timing
+
+For DMR, P25, NXDN and M17, `values.voice_t0_s` is the capture time of sample zero of the primary over's 8 kHz PCM.
+It is available when decoding without writing a WAV. `values.voice_s` is that primary audio's duration.
+AM and SSB use `values.voice_seconds` for duration.
+
+The full per-key-up analyser result can also contain a top-level `voice_map`. Times in this map are seconds
+on the capture clock. `GET .../revs/{rev}/keyups/{n}` supplies the map from the requested revision.
+
+| Field | Meaning |
+| --- | --- |
+| `analysed_t0_s`, `analysed_t1_s` | Bounds of the analysed prefix, limited by the mode's cap |
+| `transmissions[]` | Overs in time order. Each has a stable `id` in the result, RF bounds `t0_s` and `t1_s`, first voiced time `voice_t0_s` if found, `frames`, `frames_missing`, a plain `reason` or null, and `runs[]` |
+| `runs[]` | Contiguous `t0_s` to `t1_s` intervals within the over. `decoded` marks playable PCM, `lost` marks missing records, `unavailable` marks periods without a frame or usable decoder output, and `non_voice` marks signalling |
+| `voice_timeline_file`, `voice_timeline_t0_s`, `voice_timeline_s` | Optional revision-relative listen WAV, capture time at sample zero, and duration in seconds. Present when the revision has playable voice. |
+
+The listen WAV contains 16-bit mono PCM placed at integer 8 kHz sample offsets from the analysed start.
+Silence fills the analysed time without voice. The unanalysed tail is outside both the map and the WAV.
+See [revision playback files](results-file.md#revision-playback-files).

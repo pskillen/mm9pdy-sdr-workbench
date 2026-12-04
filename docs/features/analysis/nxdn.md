@@ -66,8 +66,8 @@ The real-capture test analyses an over from a DM-32UV. It checks that the SHA-25
 half-rate NXDN96 records matches the digest from an independent extraction and that there are zero erasures.
 
 `voice_t0_s` gives the capture time of WAV sample zero at the first voiced RF frame sync plus 20 ms for
-NXDN48 or 10 ms for NXDN96. The main Inspector player uses that origin when this mode is selected. Older
-WAVs can still be played in the analyser card.
+NXDN48 or 10 ms for NXDN96. The Inspector uses that origin for a single over.
+A joined span uses the capture-timed listen WAV when any over is playable. The card plays the primary WAV.
 
 ## The spec constants and how they were checked
 

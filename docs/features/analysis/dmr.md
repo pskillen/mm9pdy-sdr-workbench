@@ -12,8 +12,8 @@ the **Decoded voice** row plays the 8 kHz mono WAV and offers the WAV and MP3 ma
 See [grading DMR](../../guide/writing-a-project.md#grading-dmr) for project expressions.
 
 `voice_t0_s` gives the capture time of WAV sample zero at the start of the first retained A burst. The
-main Inspector player uses that origin when this mode is selected. Older WAVs can still be played in the
-analyser card.
+Inspector uses that origin for a single over.
+A joined span uses the capture-timed listen WAV when any over is playable. The card plays the primary WAV.
 
 Each confirmed over has its own slot grid. The analyser uses RF candidate boundaries and checked voice headers
 and terminators to separate calls. A fade between voice syncs on the same superframe cadence can stay within one
