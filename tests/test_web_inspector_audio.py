@@ -93,3 +93,18 @@ for (const mode of ["lora", "meshtastic", "meshcore"]) {
         ["node", "--input-type=module", "-e", script], capture_output=True, text=True, timeout=30, check=False
     )
     assert out.returncode == 0, out.stderr
+
+
+def test_2fsk_keeps_the_fm_clip_as_its_primary_audio():
+    script = f"""import {{ inspectorAudio }} from "{WEB / "inspector-audio.js"}";
+const row = {{ t0: 1, decode_mode: {{ mode: "fsk2" }} }};
+const results = {{ audio: {{ status: "ok", values: {{ clip: "k02.wav", start_s: 0.8 }} }} }};
+console.log(JSON.stringify(inspectorAudio(results, row, "p/r", 1, 2)));
+"""
+    out = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True)
+    player = json.loads(out.stdout)
+    assert player["mode"] == "fsk2"
+    assert player["available"]
+    assert player["src"] == "api/runs/p/r/revs/1/clips/2.wav"
+    assert player["start"] == 0.8
+    assert player.get("raw") is None

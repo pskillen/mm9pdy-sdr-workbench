@@ -31,7 +31,10 @@ export function inspectorAudio(results, row, run, rev, n, skipped) {
   } : null;
   const model = { mode, digital, packet, genericClip: Boolean(raw), available: false };
   if (packet) return { ...model, reason: `${PACKETS[mode]} carries packets.` };
-  if (mode === "fm") return { ...model, ...raw, available: Boolean(raw), reason: raw ? null : "No audio clip for this key-up." };
+  // The 2-FSK profile decodes frames from the FM discriminator, which is also its listening source.
+  if (mode === "fm" || mode === "fsk2") {
+    return { ...model, ...raw, available: Boolean(raw), reason: raw ? null : "No audio clip for this key-up." };
+  }
 
   // AM/SSB WAVs start after the analysers trim 20 ms from the leading edge.
   const start = digital ? value.voice_t0_s : row.t0 + 0.02;

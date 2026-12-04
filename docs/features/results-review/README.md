@@ -113,7 +113,8 @@ therefore sits inside the shaded zone.
   scheme change, never on playhead movement.
 - **Playhead** follows the selected WAV across all lanes. Click or tap a lane to seek. AM and SSB WAVs start
   after a 20 ms trim. Digital voice starts at the stored capture time of WAV sample zero.
-- **Playback** starts at the key-up edge or at WAV sample zero if voice starts later. When the selected voice
+- **Playback** starts at the key-up edge or at WAV sample zero if voice starts later. On a 2-FSK key-up,
+  the player uses the FM-demodulated clip. When the selected voice
   is unavailable, **Play raw FM** starts the FM clip on the same axis. Older digital WAVs without capture timing
   play in the analyser card. LoRa, Meshtastic and MeshCore show packet readings without playback controls.
   **Space** plays and pauses when focus is outside buttons and fields.
