@@ -1,0 +1,31 @@
+name: Set up the workbench
+description: System libraries, Python 3.14 and the project in .venv, then check the optional libraries are really there.
+runs:
+  using: composite
+  steps:
+    - name: System libraries
+      shell: bash
+      run: |
+        sudo apt-get update -q
+        sudo apt-get install -y -q --no-install-recommends $APT_PACKAGES
+    - uses: astral-sh/setup-uv@v6
+      with:
+        enable-cache: true
+    - name: Install
+      shell: bash
+      run: |
+        uv venv --python 3.14 .venv
+        uv pip install --python .venv/bin/python -e '.[dev,reader]'
+    # Tests that need these skip without them; in CI a missing one is a setup bug, not a skip.
+    - name: Check optional libraries and tools
+      shell: bash
+      run: |
+        .venv/bin/python -c "
+        from workbench.dsp import codec2
+        from workbench.store import mp3
+        for name, (ok, why) in (('libcodec2', codec2.available()), ('libmp3lame', mp3.available())):
+            assert ok, f'{name}: {why}'
+            print(name, 'ok')
+        "
+        command -v c2enc c2dec node
+        node --version

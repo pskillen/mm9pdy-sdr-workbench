@@ -31,11 +31,18 @@ Playwright uses system Google Chrome for browser checks. For a browser change, r
 PNGs and the 390 px phone PNG to check the theme, layout and clipping before hand-back.
 
 Run a focused check with `.venv/bin/pytest -q tests/<file>`. The default gate runs
-`.venv/bin/ruff check .`, `.venv/bin/ruff format --check .` and
+`.venv/bin/ruff check .`, `.venv/bin/ruff format --check .`, a `collect` step
+(`.venv/bin/pytest -q --collect-only`, which fails in seconds when two test files share a basename) and
 `.venv/bin/pytest -q -n "${GATE_WORKERS:-2}" -m "not e2e and not hardware and not slow"`.
 `GATE_WORKERS` sets the xdist worker count (default 2). Seven bounded-memory and cost checks are marked `slow`; the
 `--slow` flag adds `.venv/bin/pytest -q -n "${GATE_WORKERS:-2}" -m "slow and not hardware"` after unit.
 The `--e2e` flag adds `.venv/bin/pytest -q -n "${GATE_WORKERS:-2}" -m e2e`.
+
+GitHub Actions (`.github/workflows/ci.yml`) runs the same checks on every pull request, whatever its base branch,
+and on every push to `main`: lint and collect, unit (`-n 4`), slow, and e2e in four shards (`E2E_SHARD=k/4`, whole
+files per shard, set in `tests/e2e/conftest.py`). Its setup installs Codec 2 and LAME from apt and fails if they or
+`node` are missing, so their tests never skip there. Run one shard locally with
+`E2E_SHARD=2/4 .venv/bin/pytest -q -n 2 -m e2e`.
 
 Use branches named `feat/<phase-or-topic>-<slug>` or `fix/<slug>`. Write conventional commits.
 Stage each build checkpoint by file and run its focused checks before committing. Use `gh` for PRs.

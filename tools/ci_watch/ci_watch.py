@@ -28,7 +28,12 @@ HERE = Path(__file__).resolve().parent
 # The main checkout: worktrees live under <main>/.claude/worktrees/<name>, and so may this file.
 DEFAULT_REPO = Path(str(HERE.parents[1]).split("/.claude/worktrees/")[0])
 REPO_NAME = "mm9pdy-sdr-workbench"
-GATE_STEPS = ["ruff-check", "ruff-format", "unit"]  # then "slow" for --slow and "e2e" for --e2e, in that order
+GATE_STEPS = [
+    "ruff-check",
+    "ruff-format",
+    "collect",
+    "unit",
+]  # then "slow" for --slow and "e2e" for --e2e, in that order
 PR_TTL = 300
 HISTORY_TTL = 300
 STATE_ENV = "CI_WATCH_STATE"

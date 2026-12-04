@@ -89,6 +89,9 @@ step() {
 
 step ruff-check .venv/bin/ruff check .
 step ruff-format .venv/bin/ruff format --check .
+# Load every test file without running any: two test files with one basename stop pytest ("import file mismatch")
+# in seconds here instead of partway through a long run.
+step collect .venv/bin/pytest -q --collect-only -p no:xdist
 step unit .venv/bin/pytest -q -n "${GATE_WORKERS:-2}" -m "not e2e and not hardware and not slow"
 
 if ((RUN_SLOW)); then
