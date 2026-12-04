@@ -10,7 +10,6 @@ from pathlib import Path
 import numpy as np
 
 from workbench.analysis import digital_options, framed_voice, voice_hook
-from workbench.analysis.builtins.framed_fsk import FramedFskAnalyser, FrameSync
 from workbench.analysis.builtins.fsk4 import (
     MIN_LINE,
     NO_EYE,
@@ -20,6 +19,7 @@ from workbench.analysis.builtins.fsk4 import (
     _clean,
 )
 from workbench.analysis.declare import units, value
+from workbench.analysis.framed_fsk import FramedFskAnalyser, FrameSync
 from workbench.analysis.keyup_audio import KeyAudio
 from workbench.analysis.result import source_sha256
 from workbench.dsp import fsk4 as dsp
