@@ -3,8 +3,12 @@ import { dmrText, m17Text } from "./eye-model.js";
 // Matches TONE_SHARE in analysis/builtins/fm.py.
 const FM_TONE_SHARE = 0.8;
 
+export function decodeModeName(mode) {
+  return { meshtastic: "Meshtastic", meshcore: "MeshCore" }[mode] ?? mode.toUpperCase();
+}
+
 export function noFrameSync(result) {
-  return (result.status ?? "ok") === "ok" && ["m17", "dmr", "nxdn", "p25", "lora"].includes(result.name) && result.values?.sync === false;
+  return (result.status ?? "ok") === "ok" && ["m17", "dmr", "nxdn", "p25", "lora", "meshtastic", "meshcore"].includes(result.name) && result.values?.sync === false;
 }
 
 export function decodeText(decode) {
@@ -27,7 +31,7 @@ export function rowDecodeText(row) {
   const selected = row.decode_mode;
   if (!selected) return decodeOrEyeText(row.decode, row.eye);
   const { mode, values: v = {} } = selected;
-  if (selected.sync === false) return `${mode.toUpperCase()} · no frame sync`;
+  if (selected.sync === false) return `${decodeModeName(mode)} · no frame sync`;
   if (mode === "fsk2") return decodeText(v);
   if (mode === "m17") return m17Text(v) ?? "M17";
   if (mode === "dmr") return dmrText(v) ?? "DMR";
@@ -45,6 +49,15 @@ export function rowDecodeText(row) {
       parts.push(v.p25_lc_ok === false ? "LC check failed" : v.p25_lc_ok === true ? "LC ok" : "LC unchecked");
     }
     return parts.join(" · ");
+  }
+  if (mode === "meshtastic") {
+    const parts = ["Meshtastic"];
+    if (v.meshtastic_from && v.meshtastic_to) parts.push(`${v.meshtastic_from} → ${v.meshtastic_to}`);
+    if (v.meshtastic_port) parts.push(v.meshtastic_port.replace(/_MESSAGE_APP$|_APP$/, ""));
+    return parts.join(" · ");
+  }
+  if (mode === "meshcore") {
+    return ["MeshCore", v.meshcore_payload, v.meshcore_advert_name].filter(Boolean).join(" · ");
   }
   if (mode === "lora") {
     const parts = [v.lora_sf != null ? `LoRa SF${v.lora_sf}` : "LoRa"];

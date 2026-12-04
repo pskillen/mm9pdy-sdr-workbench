@@ -501,3 +501,28 @@ def test_lora_choices_are_validated(tmp_path, options, invalid):
     report = validate_project(folder)
     assert {item.where for item in report.errors} == {f"project.json: analysers.lora.options.{key}" for key in invalid}
     assert all(item.fix for item in report.errors)
+
+
+@pytest.mark.parametrize("name", ["meshtastic", "meshcore"])
+def test_mesh_decrypt_choices_are_validated(tmp_path, name):
+    folder = copy_project(UV5R, tmp_path / "p")
+    for decrypt, errors in (("public", set()), ("off", set()), ("private", {"decrypt"})):
+        edit_manifest(
+            folder,
+            lambda manifest, decrypt=decrypt: manifest["analysers"].update(
+                {name: {"mode": "detect", "options": {"decrypt": decrypt}}}
+            ),
+        )
+        assert {item.where for item in validate_project(folder).errors} == {
+            f"project.json: analysers.{name}.options.{key}" for key in errors
+        }
+
+
+@pytest.mark.parametrize(
+    "hashtags,valid", [(["#scotland"], True), (["scotland"], False), ("#scotland", False), (["#"], False)]
+)
+def test_meshcore_hashtags_are_validated(tmp_path, hashtags, valid):
+    folder = copy_project(UV5R, tmp_path / "p")
+    edit_manifest(folder, lambda manifest: manifest["analysers"].update(meshcore={"options": {"hashtags": hashtags}}))
+    errors = [item for item in validate_project(folder).errors if item.where.endswith("meshcore.options.hashtags")]
+    assert bool(errors) is not valid

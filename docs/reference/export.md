@@ -109,6 +109,18 @@ and [SSB readings](../features/analysis/ssb.md#readings) for units and condition
 
 A LoRa result adds `lora_sf`, `lora_bw_hz`, `lora_cr`, `lora_sync_word`, `lora_preamble_symbols`, `lora_cfo_hz`, `lora_drift_ppm`, `lora_snr_db`, `lora_ldro`, `lora_header_ok`, `lora_crc_ok`, `lora_length`, `lora_time_on_air_ms`, `lora_frames`, `lora_frames_crc_ok`, `lora_frames_crc_failed` and `lora_payload_hex`. The sync word is hexadecimal text such as `0x2B`. Unavailable values are blank, including the CRC of a cut-off frame.
 
+### Mesh packets
+
+When a key-up has a Meshtastic or MeshCore result, the CSV gains that analyser's prefixed scalar columns,
+including `meshtastic_sync` or `meshcore_sync`, packet and decryption counts, and fields from the first packet.
+Meshtastic fields include `meshtastic_from`, `meshtastic_to`, the packet ID, hops, channel hash, port, text
+and key label. MeshCore fields include `meshcore_route`, `meshcore_payload`, hops, advert name and type,
+signature status, text and key label. Unavailable fields are blank.
+
+In `results.json`, the `meshtastic` and `meshcore` entries also carry a `packets` array. Each packet includes
+its parsed header and content, timestamp on the capture clock (`t_s`), LoRa sync word and CRC status. Text
+and positions can appear in the JSON. Positions are kept out of the CSV.
+
 ### Project analyser columns
 
 A project's own analysers add one `<analyser>_<value>` column for each scalar value (number, true or false, text or

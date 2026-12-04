@@ -14,11 +14,16 @@ from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scipy import signal
 
+from workbench.analysis.builtins import LORA_MODES, MESH_MODES
 from workbench.dsp import fsk
 from workbench.dsp import lora as lora_dsp
 from workbench.dsp.fsk4 import SPS, rrc_taps
+from workbench.mesh import meshcore as meshcore_wire
+from workbench.mesh import meshtastic as meshtastic_wire
+from workbench.mesh import pbwire
 
 
 def to_u8(samples: np.ndarray) -> np.ndarray:
@@ -664,10 +669,69 @@ def lora_packet(
     return to_u8(samples)
 
 
+def meshtastic_frame(
+    *,
+    sender: int = 0x1A83CF89,
+    dest: int = 0xFFFFFFFF,
+    packet_id: int = 1,
+    hop_limit: int = 3,
+    hop_start: int = 3,
+    channel_hash: int | None = None,
+    port: int = 1,
+    data: bytes = b"hello from the bench",
+    key: bytes | None = meshtastic_wire.DEFAULT_PSK,
+) -> bytes:
+    """Build a synthetic Meshtastic LoRa payload. Pass protobuf bytes as data for a non-text port."""
+    if channel_hash is None:
+        channel_hash = meshtastic_wire.channel_hash("LongFast", key) if key else 0
+    return meshtastic_wire.build(
+        sender=sender,
+        dest=dest,
+        packet_id=packet_id,
+        hop_limit=hop_limit,
+        hop_start=hop_start,
+        channel_hash=channel_hash,
+        data=pbwire.message((1, 0, port), (2, 2, data)),
+        key=key,
+    )
+
+
+def meshcore_advert(
+    *,
+    name: str = "MM9PDY rpt",
+    node_type: int = 2,
+    timestamp: int = 1_700_000_000,
+    lat: float | None = None,
+    lon: float | None = None,
+) -> bytes:
+    """Build a signed MeshCore advert using an ephemeral signing key."""
+    payload = meshcore_wire.advert_payload(
+        Ed25519PrivateKey.generate(),
+        timestamp=timestamp,
+        node_type=node_type,
+        name=name,
+        lat=lat,
+        lon=lon,
+    )
+    return meshcore_wire.build(route=1, payload_type=4, payload=payload)
+
+
+def meshcore_group_text(
+    *,
+    sender: str = "Bench",
+    text: str = "hello from the bench",
+    timestamp: int = 1_700_000_000,
+    key: bytes = meshcore_wire.PUBLIC_CHANNEL_KEY,
+) -> bytes:
+    """Build a MeshCore group text LoRa payload, using the Public channel by default."""
+    payload = meshcore_wire.group_text_payload(key, timestamp=timestamp, sender=sender, text=text)
+    return meshcore_wire.build(route=1, payload_type=5, payload=payload)
+
+
 # JSON `{"project_dir", "references": {name: path}, "options": {...}, "builtin_options": {name: {...}}}`, set by
 # `sdr-workbench selftest` from the project's own `analysers` settings.
 SELFTEST_ENV = "WORKBENCH_SELFTEST"
-BUILTINS = ("levels", "spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn", "am", "ssb", "lora")
+BUILTINS = ("levels", "spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn", "am", "ssb", *LORA_MODES)
 
 
 def _selftest_context() -> dict:
@@ -732,6 +796,8 @@ def make_keyup(
         levels,
         lora,
         m17,
+        meshcore,
+        meshtastic,
         mode_intent,
         nxdn,
         p25,
@@ -765,6 +831,7 @@ def make_keyup(
             intents[name] = mode_intent(override, named=not automatic)
     digital_modes = {"dmr": dmr, "m17": m17, "nxdn": nxdn, "p25": p25}
     analog_modes = {"am": am, "ssb": ssb}
+    lora_modes = {"lora": lora, "meshtastic": meshtastic, "meshcore": meshcore}
     for name, path in given.items():
         if not path.is_file():
             raise ValueError(f"reference {name!r}: {path} is not a file")
@@ -776,6 +843,7 @@ def make_keyup(
         raise ValueError(f"the synthetic capture holds {len(det.keyups)} key-up(s), not {n}")
     found = det.keyups[n - 1]
     loaded = None
+    key_iq = None
     values: dict = {}
     results: dict = {}
     ordered = list(builtins)
@@ -791,12 +859,17 @@ def make_keyup(
         try:
             if name == "levels":
                 result = levels.run(det, found, path, **extra.get("levels", {}))
-            elif name == "lora":
-                entry = extra.get("lora", {})
-                opts = entry.get("options", entry)
-                scan = lora.scan_options(sf=opts.get("sf"), bw_hz=opts.get("bw_hz"))
-                key = keyup_iq.load(det, found, path, scan_options=scan)
-                result = lora.run(key, expect=intent == "expect")
+            elif name in lora_modes:
+                if key_iq is None:
+                    entry = extra.get("lora", {})
+                    opts = entry.get("options", entry)
+                    scan = lora.scan_options(sf=opts.get("sf"), bw_hz=opts.get("bw_hz"))
+                    key_iq = keyup_iq.load(det, found, path, scan_options=scan)
+                mesh_options = {}
+                if name in MESH_MODES:
+                    entry = extra.get(name, {})
+                    mesh_options["decrypt"] = entry.get("options", entry).get("decrypt", "public")
+                result = lora_modes[name].run(key_iq, expect=intent == "expect", **mesh_options)
             else:
                 loaded = loaded or keyup_audio.load(det, found, path)
                 if name == "spectra":

@@ -30,6 +30,8 @@ from workbench.analysis.builtins import (
     levels,
     lora,
     m17,
+    meshcore,
+    meshtastic,
     nxdn,
     p25,
     spectra,
@@ -56,6 +58,8 @@ MODULES = {
     "m17": m17,
     "levels": levels,
     "lora": lora,
+    "meshtastic": meshtastic,
+    "meshcore": meshcore,
     "nxdn": nxdn,
     "p25": p25,
     "spectra": spectra,
@@ -172,6 +176,15 @@ def _emitted(tmp_path: Path) -> dict[str, set[str]]:
                     decoder=decoder,
                 )
                 seen["dmr"] |= set(result["values"])
+    for analyser, payload, sync in (
+        (meshtastic, synthetic.meshtastic_frame(), 0x2B),
+        (meshcore, synthetic.meshcore_advert(), 0x12),
+        (meshcore, synthetic.meshcore_group_text(), 0x12),
+    ):
+        path = _write(tmp_path, analyser.NAME, synthetic.lora_packet(payload, sync_word=sync))
+        det = detect(path, FS, 50_000.0)
+        key = keyup_iq.load(det, det.keyups[0], path, scan_options=lora.scan_options(sf=8, bw_hz=62_500))
+        seen[analyser.NAME] |= set(analyser.run(key)["values"])
     return seen
 
 

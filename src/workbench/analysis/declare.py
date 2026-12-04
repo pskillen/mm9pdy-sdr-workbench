@@ -8,7 +8,7 @@ captures and fails if one emits a value it does not declare, or declares one it 
 
 from __future__ import annotations
 
-OPTION_TYPES = ("number", "text", "choice")
+OPTION_TYPES = ("number", "text", "choice", "list")
 
 
 def value(unit: str | None, meaning: str, when: str | None = None) -> dict:

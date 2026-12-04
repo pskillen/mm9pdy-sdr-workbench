@@ -18,8 +18,8 @@ from pathlib import Path
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
-from workbench.analysis import analog_options
-from workbench.analysis.builtins import MODES, legacy_fsk4_mode, lora
+from workbench.analysis import analog_options, mesh_packets
+from workbench.analysis.builtins import MESH_MODES, MODES, legacy_fsk4_mode, lora
 from workbench.analysis.plugins import NAME as ANALYSER_NAME
 from workbench.analysis.plugins import PluginError, _literals, resolve_reference
 from workbench.profiles import ProfileError, load_profile, resolve_profile
@@ -440,6 +440,24 @@ class _Checker:
                     elif value != "auto" and (type(value) is not int or value not in choices[key]):
                         allowed = ", ".join(str(choice) for choice in choices[key])
                         self.error(option_path, f"LoRa {key} has an unsupported value", f"Use one of {allowed}")
+            if name in MESH_MODES:
+                for key, value in settings.options.items():
+                    option_path = f"{where}.options.{key}"
+                    if key == "hashtags" and name == "meshcore":
+                        if not isinstance(value, list) or any(
+                            not isinstance(x, str) or len(x) < 2 or not x.startswith("#") for x in value
+                        ):
+                            self.error(
+                                option_path,
+                                "Hashtags must be a list of names starting with #",
+                                "Use names such as #scotland",
+                            )
+                    elif key != "decrypt":
+                        self.error(
+                            option_path, f"`{name}` has no option {key!r}", "Use `decrypt` or MeshCore `hashtags`"
+                        )
+                    elif value not in mesh_packets.DECRYPT_CHOICES:
+                        self.error(option_path, "Unsupported decrypt setting", "Use `public` or `off`")
             if name in analog_options.VALIDATORS:
                 validators = analog_options.VALIDATORS[name]
                 for key, value in settings.options.items():

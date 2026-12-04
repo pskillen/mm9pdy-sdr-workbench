@@ -7,7 +7,7 @@ import { clipText, isClipped } from "../verdict-model.js";
 import { captureTime } from "./keyup-strip.js";
 import { Overview } from "./overview.js";
 import { VerdictChip } from "./verdicts.js";
-import { decodeText, decodeOrEyeText, rowDecodeText } from "../decode-model.js";
+import { decodeModeName, decodeText, decodeOrEyeText, rowDecodeText } from "../decode-model.js";
 export { decodeText, decodeOrEyeText, rowDecodeText } from "../decode-model.js";
 
 const html = htm.bind(h);
@@ -19,7 +19,7 @@ function number(value, digits = 1, unit = "") {
 function Decode({ decode, eye, decode_mode }) {
   if (decode_mode) {
     const label = rowDecodeText({ decode, eye, decode_mode });
-    if (decode_mode.sync === false) return html`<td class="decode">${decode_mode.mode.toUpperCase()} · <span class="badge badge-warn">no frame sync</span></td>`;
+    if (decode_mode.sync === false) return html`<td class="decode">${decodeModeName(decode_mode.mode)} · <span class="badge badge-warn">no frame sync</span></td>`;
     const v = decode_mode.values ?? {};
     const ok = decode_mode.mode === "fsk2" ? v.crc_ok : decode_mode.mode === "m17" ? v.m17_lsf_crc_ok : decode_mode.mode === "dmr" ? v.dmr_lc_ok : decode_mode.mode === "lora" ? v.lora_crc_ok : false;
     return html`<td class=${"decode" + (ok ? " decode-ok" : "")}>${label}${decode_mode.mode === "fsk2" && v.inferred && html` <span class="badge badge-inferred">inferred</span>`}</td>`;
