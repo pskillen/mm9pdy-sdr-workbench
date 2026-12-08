@@ -10,12 +10,16 @@ const html = htm.bind(h);
 const CLIP_FULL = 0.2;
 // Narrowest key-up bar in CSS px; the selection outline uses the same minimum so the two line up.
 const MIN_BAR = 2;
+// Height of the solid colour band along the bottom of a coloured span, in CSS px.
+const KEY_BAND = 3;
 
 function token(style, name) {
   return style.getPropertyValue(name).trim();
 }
 
-function paint(canvas, capture, keyups, selected) {
+// `colours` (from keyup-colour.js) fills each span in its key's colour with a solid band along the bottom, so the colour
+// still reads under the SNR bars; without it every span is a faint accent.
+function paint(canvas, capture, keyups, selected, colours) {
   const ratio = window.devicePixelRatio || 1;
   const box = canvas.getBoundingClientRect();
   canvas.width = Math.max(1, Math.round(box.width * ratio));
@@ -29,9 +33,16 @@ function paint(canvas, capture, keyups, selected) {
   ctx.fillStyle = token(style, "--panel-alt");
   ctx.fillRect(0, 0, width, height);
   keyups.forEach(({ n, t0, t1 }) => {
-    ctx.globalAlpha = n === selected ? 0.3 : 0.12;
-    ctx.fillStyle = token(style, "--accent");
-    ctx.fillRect(x(t0), 0, Math.max(MIN_BAR, x(t1) - x(t0)), height);
+    const colour = colours?.get(n);
+    const w = Math.max(MIN_BAR, x(t1) - x(t0));
+    ctx.fillStyle = token(style, colour ? colour.token : "--accent");
+    if (colour) ctx.globalAlpha = n === selected ? 0.45 : 0.25;
+    else ctx.globalAlpha = n === selected ? 0.3 : 0.12;
+    ctx.fillRect(x(t0), 0, w, height);
+    if (colour) {
+      ctx.globalAlpha = 1;
+      ctx.fillRect(x(t0), height - KEY_BAND, w, KEY_BAND);
+    }
   });
   ctx.globalAlpha = 1;
   const snr = capture.series.find((s) => s.name === "snr");
@@ -63,7 +74,7 @@ function paint(canvas, capture, keyups, selected) {
 
 // The whole capture at a glance: SNR (teal) and clipping (orange, along the top) with every key-up's span shaded.
 // A span is a button that selects that key-up. Takes the revision and selection as props; reads no live signal.
-export function Overview({ revision, run, selected, onSelect, marking, span, onPreview, onComplete }) {
+export function Overview({ revision, run, selected, onSelect, colours = null, marking, span, onPreview, onComplete }) {
   const surface = useRef(null);
   const canvas = useRef(null);
   const [capture, setCapture] = useState(null);
@@ -79,7 +90,7 @@ export function Overview({ revision, run, selected, onSelect, marking, span, onP
   useEffect(() => {
     const node = canvas.current;
     if (!capture?.values?.seconds || !node) return;
-    const draw = () => paint(node, capture, keyups, selected);
+    const draw = () => paint(node, capture, keyups, selected, colours);
     draw();
     const observer = new ResizeObserver(draw);
     observer.observe(node);
@@ -89,7 +100,7 @@ export function Overview({ revision, run, selected, onSelect, marking, span, onP
       observer.disconnect();
       scheme.removeEventListener("change", draw);
     };
-  }, [capture, keyups, selected]);
+  }, [capture, keyups, selected, colours]);
 
   const total = capture?.values?.seconds;
   const axis = useMemo(() => total ? createAxis(0, total) : null, [total]);

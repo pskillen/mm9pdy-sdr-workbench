@@ -71,6 +71,20 @@ row's. The selection moves in the strip, the list (or the row's tiles, scrolled 
 them; **Left** and **Right** do the same from anywhere on the page, except while typing in a field or a select, in a
 dialog, or with the phone's full-screen Inspector open. The Inspector's own **◀ ▶** walk the same list.
 
+### Colour by
+
+**Colour by** (beside the stepper) gives key-ups that belong together one colour in the overview strip, the list, the
+row's tiles and, for **Table row**, the By tag table, which then reads as the key. The choices are **Off**, **Table
+row** (the group-by tag combination; offered when the run has a table), **Step** (the step id, without the attempt),
+**Tag: <name>** for each tag the key-ups carry, **Verdict** (the pass, warn and fail colours), **Mode** (the decode
+mode) and **Source ID** (the decoded source, such as a DMR or M17 ID). A strip span is filled in its colour with a
+solid band along the bottom; a list row and a tile get a small swatch whose tooltip names the value.
+
+Colours come from a fixed set of eight, set for both themes, taken in the order the values first appear (table rows in
+the table's order), so a value has the same colour everywhere in a revision. A ninth value on, and a key-up without the
+value, are grey. The default is **Table row** for a run that walked a timeline and **Off** for a free run; a change is
+remembered in the browser for that project and kind of run.
+
 ## A run with no key-ups
 
 When a revision has no key-ups, the Inspector (on a phone, the Results tab under the list) shows the whole capture
@@ -174,10 +188,10 @@ The list, the overview and the inspector take an immutable revision object as pr
 ## Code
 
 `web/views/results.js` (loads revisions, owns the selection and the phone's open/back state),
-`results-list.js`, `overview.js`, `inspector.js` (its header links to [Compare](compare.md) and holds the [Copy unique reference](../copy-reference/README.md) button), `decode-panel.js`, `eye-panel.js`, `analyser-card.js`, `run-cards.js`, `web/plots/axis.js`, `web/plots/lanes.js`,
+`results-list.js`, `overview.js`, `web/keyup-colour.js` (Colour by), `inspector.js` (its header links to [Compare](compare.md) and holds the [Copy unique reference](../copy-reference/README.md) button), `decode-panel.js`, `eye-panel.js`, `analyser-card.js`, `run-cards.js`, `web/plots/axis.js`, `web/plots/lanes.js`,
 `web/results-cache.js` (fetch-once, frozen). `ReviewPanels` in `results.js` is the Results and Inspector pair, used by
 the Bench and by an opened past run alike. Selection lives in `selectedKeyup` in `web/state.js`.
-Browser checks are in `tests/e2e/test_inspector.py`, `tests/e2e/test_keyup_nav.py` and `tests/e2e/test_inspector_listen.py`. Demo scenes include `inspector-voice`, `inspector-dead`,
+Browser checks are in `tests/e2e/test_inspector.py`, `tests/e2e/test_keyup_nav.py`, `tests/e2e/test_keyup_colour.py` and `tests/e2e/test_inspector_listen.py`. Demo scenes include `inspector-voice`, `inspector-dead`,
 `inspector-fsk` and `inspector-dmr-transmissions`.
 
 ## Known gaps

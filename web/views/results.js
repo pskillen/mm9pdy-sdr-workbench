@@ -1,6 +1,6 @@
 import htm from "htm";
 import { h } from "preact";
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { matchKeyup } from "../match.js";
 import { editBlocked, matchEditedKeyup } from "../analyse-as-model.js";
 import { loadSummary, loadTable, loadTests } from "../results-cache.js";
@@ -20,6 +20,7 @@ import { Overview } from "./overview.js";
 import { useManualRequest, useMarking } from "./manual-keyups.js";
 import { SpanEditor, SpanFeedback } from "./span-editor.js";
 import { useKeys } from "../keyboard.js";
+import { chooseColourBy, colourOptions, keyupColours, rememberColourBy, rememberedColourBy, rowColours } from "../keyup-colour.js";
 
 const html = htm.bind(h);
 export function Results({ phone }) {
@@ -106,6 +107,20 @@ export function ReviewPanels({ wanted, phone, idle }) {
   const [rowChoice, setRowChoice] = useState({ run: null, id: null });
   const tabId = !table ? "all" : tab.run === wanted?.run ? tab.id : table.timeline ? "tag" : "all";
   const row = table && rowChoice.run === wanted?.run ? findRow(table, rowChoice.id) : null;
+  // Colour by: remembered per project and kind of run; Table row by default for a timeline run, Off for a free one.
+  const project = wanted ? wanted.run.split("/")[0] : "";
+  const timelineRun = Boolean(table?.timeline);
+  const [colourPick, setColourPick] = useState(null);
+  const colourStore = `${project}/${timelineRun}`;
+  const colourChoices = useMemo(() => (summary ? colourOptions(summary.keyups, table) : []), [summary, table]);
+  const remembered = colourPick?.store === colourStore ? colourPick.by : rememberedColourBy(project, timelineRun);
+  const colourBy = chooseColourBy(remembered, colourChoices, table);
+  const colours = useMemo(() => (summary ? keyupColours(summary.keyups, colourBy, table) : null), [summary, colourBy, table]);
+  const tableColours = useMemo(() => rowColours(table, colourBy), [table, colourBy]);
+  const pickColour = (by) => {
+    rememberColourBy(project, timelineRun, by);
+    setColourPick({ store: colourStore, by });
+  };
   const summaryRef = useRef(null);
   summaryRef.current = summary;
   const wantedRef = useRef(null);
@@ -219,18 +234,21 @@ export function ReviewPanels({ wanted, phone, idle }) {
             if (mark.active) mark.close();
             else mark.open();
           }}>Mark key-up</button>
-          ${shown.length > 0 && html`<${KeyupStepper} shown=${shown} selected=${selected?.n ?? null} onStep=${browse} />`}</div>
+          ${shown.length > 0 && html`<${KeyupStepper} shown=${shown} selected=${selected?.n ?? null} onStep=${browse} />`}
+          <label class="colour-by">Colour by <select value=${colourBy} onChange=${(event) => pickColour(event.currentTarget.value)}>
+            ${colourChoices.map((option) => html`<option key=${option.id} value=${option.id}>${option.label}</option>`)}
+          </select></label></div>
           ${mark.active && html`<p class="live-muted">Drag or tap twice on a plot, or enter the start and end in seconds.</p>`}
-          <${Overview} key=${revisionKey} revision=${summary} run=${wanted.run} selected=${selected?.n} onSelect=${select} ...${plot} />
+          <${Overview} key=${revisionKey} revision=${summary} run=${wanted.run} selected=${selected?.n} onSelect=${select} colours=${colours} ...${plot} />
           ${mark.active && html`<${SpanEditor} fields=${mark.fields} onFields=${mark.onFields} onSave=${(span) => submit(null, span)}
             onCancel=${() => { mark.close(); clearError(); }} revision=${summary} preview=${mark.preview} disabled=${spanDisabled} />`}
           ${request?.target === null && html`<${SpanFeedback} request=${request} />`}
         </div>`}
         ${ready && table && html`<${ResultsTabs} tab=${tabId} onTab=${(id) => setTab({ run: wanted.run, id })} keyups=${summary.keyups.length} />`}
-        ${ready && table && tabId === "tag" && html`<${TagTable} table=${table} selected=${row ? rowId(table, row) : null} onRow=${chooseRow} />`}
-        ${ready && table && tabId === "tag" && row && html`<${RowTiles} table=${table} row=${row} summary=${summary} tests=${tests || null} selected=${selected?.n ?? null} onSelect=${select} />`}
+        ${ready && table && tabId === "tag" && html`<${TagTable} table=${table} selected=${row ? rowId(table, row) : null} onRow=${chooseRow} colours=${tableColours} />`}
+        ${ready && table && tabId === "tag" && row && html`<${RowTiles} table=${table} row=${row} summary=${summary} tests=${tests || null} selected=${selected?.n ?? null} onSelect=${select} colours=${colours} />`}
         ${ready && table && tabId === "steps" && html`<${StepsTable} loadSteps=${loadSteps} rev=${summary.rev} />`}
-        ${ready && tabId === "all" && html`<${ResultsList} summary=${summary} run=${wanted.run} selected=${selected?.n ?? null} onSelect=${select} showExport=${tests === false}
+        ${ready && tabId === "all" && html`<${ResultsList} summary=${summary} run=${wanted.run} selected=${selected?.n ?? null} onSelect=${select} colours=${colours} showExport=${tests === false}
           only=${row ? row.keyups : null} filter=${row ? filterText(table, row) : null} onClear=${() => setRowChoice({ run: wanted.run, id: null })} />`}
         ${phone && ready && !inspecting && (mark.active || summary.keyups.length === 0) && captureView}
         ${failed && html`<p class="live-muted" role="alert">Could not load these results. Use Re-analyse in the run header above.</p>`}

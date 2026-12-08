@@ -46,6 +46,15 @@ def test_prev_next_and_arrow_keys_step_the_selection_on_desktop(browser, fixture
         page.keyboard.press("ArrowLeft")
         expect(rows.nth(0)).to_have_attribute("data-selected", "true")
         expect(inspector.locator("h3").first).to_have_text("#1")
+
+        # A free run is not coloured by default, and arrows in the Colour by select stay with the select.
+        colour_by = results.get_by_label("Colour by")
+        expect(colour_by).to_have_value("off")
+        expect(results.locator(".key-swatch")).to_have_count(0)
+        colour_by.focus()
+        page.keyboard.press("ArrowRight")
+        expect(rows.nth(0)).to_have_attribute("data-selected", "true")
+        expect(control).to_contain_text("#1 · 1 of 2")
         assert not errors, errors
     finally:
         page.close()

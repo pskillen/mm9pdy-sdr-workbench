@@ -25,6 +25,16 @@
   --wf-hot: #53dfd0;
   --wf-peak: #ffdb78;
   --wf-keyup: #94faca;
+  /* Colour by: eight key-up group colours and the grey past them, strong enough on the light panel. */
+  --key-1: #2563c9;
+  --key-2: #d4700a;
+  --key-3: #138a4c;
+  --key-4: #c02a7e;
+  --key-5: #7048c8;
+  --key-6: #9a7a00;
+  --key-7: #0b8fa8;
+  --key-8: #c8382e;
+  --key-other: #8a949c;
   --radius: 10px;
   --font: "Adwaita Sans", "Noto Sans", system-ui, sans-serif;
   --mono: "Ubuntu Sans Mono", "DejaVu Sans Mono", monospace;
@@ -57,6 +67,15 @@
     --wf-hot: #3ed9dd;
     --wf-peak: #ffce63;
     --wf-keyup: #77f5b1;
+    --key-1: #5b9bff;
+    --key-2: #ff9f43;
+    --key-3: #3fcf86;
+    --key-4: #f06ab8;
+    --key-5: #a88bff;
+    --key-6: #e0c040;
+    --key-7: #3fd0e8;
+    --key-8: #ff6f66;
+    --key-other: #6b757d;
     --radius: 8px;
   }
 }
@@ -2103,6 +2122,9 @@ dialog.cap-sheet[open] { display: flex; flex-direction: column; }
 .keyup-stepper { display: inline-flex; align-items: center; gap: 4px; }
 .keyup-stepper button { min-width: 36px; }
 .keyup-stepper-at { min-width: 8.5em; text-align: center; font-variant-numeric: tabular-nums; color: var(--muted); }
+.colour-by { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.colour-by select { max-width: 11em; }
+.key-swatch { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 2px; vertical-align: 1px; flex: none; }
 .span-editor { display: grid; gap: 8px; margin: 8px 0; }
 .span-editor p { margin: 0; }
 .span-fields, .span-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
