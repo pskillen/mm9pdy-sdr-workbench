@@ -11,7 +11,7 @@ const CLIP_FULL = 0.2;
 // Narrowest key-up bar in CSS px; the selection outline uses the same minimum so the two line up.
 const MIN_BAR = 2;
 // Height of the solid colour band along the bottom of a coloured span, in CSS px.
-const KEY_BAND = 3;
+const KEY_BAND = 4;
 
 function token(style, name) {
   return style.getPropertyValue(name).trim();
@@ -39,10 +39,6 @@ function paint(canvas, capture, keyups, selected, colours) {
     if (colour) ctx.globalAlpha = n === selected ? 0.45 : 0.25;
     else ctx.globalAlpha = n === selected ? 0.3 : 0.12;
     ctx.fillRect(x(t0), 0, w, height);
-    if (colour) {
-      ctx.globalAlpha = 1;
-      ctx.fillRect(x(t0), height - KEY_BAND, w, KEY_BAND);
-    }
   });
   ctx.globalAlpha = 1;
   const snr = capture.series.find((s) => s.name === "snr");
@@ -68,6 +64,16 @@ function paint(canvas, capture, keyups, selected, colours) {
     columnMaxima(clip.y, columns).forEach((v, c) => {
       if (v == null || v <= 0.01) return;
       ctx.fillRect(first + (c / columns) * span, 0, Math.max(1.5, span / columns), Math.max(4, Math.min(1, v / CLIP_FULL) * height * 0.5));
+    });
+  }
+  // The colour bands go on top of the SNR bars, which would otherwise hide them.
+  if (colours) {
+    ctx.globalAlpha = 1;
+    keyups.forEach(({ n, t0, t1 }) => {
+      const colour = colours.get(n);
+      if (!colour) return;
+      ctx.fillStyle = token(style, colour.token);
+      ctx.fillRect(x(t0), height - KEY_BAND, Math.max(MIN_BAR, x(t1) - x(t0)), KEY_BAND);
     });
   }
 }

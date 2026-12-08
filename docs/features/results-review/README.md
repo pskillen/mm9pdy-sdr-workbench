@@ -78,7 +78,7 @@ row's tiles and, for **Table row**, the By tag table, which then reads as the ke
 row** (the group-by tag combination; offered when the run has a table), **Step** (the step id, without the attempt),
 **Tag: <name>** for each tag the key-ups carry, **Verdict** (the pass, warn and fail colours), **Mode** (the decode
 mode) and **Source ID** (the decoded source, such as a DMR or M17 ID). A strip span is filled in its colour with a
-solid band along the bottom; a list row and a tile get a small swatch whose tooltip names the value.
+solid band along the bottom, over the SNR bars; a list row and a tile get a small swatch whose tooltip names the value.
 
 Colours come from a fixed set of eight, set for both themes, taken in the order the values first appear (table rows in
 the table's order), so a value has the same colour everywhere in a revision. A ninth value on, and a key-up without the
