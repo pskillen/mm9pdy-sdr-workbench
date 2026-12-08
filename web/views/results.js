@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { matchKeyup } from "../match.js";
 import { editBlocked, matchEditedKeyup } from "../analyse-as-model.js";
 import { loadSummary, loadTable, loadTests } from "../results-cache.js";
-import { filterText, findRow, rowId } from "../table-model.js";
+import { filterText, findRow, rowId, stepKeyup, visibleKeyups } from "../table-model.js";
 import { analysisJob, editSelection, selectedKeyup, serverState, shownResults } from "../state.js";
 import { phoneWidth } from "../ws.js";
 import { useCapture } from "./freerun.js";
@@ -19,6 +19,7 @@ import { CaptureView } from "./capture-view.js";
 import { Overview } from "./overview.js";
 import { useManualRequest, useMarking } from "./manual-keyups.js";
 import { SpanEditor, SpanFeedback } from "./span-editor.js";
+import { useKeys } from "../keyboard.js";
 
 const html = htm.bind(h);
 export function Results({ phone }) {
@@ -38,6 +39,17 @@ export function Results({ phone }) {
   if (busy) idle = "Analysing…";
   else if (recording?.run) idle = "Results appear when the run stops, or choose Analyse now.";
   return html`<${ReviewPanels} wanted=${wanted} phone=${phone} idle=${idle} />`;
+}
+
+// ◀ #n · i of N ▶: steps through the key-ups on screen. `shown` is that list, `selected` a key-up number or null.
+function KeyupStepper({ shown, selected, onStep }) {
+  const at = shown.findIndex(({ n }) => n === selected);
+  const label = at < 0 ? `— of ${shown.length}` : `#${selected} · ${at + 1} of ${shown.length}`;
+  return html`<span class="keyup-stepper" role="group" aria-label="Step through key-ups. Left and right arrow keys work too.">
+    <button type="button" aria-label="Previous key-up in the list" disabled=${at === 0} onClick=${() => onStep(-1)}>◀</button>
+    <span class="keyup-stepper-at" aria-live="polite">${label}</span>
+    <button type="button" aria-label="Next key-up in the list" disabled=${at === shown.length - 1} onClick=${() => onStep(1)}>▶</button>
+  </span>`;
 }
 
 // The Results and Inspector panels for one analysis revision: `wanted` is `{run: "project/id", rev}` or null, `idle`
@@ -123,13 +135,20 @@ export function ReviewPanels({ wanted, phone, idle }) {
     }
   }, [summary, edited]);
   const selected = summary && chosen && chosen.run === wanted.run && chosen.rev === summary.rev ? chosen : null;
-  const select = useCallback((n) => {
+  const selectedRef = useRef(null);
+  selectedRef.current = selected;
+  // The key-ups on screen: a chosen table row's, or all of them. Prev/next and the arrow keys walk these.
+  const shown = summary ? visibleKeyups(summary.keyups, row ? row.keyups : null) : [];
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  // `open: false` moves the highlight only: on a phone the list and strip stay on screen.
+  const select = useCallback((n, { open = true } = {}) => {
     const current = summaryRef.current;
     const row = current?.keyups.find((keyup) => keyup.n === n);
     if (!row) return;
     // On a phone the open inspector is a step of its own: the browser's Back button returns to the list.
-    if (phoneWidth.matches && !history.state?.inspector) history.pushState({ inspector: true }, "");
-    selectedKeyup.value = { run: wantedRef.current.run, rev: current.rev, n, manual: row.manual, t0: row.t0, t1: row.t1, open: true };
+    if (open && phoneWidth.matches && !history.state?.inspector) history.pushState({ inspector: true }, "");
+    selectedKeyup.value = { run: wantedRef.current.run, rev: current.rev, n, manual: row.manual, t0: row.t0, t1: row.t1, open };
   }, []);
   const pinEdit = useCallback((row, rev, run) => {
     const selection = { run, rev, n: row.n, manual: row.manual, removed: row.removed, open: true };
@@ -139,12 +158,12 @@ export function ReviewPanels({ wanted, phone, idle }) {
   const clearEdit = useCallback((selection) => {
     if (!selection || selection === editSelection.peek()) editSelection.value = null;
   }, []);
-  const step = useCallback((delta) => {
-    const keyups = summaryRef.current?.keyups ?? [];
-    const at = keyups.findIndex(({ n }) => n === selectedKeyup.peek()?.n);
-    const next = keyups[at + delta];
-    if (next) select(next.n);
+  const step = useCallback((delta, options) => {
+    const next = stepKeyup(shownRef.current, selectedRef.current?.n, delta);
+    if (next != null) select(next, options);
   }, [select]);
+  // Prev/next on the Results side keeps the Inspector as it is: open stays open, closed stays closed.
+  const browse = useCallback((delta) => step(delta, { open: Boolean(selectedRef.current?.open) }), [step]);
   const close = useCallback(() => {
     const now = selectedKeyup.peek();
     if (now) selectedKeyup.value = { ...now, open: false };
@@ -169,6 +188,11 @@ export function ReviewPanels({ wanted, phone, idle }) {
     return Array.isArray(record.steps) ? record.steps : [];
   }, []);
   const inspecting = Boolean(phone && selected?.open);
+  // Left and right step through the key-ups on screen; not while the phone's Inspector covers the list.
+  useKeys({
+    ArrowLeft: () => (ready && !inspecting && shown.length ? browse(-1) : false),
+    ArrowRight: () => (ready && !inspecting && shown.length ? browse(1) : false),
+  });
   const failed = wanted && loaded?.key === wanted.run && loaded.error;
   const recordingActive = ["starting", "recording", "stopping"].includes(recording?.state);
   const manualDisabled = editDisabled || recordingActive || Boolean(summary?.provisional);
@@ -190,11 +214,12 @@ export function ReviewPanels({ wanted, phone, idle }) {
         ${ready && tests && html`<${RunVerdict} summary=${summary} run=${wanted.run} tests=${tests} onSelect=${select} />`}
         ${ready && html`<${RunCards} summary=${summary} run=${wanted.run} />`}
         ${ready && html`<div class="capture-mark">
-          <button type="button" aria-pressed=${mark.active} disabled=${spanDisabled} onClick=${() => {
+          <div class="capture-mark-bar"><button type="button" aria-pressed=${mark.active} disabled=${spanDisabled} onClick=${() => {
             clearError();
             if (mark.active) mark.close();
             else mark.open();
           }}>Mark key-up</button>
+          ${shown.length > 0 && html`<${KeyupStepper} shown=${shown} selected=${selected?.n ?? null} onStep=${browse} />`}</div>
           ${mark.active && html`<p class="live-muted">Drag or tap twice on a plot, or enter the start and end in seconds.</p>`}
           <${Overview} key=${revisionKey} revision=${summary} run=${wanted.run} selected=${selected?.n} onSelect=${select} ...${plot} />
           ${mark.active && html`<${SpanEditor} fields=${mark.fields} onFields=${mark.onFields} onSave=${(span) => submit(null, span)}

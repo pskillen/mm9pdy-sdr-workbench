@@ -26,7 +26,8 @@ the page reads the displayed revision and submits edits as requests for a new re
 - **While recording.** Results and Inspector sit below the live columns. Choosing **Analyse now** gives a
   provisional revision, and a click on a row opens the inspector there.
 - **Phone.** The **Results** tab shows the overview strip and the list. Tapping a row opens the inspector full
-  width with a **Back** button; the browser's Back button does the same and stays on the Results tab. The player and scrub strip are pinned above the tab bar while the lanes,
+  width with a **Back** button; the browser's Back button does the same and stays on the Results tab. **◀ ▶** beside
+  **Mark key-up** move the highlight without opening the inspector, so the strip and the list stay on screen. The player and scrub strip are pinned above the tab bar while the lanes,
   transmission list and spectrum scroll.
 
 ## Run verdict card
@@ -64,6 +65,11 @@ the top, and every key-up's span shaded. Each span is a button (**Key-up 2**) th
 reads the detector's `snr`/`clip_frac` series from `GET .../revs/{rev}/capture` and draws one bar per pixel
 (the largest value in it), so a capture of any length draws in the same time. A revision with no key-ups still
 shows the strip. **Mark key-up** lets you select a span on the overview or in the capture lanes.
+
+Beside **Mark key-up**, **◀ #7 · 2 of 5 ▶** steps through the key-ups on screen: all of them, or only a chosen table
+row's. The selection moves in the strip, the list (or the row's tiles, scrolled into view) and the Inspector beside
+them; **Left** and **Right** do the same from anywhere on the page, except while typing in a field or a select, in a
+dialog, or with the phone's full-screen Inspector open. The Inspector's own **◀ ▶** walk the same list.
 
 ## A run with no key-ups
 
@@ -160,6 +166,7 @@ The list, the overview and the inspector take an immutable revision object as pr
 | Key | Does |
 | --- | --- |
 | Up / Down (list focused) | Select the previous / next key-up |
+| Left / Right | Step to the previous / next key-up on screen (not in fields, dialogs or the phone's Inspector) |
 | Space | Play or pause the clip |
 | Browser Back (phone) | Close the inspector and return to the list |
 | Wheel, pinch, drag, double-click | Zoom, pan, reset on the lanes |
@@ -170,7 +177,7 @@ The list, the overview and the inspector take an immutable revision object as pr
 `results-list.js`, `overview.js`, `inspector.js` (its header links to [Compare](compare.md) and holds the [Copy unique reference](../copy-reference/README.md) button), `decode-panel.js`, `eye-panel.js`, `analyser-card.js`, `run-cards.js`, `web/plots/axis.js`, `web/plots/lanes.js`,
 `web/results-cache.js` (fetch-once, frozen). `ReviewPanels` in `results.js` is the Results and Inspector pair, used by
 the Bench and by an opened past run alike. Selection lives in `selectedKeyup` in `web/state.js`.
-Browser checks are in `tests/e2e/test_inspector.py` and `tests/e2e/test_inspector_listen.py`. Demo scenes include `inspector-voice`, `inspector-dead`,
+Browser checks are in `tests/e2e/test_inspector.py`, `tests/e2e/test_keyup_nav.py` and `tests/e2e/test_inspector_listen.py`. Demo scenes include `inspector-voice`, `inspector-dead`,
 `inspector-fsk` and `inspector-dmr-transmissions`.
 
 ## Known gaps

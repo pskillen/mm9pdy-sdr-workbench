@@ -2099,6 +2099,10 @@ dialog.cap-sheet[open] { display: flex; flex-direction: column; }
 .overview .overview-span.near-end .badge { left: auto; right: 1px; }
 
 .capture-mark { margin: 8px 0; }
+.capture-mark-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.keyup-stepper { display: inline-flex; align-items: center; gap: 4px; }
+.keyup-stepper button { min-width: 36px; }
+.keyup-stepper-at { min-width: 8.5em; text-align: center; font-variant-numeric: tabular-nums; color: var(--muted); }
 .span-editor { display: grid; gap: 8px; margin: 8px 0; }
 .span-editor p { margin: 0; }
 .span-fields, .span-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }

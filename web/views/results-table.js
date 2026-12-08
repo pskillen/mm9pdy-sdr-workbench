@@ -1,6 +1,6 @@
 import htm from "htm";
 import { h } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { typedLine } from "../run-model.js";
 import { countsText } from "../verdict-model.js";
 import { rowId, rowLabel } from "../table-model.js";
@@ -58,10 +58,14 @@ export function TagTable({ table, selected, onRow }) {
 // The key-ups of the chosen row as tiles: the number, the verdict and what the owner typed. A tile opens its key-up.
 export function RowTiles({ table, row, summary, tests, selected, onSelect }) {
   const byN = new Map(summary.keyups.map((keyup) => [keyup.n, keyup]));
+  const grid = useRef(null);
+  useEffect(() => {
+    grid.current?.querySelector(".row-tile.is-selected")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [selected]);
   return html`<section class="row-tiles" aria-label=${`Key-ups in ${rowLabel(table, row)}`}>
     <h3>Key-ups in ${rowLabel(table, row)} <small>${row.keyups.length} on air · sent ${row.cells.sent}</small></h3>
     ${!row.keyups.length && html`<p class="live-muted">Nothing was heard in this row.</p>`}
-    <div class="tile-grid">${row.keyups.map((n) => {
+    <div class="tile-grid" ref=${grid}>${row.keyups.map((n) => {
       const keyup = byN.get(n);
       const status = tests?.keyups?.[String(n)]?.verdict?.verdict ?? keyup?.verdict?.status ?? null;
       const typed = typedLine(keyup?.input);
