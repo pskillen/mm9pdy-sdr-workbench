@@ -172,7 +172,9 @@ The table lists each block's **extra** fields. Every block, `analyse` included, 
 A `prompt` with `auto_advance` moves on by itself `advance_after_s` seconds after its key-ups: the count is the live
 key-ups that started during this attempt (the page's "1 of 2"), and the delay starts when the count reaches exactly
 `n`, at the end of that key-up. It never moves on while the radio is keyed (the delay pauses), and more than `n`
-key-ups cancel it until the owner presses **Next** or **Redo**. A `timer` with `auto_advance` moves on at zero.
+key-ups cancel it until the owner presses **Next** or **Redo**. A `timer` with `auto_advance` moves on at zero, or, if the radio is keyed then, as soon as it
+is quiet. `validate` warns about a `prompt` with `auto_advance` outside the recording window (before `recording.from`,
+after `recording.to`, or on `to` itself with `stop_after_s` 0): no key-up is heard there, so it never moves on.
 **Hold** on the step card cancels either for that attempt.
 
 ```json
@@ -233,7 +235,8 @@ Errors:
 Warnings include frequencies below 24 MHz within the accepted range (“HF below 24 MHz needs a dongle
 with a built-in upconverter; other dongles record noise”), gain 0 or `"auto"`, a `workbench` range that excludes the running version (the project opens read-only),
 a shell with `-c` as `argv[0]`, an analyser with no `VERSION`, `enabled: false` on a built-in, a test `applies.steps`
-glob that matches nothing.
+glob that matches nothing, `advance_after_s` without `auto_advance`, a key-up prompt with `auto_advance` outside the
+recording window.
 
 ## What a run keeps
 

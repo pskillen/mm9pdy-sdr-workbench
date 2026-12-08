@@ -609,3 +609,35 @@ def test_advance_after_s_without_auto_advance_is_a_warning(tmp_path):
     assert report.ok
     found = [w for w in report.warnings if "advance_after_s" in w.where]
     assert len(found) == 1 and found[0].where.endswith("(send).advance_after_s") and "auto_advance" in found[0].fix
+
+
+def test_an_auto_advance_prompt_outside_the_recording_window_is_a_warning(tmp_path):
+    folder = copy_project(UV5R, tmp_path / "p")
+
+    def change(timeline):
+        send = {"block": "prompt", "text": "Send", "expect": {"keyups": 1}, "auto_advance": True}
+        steps = timeline["steps"]
+        steps.insert(0, {**send, "id": "early"})  # before recording.from
+        steps.insert(2, {**send, "id": "inside"})
+        steps.insert(4, {**send, "id": "closing"})  # the `to` step with no stop_after_s: recording stops as it opens
+        steps.append({**send, "id": "late"})  # after recording.to
+        timeline["recording"] = {"from": "ra", "to": "closing"}
+
+    edit_json(folder / "timelines/bench2.json", change)
+    report = validate_project(folder)
+    assert report.ok
+    found = sorted(w.where.split("(")[1].split(")")[0] for w in report.warnings if w.where.endswith(".auto_advance"))
+    assert found == ["closing", "early", "late"]
+
+
+def test_an_auto_advance_prompt_on_the_to_step_with_stop_after_s_is_inside(tmp_path):
+    folder = copy_project(UV5R, tmp_path / "p")
+
+    def change(timeline):
+        timeline["steps"].append(
+            {"id": "last", "block": "prompt", "text": "Send", "expect": {"keyups": 1}, "auto_advance": True}
+        )
+        timeline["recording"] = {"from": "start", "to": "last", "stop_after_s": 5}
+
+    edit_json(folder / "timelines/bench2.json", change)
+    assert not [w for w in validate_project(folder).warnings if w.where.endswith(".auto_advance")]
