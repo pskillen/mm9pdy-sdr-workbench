@@ -8,6 +8,8 @@ import { loadCapture } from "../results-cache.js";
 
 const html = htm.bind(h);
 const CLIP_FULL = 0.2;
+// Narrowest key-up bar in CSS px; the selection outline uses the same minimum so the two line up.
+const MIN_BAR = 2;
 
 function token(style, name) {
   return style.getPropertyValue(name).trim();
@@ -29,7 +31,7 @@ function paint(canvas, capture, keyups, selected) {
   keyups.forEach(({ n, t0, t1 }) => {
     ctx.globalAlpha = n === selected ? 0.3 : 0.12;
     ctx.fillStyle = token(style, "--accent");
-    ctx.fillRect(x(t0), 0, Math.max(2, x(t1) - x(t0)), height);
+    ctx.fillRect(x(t0), 0, Math.max(MIN_BAR, x(t1) - x(t0)), height);
   });
   ctx.globalAlpha = 1;
   const snr = capture.series.find((s) => s.name === "snr");
@@ -93,11 +95,15 @@ export function Overview({ revision, run, selected, onSelect, marking, span, onP
   const axis = useMemo(() => total ? createAxis(0, total) : null, [total]);
   useMarkPlot(surface, canvas, axis, marking, { onPreview, onComplete });
   if (!total) return null;
+  // The selection outline is drawn over the bar itself, not on the (wider) tap target.
+  const chosen = keyups.find((k) => k.n === selected);
   return html`<div class=${marking ? "overview is-marking" : "overview"} role="group" aria-label="Capture overview" ref=${surface}>
     <canvas ref=${canvas}></canvas>
     ${keyups.map(({ n, t0, t1, manual }) => html`<button type="button" key=${n} class=${"overview-span" + (n === selected ? " is-selected" : "") + (t0 / total > 0.75 ? " near-end" : "")}
       style=${`left:${(t0 / total) * 100}%;width:max(8px, ${((t1 - t0) / total) * 100}%)`}
       aria-label=${`Key-up ${n}${manual ? ", manual" : ""}`} aria-pressed=${n === selected} disabled=${marking} title=${`Key-up ${n}${manual ? " · manual" : ""}`} onClick=${() => onSelect(n)}>${manual && html`<span class="badge">manual</span>`}</button>`)}
+    ${chosen && html`<span class="overview-selection" aria-hidden="true"
+      style=${`left:${(chosen.t0 / total) * 100}%;width:max(${MIN_BAR}px, ${((chosen.t1 - chosen.t0) / total) * 100}%)`}></span>`}
     ${span && html`<${MarkOverlay} axis=${axis} span=${span} />`}
     <span class="overview-scale">0 s</span><span class="overview-scale overview-end">${total.toFixed(0)} s</span>
   </div>`;

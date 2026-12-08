@@ -725,7 +725,16 @@ dialog form { margin: 0; }
   background: transparent;
 }
 .overview .overview-span:hover { background: #7f8c9740; }
-.overview .overview-span.is-selected { box-shadow: inset 0 0 0 2px var(--accent); }
+/* The outline sits on the bar's own extents; the button stays the wider tap target. */
+.overview-selection {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  box-shadow: inset 0 0 0 2px var(--accent);
+  pointer-events: none;
+}
+/* Keyboard focus marks the whole tap target with a dashed line, inside the strip so overflow does not clip it. */
+.overview .overview-span:focus-visible { outline: 2px dashed var(--ink); outline-offset: -2px; }
 .overview-scale {
   position: absolute;
   bottom: 1px;
