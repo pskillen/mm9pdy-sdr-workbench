@@ -177,9 +177,14 @@ pinch, ctrl-wheel, pan, double-tap and **Reset** work as for any figure; zoom re
 The server computes it on request from `iq.u8` (`GET .../revs/{rev}/keyups/{n}/spectrogram?src=rf|af`, see
 [analysis](../analysis/README.md#the-server-and-the-page)) and never writes it into the revision, so results stay immutable. Cost is
 bounded: a key-up longer than 60 s is cut to its first 60 s and says so, the step widens to keep at most 1000 rows,
-one computation runs at a time, and the last six key-ups are kept in memory (both sources from one read of the IQ).
-Measured on this machine: about 0.2 s for a 4 s key-up, 0.5 s for 10 s and 2.5 s at the 60 s cap. Reading and
-resampling the IQ is most of it; the FFTs take under 0.1 s. A 1000-row RF body is about 2.8 MB of JSON.
+one computation runs at a time, and recent key-ups are kept in memory up to 32 MB (both sources from one read of the
+IQ). A key-up already in memory is answered at once even while another is being computed; at most two requests wait
+for the running one, for up to 15 s each, and any others get a 503 "Another detailed spectrogram is being computed"
+that the modal shows. A revision from before saved geometry reads the capture as it is now, so its result is neither
+kept nor marked cacheable. Measured on this machine: about 0.2 s for a 4 s key-up, 0.5 s for 10 s and 2.5 s at the
+60 s cap. Reading and resampling the IQ is most of it; the FFTs take under 0.1 s. At the default 4096-point FFT a
+1000-row RF body is about 2.8 MB of JSON; a larger `nfft` costs more (about 11 MB at 16384). The page keeps the last
+four bodies it fetched.
 
 ### Decode panel
 
@@ -235,7 +240,6 @@ Screenshots of the stepper and Colour by: `scripts/demo_shot.py table-row-open`.
   or average trace, colour-scale or window controls, FFT size choice in the page (the route takes `nfft`), recompute
   for a zoomed window, or audio above 8 kHz.
 - **Expand** on the audio lane is offered only for FM audio: AM, SSB and decoded digital voice have no detailed view.
-
 - The key-up's marker is not part of the revision summary, so the inspector header does not show it yet.
 - The overview does not mark the zoomed window of the inspector.
 - Historical results without a voice map have approximate coverage based on the WAV's start and length.
