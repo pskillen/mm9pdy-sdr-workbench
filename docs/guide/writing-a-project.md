@@ -166,7 +166,8 @@ Register the folder and open the **Project** tab: that page is what the owner se
 ## Writing a timeline
 
 A timeline file is a list of steps the owner walks through at the bench. The workbench shows one step at a time
-and waits for the owner: nothing moves on by itself, so write each step as one thing to do.
+and waits for the owner: nothing moves on by itself unless a timer or key-up prompt says `auto_advance`, so write each
+step as one thing to do.
 
 ```json
 {"name": "Bench 1", "frequency": "main",
@@ -183,7 +184,8 @@ and waits for the owner: nothing moves on by itself, so write each step as one t
 ```
 
 - **Pick the block that matches the job.** `prompt` asks for an action and waits for **Next**; `timer` is a prompt
-  with a countdown (display only; `"auto_start": true` starts it as the step opens, with no **Start**); `set-tags` sets tags (`silent` for a bookkeeping step, `choose` to ask);
+  with a countdown (display only; `"auto_start": true` starts it as the step opens, with no **Start**, and `"auto_advance": true` moves on at
+  zero, so `{"seconds": 5, "auto_start": true, "auto_advance": true}` is a hands-free five second wait); `set-tags` sets tags (`silent` for a bookkeeping step, `choose` to ask);
   `input` collects typed values; `analyse` analyses what has been captured so far. `check` and `action` are not run
   yet, and a timeline that uses them will not start.
 - **Ask for a radio's log with `screen-log`.** An `input` field of type `screen-log` with `"screen": "d890-list@1"`

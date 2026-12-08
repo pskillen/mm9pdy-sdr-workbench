@@ -2,6 +2,7 @@ import pytest
 from playwright.sync_api import expect
 
 from scripts.demo_shot import open_shell, start_server, start_timeline, watch_errors
+from tests.run_helpers import make_project, prompt
 
 pytestmark = pytest.mark.e2e
 
@@ -129,5 +130,42 @@ def test_a_busy_dongle_shows_the_error_card_and_no_step_card(browser):
             start_timeline(page, "demo")
             expect(page.get_by_text("Dongle busy", exact=False).first).to_be_visible(timeout=10_000)
             expect(page.get_by_role("region", name="Run steps")).to_have_count(0)
+        finally:
+            page.close()
+
+
+def test_an_auto_advance_timer_moves_on_by_itself_and_hold_keeps_it(browser, tmp_path):
+    """A timeline whose timers start and finish by themselves: the first moves on with no click; Hold keeps the second
+    on screen past zero until Next."""
+    folder = tmp_path / "rig"
+    auto = {"block": "timer", "seconds": 2, "auto_start": True, "auto_advance": True}
+    make_project(
+        folder,
+        [
+            {"id": "w1", "text": "First wait", **auto},
+            {"id": "w2", "text": "Second wait", **auto, "seconds": 4},
+            prompt("end"),
+        ],
+    )
+    with start_server(projects=(folder,)) as server:
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        try:
+            errors = watch_errors(page)
+            server.api("POST", "/api/projects/current", {"id": "rig"})
+            open_shell(page, server)
+            start_timeline(page)
+            card = _card(page)
+            expect(card.get_by_text("First wait", exact=True)).to_be_visible(timeout=10_000)
+            expect(card.get_by_role("status").filter(has_text="Moves on by itself at zero")).to_be_visible()
+            expect(card.get_by_role("button", name="Start", exact=True)).to_have_count(0)  # auto_start: no Start
+            expect(card.get_by_text("Second wait", exact=True)).to_be_visible(timeout=10_000)  # no click
+            card.get_by_role("button", name="Hold").click()
+            expect(card.get_by_text("Held: press Next when the clock reaches zero.")).to_be_visible()
+            expect(card.get_by_role("button", name="Next")).to_be_enabled(timeout=10_000)
+            page.wait_for_timeout(500)  # past zero, and still here
+            expect(card.get_by_text("Second wait", exact=True)).to_be_visible()
+            card.get_by_role("button", name="Next").click()
+            expect(card.get_by_text("Do end", exact=True)).to_be_visible(timeout=10_000)
+            assert not _unexpected(errors), errors
         finally:
             page.close()

@@ -25,7 +25,7 @@ a five second timer, choose a radio, type what Radio B showed, analyse. Recordin
 | Block | What the owner sees and does |
 | --- | --- |
 | `prompt` | The text; **Next**. `expect: {keyups: n}` is shown as a hint. |
-| `timer` | **Start**, a countdown, then **Next**. With `auto_start: true` the countdown starts as the step becomes active (a Redo starts a fresh one) and there is no **Start**. The countdown is only a display: nothing moves on by itself. **Next** is refused until it reaches zero. |
+| `timer` | **Start**, a countdown, then **Next**. With `auto_start: true` the countdown starts as the step becomes active (a Redo starts a fresh one) and there is no **Start**. **Next** is refused until it reaches zero. With `auto_advance: true` the step moves on by itself at zero; **Hold** stops that for this attempt. |
 | `input` | A form from `fields` (choice, text, whole number, number; required unless `required: false`) and **Submit**. `bind` says which key-up it belongs to (below). A `screen-log` field also takes photos of the radio's screen: see [screen logs](../screen-logs/README.md). |
 | `set-tags` | `tags`: **Next** applies them. `choose`: a button per value (or one pick per tag, then **OK**). `silent: true` with `tags` applies them and moves on without a click. |
 | `analyse` | Runs an analysis of what has been captured so far (provisional while recording; the normal one once it has stopped) and moves on. |
@@ -42,7 +42,7 @@ Every step also has **Skip**, **Redo** and **Abort** (a running action greys Ski
 - **Steps.** Each step instance has a `uid` (`<step_id>#<attempt>`), `status` (`pending`, `active`, `done`,
   `skipped`, `failed`, `overridden`, `aborted`) and `t_start` / `t_end` on the capture clock (null before recording
   starts) with wall times.
-- **Commands name their step.** `POST /api/runs/current/steps/{uid}/{next|skip|redo|start-timer|input|choose}`. A uid
+- **Commands name their step.** `POST /api/runs/current/steps/{uid}/{next|skip|redo|start-timer|hold|input|choose}`. A uid
   that is not the active step gets **409** and the page ignores it silently; two browsers pressing **Next** together
   advance once. Input that does not fit gets **400** with a message per field. The `#` in a uid must be sent as
   `%23`.
@@ -74,6 +74,11 @@ Every step also has **Skip**, **Redo** and **Abort** (a running action greys Ski
   another key-up the owner picked with "Change key-up…"; it is used instead of the latest one, and a `keyup_t` that is
   present but not a non-negative number gets **400**. After analysis the final key-up that covers that time takes the
   values as its `input`, whatever number live gave it.
+- **Auto-advance.** Nothing moves on by itself unless the timeline says so with `auto_advance`. The engine's 0.1 s
+  tick finishes such a step `done` and moves on: a timer when its countdown reaches zero. **Hold**
+  (`POST .../{uid}/hold`) cancels that for the attempt: the step instance gets `advance_held: "owner"` and waits for
+  **Next** as any other step. Hold on a step without `auto_advance`, or one already held, gets **409**. **Redo** starts
+  a fresh attempt, armed again. **Next**, **Skip** and **Abort** work as before.
 - **Refusals.** A press for a step that is no longer active gets **409** with `stale: true`; the page ignores it. Any
   other 409 (such as "Wait for the timer to finish") carries its message and the page shows it.
 - **The clock.** The run state carries `now`, the server's wall clock; the page keeps the difference to its own clock
@@ -90,7 +95,8 @@ Every step also has **Skip**, **Redo** and **Abort** (a running action greys Ski
  "ended": null,
  "total": 7, "index": 2,
  "current": {"uid": "keyup#1", "step_id": "keyup", "block": "prompt", "text": "Key up on voice", "hint": "...",
-             "group": "Voice", "attempt": 1, "status": "active", "timer_end": null, "fields": null,
+             "group": "Voice", "attempt": 1, "status": "active", "timer_end": null,
+             "auto_advance": false, "advance_held": null, "fields": null,
              "choose": null, "expect": {"keyups": 1}, "cue_s": null},
  "up_next": [{"step_id": "wait", "block": "timer", "text": "...", "group": "Voice"}],
  "tags": {"radio": "A", "kind": "voice"},
@@ -100,7 +106,8 @@ Every step also has **Skip**, **Redo** and **Abort** (a running action greys Ski
 
 `state` is `running`, `finishing` (every step done, recording still running for `stop_after_s`) or `ended`; then
 `ended` is `{kind: completed | aborted | interrupted, reason?}` and `current` is null. `index` counts from zero.
-`timer_end` is server wall time in seconds. The state stays until the next run starts.
+`timer_end` is server wall time in seconds. `auto_advance` says the step moves on by itself; `advance_held` is null,
+or `owner` after **Hold**. The state stays until the next run starts.
 
 `GET /api/runs/current/steps` returns the steps, `tags_timeline`, `inputs`, `superseded` and `restored` of the
 current run; `{run: null, steps: []}` for a free run.

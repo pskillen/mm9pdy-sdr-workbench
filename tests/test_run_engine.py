@@ -157,6 +157,83 @@ def test_an_auto_start_timer_as_the_first_step_starts_with_the_run(tmp_path):
     assert current(engine)["timer_end"] == clock.now + 2
 
 
+def auto_timer(seconds=5, **extra):
+    return {"id": "w", "block": "timer", "text": "W", "seconds": seconds, "auto_advance": True, **extra}
+
+
+def test_an_auto_advance_timer_moves_on_at_zero_and_not_before(tmp_path):
+    engine, _, clock, *_ = make_engine(tmp_path, [auto_timer(auto_start=True), prompt("b")])
+    engine.start(None, "t")
+    assert current(engine)["auto_advance"] is True and current(engine)["advance_held"] is None
+    clock.advance(4.9)
+    engine.tick()
+    assert current(engine)["step_id"] == "w"
+    clock.advance(0.1)
+    engine.tick()
+    assert current(engine)["step_id"] == "b"
+    assert [step["status"] for step in engine.snapshot()["steps"]] == ["done", "active"]
+
+
+def test_an_auto_advance_timer_without_auto_start_waits_for_start(tmp_path):
+    engine, _, clock, *_ = make_engine(tmp_path, [auto_timer(), prompt("b")])
+    engine.start(None, "t")
+    clock.advance(60)
+    engine.tick()
+    assert current(engine)["step_id"] == "w"
+    press(engine, "start-timer")
+    clock.advance(5)
+    engine.tick()
+    assert current(engine)["step_id"] == "b"
+
+
+def test_hold_stops_an_auto_advance_timer_and_next_is_still_needed_at_zero(tmp_path):
+    engine, _, clock, hub, _ = make_engine(tmp_path, [auto_timer(auto_start=True), prompt("b")])
+    engine.start(None, "t")
+    press(engine, "hold")
+    assert hub.parts["run"]["current"]["advance_held"] == "owner"
+    with pytest.raises(RunError, match="already held"):
+        press(engine, "hold")
+    clock.advance(10)
+    engine.tick()
+    assert current(engine)["step_id"] == "w"
+    assert engine.snapshot()["steps"][0]["advance_held"] == "owner"
+    press(engine)
+    assert current(engine)["step_id"] == "b"
+
+
+def test_redo_arms_the_auto_advance_again_after_a_hold(tmp_path):
+    engine, _, clock, *_ = make_engine(tmp_path, [auto_timer(auto_start=True), prompt("b")])
+    engine.start(None, "t")
+    press(engine, "hold")
+    clock.advance(2)
+    press(engine, "redo")
+    assert current(engine)["uid"] == "w#2" and current(engine)["advance_held"] is None
+    clock.advance(4.9)
+    engine.tick()
+    assert current(engine)["uid"] == "w#2"
+    clock.advance(0.1)
+    engine.tick()
+    assert current(engine)["step_id"] == "b"
+
+
+def test_hold_is_refused_on_a_step_that_does_not_move_on_by_itself(tmp_path):
+    engine, *_ = make_engine(tmp_path, [{"id": "w", "block": "timer", "text": "W", "seconds": 5}, prompt("b")])
+    engine.start(None, "t")
+    with pytest.raises(RunError, match="does not move on by itself") as refused:
+        press(engine, "hold")
+    assert refused.value.status == 409
+
+
+def test_an_auto_advance_timer_as_the_last_step_completes_the_run(tmp_path):
+    engine, recorder, clock, *_ = make_engine(tmp_path, [prompt("a"), auto_timer(1, auto_start=True)])
+    engine.start(None, "t")
+    press(engine)
+    clock.advance(1)
+    engine.tick()
+    assert engine.view()["state"] == "ended" and engine.view()["ended"] == {"kind": "completed"}
+    assert recorder.stopped == 1
+
+
 def test_a_command_for_a_step_that_is_not_active_is_a_409(tmp_path):
     engine, *_ = make_engine(tmp_path, [prompt("a"), prompt("b")])
     engine.start(None, "t")

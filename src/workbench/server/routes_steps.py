@@ -13,7 +13,7 @@ from workbench.store.runs import SLUG
 
 router = APIRouter()
 Uid = Annotated[str, PathParam(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}#[0-9]{1,4}$")]
-Verb = Literal["next", "skip", "redo", "start-timer", "input", "choose", "go", "override", "stop"]
+Verb = Literal["next", "skip", "redo", "start-timer", "hold", "input", "choose", "go", "override", "stop"]
 
 
 class AbortRequest(BaseModel):

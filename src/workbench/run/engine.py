@@ -40,7 +40,7 @@ from workbench.reader import OffReader
 from workbench.run import record as keys
 from workbench.run.screens import Draft
 from workbench.run.shots import ShotsMixin, screen_fields
-from workbench.run.steps import REGISTRY, StepError, fill
+from workbench.run.steps import ADVANCE, CHANGED, REGISTRY, StepError, fill
 from workbench.run.tags import TagState, tags_at
 from workbench.screen_presets import PresetError, resolve_preset
 from workbench.server.action_lane import Job, LaneBusy
@@ -770,6 +770,24 @@ class RunEngine(ShotsMixin):
             run = self._run
             if run is not None and run.phase != "ended":
                 self._settle_timed(run)
+                self._tick_step(run)
+
+    def _tick_step(self, run: _Run) -> None:
+        """Let the active step move itself on: a timer at zero, a prompt after its key-ups (`auto_advance`)."""
+        inst = run.cur
+        if run.phase != "running" or inst is None or inst["status"] != "active":
+            return
+        step = run.step(inst["step_id"])
+        try:
+            outcome = REGISTRY[step.block].tick(self, step, inst)
+        except StepError:
+            return
+        if outcome == ADVANCE:
+            self._close(run, inst, "done")
+            self._advance(run)
+            self._settle(run)
+        elif outcome == CHANGED:
+            self._save(run)
 
     def _settle_timed(self, run: _Run) -> None:
         if run.window == "recording" and run.stop_at is not None and self.now() >= run.stop_at:
@@ -896,6 +914,8 @@ class RunEngine(ShotsMixin):
                 "attempt": run.cur["attempt"],
                 "status": run.cur["status"],
                 "timer_end": run.cur.get("timer_end"),
+                "auto_advance": False,
+                "advance_held": None,
                 "fields": None,
                 "choose": None,
                 "expect": None,

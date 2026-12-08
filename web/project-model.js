@@ -33,6 +33,7 @@ export function stepFacts(step) {
   const facts = [];
   if (step.block === "timer") facts.push(`${step.seconds} s`);
   if (step.block === "timer" && step.auto_start) facts.push("starts by itself");
+  if (step.block === "timer" && step.auto_advance) facts.push("moves on at zero");
   if (step.block === "prompt" && step.expect) facts.push(`expects ${step.expect.keyups} key-up${step.expect.keyups === 1 ? "" : "s"}`);
   if (step.block === "action" || step.block === "check") facts.push(`runs ${step.action}`);
   if (step.block === "action" && step.cue_s != null) {

@@ -28,7 +28,8 @@ the test source they run with no radio.
    ![A prompt step with its key-up heard](img/run-prompt.png)
 
 4. A timer step has **Start**, a countdown and a bar; **Next** stays grey until zero. A timer the project marks
-   `auto_start` is already counting down when it appears.
+   `auto_start` is already counting down when it appears. One marked `auto_advance` says "Moves on by itself at
+   zero" and does; press **Hold** (or **H**) to keep it on screen, then **Next** when you are ready.
 5. An input step asks what you saw. Tap an answer (or its letter), fill the rest, **Submit**. The line "For key-up
    #2" says which key-up the answer belongs to; **Change key-up...** picks another.
 

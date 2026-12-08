@@ -323,6 +323,20 @@ function TimerClock({ current }) {
   return html`<${Clock} mode="down" elapsed=${elapsed} total=${total} note=${running ? "" : "press Start"} />`;
 }
 
+// A step that moves itself on (`auto_advance`): what it is waiting for, and Hold, which keeps it for this attempt.
+function AutoAdvance({ current, off, onHold, phone }) {
+  if (!current.auto_advance) return null;
+  if (current.advance_held === "owner") {
+    return html`<p class="rstep-advance held" role="status">Held: ${
+      current.block === "timer" ? "press Next when the clock reaches zero" : "press Next when ready"}.</p>`;
+  }
+  if (current.advance_held) return null;
+  return html`<div class="rstep-advance" role="status">
+    <span>Moves on by itself at zero</span>
+    <button type="button" disabled=${off} aria-keyshortcuts="h" onClick=${onHold}>Hold${!phone && html` <${Kbd}>H<//>`}</button>
+  </div>`;
+}
+
 // The buttons the owner presses to move on: what the current step's primary action is, if it has one.
 function primaryFor(current, left, camera) {
   if (current.block === "check" || current.block === "action") {
@@ -452,10 +466,13 @@ function Active({ run: state, current, phone, groupPos }) {
   const sheetOpen = phone && screenField && current.block === "input" ? sheet : null;
   const [icon, name] = blockIcon(current.block);
 
+  const canHold = current.auto_advance && !current.advance_held;
+  const hold = () => run(stepPath(uid, "hold"));
   const keysReady = { ref: root, generation: uid };
   useKeys({
     Enter: () => (!primary || primary.off || off || aborting || overriding || stopping ? false : press()),
     s: () => (off || aborting || overriding || stopping || frozen || discard ? false : run(stepPath(uid, "skip"))),
+    h: () => (!canHold || off || aborting || overriding || stopping || discard ? false : hold()),
     r: () => (off || aborting || overriding || stopping || frozen || act?.status === "blocked" || discard ? false
       : run(stepPath(uid, "redo"))),
   }, keysReady);
@@ -477,6 +494,7 @@ function Active({ run: state, current, phone, groupPos }) {
     ${command && html`<${CommandBlock} current=${current} runKey=${`${state.run.project}/${state.run.id}`} />`}
     ${current.block === "prompt" && html`<${KeyupHeard} current=${current} uid=${uid} />`}
     ${timer && html`<${TimerClock} current=${current} />`}
+    <${AutoAdvance} current=${current} off=${off} phone=${phone} onHold=${hold} />
     ${current.block === "set-tags" && current.tags && html`<p class="rstep-hint">Sets ${Object.entries(current.tags)
       .map(([name, value]) => `${name} = ${value}`).join(", ")}.</p>`}
     ${current.block === "input" && html`<${InputForm} key=${uid} step=${current} uid=${uid} busy=${off} run=${run} phone=${phone}

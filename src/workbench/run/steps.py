@@ -1,7 +1,9 @@
 """One handler per step block. The engine owns the state; a handler decides what a command does to one step.
 
 A handler's `activate` runs when its step becomes active and returns True when the step finishes by itself (a
-silent set-tags, an analyse step). `command` runs when a browser sends a verb for the active step and returns True
+silent set-tags, an analyse step). `tick` runs on the engine's tick (every 0.1 s) for the active step and returns
+`ADVANCE` when the step should finish now (an auto-advance), `CHANGED` when it changed what it stores, else None.
+`command` runs when a browser sends a verb for the active step and returns True
 when that finishes the step. Both may raise `StepError`: status 409 for "this step is not waiting for that", 400
 (with `fields`) for input that does not fit. A `check` or `action` step stays active while its command runs; the
 engine finishes or fails it when the action lane reports the exit (see `RunEngine._action_exited`).
@@ -27,6 +29,10 @@ from workbench.project.schema import (
 )
 
 _PLACEHOLDER = re.compile(r"\{\{|\}\}|\{([a-z][a-z0-9_]*)\}")
+
+
+ADVANCE = "advance"
+CHANGED = "changed"
 
 
 class StepError(ValueError):
@@ -167,6 +173,9 @@ class Handler:
     def activate(self, ctx: Context, step, inst: dict) -> bool:
         return False
 
+    def tick(self, ctx: Context, step, inst: dict) -> str | None:
+        return None
+
     def command(self, ctx: Context, step, inst: dict, verb: str, body: dict) -> bool:
         raise StepError("This step does not take that command")
 
@@ -187,14 +196,28 @@ class TimerHandler(Handler):
     block = "timer"
 
     def view(self, step: Timer, inst):
-        return {"seconds": step.seconds, "timer_end": inst.get("timer_end")}
+        return {
+            "seconds": step.seconds,
+            "timer_end": inst.get("timer_end"),
+            "auto_advance": step.auto_advance,
+            "advance_held": inst.get("advance_held"),
+        }
 
     def activate(self, ctx, step: Timer, inst):
         if step.auto_start:
             inst["timer_end"] = ctx.now() + step.seconds
         return False
 
+    def tick(self, ctx, step: Timer, inst):
+        end = inst.get("timer_end")
+        if step.auto_advance and not inst.get("advance_held") and end is not None and ctx.now() >= end:
+            return ADVANCE
+        return None
+
     def command(self, ctx, step: Timer, inst, verb, body):
+        if verb == "hold":
+            hold(step, inst)
+            return False
         if verb == "start-timer":
             if inst.get("timer_end") is not None:
                 raise StepError("The timer is already running")
@@ -208,6 +231,15 @@ class TimerHandler(Handler):
                 raise StepError("Wait for the timer to finish")
             return True
         return super().command(ctx, step, inst, verb, body)
+
+
+def hold(step, inst: dict) -> None:
+    """The owner's Hold: this attempt no longer moves on by itself. Next, Skip and Redo work as before."""
+    if not getattr(step, "auto_advance", False):
+        raise StepError("This step does not move on by itself")
+    if inst.get("advance_held"):
+        raise StepError("This step is already held")
+    inst["advance_held"] = "owner"
 
 
 class InputHandler(Handler):
@@ -332,4 +364,4 @@ REGISTRY: dict[str, Handler] = {
 }
 for _block in ("check", "action"):
     REGISTRY[_block] = CommandHandler()
-VERBS = ("next", "skip", "redo", "start-timer", "input", "choose", "go", "override", "stop")
+VERBS = ("next", "skip", "redo", "start-timer", "hold", "input", "choose", "go", "override", "stop")

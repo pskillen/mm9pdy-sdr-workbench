@@ -146,6 +146,7 @@ def test_a_timer_can_start_by_itself():
     step = {"id": "t", "block": "timer", "text": "x", "seconds": 3}
     assert Timeline.model_validate(timeline(step)).steps[0].auto_start is False
     assert Timeline.model_validate(timeline({**step, "auto_start": True})).steps[0].auto_start is True
+    assert Timeline.model_validate(timeline({**step, "auto_advance": True})).steps[0].auto_advance is True
 
 
 @pytest.mark.parametrize(
@@ -157,6 +158,7 @@ def test_a_timer_can_start_by_itself():
         ({"id": "s", "block": "timer", "text": "x", "seconds": 0}, "greater than or equal to 1"),
         ({"id": "s", "block": "timer", "text": "x", "seconds": 3601}, "less than or equal to 3600"),
         ({"id": "s", "block": "timer", "text": "x", "seconds": 3, "auto_start": "yes"}, "valid boolean"),
+        ({"id": "s", "block": "timer", "text": "x", "seconds": 3, "auto_advance": 1}, "valid boolean"),
         ({"id": "s", "block": "set-tags", "text": "x"}, "either 'tags'"),
         ({"id": "s", "block": "set-tags", "text": "x", "tags": {"a": 1}, "choose": {"a": [1]}}, "either 'tags'"),
         (
