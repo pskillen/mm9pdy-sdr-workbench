@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from playwright.sync_api import expect
 
@@ -282,6 +284,64 @@ def test_the_selection_outline_on_the_overview_matches_a_short_bar(browser, fixt
         # The tap target stays wider than the bar and draws no outline of its own.
         assert geometry["button"]["width"] >= (16 if phone else 8), geometry
         assert geometry["button"]["shadow"] == "none", geometry
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+DETAIL_DRAWN_JS = """() => {
+  const c = document.querySelector("dialog[open] canvas");
+  if (!c || c.width < 4) return false;
+  const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+  const seen = new Set();
+  for (let i = 0; i < d.length; i += 4) { seen.add(d[i] << 16 | d[i + 1] << 8 | d[i + 2]); if (seen.size > 20) return true; }
+  return false;
+}"""
+READOUT = re.compile(r"^[+−]\d+\.\d{3} s · [+−]?\d+\.\d Hz · (≤ )?[−]?\d+\.\d (dBFS|dB re 1 Hz)$")
+
+
+@pytest.mark.parametrize(
+    "viewport", [{"width": 1440, "height": 900}, {"width": 390, "height": 844}], ids=["desktop", "phone"]
+)
+def test_expand_opens_a_detailed_spectrogram_with_a_readout(browser, fixture_server, viewport):
+    phone = viewport["width"] < 700
+    page = browser.new_page(viewport=viewport, is_mobile=phone, has_touch=phone)
+    try:
+        errors = watch_errors(page)
+        open_shell(page, fixture_server)
+        results = record_and_show(page, fixture_server, 13)
+        rows = results.locator("tbody tr")
+        expect(rows).to_have_count(2)
+        if phone:
+            rows.nth(0).tap()
+        else:
+            inspect_keyup(page, results, rows.nth(0))
+        panel = inspector(page)
+        wait_for_lanes(page)
+        for name, unit, title in (
+            ("RF", "dBFS", "RF spectrogram (detailed)"),
+            ("FM audio", "dB re 1 Hz", "FM audio spectrogram (detailed)"),
+        ):
+            panel.get_by_role("button", name=f"Expand the {name} spectrogram").click()
+            dialog = page.get_by_role("dialog")
+            expect(dialog.get_by_role("heading", name=title)).to_be_visible()
+            expect(dialog).to_contain_text("key-up 1")
+            expect(dialog.locator(".figure-note")).to_contain_text("4096-point FFT · 11.7 Hz bins")
+            page.wait_for_function(DETAIL_DRAWN_JS)
+            readout = dialog.locator(".figure-readout")
+            expect(readout).to_contain_text("Point at the plot")
+            box = dialog.locator("canvas").bounding_box()
+            page.mouse.move(box["x"] + box["width"] * 0.5, box["y"] + box["height"] * 0.4)
+            expect(readout).to_have_text(READOUT)
+            assert unit in readout.inner_text()
+            first = readout.inner_text()
+            page.mouse.move(box["x"] + box["width"] * 0.6, box["y"] + box["height"] * 0.3)
+            expect(readout).not_to_have_text(first)
+            assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+            dialog.locator(".figure-done").click()
+            expect(dialog).to_be_hidden()
+        # The button is the label's, not the lanes': clicking it never seeked.
+        expect(page.locator(".playhead")).to_be_hidden()
         assert not errors, errors
     finally:
         page.close()

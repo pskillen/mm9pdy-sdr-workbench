@@ -887,6 +887,13 @@ dialog form { margin: 0; }
 .lane-label strong { font-size: 12px; }
 .lane-label span { color: var(--muted); font: 10.5px/1.25 var(--mono); }
 .lane-axis .lane-label { border-bottom: 0; }
+/* Expand on the RF and audio lanes opens the detailed spectrogram in the figure modal. */
+.lane-expand {
+  align-self: flex-start; margin-top: 2px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px;
+  background: var(--panel); color: var(--ink); font-size: 11px; line-height: 1.4; cursor: zoom-in;
+}
+.lane-label .lane-expand span { color: inherit; font: inherit; }
+.lane-label .lane-expand span[aria-hidden] { display: inline; }
 .playhead-layer {
   position: absolute;
   top: 0;
@@ -1484,6 +1491,10 @@ table.grid .num { text-align: right; padding-right: 14px; font-variant-numeric: 
   border-radius: 6px; background: var(--panel); color: var(--ink); font-size: 13px; cursor: pointer;
 }
 .figure-dialog, .figure-box { touch-action: none; } /* a pinch in the modal never zooms the page behind it */
+.figure-readings { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; min-height: 1.5em; }
+.figure-readout { font: 13px/1.4 var(--mono); font-variant-numeric: tabular-nums; }
+.figure-readout.is-idle { color: var(--muted); font-family: inherit; }
+.figure-note { margin: 0; color: var(--muted); font-size: 12px; }
 .figure-foot { display: flex; align-items: center; justify-content: center; gap: 10px; }
 .figure-count { min-width: 5.5em; text-align: center; color: var(--muted); font-size: 12.5px; }
 .figure-step { min-width: 44px; min-height: 36px; }
@@ -1494,6 +1505,7 @@ table.grid .num { text-align: right; padding-right: 14px; font-variant-numeric: 
   .figure-x { display: none; }
   .figure-box { padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
   .figure-foot { flex-wrap: wrap; }
+  .lane-expand { min-width: 32px; min-height: 32px; font-size: 15px; }
   /* Held upright, a plot takes the height rather than a landscape shape. */
   @media (orientation: portrait) {
     .figure-canvas.is-tall {
