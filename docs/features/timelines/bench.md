@@ -43,7 +43,7 @@ The card's body by block:
 
 - **prompt**: "1 key-up expected", which becomes "Key-up #38 heard" as soon as a key-up that started during this step
   has ended. **Next**.
-- **timer**: **Start**, then the clock counts down ("00:07 left of 10 s") with a bar of the time since the start.
+- **timer**: **Start** (none with `auto_start`: the clock is already running), then the clock counts down ("00:07 left of 10 s") with a bar of the time since the start.
   **Next** stays disabled until zero. The countdown follows the server's clock (the run state carries `now`), not
   the browser's, so a phone with a wrong clock still agrees with the server.
 - **input**: the fields (a choice with up to five options is a row of buttons with a letter key each; others are a

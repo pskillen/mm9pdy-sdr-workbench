@@ -162,7 +162,7 @@ The table lists each block's **extra** fields. Every block, `analyse` included, 
 | Block | Extra fields |
 | --- | --- |
 | `prompt` | `expect?: {keyups: n}` |
-| `timer` | `seconds` (1 to 3600) |
+| `timer` | `seconds` (1 to 3600); `auto_start?: bool` (default false: the countdown starts when the step becomes active, a Redo too, with no **Start**) |
 | `input` | `fields[]: {name, type: choice \| text \| int \| number \| screen-log, options?, screen?, required?}`, `bind: latest-keyup \| pick \| run`. A `choice` field needs `options`; a `screen-log` field needs `screen`. |
 | `set-tags` | `tags: {...}` (set them) **or** `choose: {name: [values]}` (ask), `silent?: true`. Values must be declared under `tags`. |
 | `check` | `action`: the id of a `kind: check` action |

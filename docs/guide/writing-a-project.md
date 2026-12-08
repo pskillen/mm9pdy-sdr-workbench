@@ -183,7 +183,7 @@ and waits for the owner: nothing moves on by itself, so write each step as one t
 ```
 
 - **Pick the block that matches the job.** `prompt` asks for an action and waits for **Next**; `timer` is a prompt
-  with a countdown (display only); `set-tags` sets tags (`silent` for a bookkeeping step, `choose` to ask);
+  with a countdown (display only; `"auto_start": true` starts it as the step opens, with no **Start**); `set-tags` sets tags (`silent` for a bookkeeping step, `choose` to ask);
   `input` collects typed values; `analyse` analyses what has been captured so far. `check` and `action` are not run
   yet, and a timeline that uses them will not start.
 - **Ask for a radio's log with `screen-log`.** An `input` field of type `screen-log` with `"screen": "d890-list@1"`

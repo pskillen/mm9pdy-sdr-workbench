@@ -189,6 +189,11 @@ class TimerHandler(Handler):
     def view(self, step: Timer, inst):
         return {"seconds": step.seconds, "timer_end": inst.get("timer_end")}
 
+    def activate(self, ctx, step: Timer, inst):
+        if step.auto_start:
+            inst["timer_end"] = ctx.now() + step.seconds
+        return False
+
     def command(self, ctx, step: Timer, inst, verb, body):
         if verb == "start-timer":
             if inst.get("timer_end") is not None:

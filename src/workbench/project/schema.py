@@ -340,10 +340,14 @@ class Prompt(_Step):
 
 
 class Timer(_Step):
-    """A countdown of `seconds` that must reach zero before Next is accepted."""
+    """A countdown of `seconds` that must reach zero before Next is accepted.
+
+    With `auto_start` the countdown starts when the step becomes active (a Redo too), with no Start press.
+    """
 
     block: Literal["timer"]
     seconds: Annotated[int, Field(ge=1, le=3600)]
+    auto_start: bool = False
 
 
 TEXT_LIMIT = 500  # characters in a `text` answer

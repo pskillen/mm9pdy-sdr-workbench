@@ -25,7 +25,7 @@ a five second timer, choose a radio, type what Radio B showed, analyse. Recordin
 | Block | What the owner sees and does |
 | --- | --- |
 | `prompt` | The text; **Next**. `expect: {keyups: n}` is shown as a hint. |
-| `timer` | **Start**, a countdown, then **Next**. The countdown is only a display: nothing moves on by itself. **Next** is refused until it reaches zero. |
+| `timer` | **Start**, a countdown, then **Next**. With `auto_start: true` the countdown starts as the step becomes active (a Redo starts a fresh one) and there is no **Start**. The countdown is only a display: nothing moves on by itself. **Next** is refused until it reaches zero. |
 | `input` | A form from `fields` (choice, text, whole number, number; required unless `required: false`) and **Submit**. `bind` says which key-up it belongs to (below). A `screen-log` field also takes photos of the radio's screen: see [screen logs](../screen-logs/README.md). |
 | `set-tags` | `tags`: **Next** applies them. `choose`: a button per value (or one pick per tag, then **OK**). `silent: true` with `tags` applies them and moves on without a click. |
 | `analyse` | Runs an analysis of what has been captured so far (provisional while recording; the normal one once it has stopped) and moves on. |

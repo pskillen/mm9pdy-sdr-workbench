@@ -73,7 +73,8 @@ guided run with every step listed. Press **Start guided run** (**Free run instea
 what to do under it, and everything you press is on screen without scrolling.
 
 1. Read the step. A **prompt** wants you to do something, such as key up; **Next** when done (press **Enter**).
-2. A **timer** has **Start**, a countdown and a bar. **Next** stays grey until it reaches zero.
+2. A **timer** has **Start**, a countdown and a bar (or counts down by itself when the timeline says so). **Next**
+   stays grey until it reaches zero.
 3. An **input** asks what you saw: tap the answer (or its letter), fill the rest and **Submit**. The line "For
    key-up #38" says which key-up the answer belongs to; **Change key-up…** picks another.
    If the answer is a radio's log read off its screen, the input is a **screen-log panel**: **Add photo…**, move and

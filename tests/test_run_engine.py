@@ -131,6 +131,32 @@ def test_the_timer_refuses_next_until_the_countdown_ends(tmp_path):
     assert current(engine)["step_id"] == "go"
 
 
+def test_an_auto_start_timer_counts_down_from_when_it_becomes_active_and_again_on_redo(tmp_path):
+    wait = {"id": "w", "block": "timer", "text": "W", "seconds": 5, "auto_start": True}
+    engine, _, clock, *_ = make_engine(tmp_path, [prompt("a"), wait, prompt("b")])
+    engine.start(None, "t")
+    clock.advance(3)
+    press(engine)
+    assert current(engine)["timer_end"] == clock.now + 5
+    with pytest.raises(RunError, match="already running"):
+        press(engine, "start-timer")
+    clock.advance(4.9)
+    with pytest.raises(RunError, match="Wait for the timer"):
+        press(engine)
+    press(engine, "redo")
+    assert current(engine)["uid"] == "w#2" and current(engine)["timer_end"] == clock.now + 5
+    clock.advance(5)
+    press(engine)
+    assert current(engine)["step_id"] == "b"
+
+
+def test_an_auto_start_timer_as_the_first_step_starts_with_the_run(tmp_path):
+    wait = {"id": "w", "block": "timer", "text": "W", "seconds": 2, "auto_start": True}
+    engine, _, clock, *_ = make_engine(tmp_path, [wait, prompt("b")])
+    engine.start(None, "t")
+    assert current(engine)["timer_end"] == clock.now + 2
+
+
 def test_a_command_for_a_step_that_is_not_active_is_a_409(tmp_path):
     engine, *_ = make_engine(tmp_path, [prompt("a"), prompt("b")])
     engine.start(None, "t")
