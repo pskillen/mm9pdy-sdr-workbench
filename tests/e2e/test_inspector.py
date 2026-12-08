@@ -227,3 +227,61 @@ def test_phone_opens_the_inspector_full_width_and_back_returns_to_the_list(brows
         assert not errors, errors
     finally:
         page.close()
+
+
+SELECTION_GEOMETRY_JS = r"""
+() => {
+  const strip = document.querySelector('.overview');
+  const canvas = strip.querySelector('canvas').getBoundingClientRect();
+  const button = strip.querySelector('.overview-span.is-selected');
+  const outline = strip.querySelector('.overview-selection').getBoundingClientRect();
+  // paint() draws the bar from the same t0/total and (t1 - t0)/total fractions the button's style carries.
+  const left = parseFloat(button.style.left);
+  const span = parseFloat(button.style.width.match(/,\s*([\d.e-]+)%/)[1]);
+  return {
+    bar: { left: canvas.left + (left / 100) * canvas.width, width: Math.max(2, (span / 100) * canvas.width) },
+    outline: { left: outline.left, width: outline.width, top: outline.top, height: outline.height },
+    canvas: { top: canvas.top, height: canvas.height },
+    button: { width: button.getBoundingClientRect().width, shadow: getComputedStyle(button).boxShadow },
+  };
+}
+"""
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_the_selection_outline_on_the_overview_matches_a_short_bar(browser, fixture_server, width):
+    phone = width <= 700
+    page = browser.new_page(viewport={"width": width, "height": 900}, is_mobile=phone, has_touch=phone)
+    try:
+        errors = watch_errors(page)
+
+        # A 0.05 s key-up 1, as a short key-up in a long run would be: its bar is narrower than its tap target.
+        def shorten(route):
+            response = route.fetch()
+            body = response.json()
+            first = body["keyups"][0]
+            first["t1"] = first["t0"] + 0.05
+            first["length_s"] = 0.05
+            route.fulfill(response=response, json=body)
+
+        page.route("**/summary", shorten)
+        open_shell(page, fixture_server)
+        results = record_and_show(page, fixture_server, 13)
+        overview = results.get_by_role("group", name="Capture overview")
+        overview.get_by_role("button", name="Key-up 1", exact=True).click()
+        if phone:
+            # A phone opens the Inspector on its own screen; go back to the list to see the strip.
+            inspector(page).get_by_role("button", name="← Back").click()
+        expect(overview.locator(".overview-selection")).to_have_count(1)
+        geometry = page.evaluate(SELECTION_GEOMETRY_JS)
+        bar, outline = geometry["bar"], geometry["outline"]
+        assert abs(outline["left"] - bar["left"]) <= 0.5, geometry
+        assert abs(outline["width"] - bar["width"]) <= 0.5, geometry
+        assert abs(outline["top"] - geometry["canvas"]["top"]) <= 0.5, geometry
+        assert abs(outline["height"] - geometry["canvas"]["height"]) <= 0.5, geometry
+        # The tap target stays wider than the bar and draws no outline of its own.
+        assert geometry["button"]["width"] >= (16 if phone else 8), geometry
+        assert geometry["button"]["shadow"] == "none", geometry
+        assert not errors, errors
+    finally:
+        page.close()
