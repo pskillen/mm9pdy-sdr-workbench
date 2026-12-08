@@ -78,6 +78,7 @@ class FakeRecorder:
         self.t = 0.0
         self.stopped = 0
         self.keyups: list[dict] = []
+        self.on_air = False
         self.engine: RunEngine | None = None
         self.ref = None
 
@@ -115,6 +116,9 @@ class FakeRecorder:
 
     def live_keyups(self, run=None):
         return list(self.keyups)
+
+    def live_on_air(self, run=None):
+        return self.on_air
 
 
 def make_engine(tmp_path, steps, **kw):

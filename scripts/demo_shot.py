@@ -2228,6 +2228,8 @@ def _scene_iq(scene: str, scratch: Path) -> Path | None:
 
 
 def _scene_projects(scene: str, scratch: Path) -> tuple[Path, ...]:
+    if scene == "run-auto-advance":
+        return (auto_advance_project(scratch),)
     if scene == "inspector-dmr-transmissions":
         return (dmr_transmissions_project(scratch),)
     if scene == "inspector-expect":
@@ -2449,6 +2451,51 @@ def strip_guided_scene(page: Page, server: DemoServer) -> None:
     _settled(page)
 
 
+def run_auto_advance_scene(page: Page, server: DemoServer) -> None:
+    """A key-up prompt that moves on by itself: its key-up heard, "Moving on in 1.x s" counting down, with Hold."""
+    _project(page, server, "auto-advance")
+    start_timeline(page)
+    card = page.get_by_role("region", name="Run steps")
+    expect(card.get_by_text("Moving on in")).to_be_visible(timeout=15_000)
+    dismiss_toast(page)
+    _settled(page)
+
+
+def auto_advance_project(scratch: Path) -> Path:
+    """The mic gain project with one timeline whose prompt and timer move on by themselves."""
+    folder = scratch / "auto-advance"
+    shutil.copytree(_MIC_GAIN, folder)
+    manifest = json.loads((folder / "project.json").read_text(encoding="utf-8"))
+    manifest.update(id="auto-advance", name="Auto-advance", timelines={"auto": "timelines/auto.json"})
+    (folder / "project.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    (folder / "timelines" / "ab.json").unlink()
+    steps = [
+        {"id": "low", "block": "set-tags", "text": "Mic gain LOW", "silent": True, "tags": {"mic_gain": "low"}},
+        {
+            "id": "key1",
+            "block": "prompt",
+            "group": "Key-up 1",
+            "text": "Key up and say your callsign",
+            "hint": "The step moves on by itself 1.9 s after the key-up.",
+            "expect": {"keyups": 1},
+            "auto_advance": True,
+            "advance_after_s": 1.9,
+        },
+        {
+            "id": "rest",
+            "block": "timer",
+            "text": "Let the receiver settle",
+            "seconds": 5,
+            "auto_start": True,
+            "auto_advance": True,
+        },
+        {"id": "key2", "block": "prompt", "text": "Key up again", "expect": {"keyups": 1}},
+    ]
+    timeline = {"name": "Auto-advance", "frequency": "dig", "recording": {"from": "start"}, "steps": steps}
+    (folder / "timelines" / "auto.json").write_text(json.dumps(timeline, indent=2), encoding="utf-8")
+    return folder
+
+
 def strip_free_scene(page: Page, server: DemoServer) -> None:
     """A free run: the strip, the Free run card and no form."""
     _project(page, server, "default")
@@ -2548,6 +2595,7 @@ UI_SCENES = {
     "strip-ended": strip_ended_scene,
     "strip-runs-view": strip_runs_view_scene,
     "phone-recording": phone_recording_scene,
+    "run-auto-advance": run_auto_advance_scene,
 }
 _UI_SCENARIO = _ROOT / "scenarios" / "two-keyups.json"
 _MIC_GAIN = _ROOT / "tests" / "fixtures" / "projects" / "mic-gain-ab"
@@ -2597,7 +2645,11 @@ def main() -> None:
             or args.scene in ("screen-capture-phone", "screen-review-phone"),
             demo_iq=_scene_iq(args.scene, Path(scratch)),
             demo_scenario=_UI_SCENARIO if args.scene in UI_SCENES else None,
-            projects=(_MIC_GAIN,) if args.scene in UI_SCENES else _scene_projects(args.scene, Path(scratch)),
+            projects=(
+                (_MIC_GAIN, *_scene_projects(args.scene, Path(scratch)))
+                if args.scene in UI_SCENES
+                else _scene_projects(args.scene, Path(scratch))
+            ),
             tls=args.scene in TLS_SCENES,
             config=(
                 _DECODER_SCENES[args.scene](Path(scratch))

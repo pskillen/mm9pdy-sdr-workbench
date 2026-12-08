@@ -333,10 +333,22 @@ class Expect(Model):
 
 
 class Prompt(_Step):
-    """Show an instruction and wait for Next; `expect` shows how many key-ups to look for."""
+    """Show an instruction and wait for Next; `expect` shows how many key-ups to look for.
+
+    With `auto_advance` the step moves on by itself `advance_after_s` seconds after the expected number of key-ups
+    has been heard, unless the owner presses Hold, more key-ups than expected are heard, or the radio is keyed.
+    """
 
     block: Literal["prompt"]
     expect: Expect | None = None
+    auto_advance: bool = False
+    advance_after_s: Annotated[Number, Field(ge=0, le=60)] = 2
+
+    @model_validator(mode="after")
+    def check_advance(self):
+        if self.auto_advance and (self.expect is None or self.expect.keyups < 1):
+            raise ValueError("auto_advance needs expect: {keyups: n} with n of 1 or more")
+        return self
 
 
 class Timer(_Step):

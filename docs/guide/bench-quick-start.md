@@ -72,7 +72,8 @@ A project can carry a timeline: a script of steps for a bench session. Switch to
 guided run with every step listed. Press **Start guided run** (**Free run instead** is for a plain recording). The Bench then shows the current step large at the top left, with
 what to do under it, and everything you press is on screen without scrolling.
 
-1. Read the step. A **prompt** wants you to do something, such as key up; **Next** when done (press **Enter**).
+1. Read the step. A **prompt** wants you to do something, such as key up; **Next** when done (press **Enter**). A
+   prompt may move on by itself a moment after its key-ups ("Moving on in 1.6 s"); **Hold** keeps it.
 2. A **timer** has **Start**, a countdown and a bar (or counts down by itself when the timeline says so). **Next**
    stays grey until it reaches zero.
 3. An **input** asks what you saw: tap the answer (or its letter), fill the rest and **Submit**. The line "For

@@ -750,6 +750,16 @@ class RunEngine(ShotsMixin):
         found = self.recorder.live_keyups(f"{run.ref.project}/{run.ref.id}")
         return (found[-1]["t0"] + found[-1]["t1"]) / 2 if found else None
 
+    def heard(self, uid: str) -> int:
+        """How many live key-ups started during step attempt `uid`: the count the page shows as "1 of 2"."""
+        run = self._run
+        return sum(1 for row in self.recorder.live_keyups(f"{run.ref.project}/{run.ref.id}") if row.get("step") == uid)
+
+    def keyed(self) -> bool:
+        """The radio is on air, or a key-up has ended but is not published yet."""
+        run = self._run
+        return self.recorder.live_on_air(f"{run.ref.project}/{run.ref.id}")
+
     def run_analysis(self, step) -> None:
         run = self._run
         if self.analysis is None:
@@ -915,6 +925,8 @@ class RunEngine(ShotsMixin):
                 "status": run.cur["status"],
                 "timer_end": run.cur.get("timer_end"),
                 "auto_advance": False,
+                "advance_at": None,
+                "advance_left": None,
                 "advance_held": None,
                 "fields": None,
                 "choose": None,

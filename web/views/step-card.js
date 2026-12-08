@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { clearBench } from "../bench.js";
 import { useKeys } from "../keyboard.js";
 import { blockIcon } from "../project-model.js";
+import { advanceText } from "../run-model.js";
 import { unresolvedChoices } from "../screen-model.js";
 import { analysisJob, clockOffset, liveKeyups, screenDraft, typingKeyup } from "../state.js";
 import { deviceLabel } from "../ws.js";
@@ -308,6 +309,12 @@ function KeyupHeard({ current, uid }) {
   const wanted = current.expect?.keyups;
   if (!wanted && !heard.length) return null;
   const last = heard.at(-1);
+  // More key-ups than expected stopped the step moving on by itself: the owner checks, then Next or Redo.
+  if (current.advance_held === "over") {
+    return html`<div class="rstep-heard over" role="status">
+      <span aria-hidden="true">!</span> ${heard.length} of ${wanted} heard: check, then Next or Redo
+    </div>`;
+  }
   return html`<div class=${"rstep-heard" + (last ? " yes" : "")} role="status">
     ${last ? html`<span class="tick" aria-hidden="true">✓</span> Key-up <strong>#${last.live_id}</strong> heard · ${
       (last.t1 - last.t0).toFixed(2)} s${wanted ? ` · ${heard.length} of ${wanted}` : ""}`
@@ -332,9 +339,14 @@ function AutoAdvance({ current, off, onHold, phone }) {
   }
   if (current.advance_held) return null;
   return html`<div class="rstep-advance" role="status">
-    <span>Moves on by itself at zero</span>
+    <span>${current.block === "timer" ? "Moves on by itself at zero" : html`<${AdvanceText} current=${current} />`}</span>
     <button type="button" disabled=${off} aria-keyshortcuts="h" onClick=${onHold}>Hold${!phone && html` <${Kbd}>H<//>`}</button>
   </div>`;
+}
+
+function AdvanceText({ current }) {
+  const now = useNow(current.advance_at != null, 100) + clockOffset;
+  return advanceText(current, now);
 }
 
 // The buttons the owner presses to move on: what the current step's primary action is, if it has one.

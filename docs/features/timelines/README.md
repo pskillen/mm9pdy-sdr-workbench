@@ -24,7 +24,7 @@ a five second timer, choose a radio, type what Radio B showed, analyse. Recordin
 
 | Block | What the owner sees and does |
 | --- | --- |
-| `prompt` | The text; **Next**. `expect: {keyups: n}` is shown as a hint. |
+| `prompt` | The text; **Next**. `expect: {keyups: n}` is shown as a hint. With `auto_advance: true` the step moves on by itself `advance_after_s` (default 2) seconds after the n-th key-up; **Hold** stops that for this attempt. |
 | `timer` | **Start**, a countdown, then **Next**. With `auto_start: true` the countdown starts as the step becomes active (a Redo starts a fresh one) and there is no **Start**. **Next** is refused until it reaches zero. With `auto_advance: true` the step moves on by itself at zero; **Hold** stops that for this attempt. |
 | `input` | A form from `fields` (choice, text, whole number, number; required unless `required: false`) and **Submit**. `bind` says which key-up it belongs to (below). A `screen-log` field also takes photos of the radio's screen: see [screen logs](../screen-logs/README.md). |
 | `set-tags` | `tags`: **Next** applies them. `choose`: a button per value (or one pick per tag, then **OK**). `silent: true` with `tags` applies them and moves on without a click. |
@@ -75,10 +75,24 @@ Every step also has **Skip**, **Redo** and **Abort** (a running action greys Ski
   present but not a non-negative number gets **400**. After analysis the final key-up that covers that time takes the
   values as its `input`, whatever number live gave it.
 - **Auto-advance.** Nothing moves on by itself unless the timeline says so with `auto_advance`. The engine's 0.1 s
-  tick finishes such a step `done` and moves on: a timer when its countdown reaches zero. **Hold**
+  tick finishes such a step `done` and moves on: a timer when its countdown reaches zero; a key-up prompt
+  `advance_after_s` after its key-ups (below). **Hold**
   (`POST .../{uid}/hold`) cancels that for the attempt: the step instance gets `advance_held: "owner"` and waits for
   **Next** as any other step. Hold on a step without `auto_advance`, or one already held, gets **409**. **Redo** starts
   a fresh attempt, armed again. **Next**, **Skip** and **Abort** work as before.
+- **Auto-advance on a key-up prompt.** The count is the live key-ups whose `step` is this attempt's uid, the same
+  count the page shows as "1 of 2", so a Redo starts from zero. A key-up is counted when it ends (after the detector's
+  join time).
+  - When the count reaches exactly `expect.keyups`, the step stores `advance_at` (server wall time), `advance_after_s`
+    from then. It moves on at that time.
+  - While the live detector has a key-up open (the radio is keyed, or a key-up has ended but is not published yet),
+    it never moves on: `advance_at` is cleared and the time left is kept as `advance_left`, and the countdown resumes
+    when the radio is quiet. A blip too short to be a key-up just resumes it.
+  - A count over `expect.keyups` cancels it (`advance_held: "over"`): an extra or split key-up would otherwise be
+    hidden, and an input bound to the latest key-up would take the wrong one. The owner checks, then **Next** or
+    **Redo**.
+  - Auto-advance trusts the live count, which can split or join key-ups differently from the analysis; results still
+    bind by time.
 - **Refusals.** A press for a step that is no longer active gets **409** with `stale: true`; the page ignores it. Any
   other 409 (such as "Wait for the timer to finish") carries its message and the page shows it.
 - **The clock.** The run state carries `now`, the server's wall clock; the page keeps the difference to its own clock
@@ -96,7 +110,8 @@ Every step also has **Skip**, **Redo** and **Abort** (a running action greys Ski
  "total": 7, "index": 2,
  "current": {"uid": "keyup#1", "step_id": "keyup", "block": "prompt", "text": "Key up on voice", "hint": "...",
              "group": "Voice", "attempt": 1, "status": "active", "timer_end": null,
-             "auto_advance": false, "advance_held": null, "fields": null,
+             "auto_advance": true, "advance_after_s": 2, "advance_at": 1795000001.9, "advance_left": null,
+             "advance_held": null, "fields": null,
              "choose": null, "expect": {"keyups": 1}, "cue_s": null},
  "up_next": [{"step_id": "wait", "block": "timer", "text": "...", "group": "Voice"}],
  "tags": {"radio": "A", "kind": "voice"},
@@ -107,7 +122,8 @@ Every step also has **Skip**, **Redo** and **Abort** (a running action greys Ski
 `state` is `running`, `finishing` (every step done, recording still running for `stop_after_s`) or `ended`; then
 `ended` is `{kind: completed | aborted | interrupted, reason?}` and `current` is null. `index` counts from zero.
 `timer_end` is server wall time in seconds. `auto_advance` says the step moves on by itself; `advance_held` is null,
-or `owner` after **Hold**. The state stays until the next run starts.
+`owner` after **Hold**, or `over` after too many key-ups. A key-up prompt adds `advance_after_s`, `advance_at` (when it
+moves on, server wall time) and `advance_left` (seconds left while paused by a keyed radio). The state stays until the next run starts.
 
 `GET /api/runs/current/steps` returns the steps, `tags_timeline`, `inputs`, `superseded` and `restored` of the
 current run; `{run: null, steps: []}` for a free run.
@@ -126,3 +142,5 @@ keyboard and the above-the-fold rule are in [bench.md](bench.md).
 - The state band reads **STARTING** while an armed recorder waits for its window to open.
 - `bandwidth` reaches plug-in analysers as the run's first tagged key-up's value; each key-up's own tags are exact.
 - Repeat and loops, parameter tables and dry-run come after the first release: unroll a loop and use `group`.
+- A key-up prompt's auto-advance counts live key-ups. A key-up the live detector splits in two holds the step as one
+  too many, and two it joins into one never reach the count; the owner presses **Next** either way.

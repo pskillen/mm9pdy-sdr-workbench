@@ -709,6 +709,16 @@ class RecordingController:
             live = active.live if active else self._last_live
             return live.keyups() if live else []
 
+    def live_on_air(self, run: str | None = None) -> bool:
+        """Whether the live detector has a key-up open now (the radio is keyed) for the recording `run`."""
+        with self._lock:
+            active = self._active
+            if active is None or active.live is None:
+                return False
+            if run is not None and run != f"{active.ref.project}/{active.ref.id}":
+                return False
+            return active.live.keyed()
+
     def add_mark(self, req: MarkerRequest) -> dict:
         with self._lock:
             active = self._active

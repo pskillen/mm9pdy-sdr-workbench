@@ -27,6 +27,11 @@ class KeyupDetector:
     def on_air(self) -> bool:
         return self._start is not None
 
+    @property
+    def open(self) -> bool:
+        """A key-up is on air, or has ended but may still join the next one, so it is not published yet."""
+        return self._start is not None or self._pending is not None
+
     def feed(self, t: float, snr_db: float, floor_db: float) -> list[Event]:
         """Consume one hop. SNR is in dB above the supplied running floor."""
         power_db = snr_db + floor_db

@@ -234,6 +234,147 @@ def test_an_auto_advance_timer_as_the_last_step_completes_the_run(tmp_path):
     assert recorder.stopped == 1
 
 
+def auto_prompt(keyups=1, **extra):
+    return prompt("send", expect={"keyups": keyups}, auto_advance=True, **extra)
+
+
+def heard(recorder, uid, n=1):
+    """`n` live key-ups that started during step attempt `uid` have ended."""
+    for _ in range(n):
+        t0 = len(recorder.keyups) * 2.0
+        recorder.keyups.append({"live_id": len(recorder.keyups) + 1, "t0": t0, "t1": t0 + 1, "step": uid})
+
+
+def test_a_key_up_prompt_moves_on_after_the_delay_once_the_expected_count_is_heard(tmp_path):
+    engine, recorder, clock, hub, _ = make_engine(tmp_path, [auto_prompt(2), prompt("b")])
+    engine.start(None, "t")
+    engine.tick()
+    assert current(engine)["advance_at"] is None and current(engine)["advance_after_s"] == 2
+    heard(recorder, "send#1")
+    clock.advance(5)
+    engine.tick()
+    assert current(engine)["advance_at"] is None  # 1 of 2: not armed
+    recorder.keyups.append({"live_id": 9, "t0": 50, "t1": 51, "step": "other#1"})  # another step's key-up
+    engine.tick()
+    assert current(engine)["advance_at"] is None
+    heard(recorder, "send#1")
+    engine.tick()
+    assert hub.parts["run"]["current"]["advance_at"] == clock.now + 2  # 2 of 2: the delay starts now
+    clock.advance(1.9)
+    engine.tick()
+    assert current(engine)["step_id"] == "send"
+    clock.advance(0.1)
+    engine.tick()
+    assert current(engine)["step_id"] == "b"
+    assert engine.snapshot()["steps"][0]["status"] == "done"
+
+
+def test_more_key_ups_than_expected_cancel_the_advance_until_next_or_redo(tmp_path):
+    engine, recorder, clock, *_ = make_engine(tmp_path, [auto_prompt(1), prompt("b")])
+    engine.start(None, "t")
+    heard(recorder, "send#1")
+    engine.tick()
+    assert current(engine)["advance_at"] == clock.now + 2
+    clock.advance(1)
+    heard(recorder, "send#1")  # a second key-up within the delay
+    engine.tick()
+    assert current(engine)["advance_held"] == "over" and current(engine)["advance_at"] is None
+    clock.advance(10)
+    engine.tick()
+    assert current(engine)["step_id"] == "send"
+    with pytest.raises(RunError, match="already held"):
+        press(engine, "hold")
+    press(engine, "redo")  # a fresh attempt counts from zero and is armed again
+    assert current(engine)["uid"] == "send#2" and current(engine)["advance_held"] is None
+    heard(recorder, "send#2")
+    engine.tick()
+    clock.advance(2)
+    engine.tick()
+    assert current(engine)["step_id"] == "b"
+
+
+def test_two_key_ups_heard_in_one_tick_for_an_expected_one_cancel_at_once(tmp_path):
+    engine, recorder, *_ = make_engine(tmp_path, [auto_prompt(1), prompt("b")])
+    engine.start(None, "t")
+    heard(recorder, "send#1", 2)
+    engine.tick()
+    assert current(engine)["advance_held"] == "over"
+
+
+def test_the_delay_pauses_while_the_radio_is_keyed_and_never_fires_then(tmp_path):
+    engine, recorder, clock, *_ = make_engine(tmp_path, [auto_prompt(1), prompt("b")])
+    engine.start(None, "t")
+    heard(recorder, "send#1")
+    engine.tick()
+    clock.advance(1.5)
+    recorder.on_air = True  # keyed again, 0.5 s before the advance
+    engine.tick()
+    assert current(engine)["advance_at"] is None and current(engine)["advance_left"] == pytest.approx(0.5)
+    clock.advance(30)
+    engine.tick()
+    assert current(engine)["step_id"] == "send"  # never while keyed
+    recorder.on_air = False  # a blip too short to be a key-up: the count is still 1
+    engine.tick()
+    assert current(engine)["advance_at"] == pytest.approx(clock.now + 0.5)
+    clock.advance(0.5)
+    engine.tick()
+    assert current(engine)["step_id"] == "b"
+
+
+def test_keyed_when_the_count_is_reached_waits_for_the_radio_before_the_delay(tmp_path):
+    engine, recorder, *_ = make_engine(tmp_path, [auto_prompt(1, advance_after_s=0), prompt("b")])
+    engine.start(None, "t")
+    heard(recorder, "send#1")
+    recorder.on_air = True
+    engine.tick()
+    assert current(engine)["step_id"] == "send" and current(engine)["advance_left"] == 0
+    recorder.on_air = False
+    engine.tick()
+    assert current(engine)["step_id"] == "b"  # a zero delay moves on as soon as the radio is quiet
+
+
+def test_a_key_up_that_ends_after_a_pause_is_an_over_count(tmp_path):
+    engine, recorder, clock, *_ = make_engine(tmp_path, [auto_prompt(1), prompt("b")])
+    engine.start(None, "t")
+    heard(recorder, "send#1")
+    engine.tick()
+    recorder.on_air = True
+    engine.tick()
+    recorder.on_air = False
+    heard(recorder, "send#1")
+    engine.tick()
+    clock.advance(10)
+    engine.tick()
+    assert current(engine)["step_id"] == "send" and current(engine)["advance_held"] == "over"
+
+
+def test_hold_on_a_key_up_prompt_keeps_it_and_next_still_moves_on(tmp_path):
+    engine, recorder, clock, *_ = make_engine(tmp_path, [auto_prompt(1), prompt("b"), prompt("c")])
+    engine.start(None, "t")
+    heard(recorder, "send#1")
+    engine.tick()
+    press(engine, "hold")
+    assert current(engine)["advance_held"] == "owner" and current(engine)["advance_at"] is None
+    clock.advance(10)
+    engine.tick()
+    assert current(engine)["step_id"] == "send"
+    press(engine)
+    assert current(engine)["step_id"] == "b"
+
+
+def test_next_during_the_delay_moves_on_once(tmp_path):
+    engine, recorder, clock, *_ = make_engine(tmp_path, [auto_prompt(1), prompt("b"), prompt("c")])
+    engine.start(None, "t")
+    heard(recorder, "send#1")
+    engine.tick()
+    clock.advance(1)
+    press(engine)
+    assert current(engine)["step_id"] == "b"
+    clock.advance(5)
+    engine.tick()
+    assert current(engine)["step_id"] == "b"
+
+
 def test_a_command_for_a_step_that_is_not_active_is_a_409(tmp_path):
     engine, *_ = make_engine(tmp_path, [prompt("a"), prompt("b")])
     engine.start(None, "t")

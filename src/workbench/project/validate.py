@@ -35,6 +35,7 @@ from workbench.project.schema import (
     Check,
     Input,
     Manifest,
+    Prompt,
     SetTags,
     TagDef,
     Timeline,
@@ -809,6 +810,12 @@ class _Checker:
                 self.placeholders(f"{where}.{name}", getattr(step, name))
             if isinstance(step, ActionStep):
                 self.placeholders(f"{where}.confirm", step.confirm)
+            if isinstance(step, Prompt) and "advance_after_s" in step.model_fields_set and not step.auto_advance:
+                self.warn(
+                    f"{where}.advance_after_s",
+                    "advance_after_s is only used with auto_advance",
+                    'Add "auto_advance": true, or remove advance_after_s',
+                )
             if isinstance(step, SetTags):
                 for name, value in (step.tags or {}).items():
                     self.tag_value(f"{where}.tags.{name}", name, value)

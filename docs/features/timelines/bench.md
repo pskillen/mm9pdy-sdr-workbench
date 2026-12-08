@@ -42,7 +42,9 @@ rate and the label), and two buttons: **Start guided run** (primary, **Enter**) 
 The card's body by block:
 
 - **prompt**: "1 key-up expected", which becomes "Key-up #38 heard" as soon as a key-up that started during this step
-  has ended. **Next**.
+  has ended. **Next**. With `auto_advance` a line says "Moves on 2 s after key-up 2 of 2", then "Moving on in 1.6 s"
+  once the key-ups are heard ("Paused while the radio is keyed" while it is), with **Hold** (key **H**). Too many
+  key-ups turn the heard line amber: "3 of 2 heard: check, then Next or Redo".
 - **timer**: **Start** (none with `auto_start`: the clock is already running), then the clock counts down ("00:07 left of 10 s") with a bar of the time since the start.
   **Next** stays disabled until zero. With `auto_advance` a line under the clock says "Moves on by itself at zero"
   with **Hold** (key **H**); after Hold it reads "Held: press Next when the clock reaches zero". The countdown follows the server's clock (the run state carries `now`), not

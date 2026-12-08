@@ -85,6 +85,10 @@ class LiveTail:
         with self._lock:
             return deepcopy(self._keyups)
 
+    def keyed(self) -> bool:
+        """A key-up is open: on air, or ended and not yet published. False once the tail has stopped."""
+        return self._started and not self._stop.is_set() and self.detector.open
+
     def _read_window(self, start: int, end: int) -> bytes | None:
         nbytes = (end - start) * 2
         try:

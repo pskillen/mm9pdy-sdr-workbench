@@ -51,6 +51,8 @@ class Context(Protocol):
     def apply_tags(self, tags: dict, uid: str) -> None: ...
     def record_input(self, uid: str, step: Input, values: dict, keyup_t: float | None) -> None: ...
     def latest_keyup_t(self) -> float | None: ...
+    def heard(self, uid: str) -> int: ...
+    def keyed(self) -> bool: ...
     def run_analysis(self, step: Analyse) -> None: ...
     def device(self) -> str: ...
     def prepare_action(self, step, inst: dict) -> None: ...
@@ -184,9 +186,51 @@ class PromptHandler(Handler):
     block = "prompt"
 
     def view(self, step: Prompt, inst):
-        return {"expect": step.expect.model_dump() if step.expect else None}
+        return {
+            "expect": step.expect.model_dump() if step.expect else None,
+            "auto_advance": step.auto_advance,
+            "advance_after_s": step.advance_after_s if step.auto_advance else None,
+            "advance_at": inst.get("advance_at"),
+            "advance_left": inst.get("advance_left"),
+            "advance_held": inst.get("advance_held"),
+        }
+
+    def tick(self, ctx, step: Prompt, inst):
+        """Auto-advance after the key-ups. The count is the live key-ups that started during this attempt, as the
+        page counts them. It arms when the count is exactly the expected one, and the delay starts then (a key-up is
+        counted when it ends). While the radio is keyed the delay pauses (`advance_left`); a count over the expected
+        one cancels it (`advance_held: "over"`)."""
+        if not step.auto_advance or inst.get("advance_held"):
+            return None
+        count = ctx.heard(inst["uid"])
+        wanted = step.expect.keyups
+        if count > wanted:
+            inst.pop("advance_at", None)
+            inst.pop("advance_left", None)
+            inst["advance_held"] = "over"
+            return CHANGED
+        if count < wanted:
+            return None
+        now = ctx.now()
+        changed = None
+        if "advance_at" not in inst and "advance_left" not in inst:
+            inst["advance_left"] = float(step.advance_after_s)  # armed, waiting for the radio to be quiet
+            changed = CHANGED
+        keyed = ctx.keyed()
+        if keyed and "advance_at" in inst:
+            inst["advance_left"] = max(0.0, inst.pop("advance_at") - now)
+            return CHANGED
+        if not keyed and "advance_left" in inst:
+            inst["advance_at"] = now + inst.pop("advance_left")
+            changed = CHANGED
+        if "advance_at" in inst and now >= inst["advance_at"]:
+            return ADVANCE
+        return changed
 
     def command(self, ctx, step, inst, verb, body):
+        if verb == "hold":
+            hold(step, inst)
+            return False
         if verb != "next":
             return super().command(ctx, step, inst, verb, body)
         return True
@@ -240,6 +284,8 @@ def hold(step, inst: dict) -> None:
     if inst.get("advance_held"):
         raise StepError("This step is already held")
     inst["advance_held"] = "owner"
+    inst.pop("advance_at", None)
+    inst.pop("advance_left", None)
 
 
 class InputHandler(Handler):

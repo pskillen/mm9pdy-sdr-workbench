@@ -598,3 +598,14 @@ def test_digital_analysis_timeout_warning_is_advisory(tmp_path):
             "max_analysed_s is 10 s and timeout_s is 9 s. This built-in analyser has no per-analyser timeout."
         ),
     }
+
+
+def test_advance_after_s_without_auto_advance_is_a_warning(tmp_path):
+    folder = copy_project(UV5R, tmp_path / "p")
+    unused = {"id": "send", "block": "prompt", "text": "Send", "expect": {"keyups": 1}, "advance_after_s": 3}
+    used = {**unused, "id": "send2", "auto_advance": True}
+    edit_json(folder / "timelines/bench2.json", lambda t: t["steps"].extend([unused, used]))
+    report = validate_project(folder)
+    assert report.ok
+    found = [w for w in report.warnings if "advance_after_s" in w.where]
+    assert len(found) == 1 and found[0].where.endswith("(send).advance_after_s") and "auto_advance" in found[0].fix
