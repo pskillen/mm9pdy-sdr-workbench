@@ -202,6 +202,9 @@ class PromptHandler(Handler):
         one cancels it (`advance_held: "over"`)."""
         if not step.auto_advance or inst.get("advance_held"):
             return None
+        # Keyed first: the live tail says quiet only once a closing key-up is in the count, so reading the count
+        # second can never see a quiet radio and the count from before that key-up.
+        keyed = ctx.keyed()
         count = ctx.heard(inst["uid"])
         wanted = step.expect.keyups
         if count > wanted:
@@ -216,7 +219,6 @@ class PromptHandler(Handler):
         if "advance_at" not in inst and "advance_left" not in inst:
             inst["advance_left"] = float(step.advance_after_s)  # armed, waiting for the radio to be quiet
             changed = CHANGED
-        keyed = ctx.keyed()
         if keyed and "advance_at" in inst:
             inst["advance_left"] = max(0.0, inst.pop("advance_at") - now)
             return CHANGED
@@ -245,6 +247,7 @@ class TimerHandler(Handler):
             "timer_end": inst.get("timer_end"),
             "auto_advance": step.auto_advance,
             "advance_held": inst.get("advance_held"),
+            "advance_paused": bool(inst.get("advance_paused")),
         }
 
     def activate(self, ctx, step: Timer, inst):
@@ -253,10 +256,17 @@ class TimerHandler(Handler):
         return False
 
     def tick(self, ctx, step: Timer, inst):
+        """Auto-advance at zero, but never while the radio is keyed: at zero it waits (`advance_paused`) until the
+        radio is quiet, so a key-up in progress belongs to this step and is not cut off."""
         end = inst.get("timer_end")
-        if step.auto_advance and not inst.get("advance_held") and end is not None and ctx.now() >= end:
-            return ADVANCE
-        return None
+        if not step.auto_advance or inst.get("advance_held") or end is None or ctx.now() < end:
+            return None
+        if ctx.keyed():
+            if inst.get("advance_paused"):
+                return None
+            inst["advance_paused"] = True
+            return CHANGED
+        return ADVANCE
 
     def command(self, ctx, step: Timer, inst, verb, body):
         if verb == "hold":
@@ -286,6 +296,7 @@ def hold(step, inst: dict) -> None:
     inst["advance_held"] = "owner"
     inst.pop("advance_at", None)
     inst.pop("advance_left", None)
+    inst.pop("advance_paused", None)
 
 
 class InputHandler(Handler):

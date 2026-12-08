@@ -76,7 +76,9 @@ Every step also has **Skip**, **Redo** and **Abort** (a running action greys Ski
   values as its `input`, whatever number live gave it.
 - **Auto-advance.** Nothing moves on by itself unless the timeline says so with `auto_advance`. The engine's 0.1 s
   tick finishes such a step `done` and moves on: a timer when its countdown reaches zero; a key-up prompt
-  `advance_after_s` after its key-ups (below). **Hold**
+  `advance_after_s` after its key-ups (below). Neither moves on while the live detector has a key-up open (the radio
+  is keyed): a timer at zero waits with `advance_paused: true` (the card says "Paused while the radio is keyed") and
+  moves on once the radio is quiet, so the key-up stays with the timer's step. **Hold**
   (`POST .../{uid}/hold`) cancels that for the attempt: the step instance gets `advance_held: "owner"` and waits for
   **Next** as any other step. Hold on a step without `auto_advance`, or one already held, gets **409**. **Redo** starts
   a fresh attempt, armed again. **Next**, **Skip** and **Abort** work as before.
@@ -111,7 +113,7 @@ Every step also has **Skip**, **Redo** and **Abort** (a running action greys Ski
  "current": {"uid": "keyup#1", "step_id": "keyup", "block": "prompt", "text": "Key up on voice", "hint": "...",
              "group": "Voice", "attempt": 1, "status": "active", "timer_end": null,
              "auto_advance": true, "advance_after_s": 2, "advance_at": 1795000001.9, "advance_left": null,
-             "advance_held": null, "fields": null,
+             "advance_held": null, "advance_paused": false, "fields": null,
              "choose": null, "expect": {"keyups": 1}, "cue_s": null},
  "up_next": [{"step_id": "wait", "block": "timer", "text": "...", "group": "Voice"}],
  "tags": {"radio": "A", "kind": "voice"},
@@ -121,7 +123,8 @@ Every step also has **Skip**, **Redo** and **Abort** (a running action greys Ski
 
 `state` is `running`, `finishing` (every step done, recording still running for `stop_after_s`) or `ended`; then
 `ended` is `{kind: completed | aborted | interrupted, reason?}` and `current` is null. `index` counts from zero.
-`timer_end` is server wall time in seconds. `auto_advance` says the step moves on by itself; `advance_held` is null,
+`timer_end` is server wall time in seconds. `auto_advance` says the step moves on by itself; `advance_paused` is true
+while a timer at zero waits for a keyed radio; `advance_held` is null,
 `owner` after **Hold**, or `over` after too many key-ups. A key-up prompt adds `advance_after_s`, `advance_at` (when it
 moves on, server wall time) and `advance_left` (seconds left while paused by a keyed radio). The state stays until the next run starts.
 

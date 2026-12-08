@@ -61,6 +61,7 @@ class LiveTail:
         self._started = False
         self._final_samples: int | None = None
         self._keyups: list[dict] = []
+        self._open = False  # the detector's `open`, set only after a key-up that closed it is in `_keyups`
         self._seq = 0
         self._display_floor = None
         self._noise_floor = None
@@ -86,8 +87,12 @@ class LiveTail:
             return deepcopy(self._keyups)
 
     def keyed(self) -> bool:
-        """A key-up is open: on air, or ended and not yet published. False once the tail has stopped."""
-        return self._started and not self._stop.is_set() and self.detector.open
+        """A key-up is open: on air, or ended and not yet published. False once the tail has stopped.
+
+        Read after `keyups()`-based counts would race a closing key-up, so callers read this first: it turns False
+        only once that key-up is in `keyups()`, never between the detector's writes."""
+        with self._lock:
+            return self._started and not self._stop.is_set() and self._open
 
     def _read_window(self, start: int, end: int) -> bytes | None:
         nbytes = (end - start) * 2
@@ -171,6 +176,8 @@ class LiveTail:
                 self._publish_keyup(value)
             else:
                 self._publish_onair(kind == "on", value)
+        with self._lock:
+            self._open = self.detector.open
 
     def _publish_onair(self, on: bool, t: float) -> None:
         value = {"on": on, "t": t}

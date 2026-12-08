@@ -928,6 +928,7 @@ class RunEngine(ShotsMixin):
                 "advance_at": None,
                 "advance_left": None,
                 "advance_held": None,
+                "advance_paused": False,
                 "fields": None,
                 "choose": None,
                 "expect": None,

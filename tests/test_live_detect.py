@@ -110,3 +110,17 @@ def test_the_tail_is_not_keyed_once_it_has_stopped(tmp_path):
     tail.start()
     tail.stop()
     assert not tail.keyed() and len(tail.keyups()) == 1
+
+
+def test_the_tail_stays_keyed_until_a_closing_key_up_is_in_its_list(tmp_path):
+    detector = KeyupDetector()
+    tail = LiveTail(tmp_path / "iq.u8", _RATE, _OFFSET, Mock(), detector, list)
+    tail._started = True
+    tail._dispatch(detector.feed(0, 10, -60))
+    tail._dispatch(detector.feed(0.06, 0, -60))
+    assert tail.keyed() and not tail.keyups()
+    events = detector.feed(0.12, 0, -60)  # the detector has closed it, but the key-up is not published yet
+    assert not detector.open
+    assert tail.keyed()
+    tail._dispatch(events)
+    assert not tail.keyed() and len(tail.keyups()) == 1

@@ -234,6 +234,36 @@ def test_an_auto_advance_timer_as_the_last_step_completes_the_run(tmp_path):
     assert recorder.stopped == 1
 
 
+def test_an_auto_advance_timer_at_zero_waits_while_the_radio_is_keyed(tmp_path):
+    engine, recorder, clock, hub, _ = make_engine(tmp_path, [auto_timer(auto_start=True), prompt("b")])
+    engine.start(None, "t")
+    recorder.on_air = True  # keyed during the timer, which is no reason to stop the countdown
+    clock.advance(4)
+    engine.tick()
+    assert current(engine)["advance_paused"] is False
+    clock.advance(30)
+    engine.tick()
+    assert current(engine)["step_id"] == "w" and hub.parts["run"]["current"]["advance_paused"] is True
+    engine.tick()
+    assert current(engine)["step_id"] == "w"
+    recorder.on_air = False
+    engine.tick()
+    assert current(engine)["step_id"] == "b"
+
+
+def test_hold_on_a_timer_paused_by_a_keyed_radio_clears_the_pause(tmp_path):
+    engine, recorder, clock, *_ = make_engine(tmp_path, [auto_timer(auto_start=True), prompt("b")])
+    engine.start(None, "t")
+    recorder.on_air = True
+    clock.advance(5)
+    engine.tick()
+    press(engine, "hold")
+    assert current(engine)["advance_held"] == "owner" and current(engine)["advance_paused"] is False
+    recorder.on_air = False
+    engine.tick()
+    assert current(engine)["step_id"] == "w"
+
+
 def auto_prompt(keyups=1, **extra):
     return prompt("send", expect={"keyups": keyups}, auto_advance=True, **extra)
 
@@ -331,6 +361,52 @@ def test_keyed_when_the_count_is_reached_waits_for_the_radio_before_the_delay(tm
     recorder.on_air = False
     engine.tick()
     assert current(engine)["step_id"] == "b"  # a zero delay moves on as soon as the radio is quiet
+
+
+def test_a_key_up_closing_as_the_radio_goes_quiet_is_counted_before_a_zero_delay_moves_on(tmp_path):
+    engine, recorder, *_ = make_engine(tmp_path, [auto_prompt(1, advance_after_s=0), prompt("b")])
+    engine.start(None, "t")
+    heard(recorder, "send#1")
+    recorder.on_air = True
+    engine.tick()
+
+    def closes():  # the extra key-up is published just as the radio is read as quiet
+        heard(recorder, "send#1")
+        recorder.live_on_air = lambda run=None: False
+        return False
+
+    recorder.live_on_air = lambda run=None: closes()
+    engine.tick()
+    assert current(engine)["step_id"] == "send" and current(engine)["advance_held"] == "over"
+
+
+def test_recording_stopped_mid_delay_resumes_on_the_last_count_heard(tmp_path):
+    engine, recorder, clock, *_ = make_engine(tmp_path, [auto_prompt(1), prompt("b")])
+    engine.start(None, "t")
+    heard(recorder, "send#1")
+    recorder.on_air = True
+    engine.tick()
+    assert current(engine)["advance_left"] == 2
+    recorder.on_air = False  # the recording stopped: the tail is not keyed, and the last live key-ups are kept
+    engine.tick()
+    assert current(engine)["advance_at"] == pytest.approx(clock.now + 2)
+    clock.advance(2)
+    engine.tick()
+    assert current(engine)["step_id"] == "b"
+
+
+def test_recording_stopped_mid_delay_with_no_live_key_ups_left_does_not_move_on(tmp_path):
+    engine, recorder, clock, *_ = make_engine(tmp_path, [auto_prompt(1), prompt("b")])
+    engine.start(None, "t")
+    heard(recorder, "send#1")
+    recorder.on_air = True
+    engine.tick()
+    recorder.on_air = False
+    recorder.keyups.clear()  # the live list is gone, so the count is below the expected one
+    engine.tick()
+    clock.advance(10)
+    engine.tick()
+    assert current(engine)["step_id"] == "send" and current(engine)["advance_held"] is None
 
 
 def test_a_key_up_that_ends_after_a_pause_is_an_over_count(tmp_path):

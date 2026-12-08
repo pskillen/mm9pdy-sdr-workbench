@@ -339,7 +339,9 @@ function AutoAdvance({ current, off, onHold, phone }) {
   }
   if (current.advance_held) return null;
   return html`<div class="rstep-advance" role="status">
-    <span>${current.block === "timer" ? "Moves on by itself at zero" : html`<${AdvanceText} current=${current} />`}</span>
+    <span>${current.block === "timer"
+      ? (current.advance_paused ? "Paused while the radio is keyed" : "Moves on by itself at zero")
+      : html`<${AdvanceText} current=${current} />`}</span>
     <button type="button" disabled=${off} aria-keyshortcuts="h" onClick=${onHold}>Hold${!phone && html` <${Kbd}>H<//>`}</button>
   </div>`;
 }
