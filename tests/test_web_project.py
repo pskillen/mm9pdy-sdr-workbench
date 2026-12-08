@@ -52,7 +52,7 @@ console.log(JSON.stringify([
         ["5 s", "starts by itself", "moves on at zero"],
         ["expects 1 key-up"],
         ["expects 3 key-ups"],
-        ["expects 2 key-ups", "moves on 1.5 s after"],
+        ["expects 2 key-ups", "moves on 1.5 s after the key-ups"],
         ["runs send6", "cue at 5 s “press OK”", "asks first"],
         ["runs link-up"],
         ["rx, seq · bound to latest-keyup"],

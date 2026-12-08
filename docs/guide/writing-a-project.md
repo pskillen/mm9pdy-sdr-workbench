@@ -184,8 +184,8 @@ step as one thing to do.
 ```
 
 - **Pick the block that matches the job.** `prompt` asks for an action and waits for **Next**; `timer` is a prompt
-  with a countdown (display only; `"auto_start": true` starts it as the step opens, with no **Start**, and `"auto_advance": true` moves on at
-  zero, so `{"seconds": 5, "auto_start": true, "auto_advance": true}` is a hands-free five second wait);
+  with a countdown (`"auto_start": true` starts it as the step opens, with no **Start**, and `"auto_advance": true` moves on at
+  zero, or as soon as the radio stops transmitting if it is keyed then, so `{"seconds": 5, "auto_start": true, "auto_advance": true}` is a hands-free five second wait);
   a `prompt` with `"expect": {"keyups": 2}` and `"auto_advance": true` moves on `advance_after_s` (default 2)
   seconds after the second key-up, never while the radio is keyed, and stops for the owner if it hears a third; `set-tags` sets tags (`silent` for a bookkeeping step, `choose` to ask);
   `input` collects typed values; `analyse` analyses what has been captured so far. `check` and `action` are not run

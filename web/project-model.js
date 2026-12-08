@@ -35,7 +35,7 @@ export function stepFacts(step) {
   if (step.block === "timer" && step.auto_start) facts.push("starts by itself");
   if (step.block === "timer" && step.auto_advance) facts.push("moves on at zero");
   if (step.block === "prompt" && step.expect) facts.push(`expects ${step.expect.keyups} key-up${step.expect.keyups === 1 ? "" : "s"}`);
-  if (step.block === "prompt" && step.auto_advance) facts.push(`moves on ${step.advance_after_s ?? 2} s after`);
+  if (step.block === "prompt" && step.auto_advance) facts.push(`moves on ${step.advance_after_s ?? 2} s after the key-up${step.expect?.keyups === 1 ? "" : "s"}`);
   if (step.block === "action" || step.block === "check") facts.push(`runs ${step.action}`);
   if (step.block === "action" && step.cue_s != null) {
     facts.push(`cue at ${step.cue_s} s${step.cue_text ? ` “${step.cue_text}”` : ""}`);
