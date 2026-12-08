@@ -1,13 +1,15 @@
 // "Expand" on the Inspector's RF and audio lanes: a detailed spectrogram of the key-up, computed by the server from
 // the run's raw IQ (about 11.7 Hz bins rather than the lane's 156 Hz columns), shown in the shared figure modal with a
-// Hz axis, a dB colour bar and a readout under the pointer. The body is never stored server-side; here it is kept per
-// address for the page's life (a revision's detail never changes), so reopening or a redraw does not fetch again.
+// Hz axis, a dB colour bar and a readout under the pointer. The body is never stored server-side; here the last few are
+// kept per address (a revision's detail never changes), so reopening or a redraw does not fetch again. Older ones are
+// dropped: an RF body is about 2.8 MB, and the browser's HTTP cache makes a later reopen cheap anyway.
 import { mountCanvas } from "../plots/canvas.js";
 import { token } from "../plots/lanes.js";
 import { detailSpectrogram } from "../plots/detail-spectrogram.js";
 import { openFigureSpec } from "./figure-modal.js";
 
-const bodies = new Map();
+const bodies = new Map(); // url -> Promise of the body, oldest first
+const KEEP = 4;
 const TITLES = { rf: "RF spectrogram (detailed)", af: "FM audio spectrogram (detailed)" };
 
 export function detailUrl(run, rev, n, src) {
@@ -15,7 +17,11 @@ export function detailUrl(run, rev, n, src) {
 }
 
 function load(url) {
-  if (!bodies.has(url)) {
+  if (bodies.has(url)) {
+    const kept = bodies.get(url);
+    bodies.delete(url); // most recently used last
+    bodies.set(url, kept);
+  } else {
     const request = fetch(url).then(async (response) => {
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error ?? "Could not compute the detailed spectrogram.");
@@ -23,6 +29,7 @@ function load(url) {
     });
     request.catch(() => bodies.delete(url)); // a failure is tried again on the next open
     bodies.set(url, request);
+    while (bodies.size > KEEP) bodies.delete(bodies.keys().next().value);
   }
   return bodies.get(url);
 }

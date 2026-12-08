@@ -125,7 +125,10 @@ export function detailSpectrogram(canvas, body, { font = 12, origin = body.t0, e
     }
     ctx.textBaseline = "bottom";
     ctx.textAlign = "right";
-    ctx.fillText(body.unit === "dBFS" ? "dBFS" : "dB", width - 2, height - 1);
+    // The unit under the bar, kept inside the right margin (clear of the last time label): "dB re 1 Hz" wraps.
+    const room = area.right - font * 1.6;
+    const lines = ctx.measureText(body.unit).width <= room ? [body.unit] : body.unit.split(/ (?=\d)/);
+    lines.forEach((line, i) => ctx.fillText(line, width - 2, height - 1 - (lines.length - 1 - i) * font, room));
   });
 
   // The pointer's place in the plot, through the modal's zoom transform: the canvas's own box is scaled with it.
