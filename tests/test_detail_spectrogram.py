@@ -61,8 +61,9 @@ def test_rf_and_audio_from_a_run(tone_run):
 
     record = json.loads((tone_run / "run.json").read_text())
     row = load(tone_run, "summary.json")["keyups"][0]
-    rf = detail.for_keyup(tone_run, record, 1, row["n"], "rf")
-    af = detail.for_keyup(tone_run, record, 1, row["n"], "af")
+    rf, exact = detail.for_keyup(tone_run, record, 1, row["n"], "rf")
+    af, _ = detail.for_keyup(tone_run, record, 1, row["n"], "af")
+    assert exact
     assert abs(_peak(rf) - 3_200) <= rf["df"]
     assert abs(_peak(af) - 1_000) <= af["df"]
     assert rf["df"] == pytest.approx(RATE / 4096)
@@ -109,6 +110,51 @@ def test_a_long_keyup_is_cut_and_says_so(tone_run, monkeypatch):
     monkeypatch.setattr(detail, "_CACHE", type(detail._CACHE)())
     record = json.loads((tone_run / "run.json").read_text())
     row = load(tone_run, "summary.json")["keyups"][0]
-    body = detail.for_keyup(tone_run, record, 1, 1, "rf")
+    body, _ = detail.for_keyup(tone_run, record, 1, 1, "rf")
     assert body["t0"] + body["height"] * body["dt"] == pytest.approx(row["t0"] + 1.0 + 0.2, abs=0.1)
     assert body["notes"] == ["Key-up longer than 1 s: only the first 1 s is shown."]
+
+
+def test_a_cached_keyup_answers_while_another_is_computed_and_waiters_are_capped(tone_run, monkeypatch):
+    import json
+
+    monkeypatch.setattr(detail, "_CACHE", type(detail._CACHE)())
+    monkeypatch.setattr(detail, "GATE_TIMEOUT_S", 0.2)
+    record = json.loads((tone_run / "run.json").read_text())
+    cached, _ = detail.for_keyup(tone_run, record, 1, 1, "rf")
+    assert detail._GATE.acquire(timeout=1)  # a cold computation in progress
+    try:
+        hit, exact = detail.for_keyup(tone_run, record, 1, 1, "af")
+        assert exact and hit["src"] == "af"
+        assert detail.for_keyup(tone_run, record, 1, 1, "rf")[0] is cached
+        # A cold request waits at most GATE_TIMEOUT_S, then is told to try again.
+        with pytest.raises(detail.DetailError) as busy:
+            detail.for_keyup(tone_run, record, 1, 1, "rf", nfft=8192)
+        assert busy.value.status == 503 and "try again" in str(busy.value).lower()
+        assert detail._waiting == 0
+        # Past MAX_WAITERS a request is turned away at once.
+        monkeypatch.setattr(detail, "_waiting", detail.MAX_WAITERS)
+        with pytest.raises(detail.DetailError) as full:
+            detail.for_keyup(tone_run, record, 1, 1, "rf", nfft=8192)
+        assert full.value.status == 503
+    finally:
+        detail._GATE.release()
+
+
+def test_a_revision_without_saved_geometry_is_not_cached(tone_run, monkeypatch):
+    import json
+
+    monkeypatch.setattr(detail, "_CACHE", type(detail._CACHE)())
+    monkeypatch.setattr(worker, "_saved_geometry", lambda record, rev: None)
+    record = json.loads((tone_run / "run.json").read_text())
+    body, exact = detail.for_keyup(tone_run, record, 1, 1, "rf")
+    assert not exact and body["height"] > 0
+    assert not detail._CACHE
+
+
+def test_the_cache_is_capped_by_bytes(monkeypatch):
+    monkeypatch.setattr(detail, "_CACHE", type(detail._CACHE)())
+    monkeypatch.setattr(detail, "_CACHE_BYTES", 250)
+    for i in range(4):
+        detail._remember((i,), {"rf": {"levels": "x" * 100}, "af": {"levels": "y" * 20}})
+    assert list(detail._CACHE) == [(2,), (3,)]

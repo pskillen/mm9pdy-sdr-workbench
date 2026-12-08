@@ -7,7 +7,9 @@ the default 4096 points, over the same span the Inspector shows (the key-up plus
 
 Cost is bounded: the span comes from `keyup_audio.load` (48 kHz), cut at `MAX_KEYUP_S`; the hop widens so there are at most
 `MAX_ROWS` rows, the FFTs run in blocks of `_BLOCK` rows, and one computation runs at a time (`_GATE`), so a phone
-tapping Expand during a recording cannot pile work onto the machine. Building the 48 kHz baseband is most of the
+tapping Expand during a recording cannot pile work onto the machine. A cached key-up is answered without the gate; at
+most `MAX_WAITERS` requests wait for it, each for at most `GATE_TIMEOUT_S`, and any more get a 503, so a script
+looping over key-ups cannot hold the server's shared thread pool. Building the 48 kHz baseband is most of the
 cost (about 0.2 s for a 4 s key-up, 2.5 s at the 60 s cap, against under 0.1 s for the FFTs), so one load fills the
 cache for both sources.
 """
@@ -39,9 +41,14 @@ RF_HALF_HZ = 12_500.0
 AF_MAX_HZ = 8_000.0
 _BLOCK = 64  # rows per FFT block: 64 x 16384 complex128 is 16 MB at the largest size
 _FULL_SCALE = 127.5  # a u8 IQ sample's full scale after centring
-_GATE = threading.Lock()
+_GATE = threading.Lock()  # one computation at a time
+_LOCK = threading.Lock()  # guards `_CACHE` and `_waiting`; never held while computing
 _CACHE: OrderedDict[tuple, dict[str, dict]] = OrderedDict()
-_CACHE_SIZE = 6
+_CACHE_BYTES = 32 * 1024 * 1024  # about eight key-ups at the default nfft, two at 16384
+MAX_WAITERS = 2
+GATE_TIMEOUT_S = 15.0
+BUSY = "Another detailed spectrogram is being computed. Try again in a moment."
+_waiting = 0
 
 
 class DetailError(Exception):
@@ -137,6 +144,8 @@ def from_audio(audio: KeyAudio, src: str, nfft: int) -> dict:
 
 
 def _keyup(run_dir: Path, record: dict, rev: int, n: int):
+    """The key-up, its detection and the IQ path, and whether that is exact: a legacy revision with no saved geometry
+    reads the capture as it is now, which a capture still recording changes."""
     summary = revs.rev_dir(run_dir, rev) / "summary.json"
     try:
         body = json.loads(inside(run_dir, summary.relative_to(run_dir)).read_text(encoding="utf-8"))
@@ -163,34 +172,74 @@ def _keyup(run_dir: Path, record: dict, rev: int, n: int):
     if grid.segments and grid.segments[-1][1] > total:
         raise DetailError("The capture is shorter than this revision expects.", 409)
     det = Detection(grid.sample_rate, offset_hz, 0.0, 1.0, list(grid.segments), [keyup], total_samples=total)
-    return det, keyup, iq
+    return det, keyup, iq, geometry is not None
 
 
-def for_keyup(run_dir: Path, record: dict, rev: int, n: int, src: str, nfft: int = NFFT_DEFAULT) -> dict:
-    """The detail series for key-up `n` of revision `rev`, from the run's `iq.u8`. Raises `DetailError`."""
+def _cached(key: tuple, src: str) -> dict | None:
+    with _LOCK:
+        if key not in _CACHE:
+            return None
+        _CACHE.move_to_end(key)
+        return _CACHE[key][src]
+
+
+def _size(bodies: dict[str, dict]) -> int:
+    return sum(len(body["levels"]) for body in bodies.values())
+
+
+def _remember(key: tuple, bodies: dict[str, dict]) -> None:
+    with _LOCK:
+        _CACHE[key] = bodies
+        while len(_CACHE) > 1 and sum(_size(item) for item in _CACHE.values()) > _CACHE_BYTES:
+            _CACHE.popitem(last=False)
+
+
+def for_keyup(run_dir: Path, record: dict, rev: int, n: int, src: str, nfft: int = NFFT_DEFAULT) -> tuple[dict, bool]:
+    """The detail series for key-up `n` of revision `rev`, from the run's `iq.u8`, and whether it is exact (the same
+    on every request, so cacheable). Raises `DetailError`."""
+    global _waiting
     if src not in SOURCES:
         raise DetailError("Choose rf or af.", 400)
     if not NFFT_MIN <= nfft <= NFFT_MAX or nfft & (nfft - 1):
         raise DetailError(f"The FFT size must be a power of two from {NFFT_MIN} to {NFFT_MAX}.", 400)
     key = (str(run_dir), rev, n, nfft)
-    with _GATE:
-        if key in _CACHE:
-            _CACHE.move_to_end(key)
-            return _CACHE[key][src]
-        started = time.perf_counter()
-        det, keyup, iq = _keyup(run_dir, record, rev, n)
-        limit = round(MAX_KEYUP_S / WINDOW_S)
-        cut = keyup.w1 - keyup.w0 > limit
-        if cut:
-            keyup = replace(keyup, w1=keyup.w0 + limit, t1=keyup.t0 + MAX_KEYUP_S)
-        audio = keyup_audio.load(det, keyup, iq)
-        if cut:
-            audio.truncated_s = MAX_KEYUP_S
-        loaded_ms = (time.perf_counter() - started) * 1000
-        bodies = {name: from_audio(audio, name, nfft) for name in SOURCES}
-        for body in bodies.values():
-            body["total_ms"] = round(loaded_ms + body["compute_ms"], 1)
-        _CACHE[key] = bodies
-        while len(_CACHE) > _CACHE_SIZE:
-            _CACHE.popitem(last=False)
-        return bodies[src]
+    hit = _cached(key, src)
+    if hit is not None:
+        return hit, True
+    with _LOCK:
+        if _waiting >= MAX_WAITERS:
+            raise DetailError(BUSY, 503)
+        _waiting += 1
+    try:
+        acquired = _GATE.acquire(timeout=GATE_TIMEOUT_S)
+    finally:
+        with _LOCK:
+            _waiting -= 1
+    if not acquired:
+        raise DetailError(BUSY, 503)
+    try:
+        hit = _cached(key, src)  # computed while this request waited
+        if hit is not None:
+            return hit, True
+        return _compute(key, run_dir, record, rev, n, src, nfft)
+    finally:
+        _GATE.release()
+
+
+def _compute(key: tuple, run_dir: Path, record: dict, rev: int, n: int, src: str, nfft: int) -> tuple[dict, bool]:
+    started = time.perf_counter()
+    det, keyup, iq, exact = _keyup(run_dir, record, rev, n)
+    limit = round(MAX_KEYUP_S / WINDOW_S)
+    cut = keyup.w1 - keyup.w0 > limit
+    if cut:
+        keyup = replace(keyup, w1=keyup.w0 + limit, t1=keyup.t0 + MAX_KEYUP_S)
+    audio = keyup_audio.load(det, keyup, iq)
+    if cut:
+        audio.truncated_s = MAX_KEYUP_S
+    loaded_ms = (time.perf_counter() - started) * 1000
+    bodies = {name: from_audio(audio, name, nfft) for name in SOURCES}
+    for body in bodies.values():
+        body["total_ms"] = round(loaded_ms + body["compute_ms"], 1)
+    if exact:
+        _remember(key, bodies)
+    return bodies[src], exact

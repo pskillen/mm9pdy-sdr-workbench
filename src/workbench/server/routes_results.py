@@ -555,10 +555,11 @@ def detail_spectrogram_view(
         return ref
     record = request.app.state.wb.recording.store.read(ref)
     try:
-        body = detail_spectrogram.for_keyup(ref.dir, record, rev, n, src, nfft)
+        body, exact = detail_spectrogram.for_keyup(ref.dir, record, rev, n, src, nfft)
     except detail_spectrogram.DetailError as error:
         return _error(str(error), error.status)
-    return JSONResponse(body, headers=_headers(project))
+    # A legacy revision without saved geometry reads the capture as it is now, which a recording run still changes.
+    return JSONResponse(body, headers=_headers(project) if exact else _NO_STORE)
 
 
 VOICE_FOLDERS = ("fsk4", "p25", "nxdn", "dmr", "m17")
