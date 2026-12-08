@@ -191,7 +191,7 @@ The list, the overview and the inspector take an immutable revision object as pr
 `results-list.js`, `overview.js`, `web/keyup-colour.js` (Colour by), `inspector.js` (its header links to [Compare](compare.md) and holds the [Copy unique reference](../copy-reference/README.md) button), `decode-panel.js`, `eye-panel.js`, `analyser-card.js`, `run-cards.js`, `web/plots/axis.js`, `web/plots/lanes.js`,
 `web/results-cache.js` (fetch-once, frozen). `ReviewPanels` in `results.js` is the Results and Inspector pair, used by
 the Bench and by an opened past run alike. Selection lives in `selectedKeyup` in `web/state.js`.
-Browser checks are in `tests/e2e/test_inspector.py`, `tests/e2e/test_keyup_nav.py`, `tests/e2e/test_keyup_colour.py` and `tests/e2e/test_inspector_listen.py`. Demo scenes include `inspector-voice`, `inspector-dead`,
+Screenshots of the stepper and Colour by: `scripts/demo_shot.py table-row-open`. Browser checks are in `tests/e2e/test_inspector.py`, `tests/e2e/test_keyup_nav.py`, `tests/e2e/test_keyup_colour.py` and `tests/e2e/test_inspector_listen.py`. Demo scenes include `inspector-voice`, `inspector-dead`,
 `inspector-fsk` and `inspector-dmr-transmissions`.
 
 ## Known gaps
