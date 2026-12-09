@@ -526,6 +526,37 @@ def inspector_detail_scene(page: Page, server: DemoServer) -> None:
     page.wait_for_timeout(300)
 
 
+def waterfall_explorer_scene(page: Page, server: DemoServer) -> None:
+    """Key-up 1's RF lane to the Waterfall: the key-up and its gap at +-35 kHz, the pointer on the carrier's edge."""
+    results = record_and_show(page, server, 13)
+    rows = results.locator("tbody tr")
+    expect(rows.first).to_be_visible()
+    inspect_keyup(page, results, rows.nth(0))
+    page.get_by_role("region", name="Inspector", exact=True).get_by_role("link", name="Waterfall").click()
+    canvas = page.locator("canvas.wf-canvas")
+    expect(canvas).to_be_visible()
+    page.wait_for_function(
+        """() => {
+          const c = document.querySelector("canvas.wf-canvas");
+          if (!c || c.width < 4) return false;
+          const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+          const seen = new Set();
+          for (let i = 0; i < d.length; i += 4) { seen.add(d[i] << 16 | d[i + 1] << 8 | d[i + 2]); if (seen.size > 20) return true; }
+          return false;
+        }""",
+        timeout=20_000,
+    )
+    expect(page.locator(".wf-note")).to_contain_text("-point FFT")
+    box = canvas.bounding_box()
+    readout = page.locator(".wf-readout")
+    for fraction in (0.25, 0.32, 0.4, 0.5):
+        page.mouse.move(box["x"] + box["width"] * 0.56, box["y"] + box["height"] * fraction)
+        if "from key-up" in readout.inner_text():
+            break
+    page.wait_for_timeout(300)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 def inspector_dead_scene(page: Page, server: DemoServer) -> None:
     """The fixture capture: open key-up 2, the dead carrier, whose deviation stays inside the shaded zone."""
     results = record_and_show(page, server, max_s=13)
@@ -2004,6 +2035,7 @@ FIXTURE_SCENES = {
     "inspector-voice": inspector_voice_scene,
     "inspector-dead": inspector_dead_scene,
     "inspector-detail": inspector_detail_scene,
+    "waterfall-explorer": waterfall_explorer_scene,
     "runs-library": runs_library_scene,
     "runs-open": runs_open_scene,
     "compare": compare_scene,
