@@ -23,7 +23,12 @@ against the cap.
    ![A run of another project: the amber header with Switch to Default project](img/viewer-other.png)
 
 3. Click a key-up row to open it in the Inspector. RF, clipping, mode measurements and the selected audio plot
-   share one time axis. Scroll to zoom, drag to pan or double-click to reset.
+   share one time axis. Scroll to zoom, drag to pan or double-click to reset. **◀ ▶** beside **Mark key-up**, or the
+   **Left** and **Right** keys, step through the key-ups on screen; on a phone they move the highlight and keep the
+   list in view. **Colour by** colours the strip and the list by table row (the default for a timeline run), step,
+   tag, verdict, mode or decoded source ID, so you can match key-ups up at a glance.
+
+   ![A timeline run coloured by table row: the strip, the By tag rows and the chosen row's tiles share colours](img/results-colour-by.png)
 4. **Re-analyse** in the run header repeats the analysis; the list only changes when you press **Show** on the new
    revision. Re-analysis uses the run's saved project settings. Changes to the project settings apply to new runs.
 5. To compare, choose **Compare...** in the verdict card or the Inspector: the open key-up becomes **A**; pick a run

@@ -1,10 +1,10 @@
 import htm from "htm";
 import { h } from "preact";
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { matchKeyup } from "../match.js";
 import { editBlocked, matchEditedKeyup } from "../analyse-as-model.js";
 import { loadSummary, loadTable, loadTests } from "../results-cache.js";
-import { filterText, findRow, rowId } from "../table-model.js";
+import { filterText, findRow, rowId, stepKeyup, visibleKeyups } from "../table-model.js";
 import { analysisJob, editSelection, selectedKeyup, serverState, shownResults } from "../state.js";
 import { phoneWidth } from "../ws.js";
 import { useCapture } from "./freerun.js";
@@ -19,6 +19,8 @@ import { CaptureView } from "./capture-view.js";
 import { Overview } from "./overview.js";
 import { useManualRequest, useMarking } from "./manual-keyups.js";
 import { SpanEditor, SpanFeedback } from "./span-editor.js";
+import { useKeys } from "../keyboard.js";
+import { chooseColourBy, colourOptions, keyupColours, rememberColourBy, rememberedColourBy, rowColours } from "../keyup-colour.js";
 
 const html = htm.bind(h);
 export function Results({ phone }) {
@@ -38,6 +40,17 @@ export function Results({ phone }) {
   if (busy) idle = "Analysing…";
   else if (recording?.run) idle = "Results appear when the run stops, or choose Analyse now.";
   return html`<${ReviewPanels} wanted=${wanted} phone=${phone} idle=${idle} />`;
+}
+
+// ◀ #n · i of N ▶: steps through the key-ups on screen. `shown` is that list, `selected` a key-up number or null.
+function KeyupStepper({ shown, selected, onStep }) {
+  const at = shown.findIndex(({ n }) => n === selected);
+  const label = at < 0 ? `— of ${shown.length}` : `#${selected} · ${at + 1} of ${shown.length}`;
+  return html`<span class="keyup-stepper" role="group" aria-label="Step through key-ups. Left and right arrow keys work too.">
+    <button type="button" aria-label="Previous key-up in the list" disabled=${at === 0} onClick=${() => onStep(-1)}>◀</button>
+    <span class="keyup-stepper-at" aria-live="polite">${label}</span>
+    <button type="button" aria-label="Next key-up in the list" disabled=${at === shown.length - 1} onClick=${() => onStep(1)}>▶</button>
+  </span>`;
 }
 
 // The Results and Inspector panels for one analysis revision: `wanted` is `{run: "project/id", rev}` or null, `idle`
@@ -94,6 +107,22 @@ export function ReviewPanels({ wanted, phone, idle }) {
   const [rowChoice, setRowChoice] = useState({ run: null, id: null });
   const tabId = !table ? "all" : tab.run === wanted?.run ? tab.id : table.timeline ? "tag" : "all";
   const row = table && rowChoice.run === wanted?.run ? findRow(table, rowChoice.id) : null;
+  // Colour by: remembered per project and kind of run; Table row by default for a timeline run, Off for a free one.
+  // The kind is known once the run's table has loaded (or failed to), so nothing is coloured before then.
+  const kindKnown = Boolean(summary && tableState?.key.startsWith(`${wanted.run}/`));
+  const project = wanted ? wanted.run.split("/")[0] : "";
+  const timelineRun = Boolean(table?.timeline);
+  const [colourPick, setColourPick] = useState(null);
+  const colourStore = `${project}/${timelineRun}`;
+  const colourChoices = useMemo(() => (summary ? colourOptions(summary.keyups, table) : []), [summary, table]);
+  const remembered = colourPick?.store === colourStore ? colourPick.by : rememberedColourBy(project, timelineRun);
+  const colourBy = chooseColourBy(remembered, colourChoices, table);
+  const colours = useMemo(() => (summary && kindKnown ? keyupColours(summary.keyups, colourBy, table) : null), [summary, kindKnown, colourBy, table]);
+  const tableColours = useMemo(() => rowColours(table, colourBy), [table, colourBy]);
+  const pickColour = (by) => {
+    rememberColourBy(project, timelineRun, by);
+    setColourPick({ store: colourStore, by });
+  };
   const summaryRef = useRef(null);
   summaryRef.current = summary;
   const wantedRef = useRef(null);
@@ -123,13 +152,20 @@ export function ReviewPanels({ wanted, phone, idle }) {
     }
   }, [summary, edited]);
   const selected = summary && chosen && chosen.run === wanted.run && chosen.rev === summary.rev ? chosen : null;
-  const select = useCallback((n) => {
+  const selectedRef = useRef(null);
+  selectedRef.current = selected;
+  // The key-ups on screen: a chosen table row's, or all of them. Prev/next and the arrow keys walk these.
+  const shown = summary ? visibleKeyups(summary.keyups, row ? row.keyups : null) : [];
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  // `open: false` moves the highlight only: on a phone the list and strip stay on screen.
+  const select = useCallback((n, { open = true } = {}) => {
     const current = summaryRef.current;
     const row = current?.keyups.find((keyup) => keyup.n === n);
     if (!row) return;
     // On a phone the open inspector is a step of its own: the browser's Back button returns to the list.
-    if (phoneWidth.matches && !history.state?.inspector) history.pushState({ inspector: true }, "");
-    selectedKeyup.value = { run: wantedRef.current.run, rev: current.rev, n, manual: row.manual, t0: row.t0, t1: row.t1, open: true };
+    if (open && phoneWidth.matches && !history.state?.inspector) history.pushState({ inspector: true }, "");
+    selectedKeyup.value = { run: wantedRef.current.run, rev: current.rev, n, manual: row.manual, t0: row.t0, t1: row.t1, open };
   }, []);
   const pinEdit = useCallback((row, rev, run) => {
     const selection = { run, rev, n: row.n, manual: row.manual, removed: row.removed, open: true };
@@ -139,12 +175,14 @@ export function ReviewPanels({ wanted, phone, idle }) {
   const clearEdit = useCallback((selection) => {
     if (!selection || selection === editSelection.peek()) editSelection.value = null;
   }, []);
-  const step = useCallback((delta) => {
-    const keyups = summaryRef.current?.keyups ?? [];
-    const at = keyups.findIndex(({ n }) => n === selectedKeyup.peek()?.n);
-    const next = keyups[at + delta];
-    if (next) select(next.n);
+  const step = useCallback((delta, options) => {
+    const next = stepKeyup(shownRef.current, selectedRef.current?.n, delta);
+    if (next != null) select(next, options);
   }, [select]);
+  // Whether ◀ or ▶ goes anywhere from the selection, within the key-ups on screen.
+  const canStep = (delta) => stepKeyup(shown, selected?.n, delta) != null;
+  // Prev/next on the Results side keeps the Inspector as it is: open stays open, closed stays closed.
+  const browse = useCallback((delta) => step(delta, { open: Boolean(selectedRef.current?.open) }), [step]);
   const close = useCallback(() => {
     const now = selectedKeyup.peek();
     if (now) selectedKeyup.value = { ...now, open: false };
@@ -169,6 +207,11 @@ export function ReviewPanels({ wanted, phone, idle }) {
     return Array.isArray(record.steps) ? record.steps : [];
   }, []);
   const inspecting = Boolean(phone && selected?.open);
+  // Left and right step through the key-ups on screen; not while the phone's Inspector covers the list.
+  useKeys({
+    ArrowLeft: () => (ready && !inspecting && shown.length ? browse(-1) : false),
+    ArrowRight: () => (ready && !inspecting && shown.length ? browse(1) : false),
+  });
   const failed = wanted && loaded?.key === wanted.run && loaded.error;
   const recordingActive = ["starting", "recording", "stopping"].includes(recording?.state);
   const manualDisabled = editDisabled || recordingActive || Boolean(summary?.provisional);
@@ -190,22 +233,26 @@ export function ReviewPanels({ wanted, phone, idle }) {
         ${ready && tests && html`<${RunVerdict} summary=${summary} run=${wanted.run} tests=${tests} onSelect=${select} />`}
         ${ready && html`<${RunCards} summary=${summary} run=${wanted.run} />`}
         ${ready && html`<div class="capture-mark">
-          <button type="button" aria-pressed=${mark.active} disabled=${spanDisabled} onClick=${() => {
+          <div class="capture-mark-bar"><button type="button" aria-pressed=${mark.active} disabled=${spanDisabled} onClick=${() => {
             clearError();
             if (mark.active) mark.close();
             else mark.open();
           }}>Mark key-up</button>
+          ${shown.length > 0 && html`<${KeyupStepper} shown=${shown} selected=${selected?.n ?? null} onStep=${browse} />`}
+          ${kindKnown && html`<label class="colour-by">Colour by <select value=${colourBy} onChange=${(event) => pickColour(event.currentTarget.value)}>
+            ${colourChoices.map((option) => html`<option key=${option.id} value=${option.id}>${option.label}</option>`)}
+          </select></label>`}</div>
           ${mark.active && html`<p class="live-muted">Drag or tap twice on a plot, or enter the start and end in seconds.</p>`}
-          <${Overview} key=${revisionKey} revision=${summary} run=${wanted.run} selected=${selected?.n} onSelect=${select} ...${plot} />
+          <${Overview} key=${revisionKey} revision=${summary} run=${wanted.run} selected=${selected?.n} onSelect=${select} colours=${colours} ...${plot} />
           ${mark.active && html`<${SpanEditor} fields=${mark.fields} onFields=${mark.onFields} onSave=${(span) => submit(null, span)}
             onCancel=${() => { mark.close(); clearError(); }} revision=${summary} preview=${mark.preview} disabled=${spanDisabled} />`}
           ${request?.target === null && html`<${SpanFeedback} request=${request} />`}
         </div>`}
         ${ready && table && html`<${ResultsTabs} tab=${tabId} onTab=${(id) => setTab({ run: wanted.run, id })} keyups=${summary.keyups.length} />`}
-        ${ready && table && tabId === "tag" && html`<${TagTable} table=${table} selected=${row ? rowId(table, row) : null} onRow=${chooseRow} />`}
-        ${ready && table && tabId === "tag" && row && html`<${RowTiles} table=${table} row=${row} summary=${summary} tests=${tests || null} selected=${selected?.n ?? null} onSelect=${select} />`}
+        ${ready && table && tabId === "tag" && html`<${TagTable} table=${table} selected=${row ? rowId(table, row) : null} onRow=${chooseRow} colours=${tableColours} />`}
+        ${ready && table && tabId === "tag" && row && html`<${RowTiles} table=${table} row=${row} summary=${summary} tests=${tests || null} selected=${selected?.n ?? null} onSelect=${select} colours=${colours} />`}
         ${ready && table && tabId === "steps" && html`<${StepsTable} loadSteps=${loadSteps} rev=${summary.rev} />`}
-        ${ready && tabId === "all" && html`<${ResultsList} summary=${summary} run=${wanted.run} selected=${selected?.n ?? null} onSelect=${select} showExport=${tests === false}
+        ${ready && tabId === "all" && html`<${ResultsList} summary=${summary} run=${wanted.run} selected=${selected?.n ?? null} onSelect=${select} colours=${colours} showExport=${tests === false}
           only=${row ? row.keyups : null} filter=${row ? filterText(table, row) : null} onClear=${() => setRowChoice({ run: wanted.run, id: null })} />`}
         ${phone && ready && !inspecting && (mark.active || summary.keyups.length === 0) && captureView}
         ${failed && html`<p class="live-muted" role="alert">Could not load these results. Use Re-analyse in the run header above.</p>`}
@@ -221,7 +268,7 @@ export function ReviewPanels({ wanted, phone, idle }) {
         ${ready && !phone && (mark.active || (!selected && summary.keyups.length === 0))
           ? captureView
           : selected
-          ? html`<${Inspector} revision=${summary} run=${wanted.run} n=${selected.n} onBack=${phone ? back : null} onStep=${step} onSelect=${select} editDisabled=${editDisabled || Boolean(request?.pending)} job=${job} onEditQueued=${pinEdit} onEditFailed=${clearEdit}
+          ? html`<${Inspector} revision=${summary} run=${wanted.run} n=${selected.n} onBack=${phone ? back : null} onStep=${step} canStep=${canStep} onSelect=${select} editDisabled=${editDisabled || Boolean(request?.pending)} job=${job} onEditQueued=${pinEdit} onEditFailed=${clearEdit}
             manualDisabled=${spanDisabled} manualRequest=${request} onManualSubmit=${submit} onManualCancel=${clearError} />`
           : html`<p class="live-muted">${ready ? "Choose a key-up in the list to inspect it." : "Results appear here once they are shown."}</p>`}
       </div>

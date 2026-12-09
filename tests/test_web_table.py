@@ -13,7 +13,7 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is no
 
 def run_module(source: str):
     script = (
-        "import { rowLabel, rowId, findRow, supersededText, filterText, visibleKeyups } "
+        "import { rowLabel, rowId, findRow, supersededText, filterText, visibleKeyups, stepKeyup } "
         f'from "{WEB / "table-model.js"}";\n{source}'
     )
     out = subprocess.run(
@@ -60,3 +60,15 @@ def test_a_redone_key_up_names_its_attempt():
         'console.log(JSON.stringify([supersededText("send#1"), supersededText("send#12"), supersededText(null)]));'
     )
     assert found == ["attempt 1 (redone)", "attempt 12 (redone)", "redone"]
+
+
+def test_stepping_walks_the_shown_key_ups_and_stops_at_either_end():
+    found = run_module(
+        """
+const rows = [{ n: 1 }, { n: 3 }, { n: 4 }];
+console.log(JSON.stringify([stepKeyup(rows, null, 1), stepKeyup(rows, null, -1), stepKeyup(rows, 3, 1),
+  stepKeyup(rows, 3, -1), stepKeyup(rows, 4, 1), stepKeyup(rows, 1, -1), stepKeyup(rows, 2, 1), stepKeyup([], null, 1),
+  stepKeyup([], null, -1), stepKeyup([{ n: 5 }], null, -1), stepKeyup([{ n: 5 }], 5, 1), stepKeyup([{ n: 5 }], 5, -1)]));
+"""
+    )
+    assert found == [1, 4, 4, 1, None, None, 1, None, None, 5, None, None]

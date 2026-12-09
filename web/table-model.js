@@ -30,3 +30,11 @@ export function filterText(table, row) {
 export function visibleKeyups(keyups, only) {
   return only == null ? keyups : keyups.filter((row) => only.includes(row.n));
 }
+
+// The key-up `delta` places from `selected` in `keyups` (the rows on screen), or null past either end. With nothing
+// selected (or a selection the list hides), forward starts at the first row and back at the last.
+export function stepKeyup(keyups, selected, delta) {
+  const at = keyups.findIndex(({ n }) => n === selected);
+  const next = at < 0 ? (delta > 0 ? keyups[0] : keyups.at(-1)) : keyups[at + delta];
+  return next?.n ?? null;
+}

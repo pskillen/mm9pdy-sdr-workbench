@@ -228,7 +228,7 @@ function ManualSpanControls({ row, revision, disabled, request, onSubmit, onCanc
 // One key-up of one analysis revision: lanes on a single time axis, the audio clip with a playhead across all
 // of them, the numbers and the decode. Takes the revision summary, the key-up number and the run ("project/id")
 // as props and reads no live signal, so a new revision elsewhere cannot change what is on screen.
-export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisabled, job, onEditQueued, onEditFailed,
+export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect, editDisabled, job, onEditQueued, onEditFailed,
   manualDisabled, manualRequest, onManualSubmit, onManualCancel }) {
   const row = revision.keyups.find((keyup) => keyup.n === n);
   const rev = revision.rev;
@@ -386,8 +386,8 @@ export function Inspector({ revision, n, run, onBack, onStep, onSelect, editDisa
       <a class="button-link" href=${compareHash({ run, rev, n }, null)} title="Put this key-up in A, then pick another to compare it with"><span>Compare<span class="wide-only">${" with"}</span>…</span></a>
       <${CopyRef} watch=${[run]} className="copy-in-header" make=${(runs) => keyupBlock(runFields(runs, run, rev, Boolean(revision.provisional)), row)} />
       ${onStep && html`<span class="inspector-step">
-        <button type="button" aria-label="Previous key-up" disabled=${n === revision.keyups[0]?.n} onClick=${() => onStep(-1)}>◀</button>
-        <button type="button" aria-label="Next key-up" disabled=${n === revision.keyups.at(-1)?.n} onClick=${() => onStep(1)}>▶</button>
+        <button type="button" aria-label="Previous key-up" disabled=${!canStep(-1)} onClick=${() => onStep(-1)}>◀</button>
+        <button type="button" aria-label="Next key-up" disabled=${!canStep(1)} onClick=${() => onStep(1)}>▶</button>
       </span>`}
     </header>
     <${AnalyseAs} key=${key} row=${row} run=${run} rev=${rev} disabled=${editDisabled} job=${job} onEditQueued=${onEditQueued} onEditFailed=${onEditFailed} />
