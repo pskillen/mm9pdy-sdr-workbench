@@ -158,3 +158,116 @@ def test_the_cache_is_capped_by_bytes(monkeypatch):
     for i in range(4):
         detail._remember((i,), {"rf": {"levels": "x" * 100}, "af": {"levels": "y" * 20}})
     assert list(detail._CACHE) == [(2,), (3,)]
+
+
+def _write_tone(path, rate: int, tone_hz: float, seconds: float = 2.0, amplitude: float = 0.25) -> None:
+    from workbench.store.wav import write_wav
+
+    t = np.arange(round(rate * seconds)) / rate
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_wav(path, np.rint(amplitude * 32_767 * np.sin(2 * np.pi * tone_hz * t)).astype("<i2"), rate)
+
+
+@pytest.mark.parametrize(
+    ("analyser", "timeline", "rate", "tone_hz"),
+    [
+        ("am", False, 16_000, 1_200.0),
+        ("ssb", False, 16_000, 700.0),
+        ("dmr", False, 8_000, 1_000.0),
+        ("m17", False, 8_000, 450.0),
+        ("p25", False, 8_000, 2_100.0),
+        ("nxdn", False, 8_000, 3_000.0),
+        ("fsk4", False, 8_000, 800.0),
+        ("dmr", True, 8_000, 1_500.0),
+    ],
+)
+def test_a_tone_in_each_modes_wav_lands_in_its_bin(tone_run, monkeypatch, analyser, timeline, rate, tone_hz):
+    import json
+
+    from workbench.analysis import revs
+    from workbench.analysis.framed_voice import listen_name
+
+    monkeypatch.setattr(detail, "_CACHE", type(detail._CACHE)())
+    name = listen_name(1) if timeline else "k01-voice.wav"
+    path = revs.rev_dir(tone_run, 1) / analyser / name
+    _write_tone(path, rate, tone_hz)
+    try:
+        record = json.loads((tone_run / "run.json").read_text())
+        body, exact = detail.for_keyup(tone_run, record, 1, 1, "af", analyser=analyser, timeline=timeline)
+    finally:
+        path.unlink()
+    assert exact and body["clock"] == "wav" and body["unit"] == "dBFS" and body["rate"] == rate
+    assert body["nfft"] == detail.wav_nfft(detail.NFFT_DEFAULT, rate)
+    assert body["df"] == pytest.approx(rate / body["nfft"])
+    # The axis stops at what the rate can carry: 4 kHz for 8 kHz voice, the 8 kHz audio cap for 16 kHz AM and SSB.
+    assert body["f0"] == 0 and body["f1"] == pytest.approx(min(detail.AF_MAX_HZ, rate / 2), abs=body["df"])
+    assert abs(_peak(body) - tone_hz) <= body["df"]
+    assert body["db"][1] == pytest.approx(20 * np.log10(0.25), abs=1.5)  # dBFS of the sine's amplitude
+    assert body["t0"] == pytest.approx(body["nfft"] / 2 / rate)
+    assert body["t0"] + body["height"] * body["dt"] == pytest.approx(2.0 - body["nfft"] / 2 / rate, abs=0.05)
+    assert detail._CACHE  # a revision's WAV never changes, so the body is kept
+
+
+def test_wav_fft_keeps_about_the_same_length_in_time():
+    assert detail.wav_nfft(4096, 48_000) == 4096
+    assert detail.wav_nfft(4096, 8_000) == 512
+    assert detail.wav_nfft(4096, 16_000) == 1024
+    assert detail.wav_nfft(1024, 8_000) == 256
+    assert detail.wav_nfft(16384, 8_000) == 2048
+
+
+def test_a_long_wav_is_cut_and_says_so(tone_run, monkeypatch):
+    import json
+
+    from workbench.analysis import revs
+
+    monkeypatch.setattr(detail, "_CACHE", type(detail._CACHE)())
+    monkeypatch.setattr(detail, "MAX_KEYUP_S", 1.0)
+    path = revs.rev_dir(tone_run, 1) / "m17" / "k01-voice.wav"
+    _write_tone(path, 8_000, 1_000.0, seconds=3.0)
+    try:
+        record = json.loads((tone_run / "run.json").read_text())
+        body, _ = detail.for_keyup(tone_run, record, 1, 1, "af", analyser="m17")
+    finally:
+        path.unlink()
+    assert body["t0"] + body["height"] * body["dt"] <= 1.0
+    assert body["notes"] == ["Audio longer than 1 s: only the first 1 s is shown."]
+
+
+def test_wav_requests_that_cannot_be_served(tone_run, monkeypatch):
+    import json
+
+    monkeypatch.setattr(detail, "_CACHE", type(detail._CACHE)())
+    record = json.loads((tone_run / "run.json").read_text())
+    for kwargs, status in (
+        ({"src": "rf", "analyser": "am"}, 400),
+        ({"src": "af", "analyser": "fm"}, 400),
+        ({"src": "af", "analyser": "am", "timeline": True}, 400),
+        ({"src": "af", "analyser": "am"}, 404),  # this FM run has no AM audio
+    ):
+        with pytest.raises(detail.DetailError) as error:
+            detail.for_keyup(tone_run, record, 1, 1, **kwargs)
+        assert error.value.status == status
+
+
+def test_route_with_a_modes_audio(tmp_path):
+    from workbench.analysis import revs
+
+    iq = synthetic.tone_burst(1.0, 0.5, offset_hz=3_200, deviation_hz=300, tone_hz=1_000, amp=60)
+    with make_client(tmp_path) as client:
+        store = client.app.state.wb.recording.store
+        ref = store.create("default", "free", {})
+        iq.tofile(ref.dir / "iq.u8")
+        store.update(ref, state="stopped", dongle={"sample_rate": 240_000, "offset_hz": 50_000})
+        worker.analyse_run(ref.dir, 1)
+        _write_tone(revs.rev_dir(ref.dir, 1) / "ssb" / "k01-voice.wav", 16_000, 900.0)
+        base = f"/api/runs/{ref.project}/{ref.id}/revs/1/keyups/1/spectrogram"
+        assert client.get(base + "?src=af&analyser=ssb").status_code == 401
+        authorize(client)
+        response = client.get(base + "?src=af&analyser=ssb")
+        assert response.status_code == 200
+        assert "immutable" in response.headers["cache-control"]
+        assert abs(_peak(response.json()) - 900) <= response.json()["df"]
+        assert client.get(base + "?src=af&analyser=am").status_code == 404
+        assert client.get(base + "?src=af&analyser=ssb&timeline=1").status_code == 400
+        assert client.get(base + "?src=af&analyser=xx").status_code == 422
