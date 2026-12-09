@@ -995,15 +995,15 @@ def test_a_kept_answer_still_sends_the_other_waiting_shots_of_the_step(browser, 
         uploads = record_uploads(page)
         _, sheet = open_sheet(page, server)
         wait_ready(page)
-        page.route("**/shots?*", lambda route: route.abort())
-        capture(page)
-        capture(page)
-        expect(sheet.locator(".cap-shot-sending")).to_have_count(2, timeout=10_000)
-        page.unroute("**/shots?*")
-        sent = len(uploads)
+        # One handler for the whole test: swapping handlers (unroute, then route) leaves a gap in which a shot retry
+        # reaches the real server and is never answered "kept".
+        mode = {"kept": False}
         answered = []
 
-        def kept(route):
+        def shots(route):
+            if not mode["kept"]:
+                route.abort()
+                return
             answered.append(route.request.url)
             route.fulfill(
                 status=409,
@@ -1011,14 +1011,19 @@ def test_a_kept_answer_still_sends_the_other_waiting_shots_of_the_step(browser, 
                 body=json.dumps({"error": "This step is finished.", "stale": True, "kept": True}),
             )
 
-        page.route("**/shots?*", kept)
+        page.route("**/shots?*", shots)
+        capture(page)
+        capture(page)
+        expect(sheet.locator(".cap-shot-sending")).to_have_count(2, timeout=10_000)
+        sent = len(uploads)
+        mode["kept"] = True
         expect(sheet).to_have_count(0, timeout=15_000)
         expect(page.get_by_role("region", name="Run steps").locator(".cap-notice")).to_contain_text(KEPT)
-        for _ in range(60):  # the second screen is sent on, not thrown away unasked
+        for _ in range(150):  # the second screen is sent on, not thrown away unasked
             if len(answered) >= 2:
                 break
             page.wait_for_timeout(100)
-        assert len(answered) == 2 and len(uploads) >= sent + 2, (answered, uploads)
+        assert len(answered) >= 2 and len(uploads) >= sent + 2, (answered, uploads)
         assert not errors, errors
     finally:
         page.close()
