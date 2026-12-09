@@ -15,6 +15,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
+from urllib.error import HTTPError
 from urllib.parse import parse_qsl, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
@@ -44,18 +45,26 @@ class DemoServer:
     def pairing_url(self) -> str:
         return f"{self.base_url}/?{urlencode({'t': self.token()})}"
 
-    def stop_run(self) -> None:
+    def stop_run(self, *, missing_ok: bool = False) -> None:
+        """Stop the recording. With `missing_ok`, a recorder that already stopped itself (its `max_s`) is fine."""
         request = Request(
             f"{self.base_url}/api/runs/current/stop", method="POST", headers={"Authorization": f"Bearer {self.token()}"}
         )
-        with self._open(request, 10) as response:
-            if response.status != 204:
-                raise RuntimeError(f"Could not stop demo recording (HTTP {response.status})")
+        try:
+            with self._open(request, 10) as response:
+                if response.status != 204:
+                    raise RuntimeError(f"Could not stop demo recording (HTTP {response.status})")
+        except HTTPError as error:
+            body = error.read().decode(errors="replace")
+            if missing_ok and error.code == 409 and "Nothing is recording" in body:
+                return
+            raise RuntimeError(f"Could not stop demo recording (HTTP {error.code}: {body})") from None
 
-    def start_run(self, label: str = "Demo free run") -> None:
+    def start_run(self, label: str = "Demo free run", *, max_s: int | None = None) -> None:
+        body = {"label": label} if max_s is None else {"label": label, "max_s": max_s}
         request = Request(
             f"{self.base_url}/api/runs",
-            data=json.dumps({"label": label}).encode(),
+            data=json.dumps(body).encode(),
             headers={"Authorization": f"Bearer {self.token()}", "Content-Type": "application/json"},
         )
         with self._open(request, 5) as response:
@@ -274,25 +283,39 @@ def live_shot_is_valid(page: Page, *, on_air: bool) -> bool:
 TAKE3_RECORD_CAP = 5.6
 
 
-def record_and_show(page: Page, server: DemoServer, seconds: float, *, cap: float | None = None):
+def record_and_show(
+    page: Page, server: DemoServer, seconds: float | None = None, *, cap: float | None = None, max_s: int | None = None
+):
     """Record for `seconds`, stop, wait for the toast and press Show. Returns the Results region.
+
+    `max_s` (instead of `seconds`) has the recorder stop itself after exactly that many seconds of samples, however
+    late the stop request lands. Use it whenever a test counts key-ups from a looping file: a wall-clock wait that
+    ends late reaches the file's next pass and gives one key-up more.
 
     `cap` is the longest the recorder may run from the start request. The Stop button can be slow while other
     tests load the machine, and that wait is on top of `seconds`. A looping file (see `TAKE3_RECORD_CAP`) passes
     a cap so the next pass does not start.
     """
+    if (seconds is None) == (max_s is None):
+        raise ValueError("record_and_show takes seconds or max_s")
     phone = page.viewport_size["width"] <= 700
     band = page.get_by_role("region", name="Recording status")
     started = time.monotonic()
-    server.start_run()
+    server.start_run(max_s=max_s)
     expect(band.get_by_role("button", name="Stop", exact=True)).to_be_enabled(timeout=10_000)
-    pause_ms = int(seconds * 1000)
-    if cap is not None:
-        room_ms = int((cap - (time.monotonic() - started)) * 1000)
-        pause_ms = min(pause_ms, max(0, room_ms))
-    if pause_ms > 0:
-        page.wait_for_timeout(pause_ms)
-    server.stop_run()
+    if max_s is not None:
+        # The recorder counts samples against its own clock from before Stop showed, so by now it has stopped
+        # itself; a stop that still finds it recording only trims the end, it never reaches the next pass.
+        page.wait_for_timeout(int((max_s + 0.5) * 1000))
+        server.stop_run(missing_ok=True)
+    else:
+        pause_ms = int(seconds * 1000)
+        if cap is not None:
+            room_ms = int((cap - (time.monotonic() - started)) * 1000)
+            pause_ms = min(pause_ms, max(0, room_ms))
+        if pause_ms > 0:
+            page.wait_for_timeout(pause_ms)
+        server.stop_run()
     toast = page.get_by_role("status").filter(has_text="Results updated")
     expect(toast).to_be_visible(timeout=30_000)
     toast.get_by_role("button", name="Show").click()
@@ -303,15 +326,15 @@ def record_and_show(page: Page, server: DemoServer, seconds: float, *, cap: floa
 
 def analysed_scene(page: Page, server: DemoServer) -> None:
     """Record the fixture capture for about 13 s, stop, wait for the toast and show the analysed results."""
-    results = record_and_show(page, server, 13)
-    expect(results.locator("tbody tr")).to_have_count(3)
+    results = record_and_show(page, server, max_s=13)
+    expect(results.locator("tbody tr")).to_have_count(2)
     expect(results.locator(".badge-silent")).to_have_count(1)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
 def analyse_as_scene(page: Page, server: DemoServer) -> None:
     """Apply an analyser choice through the Inspector and show the resulting revision."""
-    results = record_and_show(page, server, 13)
+    results = record_and_show(page, server, max_s=13)
     inspect_keyup(page, results, results.locator("tbody tr").first)
     selector = page.get_by_label("Analyse as", exact=True)
     expect(selector).to_be_enabled(timeout=10_000)
@@ -328,7 +351,7 @@ def analyse_as_scene(page: Page, server: DemoServer) -> None:
 
 def manual_cover_scene(page: Page, server: DemoServer) -> None:
     """Create a manual key-up over two detections for the capture-view edit fixture."""
-    results = record_and_show(page, server, 13)
+    results = record_and_show(page, server, max_s=13)
     record = server.api("GET", "/api/runs/current")
     rev = record["analysis"]["current_rev"]
     summary = server.api("GET", f"/api/runs/current/revs/{rev}/summary")
@@ -470,15 +493,15 @@ def inspect_keyup(page: Page, results, row, lanes: int | None = None) -> None:
 
 def inspector_voice_scene(page: Page, server: DemoServer) -> None:
     """The fixture capture (a quiet voice key-up, then a dead carrier): open key-up 1, the voice."""
-    results = record_and_show(page, server, 13)
+    results = record_and_show(page, server, max_s=13)
     rows = results.locator("tbody tr")
-    expect(rows).to_have_count(3)
+    expect(rows).to_have_count(2)
     inspect_keyup(page, results, rows.nth(0))
 
 
 def inspector_detail_scene(page: Page, server: DemoServer) -> None:
     """Key-up 1's RF lane expanded: the detailed spectrogram in the figure modal, the pointer reading out a point."""
-    results = record_and_show(page, server, 13)
+    results = record_and_show(page, server, max_s=13)
     rows = results.locator("tbody tr")
     expect(rows.first).to_be_visible()
     inspect_keyup(page, results, rows.nth(0))
@@ -505,9 +528,9 @@ def inspector_detail_scene(page: Page, server: DemoServer) -> None:
 
 def inspector_dead_scene(page: Page, server: DemoServer) -> None:
     """The fixture capture: open key-up 2, the dead carrier, whose deviation stays inside the shaded zone."""
-    results = record_and_show(page, server, 13)
+    results = record_and_show(page, server, max_s=13)
     rows = results.locator("tbody tr")
-    expect(rows).to_have_count(3)
+    expect(rows).to_have_count(2)
     inspect_keyup(page, results, rows.nth(1))
     expect(page.get_by_role("region", name="Inspector", exact=True).locator(".badge-silent")).to_be_visible()
 
@@ -1665,7 +1688,7 @@ def verdict_run(page: Page, server: DemoServer):
     """The UV-5R project (its `voice-has-audio` applied to a free run, which has no tags) on the fixture capture: record
     about 13 s, stop and show the results. Returns the Results region."""
     server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
-    return record_and_show(page, server, 13)
+    return record_and_show(page, server, max_s=13)
 
 
 def verdicts_scene(page: Page, server: DemoServer) -> None:

@@ -28,7 +28,7 @@ def inspector(page):
 
 
 def open_keyup(page, server, index):
-    results = record_and_show(page, server, 13)
+    results = record_and_show(page, server, max_s=13)
     rows = results.locator("tbody tr")
     expect(rows).to_have_count(2)
     inspect_keyup(page, results, rows.nth(index))
@@ -120,7 +120,7 @@ def test_phone_back_button_returns_to_the_list_on_the_results_tab(browser, fixtu
     try:
         errors = watch_errors(page)
         open_shell(page, fixture_server)
-        results = record_and_show(page, fixture_server, 13)
+        results = record_and_show(page, fixture_server, max_s=13)
         results.locator("tbody tr").nth(0).tap()
         expect(inspector(page).locator(".inspector")).to_be_visible()
         wait_for_lanes(page)

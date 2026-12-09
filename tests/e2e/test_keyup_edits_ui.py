@@ -28,7 +28,7 @@ def test_add_move_remove_covering_keyup(browser, width):
     ):
         errors = demo_shot.watch_errors(page)
         demo_shot.open_shell(page, server)
-        results = demo_shot.record_and_show(page, server, 13)
+        results = demo_shot.record_and_show(page, server, max_s=13)
         original = _current(server)
         rev = original["rev"]
         first, second = original["keyups"]

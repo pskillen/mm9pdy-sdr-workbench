@@ -114,7 +114,7 @@ def test_a_voice_key_up_of_a_voice_project_shows_nothing_about_an_eye(browser, v
     try:
         errors = watch_errors(page)
         open_shell(page, voice_server)
-        results = record_and_show(page, voice_server, 13)
+        results = record_and_show(page, voice_server, max_s=13)
         rows = results.locator("tbody tr")
         expect(rows).to_have_count(2)
         inspect_keyup(page, results, rows.nth(0))
@@ -176,7 +176,7 @@ def test_a_voice_run_has_a_dash_in_the_eye_column(browser, voice_server):
     page = browser.new_page(viewport=DESKTOP)
     try:
         open_shell(page, voice_server)
-        results = record_and_show(page, voice_server, 13)
+        results = record_and_show(page, voice_server, max_s=13)
         cells = results.locator("tbody td.eye-cell")
         expect(cells).to_have_count(2)
         expect(cells.nth(0)).to_have_text("—")

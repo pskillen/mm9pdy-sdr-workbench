@@ -24,7 +24,7 @@ def analog_server(tmp_path_factory):
 
 def show_keyups(page, server):
     open_shell(page, server)
-    results = record_and_show(page, server, 6.4)
+    results = record_and_show(page, server, max_s=7)
     rows = results.locator("tbody tr")
     expect(rows).to_have_count(2)
     return rows
