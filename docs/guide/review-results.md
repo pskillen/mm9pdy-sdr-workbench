@@ -41,8 +41,9 @@ against the cap.
 ## Find a tone or a spur
 
 The RF and audio lanes are drawn coarse (about 156 Hz a column on RF) to fit beside the other lanes. To name a
-frequency, press **Expand** (⤢ on a phone) on the **RF** lane, or on the **FM audio** lane for the demodulated audio.
-A detailed spectrogram of the key-up opens, with 11.7 Hz bins, a Hz scale and a dB colour bar. Point at a line, or
+frequency, press **Expand** (⤢ on a phone) on the **RF** lane, or on the audio lane for the audio it shows: the FM
+discriminator, AM or SSB demodulated audio, or a digital mode's decoded voice. A detailed spectrogram of the key-up
+opens, with 11.7 Hz bins (15.6 Hz for AM, SSB and decoded voice; decoded voice stops at 4 kHz), a Hz scale and a dB colour bar. Point at a line, or
 touch it on a phone, to read its time, frequency and level under the plot. It takes a moment to compute the first
 time: up to a few seconds for a long key-up.
 

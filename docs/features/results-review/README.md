@@ -160,25 +160,33 @@ with the same five colour tokens as the live waterfall.
 ### Detailed spectrogram (Expand)
 
 The RF and audio lanes are packed to 160 columns to sit with the other lanes: about 156 Hz a column on RF, too
-coarse to name a tone or a spur. **Expand** (⤢ on a phone) on the **RF** lane, and on the audio lane when it shows
-**FM audio**, opens a detailed spectrogram of the key-up in the figure modal:
+coarse to name a tone or a spur. **Expand** (⤢ on a phone) on the **RF** lane, and on the audio lane whenever it
+shows audio, opens a detailed spectrogram of the key-up in the figure modal. The audio view is of the audio the lane
+shows:
 
 - **RF**: the 48 kHz channel baseband from −12.5 to +12.5 kHz, in dBFS of the dongle's 8-bit samples.
-- **FM audio**: the FM discriminator output from 0 to 8 kHz, in dB re 1 Hz deviation (a 1 kHz-deviation tone reads
-  60 dB).
+- **FM audio** (FM, the 2-FSK profile, and **Play raw FM** on any mode): the FM discriminator output from 0 to 8 kHz,
+  in dB re 1 Hz deviation (a 1 kHz-deviation tone reads 60 dB).
+- **AM and SSB demodulated audio**: the mode's 16 kHz WAV, 0 to 8 kHz.
+- **DMR, M17, NXDN, P25 and 4-FSK decoded voice**: the 8 kHz WAV the lane plays (the capture-timed listen WAV when the
+  span has more than one over), 0 to 4 kHz.
 
-Both use a 4096-point Hann FFT (11.7 Hz bins) every 10 ms over the Inspector's span (the key-up plus 200 ms either
-side). The plot has a frequency axis in Hz on the left, seconds from the key-up's start along the bottom, the
+The WAV views are in dBFS of the 16-bit samples and are placed on the capture clock where the player starts that WAV.
+RF and FM audio use a 4096-point Hann FFT (11.7 Hz bins) every 10 ms over the Inspector's span (the key-up plus 200 ms
+either side); a WAV uses an FFT of about the same length in time (1024 points at 16 kHz and 512 at 8 kHz, both 15.6 Hz bins)
+every 10 ms over the WAV. The frequency axis stops at 8 kHz or half the audio's sample rate, whichever is lower. A
+key-up whose mode has no audio (no voice decoded, packet modes, nothing selected) has no audio **Expand**. The plot has a frequency axis in Hz on the left, seconds from the key-up's start along the bottom, the
 key-up's start and end dashed, and a colour bar from the 5th percentile to the maximum on the right. Moving the
 pointer (or a finger) over it reads out the time, frequency and level under it ("+1.573 s · −433.6 Hz · −69.0 dBFS";
 "≤" marks a cell at the colour floor). The line under the figure gives the FFT size, bin width and step. The modal's
 pinch, ctrl-wheel, pan, double-tap and **Reset** work as for any figure; zoom redraws the same data larger.
 
-The server computes it on request from `iq.u8` (`GET .../revs/{rev}/keyups/{n}/spectrogram?src=rf|af`, see
-[analysis](../analysis/README.md#the-server-and-the-page)) and never writes it into the revision, so results stay immutable. Cost is
+The server computes it on request from `iq.u8` (`GET .../revs/{rev}/keyups/{n}/spectrogram?src=rf|af`), or from the
+revision's WAV with `src=af&analyser=<mode>` (and `timeline=1` for the listen WAV; see
+[analysis](../analysis/README.md#the-server-and-the-page)), and never writes it into the revision, so results stay immutable. Cost is
 bounded: a key-up longer than 60 s is cut to its first 60 s and says so, the step widens to keep at most 1000 rows,
 one computation runs at a time, and recent key-ups are kept in memory up to 32 MB (both sources from one read of the
-IQ). A key-up already in memory is answered at once even while another is being computed; at most two requests wait
+IQ; a WAV's body is kept on its own). A key-up already in memory is answered at once even while another is being computed; at most two requests wait
 for the running one, for up to 15 s each, and any others get a 503 "Another detailed spectrogram is being computed"
 that the modal shows. A revision from before saved geometry reads the capture as it is now, so its result is neither
 kept nor marked cacheable. Measured on this machine: about 0.2 s for a 4 s key-up, 0.5 s for 10 s and 2.5 s at the
@@ -215,7 +223,7 @@ The list, the overview and the inspector take an immutable revision object as pr
 | Space | Play or pause the clip |
 | Browser Back (phone) | Close the inspector and return to the list |
 | Wheel, pinch, drag, double-click | Zoom, pan, reset on the lanes |
-| Expand (RF or FM audio lane) | Open the detailed spectrogram; Esc closes it |
+| Expand (RF or audio lane) | Open the detailed spectrogram; Esc closes it |
 
 ## Code
 
@@ -226,12 +234,13 @@ The detailed spectrogram is `src/workbench/analysis/detail_spectrogram.py` (serv
 `results-list.js`, `overview.js`, `web/keyup-colour.js` (Colour by), `inspector.js` (its header links to [Compare](compare.md) and holds the [Copy unique reference](../copy-reference/README.md) button), `decode-panel.js`, `eye-panel.js`, `analyser-card.js`, `run-cards.js`, `web/plots/axis.js`, `web/plots/lanes.js`,
 `web/results-cache.js` (fetch-once, frozen). `ReviewPanels` in `results.js` is the Results and Inspector pair, used by
 the Bench and by an opened past run alike. Selection lives in `selectedKeyup` in `web/state.js`.
-Screenshots of the stepper and Colour by: `scripts/demo_shot.py table-row-open`. Browser checks are in `tests/e2e/test_inspector.py`, `tests/e2e/test_figure_modal.py`, `tests/e2e/test_keyup_nav.py`, `tests/e2e/test_keyup_colour.py` and `tests/e2e/test_inspector_listen.py`. Demo scenes include `inspector-voice`, `inspector-dead`,
+Screenshots of the stepper and Colour by: `scripts/demo_shot.py table-row-open`. Browser checks are in `tests/e2e/test_inspector.py`, `tests/e2e/test_am_ssb_inspector.py`, `tests/e2e/test_figure_modal.py`, `tests/e2e/test_keyup_nav.py`, `tests/e2e/test_keyup_colour.py` and `tests/e2e/test_inspector_listen.py`. Demo scenes include `inspector-voice`, `inspector-dead`,
 `inspector-fsk`, `inspector-dmr-transmissions` and `inspector-detail` (the RF lane expanded).
 
 ## Decisions
 
-- Detailed spectrograms are computed on demand from `iq.u8` and are not stored in the revision. A revision's
+- Detailed spectrograms are computed on demand from `iq.u8`, or from the revision's own WAV for AM, SSB and digital
+  voice (the audio the lane shows, not a re-demodulation), and are not stored in the revision. A revision's
   detail is the same on every request, so its address is cached as immutable, like the other revision routes.
 
 ## Known gaps
@@ -239,7 +248,6 @@ Screenshots of the stepper and Colour by: `scripts/demo_shot.py table-row-open`.
 - The detailed spectrogram covers the channel only (±12.5 kHz), not the full capture bandwidth, and has no peak-hold
   or average trace, colour-scale or window controls, FFT size choice in the page (the route takes `nfft`), recompute
   for a zoomed window, or audio above 8 kHz.
-- **Expand** on the audio lane is offered only for FM audio: AM, SSB and decoded digital voice have no detailed view.
 - The key-up's marker is not part of the revision summary, so the inspector header does not show it yet.
 - The overview does not mark the zoomed window of the inspector.
 - Historical results without a voice map have approximate coverage based on the WAV's start and length.
