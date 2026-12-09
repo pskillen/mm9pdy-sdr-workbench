@@ -46,7 +46,7 @@ export function inspectorAudio(results, row, run, rev, n, skipped) {
       ...model, available: true,
       src: voiceUrl(run, rev, n, "wav", false, mode, { timeline: true }),
       start: voiceMap.voice_timeline_t0_s, duration: voiceMap.voice_timeline_s,
-      label: `${mode.toUpperCase()} decoded voice`,
+      label: `${mode.toUpperCase()} decoded voice`, detail: { analyser: mode, timeline: true },
     };
   }
 
@@ -55,12 +55,25 @@ export function inspectorAudio(results, row, run, rev, n, skipped) {
   const duration = value.voice_s ?? value.voice_seconds;
   if (value.voice_file && Number.isFinite(start)) {
     const label = `${mode.toUpperCase()} ${digital ? "decoded voice" : "demodulated audio"}`;
-    return { ...model, available: true, src: voiceUrl(run, rev, n, "wav", false, mode), start, duration, label };
+    return {
+      ...model, available: true, src: voiceUrl(run, rev, n, "wav", false, mode), start, duration, label,
+      detail: { analyser: mode, timeline: false },
+    };
   }
   const reason = value.voice_file && digital
     ? "Play the voice in its analyser card. This recording has no capture time for the voice."
     : value.voice_reason || skipped?.[mode] || "No audio is available for this mode.";
   return { ...model, reason, raw };
+}
+
+// What the Inspector's audio Expand computes from for the audio playing, or null when nothing is: the FM
+// discriminator from the IQ (`{}`) for an FM clip or the 2-FSK profile, or the WAV a voice or AM/SSB lane plays
+// (`{analyser, timeline}`) and the capture time that WAV starts at.
+export function detailSource(player, activeAudio) {
+  if (!activeAudio) return null;
+  if (activeAudio === player.raw || player.mode === "fm" || player.mode === "fsk2") return { fm: true };
+  if (!activeAudio.detail || !Number.isFinite(activeAudio.start)) return null;
+  return { ...activeAudio.detail, start: activeAudio.start, label: activeAudio.label };
 }
 
 // A historical FM clip can use the saved discriminator plot. Voice has its own PCM and clock.

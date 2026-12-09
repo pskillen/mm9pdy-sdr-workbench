@@ -185,3 +185,37 @@ assert.equal(playbackPlot(older, amPlayer, amPlayer), null);
         ["node", "--input-type=module", "-e", script], capture_output=True, text=True, timeout=30, check=False
     )
     assert out.returncode == 0, out.stderr
+
+
+def test_expand_follows_the_audio_the_lane_plays():
+    script = (
+        f'import {{ detailSource, inspectorAudio }} from "{WEB / "inspector-audio.js"}";\n'
+        + """
+import assert from "node:assert/strict";
+
+const ok = (values, fields = {}) => ({ status: "ok", values, ...fields });
+const row = { t0: 2, t1: 3 };
+const audio = ok({ clip: "clips/k01.wav", start_s: 1.8, duration_s: 1.4 });
+const as = (mode, results) => {
+  const player = inspectorAudio({ audio, ...results }, { ...row, decode_mode: { mode } }, "p/r", 1, 1);
+  return [player, detailSource(player, player.available ? player : null)];
+};
+assert.deepEqual(as("fm", {})[1], { fm: true });
+assert.deepEqual(as("fsk2", {})[1], { fm: true });
+assert.deepEqual(as("am", { am: ok({ voice_file: "k01-voice.wav", voice_t0_s: 2.02 }) })[1],
+  { analyser: "am", timeline: false, start: 2.02, label: "AM demodulated audio" });
+// "Play raw FM" on a key-up whose mode has no audio: the lane shows the FM clip.
+const [noVoice] = as("ssb", { ssb: ok({}) });
+assert.deepEqual(detailSource(noVoice, noVoice.raw), { fm: true });
+assert.equal(as("ssb", { ssb: ok({ voice_file: "k01-voice.wav" }) })[1].start, 2.02);
+assert.deepEqual(as("dmr", { dmr: ok({ voice_file: "k01-voice.wav", voice_t0_s: 2.1 }) })[1],
+  { analyser: "dmr", timeline: false, start: 2.1, label: "DMR decoded voice" });
+const overs = { transmissions: [{}, {}], voice_timeline_file: "k01-listen.wav", voice_timeline_t0_s: 1.9, voice_timeline_s: 1 };
+assert.deepEqual(as("m17", { m17: ok({}, { voice_map: overs }) })[1],
+  { analyser: "m17", timeline: true, start: 1.9, label: "M17 decoded voice" });
+// No audio for the key-up (or packets): no Expand.
+assert.equal(as("p25", { p25: ok({ voice_reason: "encrypted" }) })[1], null);
+assert.equal(as("lora", {})[1], null);
+"""
+    )
+    subprocess.run(["node", "--input-type=module", "-e", script], check=True)

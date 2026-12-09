@@ -1,5 +1,7 @@
 // "Expand" on the Inspector's RF and audio lanes: a detailed spectrogram of the key-up, computed by the server from
-// the run's raw IQ (about 11.7 Hz bins rather than the lane's 156 Hz columns), shown in the shared figure modal with a
+// the run's raw IQ (about 11.7 Hz bins rather than the lane's 156 Hz columns), or for AM, SSB and digital voice from
+// the WAV the audio lane plays (its `audio`: `{analyser, timeline, start, label}`; that body's times are from the
+// WAV's start, placed here at `start`), shown in the shared figure modal with a
 // Hz axis, a dB colour bar and a readout under the pointer. The body is never stored server-side; here the last few are
 // kept per address (a revision's detail never changes), so reopening or a redraw does not fetch again. Older ones are
 // dropped: an RF body is about 2.8 MB, and the browser's HTTP cache makes a later reopen cheap anyway.
@@ -12,8 +14,11 @@ const bodies = new Map(); // url -> Promise of the body, oldest first
 const KEEP = 4;
 const TITLES = { rf: "RF spectrogram (detailed)", af: "FM audio spectrogram (detailed)" };
 
-export function detailUrl(run, rev, n, src) {
-  return `api/runs/${run}/revs/${rev}/keyups/${n}/spectrogram?src=${src}`;
+export function detailUrl(run, rev, n, src, audio = null) {
+  const query = new URLSearchParams({ src });
+  if (audio?.analyser) query.set("analyser", audio.analyser);
+  if (audio?.timeline) query.set("timeline", "1");
+  return `api/runs/${run}/revs/${rev}/keyups/${n}/spectrogram?${query}`;
 }
 
 function load(url) {
@@ -44,15 +49,16 @@ function message(canvas, text) {
   });
 }
 
-function describe(body) {
-  const kind = body.src === "rf" ? "RF around the channel" : "FM-demodulated audio";
+function describe(body, audio) {
+  const kind = body.src === "rf" ? "RF around the channel"
+    : audio?.analyser ? `${audio.label} (${body.rate / 1000} kHz WAV)` : "FM-demodulated audio";
   return `${kind} · ${body.nfft}-point FFT · ${body.df.toFixed(1)} Hz bins · ${Math.round(body.dt * 1000)} ms steps`;
 }
 
-export function openDetail({ run, rev, n, src, row, opener }) {
-  const url = detailUrl(run, rev, n, src);
+export function openDetail({ run, rev, n, src, row, opener, audio = null }) {
+  const url = detailUrl(run, rev, n, src, audio);
   const spec = {
-    title: TITLES[src],
+    title: audio?.analyser ? `${audio.label} spectrogram (detailed)` : TITLES[src],
     kind: "canvas",
     ratio: 16 / 9,
     tall: true,
@@ -64,8 +70,9 @@ export function openDetail({ run, rev, n, src, row, opener }) {
         (body) => {
           if (dead) return;
           current.destroy();
-          current = detailSpectrogram(canvas, body, { font, origin: row.t0, end: row.t1, onReadout });
-          onNote?.([describe(body), ...body.notes].join(". "));
+          const placed = body.clock === "wav" ? { ...body, t0: body.t0 + audio.start } : body;
+          current = detailSpectrogram(canvas, placed, { font, origin: row.t0, end: row.t1, onReadout });
+          onNote?.([describe(body, audio), ...body.notes].join(". "));
         },
         (error) => {
           if (dead) return;

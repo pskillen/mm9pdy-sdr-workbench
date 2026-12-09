@@ -159,3 +159,25 @@ def test_mode_lanes_follow_the_selected_source(browser, analog_server):
         assert not errors, errors
     finally:
         page.close()
+
+
+def test_expand_shows_the_am_and_ssb_audio_the_lane_plays(browser, analog_server):
+    from tests.e2e.detail_helpers import expand_audio
+
+    page = browser.new_page(viewport=DESKTOP)
+    try:
+        errors = watch_errors(page)
+        rows = show_keyups(page, analog_server)
+        panel = page.locator(".inspector")
+        for row, mode in ((rows.first, "AM"), (rows.nth(1), "SSB")):
+            row.click()
+            expect(panel.locator(".lane-af")).to_have_attribute("data-source", f"{mode} demodulated audio")
+            expand_audio(
+                page,
+                panel,
+                f"{mode} demodulated audio spectrogram (detailed)",
+                f"{mode} demodulated audio (16 kHz WAV) · 1024-point FFT · 15.6 Hz bins",
+            )
+        assert not errors, errors
+    finally:
+        page.close()
