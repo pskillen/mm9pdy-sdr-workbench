@@ -27,6 +27,7 @@ import math
 import threading
 import time
 from collections import OrderedDict
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -193,8 +194,9 @@ def _plan(cap: Capture, req: Request, nfft: int):
     return rows, frames, row_len, starts[fits], row_ids[fits], notes
 
 
-def compute(cap: Capture, req: Request) -> dict:
-    """The waterfall body for `req`. Raises `derived_gate.Busy` when the machine is busy with another view."""
+def compute(cap: Capture, req: Request, cached: Callable[[], dict | None] | None = None) -> dict:
+    """The waterfall body for `req`. Raises `derived_gate.Busy` when the machine is busy with another view. `cached`
+    is asked again once the gate is held, so a request that waited behind the same view is answered from the cache."""
     started = time.perf_counter()
     nfft = req.nfft or auto_nfft(cap.rate, req.f0, req.f1, req.cols)
     rows, frames, row_len, starts, row_ids, notes = _plan(cap, req, nfft)
@@ -215,6 +217,8 @@ def compute(cap: Capture, req: Request) -> dict:
     per_block = max(1, _BLOCK_SAMPLES // nfft)
     offsets = np.arange(nfft)
     with derived_gate.held():
+        if cached is not None and (hit := cached()) is not None:
+            return hit
         mm = np.memmap(cap.iq, np.uint8, mode="r", shape=(cap.total, 2))
         for a in range(0, rows, per_chunk):
             b = min(rows, a + per_chunk)
@@ -372,7 +376,7 @@ def for_run(
     if exact and (hit := _cached(key)) is not None:
         return hit
     try:
-        body = compute(cap, req)
+        body = compute(cap, req, (lambda: _cached(key)) if exact else None)
     except derived_gate.Busy as busy:
         raise WaterfallError(str(busy), 503) from None
     except OSError:

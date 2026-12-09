@@ -190,6 +190,15 @@ def test_a_recording_run_is_never_cached_and_a_finished_one_is(sweep, monkeypatc
     assert wf.for_run(folder, record, rows=8) is first and len(wf._CACHE) == 1
 
 
+def test_a_request_that_waited_for_the_gate_is_answered_from_the_cache(sweep, monkeypatch):
+    folder, record = sweep
+    monkeypatch.setattr(wf, "_CACHE", type(wf._CACHE)())
+    filled = {"by": "another request"}
+    answers = iter([None, filled])  # empty before the gate, filled by the request it waited behind
+    monkeypatch.setattr(wf, "_cached", lambda key: next(answers))
+    assert wf.for_run(folder, record, t0=1, t1=3, rows=4) is filled
+
+
 def test_nothing_is_written_to_the_run(tmp_path):
     t = np.arange(RATE) / RATE
     folder, record = _run(tmp_path, synthetic.to_u8(_tone(t, 0, 50)))
