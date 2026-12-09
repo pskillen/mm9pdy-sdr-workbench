@@ -25,7 +25,7 @@ dependencies = [
 
 [project.optional-dependencies]
 reader = ["anthropic", "Pillow"]
-dev = ["pytest", "pytest-xdist", "httpx", "ruff", "playwright", "anthropic", "Pillow"]
+dev = ["pytest", "pytest-timeout", "pytest-xdist", "httpx", "ruff", "playwright", "anthropic", "Pillow"]
 
 [project.scripts]
 sdr-workbench = "workbench.cli:main"
@@ -43,6 +43,10 @@ target-version = "py312"  # formatting target only; the runtime floor is require
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests", "tools"]
+# A hung test fails in 5 minutes with every thread's stack instead of holding the CI job to its limit. "thread" fires
+# even inside a stuck C call; under xdist it ends the worker, which is reported as a failed test and replaced.
+timeout = 300
+timeout_method = "thread"
 markers = [
     "e2e: end-to-end checks that need a live server or browser",
     "hardware: checks that need an RTL-SDR dongle",

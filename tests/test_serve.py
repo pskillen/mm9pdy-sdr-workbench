@@ -135,7 +135,7 @@ def test_live_server_writes_and_removes_server_json(tmp_path):
                 stdout, _ = server.communicate(timeout=10)
             except subprocess.TimeoutExpired:
                 server.kill()
-                server.communicate()
+                server.communicate(timeout=10)  # a grandchild holding the pipes would block it for ever
                 pytest.fail("Timed out waiting for server shutdown")
         assert stdout.strip() == f"{base}/?t={token}"
         assert not path.exists()
@@ -192,7 +192,7 @@ def tls_server(tmp_path):
                 server.communicate(timeout=10)
             except subprocess.TimeoutExpired:
                 server.kill()
-                server.communicate()
+                server.communicate(timeout=10)  # a grandchild holding the pipes would block it for ever
 
 
 @pytest.mark.e2e

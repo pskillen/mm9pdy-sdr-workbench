@@ -147,8 +147,9 @@ Decoded voice  [▶ Play]  0.00 / 3.12 s   Codec 2 3200 · −19.2 dBFS · 14 % 
 The selected revision supplies `summary.eye`. Current summaries prefer a sync-confirmed mode and fall back
 to the generic eye. Stored historical summaries keep their existing shape.
 
-- The list's **Eye** column (desktop) reads "±2402 / ±803 · 0.98" (matched outer, inner, opening; "· closed eye,
-  unreliable" is added when the decisions are not trusted), "pre 2412" for a
+- The list's **Eye** column (desktop) reads "±2402 / ±803 · 0.98" (matched outer, inner, opening; an amber "closed
+  eye, unreliable" badge goes on its own line under the figures when the decisions are not trusted, and wraps rather
+  than widen the table), "pre 2412" for a
   preamble key-up (its tooltip gives the raw peak, RMS and matched figures) and "—" with no result.
 - The **Decode** cell shows "M17 MM9PDY → @ALL · LSF ok" (green when the LSF CRC is ok, "LSF CRC fail" otherwise) when
   the M17 decode found sync and the FSK decoder found none, or "DMR 2357910 → TG 9 · CC 1" (green when a header or

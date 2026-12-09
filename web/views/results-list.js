@@ -1,7 +1,7 @@
 import htm from "htm";
 import { Component, h } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { dmrText, eyeSummaryText, m17Text, preambleTitle, voiceBadges } from "../eye-model.js";
+import { dmrText, eyeClosedNote, eyeFiguresText, m17Text, preambleTitle, voiceBadges } from "../eye-model.js";
 import { supersededText, visibleKeyups } from "../table-model.js";
 import { clipText, isClipped } from "../verdict-model.js";
 import { captureTime } from "./keyup-strip.js";
@@ -64,7 +64,7 @@ class ResultRow extends Component {
       <td class="minor">${number(values.level_db)}</td><td class="minor">${number(values.snr_db)}</td>
       <td class="minor">${number(values.offset_hz, 0)}</td><td class="minor">${number(values.peak_dev_hz, 0)}</td>
       <td class="minor">${number(values.rms_dev_audio_hz)}</td>
-      <td class="minor eye-cell" title=${preambleTitle(eye)}>${eyeSummaryText(eye)}</td>
+      <td class="minor eye-cell" title=${preambleTitle(eye)}><span class="eye-figures">${eyeFiguresText(eye)}</span>${eyeClosedNote(eye) && html` <span class="badge badge-warn eye-closed">${eyeClosedNote(eye)}</span>`}</td>
       <td><div class="result-flags">
         ${manual && html`<span class="badge">manual</span>`}
         ${analyse_as?.analyser && html`<span class="badge">analysed as ${analyse_as.analyser}</span>`}

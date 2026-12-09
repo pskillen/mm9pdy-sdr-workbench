@@ -33,7 +33,10 @@ def test_the_decode_cell_is_inside_the_visible_table(browser, dmr_server, size, 
     )
     try:
         open_shell(page, server)
-        results = record_and_show(page, server, 1.8 if source == "dmr" else 5.2)
+        if source == "dmr":
+            results = record_and_show(page, server, 1.8)
+        else:  # m17-155000 is 5.1 s long and the demo recorder loops it: stop on samples, before the next pass
+            results = record_and_show(page, server, max_s=5)
         rows = results.locator("tbody tr")
         expect(rows.first).to_be_visible(timeout=10_000)
         if size == "desktop":

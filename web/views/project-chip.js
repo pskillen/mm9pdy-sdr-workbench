@@ -43,16 +43,22 @@ function useProjects(refresh) {
   const [list, setList] = useState(null);
   const [issue, setIssue] = useState("");
   const [pending, setPending] = useState(false);
+  // The list GET in flight: a rescan aborts it, so a list read before the rescan never replaces the rescan's reply.
+  const loading = useRef(null);
+  // Bumped when a rescan fails, so the list the rescan aborted is fetched again rather than left unloaded.
+  const [reload, setReload] = useState(0);
+  const keepIssue = useRef(false);
 
   useEffect(() => {
     if (!connected) return;
     const request = new AbortController();
+    loading.current = request;
     fetch("api/projects", { signal: request.signal, cache: "no-store" })
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error())))
-      .then((rows) => { setList(rows); setIssue(""); })
+      .then((rows) => { if (!request.signal.aborted) { setList(rows); if (!keepIssue.current) setIssue(""); keepIssue.current = false; } })
       .catch(() => { if (!request.signal.aborted) setIssue("Could not load the projects."); });
     return () => request.abort();
-  }, [connected, current?.id, current?.changed_on_disk, refresh]);
+  }, [connected, current?.id, current?.changed_on_disk, refresh, reload]);
 
   // "Refresh projects": the server reads the registered folders again, so a project added or edited since it started
   // shows up. The reply is the new list; the current project stays selected.
@@ -60,13 +66,16 @@ function useProjects(refresh) {
     if (pending) return;
     setPending(true);
     setIssue("");
+    loading.current?.abort();
     try {
       const response = await fetch("api/projects/rescan", { method: "POST" });
       const data = await response.json().catch(() => null);
-      if (!response.ok) setIssue(data?.error || "Could not refresh the projects. Try again.");
+      if (!response.ok) { setIssue(data?.error || "Could not refresh the projects. Try again."); keepIssue.current = true; setReload((n) => n + 1); }
       else setList(data);
     } catch {
       setIssue("Could not refresh the projects. Try again.");
+      keepIssue.current = true;
+      setReload((n) => n + 1);
     } finally {
       setPending(false);
     }

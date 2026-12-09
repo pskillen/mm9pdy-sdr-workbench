@@ -34,9 +34,9 @@ def inspector(page):
 
 
 def open_voice_keyup(page, server: DemoServer):
-    results = record_and_show(page, server, 13)
+    results = record_and_show(page, server, max_s=13)
     rows = results.locator("tbody tr")
-    expect(rows.nth(1)).to_be_visible()  # at least two; the looped fixture can give three
+    expect(rows).to_have_count(2)
     inspect_keyup(page, results, rows.nth(0))
     return results, rows
 
@@ -209,9 +209,9 @@ def test_phone_opens_the_inspector_full_width_and_back_returns_to_the_list(brows
     try:
         errors = watch_errors(page)
         open_shell(page, fixture_server)
-        results = record_and_show(page, fixture_server, 13)
+        results = record_and_show(page, fixture_server, max_s=13)
         rows = results.locator("tbody tr")
-        expect(rows.nth(1)).to_be_visible()  # at least two; the looped fixture can give three
+        expect(rows).to_have_count(2)
         expect(results.get_by_role("group", name="Capture overview")).to_be_visible()
         assert inspector(page).count() == 0
         rows.nth(1).tap()
@@ -268,7 +268,7 @@ def test_the_selection_outline_on_the_overview_matches_a_short_bar(browser, fixt
 
         page.route("**/summary", shorten)
         open_shell(page, fixture_server)
-        results = record_and_show(page, fixture_server, 13)
+        results = record_and_show(page, fixture_server, max_s=13)
         overview = results.get_by_role("group", name="Capture overview")
         overview.get_by_role("button", name="Key-up 1", exact=True).click()
         if phone:
@@ -309,9 +309,9 @@ def test_expand_opens_a_detailed_spectrogram_with_a_readout(browser, fixture_ser
     try:
         errors = watch_errors(page)
         open_shell(page, fixture_server)
-        results = record_and_show(page, fixture_server, 13)
+        results = record_and_show(page, fixture_server, max_s=13)
         rows = results.locator("tbody tr")
-        expect(rows.first).to_be_visible()  # how many key-ups the looped fixture gives varies
+        expect(rows).to_have_count(2)
         if phone:
             rows.nth(0).tap()
         else:

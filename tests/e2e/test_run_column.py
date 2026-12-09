@@ -106,7 +106,7 @@ def _key(page, card, key, button):
 
 def test_keys_are_unmarked_until_the_step_registers_them(desktop):
     page, errors = desktop
-    expect(page.locator("[data-keys-ready]")).to_have_count(0)
+    expect(page.locator(".rstep-body[data-keys-ready]")).to_have_count(0)
     card = _start(page)
     expect(card.locator(".rstep-body")).to_have_attribute("data-keys-ready", "")
     # Across a step change the mark must drop before the next step's keys bind and come back once they have, or

@@ -57,7 +57,10 @@ def test_start_begins_the_guided_run_not_a_free_run(browser):
 
 def test_enter_starts_the_guided_run(browser):
     with mic_gain(browser) as (server, page, errors):
-        ready(page)
+        card = ready(page)
+        # Enter is bound in an effect after paint and ignored until Start is enabled: a press before either is lost.
+        expect(card).to_have_attribute("data-keys-ready", "")
+        expect(card.get_by_role("button", name="Start guided run")).to_be_enabled()
         with page.expect_request(lambda r: r.url.endswith("/api/runs") and r.method == "POST") as sent:
             page.keyboard.press("Enter")
         assert sent.value.post_data_json["timeline"] == "ab"

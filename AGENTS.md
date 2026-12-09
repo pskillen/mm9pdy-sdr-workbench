@@ -43,6 +43,13 @@ and on every push to `main`: lint and collect, unit (`-n 4`), slow, and e2e in f
 files per shard, set in `tests/e2e/conftest.py`). Its setup installs Codec 2, LAME and the fonts `web/styles.css` asks for first (Ubuntu Sans Mono, Adwaita Sans) from
 apt, and fails if Codec 2, LAME, `c2enc`, `c2dec` or `node` are missing, so their tests never skip there. Run one shard locally with
 `E2E_SHARD=2/4 .venv/bin/pytest -q -n 2 -m e2e`.
+Every test has a 300 s limit (`pytest-timeout`, thread method, in `pyproject.toml`): a hung test fails with every
+thread's stack. In CI each pytest step has its own limit under the job's, prints `--durations=20` (e2e runs `-v`), and
+a failed or cancelled job dumps load, memory, the process tree and `dmesg` (`.github/actions/diagnose`).
+
+The demo recorder loops its IQ file. A test that counts key-ups from a fixture records with
+`record_and_show(..., max_s=N)` so the recorder stops on a sample count, not when a late stop request lands
+(uv5r-131941 is 13.9 s, m17-155000 5.1 s). No retries: a flaky test gets its race removed.
 
 Use branches named `feat/<phase-or-topic>-<slug>` or `fix/<slug>`. Write conventional commits.
 Stage each build checkpoint by file and run its focused checks before committing. Use `gh` for PRs.

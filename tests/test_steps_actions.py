@@ -469,16 +469,25 @@ def test_a_shell_command_still_runs_but_the_card_says_it_runs_a_shell(tmp_path):
 
 
 def test_only_an_action_reads_the_last_duration_and_a_check_has_none(tmp_path):
+    gate = tmp_path / "gate"
+    # The action waits for the test: a fast one can start and finish inside one tick, and `a` is never seen current.
+    hold = [
+        PY,
+        "-c",
+        "import pathlib,sys,time\nwhile not pathlib.Path(sys.argv[1]).exists(): time.sleep(0.01)",
+        str(gate),
+    ]
     engine, *_ = build(
         tmp_path,
         [check_step(), action_step()],
-        {"probe": {"kind": "check", "argv": [PY, "-c", "pass"]}, "act": {"kind": "action", "argv": lines()}},
+        {"probe": {"kind": "check", "argv": [PY, "-c", "pass"]}, "act": {"kind": "action", "argv": hold}},
     )
     engine.start(None, "t")
     assert engine._durations == {}  # a check never looked
     settle(engine, lambda view: view["current"]["step_id"] == "a")
     assert current(engine)["action"]["track_s"] is None
     assert list(engine._durations) == [("rig", "t")]
+    gate.touch()
     settle(engine, lambda view: view["state"] != "running")
     assert engine._durations[("rig", "t")]["a"] > 0  # kept up to date when the action finished
 
