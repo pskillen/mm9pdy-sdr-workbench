@@ -49,12 +49,6 @@ export function eyeClosedNote(eye) {
   return shown && eye.decisions_reliable === false ? "closed eye, unreliable" : "";
 }
 
-// The Eye cell as one line of text: the figures, then " · closed eye, unreliable" when that applies.
-export function eyeSummaryText(eye) {
-  const closed = eyeClosedNote(eye);
-  return `${eyeFiguresText(eye)}${closed ? ` · ${closed}` : ""}`;
-}
-
 // The tooltip for a preamble Eye cell.
 export function preambleTitle(eye) {
   if (eye?.mode !== "preamble") return "";

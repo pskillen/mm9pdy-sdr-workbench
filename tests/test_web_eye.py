@@ -146,7 +146,7 @@ def test_the_list_text_for_a_4fsk_a_preamble_and_a_missing_eye():
     result = run_module("""
 const four = { mode: "4fsk", outer_hz: 2401.9, inner_hz: 802.6, eye_open: 0.978 };
 const pre = { mode: "preamble", preamble_raw_peak_hz: 3489.5, preamble_raw_rms_hz: 2407.6, preamble_matched_hz: 2412.2 };
-console.log(JSON.stringify([model.eyeSummaryText(four), model.eyeSummaryText(pre), model.eyeSummaryText(null),
+console.log(JSON.stringify([model.eyeFiguresText(four), model.eyeFiguresText(pre), model.eyeFiguresText(null),
   model.preambleTitle(pre), model.preambleTitle(four)]));
 """)
     assert result == [
@@ -259,7 +259,7 @@ console.log(JSON.stringify({
   flag: [model.unreliable(v), model.unreliable(SAMPLE.values), model.unreliable({ ...v, mode: "preamble" })],
   reason: model.unreliableReason(closed), none: model.unreliableReason(SAMPLE),
   headline: model.headline(v), vs: model.vsNominalText(v), response: model.responseText(v),
-  notes: model.otherNotes(closed), list: model.eyeSummaryText({ ...v }), ok: model.eyeSummaryText(SAMPLE.values),
+  notes: model.otherNotes(closed), note: model.eyeClosedNote({ ...v }), ok: model.eyeClosedNote(SAMPLE.values),
 }));
 """)
     assert result["flag"] == [True, False, False]
@@ -268,7 +268,7 @@ console.log(JSON.stringify({
     assert result["vs"] is None
     assert result["response"].startswith("H(f) is not a measurement here")
     assert result["notes"] == ["BER covers 49 of 51 frames; the true rate is higher."]  # the reason is shown once
-    assert result["list"].endswith("· closed eye, unreliable") and "unreliable" not in result["ok"]
+    assert result["note"] == "closed eye, unreliable" and result["ok"] == ""
 
 
 def test_a_closed_eye_canvas_label_and_compare_rows_say_unreliable():
