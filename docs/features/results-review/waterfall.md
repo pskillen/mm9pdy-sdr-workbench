@@ -22,7 +22,8 @@ The page is **`#/waterfall`**, a full page rather than a modal, opened from thre
   measured offset), otherwise **from channel**.
 - **The spectrum strip** under it: the mean and the max of the rows on screen, dBFS on the left and dBc on the right
   against the median carrier level of those rows.
-- **The readout** under that, for the point under the pointer or the last tap: "+4.21 s from key-up 8 start ·
+- **The readout** under that (above the picture on a phone, so a tap's reading is on screen), for the point under
+  the pointer or the last tap, read again when a new picture arrives: "+4.21 s from key-up 8 start ·
   +17.42 kHz from carrier (433.417 838 MHz) · −71.5 dBFS · −49.8 dBc". Outside a key-up the time is plain and the
   frequency says "from channel"; a row with no carrier says "no carrier", a row at a recorder gap says so, and "≤"
   marks a cell at the floor (−127.5 dBFS).
@@ -52,7 +53,8 @@ as you zoom. **Lock** keeps the scale and **pins the FFT size**: bin width sets 
 same colours mean the same level only at the same bin width. The FFT control is disabled with a title saying to
 unlock first, and the note line says what the scale is, for example "−92 to −60 dBFS per 58.6 Hz bin". The lock
 (`{lo, hi, nfft}`) is in the address and in the browser's local storage (`sdr-workbench.waterfall.lock`), so the
-next key-up or run opens on the same scale.
+next key-up or run opens on the same scale. A lock without an FFT size (an address edited by hand) pins the size of
+the first picture it draws.
 
 ### The phone
 
@@ -105,7 +107,8 @@ the whole run), `f0`, `f1` (Hz from the channel, default the full span `[-rate/2
   Hann window reads up to about 1.4 dB low.
 - **Gate and cache.** The work runs behind the same one-at-a-time gate as the detailed spectrogram: at most two
   requests wait, each up to 15 s, and any others get a 503 "Another spectrogram is being computed. Try again in a
-  moment." (the page keeps its picture, shows the sentence and retries once after a second). Bodies are kept in memory
+  moment." (the page keeps its picture, shows the sentence and asks again for the newest view after 1, 2, 4 and 8 s; a
+  request that waited behind the same view is answered from the cache once it holds the gate). Bodies are kept in memory
   up to about 64 MB, keyed by the window, band, size and mode. A run that is still recording is neither cached nor
   cacheable (`no-store`); otherwise the explicit address is immutable and `current` is `no-store`.
 - **Errors.** 400 for an empty window or band after clamping and for a bad `nfft` ("The FFT size must be Auto or a
