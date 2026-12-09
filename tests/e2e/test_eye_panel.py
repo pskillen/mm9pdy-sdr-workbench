@@ -382,6 +382,13 @@ def test_a_closed_eye_is_flagged_with_its_reason_and_h_of_f_is_not_a_measurement
         assert eye.locator("tr.is-unreliable").count() == 3  # outer, inner, ratio
         expect(eye.locator(".eye-plot .eye-title").nth(1)).to_contain_text("not a measurement")
         expect(eye.locator(".eye-response")).to_contain_text("not a measurement")
+        # The list flags it too, on its own line, without pushing the table sideways at the Inspector's width.
+        results = page.get_by_role("region", name="Results", exact=True)
+        cell = results.locator("tbody tr").first.locator("td.eye-cell")
+        expect(cell).to_contain_text("closed eye, unreliable")
+        sideways = results.locator(".results-scroll").evaluate("(box) => box.scrollWidth - box.clientWidth")
+        assert sideways <= 1, f"the table scrolls {sideways}px sideways for a closed-eye row"
+        expect(cell.locator(".eye-closed")).to_have_text("closed eye, unreliable")
         assert errors == []
     finally:
         page.close()

@@ -34,14 +34,25 @@ export function signedPct(value) {
   return value > 0 && text !== "0.0" ? `+${text} %` : value < 0 && text !== "0.0" ? `−${text} %` : `${text} %`;
 }
 
-// The results list's Eye cell for a summary row's `eye`: "±2402 / ±803 · 0.98", "pre 2412" or "—".
-export function eyeSummaryText(eye) {
+// The results list's Eye figures for a summary row's `eye`: "±2402 / ±803 · 0.98", "pre 2412" or "—".
+export function eyeFiguresText(eye) {
   if (!eye) return "—";
   if (eye.mode === "preamble") return num(eye.preamble_matched_hz) ? `pre ${fixed(eye.preamble_matched_hz)}` : "—";
   if (!num(eye.outer_hz)) return "—";
   const open = num(eye.eye_open) ? ` · ${eye.eye_open.toFixed(2)}` : "";
-  const closed = eye.decisions_reliable === false ? " · closed eye, unreliable" : "";
-  return `±${fixed(eye.outer_hz)} / ±${fixed(eye.inner_hz)}${open}${closed}`;
+  return `±${fixed(eye.outer_hz)} / ±${fixed(eye.inner_hz)}${open}`;
+}
+
+// "closed eye, unreliable" when the figures are shown but the analyser does not trust its symbol decisions, else "".
+export function eyeClosedNote(eye) {
+  const shown = eye && eye.mode !== "preamble" && num(eye.outer_hz);
+  return shown && eye.decisions_reliable === false ? "closed eye, unreliable" : "";
+}
+
+// The Eye cell as one line of text: the figures, then " · closed eye, unreliable" when that applies.
+export function eyeSummaryText(eye) {
+  const closed = eyeClosedNote(eye);
+  return `${eyeFiguresText(eye)}${closed ? ` · ${closed}` : ""}`;
 }
 
 // The tooltip for a preamble Eye cell.

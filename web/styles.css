@@ -662,6 +662,10 @@ dialog form { margin: 0; }
 .badge-provisional { color: var(--accent); border-color: var(--accent); }
 .badge-inferred { color: var(--muted); border-style: dashed; }
 .results-list td.decode { white-space: normal; min-width: 11em; }
+/* A closed eye's note goes on its own line and may wrap, so it never widens the table (the figures stay on one line). */
+.results-list td.eye-cell { white-space: normal; }
+.results-list .eye-figures { white-space: nowrap; }
+.results-list .eye-closed { display: table; margin-top: 2px; }
 .results-list td.decode-ok { color: var(--connected); font-weight: 650; }
 .results-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .export-menu { position: relative; flex: none; }
