@@ -165,6 +165,14 @@ function Board({ address, phone, setup }) {
       scene.levels = entry.levels;
       scene.scale = effectiveScale(entry);
       const next = { note: noteText(entry.body), busy: false, shown: scene.scale, binHz: entry.body.bin_hz };
+      if (S.mode === "locked" && S.nfft == null) {
+        // A lock without an FFT size (a hand-edited address) pins the size this picture was computed at.
+        next.nfft = entry.body.nfft;
+        saveLock(localStorage, { ...S.scale, nfft: next.nfft });
+      }
+      // The pointer has not moved but the cell under it has: read it again from the new picture.
+      const cell = scene.cursor ? cellAt(entry.body, entry.levels, scene.cursor.t, scene.cursor.f) : null;
+      if (scene.cursor) next.readout = cell ? readout(cell, entry.body, keyups) : HINT;
       if (S.nfft == null) next.autoLabel = `Auto: ${entry.body.nfft} · ${entry.body.bin_hz >= 100 ? entry.body.bin_hz.toFixed(0) : entry.body.bin_hz.toFixed(1)} Hz`;
       patch(next);
       redraw();
@@ -394,6 +402,6 @@ function Board({ address, phone, setup }) {
     <canvas class="wf-canvas" ref=${canvasRef} aria-label="Waterfall of the run"></canvas>
     <canvas class="wf-strip" ref=${stripRef} aria-label="Spectrum of the rows on screen"></canvas>
     ${!phone && readoutLine}
-    <p class="wf-note" role="status">${ui.note}${locked && ui.binHz ? html` <strong class="wf-lock-label">${lockLabel(ui.shown, ui.binHz)}</strong>` : ""}</p>
+    <p class="wf-note" role="status">${ui.note}${locked && ui.binHz ? html`${ui.note ? " · " : ""}<strong class="wf-lock-label">${lockLabel(ui.shown, ui.binHz)}</strong>` : ""}</p>
   </div>`;
 }

@@ -74,7 +74,14 @@ def test_the_waterfall_opens_from_a_keyup_and_zooms_reads_out_and_locks(browser,
         page.wait_for_function(DRAWN_JS)
 
         hover_into_a_keyup(page, canvas)
-        expect(page.locator(".wf-readout")).to_contain_text("dBFS")
+        readout = page.locator(".wf-readout")
+        expect(readout).to_contain_text("dBFS")
+        # A new picture under a still pointer reads the pointer's cell again.
+        pointed = readout.inner_text()
+        page.get_by_label("FFT").select_option("256")
+        expect(readout).not_to_have_text(pointed)
+        expect(readout).to_contain_text("dBFS")
+        page.get_by_label("FFT").select_option("auto")
 
         page.get_by_role("button", name="Key-up + gap").click()
         lock = page.get_by_label("Lock", exact=True)
@@ -92,6 +99,15 @@ def test_the_waterfall_opens_from_a_keyup_and_zooms_reads_out_and_locks(browser,
         assert after["lock"] == "1" and after["scale"] == locked["scale"] and after["nfft"] == locked["nfft"]
         assert after["k"] != locked["k"]
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+        # A hand-edited lock without an FFT size pins the size of the first picture.
+        bare = {key: value for key, value in after.items() if key != "nfft"}
+        page.evaluate(
+            "(query) => { location.hash = '#/waterfall?' + query; }", "&".join(f"{k}={v}" for k, v in bare.items())
+        )
+        page.wait_for_function("() => new URLSearchParams(location.hash.split('?')[1]).has('nfft')", timeout=20_000)
+        expect(page.get_by_label("FFT")).to_be_disabled()
+        expect(page.get_by_label("FFT")).not_to_have_value("auto")
         assert errors == []
     finally:
         page.close()

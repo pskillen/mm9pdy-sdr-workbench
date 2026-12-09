@@ -227,6 +227,7 @@ export function stripPlot(canvas, scene, font = 11) {
     const carrier = medianCarrier(body, first, last);
     for (const db of niceTicks(lo, hi, Math.max(2, Math.floor(area.h / (font * 3))))) {
       const y = yOf(db);
+      if (y < area.y + font * 1.6) continue; // the unit labels sit at the top
       ctx.fillText(minus(String(Math.round(db))), area.x - 6, y);
       if (carrier != null) {
         ctx.textAlign = "left";
