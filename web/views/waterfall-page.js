@@ -19,6 +19,7 @@ const KEEP_BODIES = 4;
 const SETTLE_MS = 150;
 const BAND_HZ = 35_000;
 const HINT = "Point at the picture to read time, frequency and level.";
+const RETRY_MS = [1000, 2000, 4000, 8000]; // a busy server is asked again for the newest view, slower each time
 
 async function getJson(url, signal) {
   let response;
@@ -120,7 +121,7 @@ function Board({ address, phone, setup }) {
     const bodies = new Map();
     let timer = 0;
     let abort = null;
-    let retried = false;
+    let retries = 0;
     let dead = false;
 
     const patch = (next) => {
@@ -192,20 +193,22 @@ function Board({ address, phone, setup }) {
         const entry = { body, levels: decodeLevels(body) };
         bodies.set(url, entry);
         while (bodies.size > KEEP_BODIES) bodies.delete(bodies.keys().next().value);
-        retried = false;
+        retries = 0;
         if (!dead) show(entry);
       } catch (error) {
         if (error.name === "AbortError" || dead) return;
-        // The picture stays; the server's own sentence says why, and a busy server is asked once more.
+        // The picture stays; the server's own sentence says why. A busy server is asked again for whatever view is
+        // newest by then; a gesture meanwhile reschedules and starts the backoff over.
         patch({ busy: false, note: error.message });
-        if (error.status === 503 && !retried) {
-          retried = true;
-          timer = setTimeout(fetchView, 1000);
+        if (error.status === 503 && retries < RETRY_MS.length) {
+          timer = setTimeout(fetchView, RETRY_MS[retries]);
+          retries += 1;
         }
       }
     }
     const schedule = (delay = SETTLE_MS) => {
       clearTimeout(timer);
+      retries = 0;
       timer = setTimeout(fetchView, delay);
     };
 
