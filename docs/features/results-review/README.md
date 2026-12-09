@@ -69,7 +69,7 @@ shows the strip. **Mark key-up** lets you select a span on the overview or in th
 Beside **Mark key-up**, **◀ #7 · 2 of 5 ▶** steps through the key-ups on screen: all of them, or only a chosen table
 row's. The selection moves in the strip, the list (or the row's tiles, scrolled into view) and the Inspector beside
 them; **Left** and **Right** do the same from anywhere on the page, except while typing in a field or a select, in a
-dialog, or with the phone's full-screen Inspector open. The Inspector's own **◀ ▶** walk the same list.
+dialog, or with the phone's full-screen Inspector open. The Inspector's own **◀ ▶** walk the same list and are off at its ends.
 
 ### Colour by
 
@@ -80,10 +80,12 @@ row** (the group-by tag combination; offered when the run has a table), **Step**
 mode) and **Source ID** (the decoded source, such as a DMR or M17 ID). A strip span is filled in its colour with a
 solid band along the bottom, over the SNR bars; a list row and a tile get a small swatch whose tooltip names the value.
 
-Colours come from a fixed set of eight, set for both themes, taken in the order the values first appear (table rows in
+Colours come from a fixed set of eight per theme, each at least 3:1 on the panel and chosen so every pair stays apart
+for red-green colour-blind eyes (simulated protanopia and deuteranopia). They are taken in the order the values first appear (table rows in
 the table's order), so a value has the same colour everywhere in a revision. A ninth value on, and a key-up without the
 value, are grey. The default is **Table row** for a run that walked a timeline and **Off** for a free run; a change is
-remembered in the browser for that project and kind of run.
+remembered in the browser for that project and kind of run. The kind is known once the run's table has loaded, so
+**Colour by** and the colours appear then.
 
 ## A run with no key-ups
 

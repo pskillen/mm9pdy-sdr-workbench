@@ -80,6 +80,14 @@ def test_stepping_on_a_phone_moves_the_highlight_and_keeps_the_list(browser, fix
         overview = results.get_by_role("group", name="Capture overview")
         expect(overview.get_by_role("button", name="Key-up 2", exact=True)).to_have_attribute("aria-pressed", "true")
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+        # Finger-sized: the stepper's buttons and the Colour by select are at least 40 px each way.
+        for target in (
+            control.get_by_role("button", name="Previous key-up in the list"),
+            control.get_by_role("button", name="Next key-up in the list"),
+        ):
+            box = target.bounding_box()
+            assert box["width"] >= 40 and box["height"] >= 40, box
+        assert results.get_by_label("Colour by").bounding_box()["height"] >= 40
         assert not errors, errors
     finally:
         page.close()

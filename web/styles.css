@@ -25,16 +25,17 @@
   --wf-hot: #53dfd0;
   --wf-peak: #ffdb78;
   --wf-keyup: #94faca;
-  /* Colour by: eight key-up group colours and the grey past them, strong enough on the light panel. */
-  --key-1: #2563c9;
-  --key-2: #d4700a;
-  --key-3: #138a4c;
-  --key-4: #c02a7e;
-  --key-5: #7048c8;
-  --key-6: #9a7a00;
-  --key-7: #0b8fa8;
-  --key-8: #c8382e;
-  --key-other: #8a949c;
+  /* Colour by: eight key-up group colours and the grey past them. Each theme's set is at least 3:1 on the panels and
+     keeps every pair apart under simulated protanopia and deuteranopia (CIEDE2000 over 10); the first slots differ most. */
+  --key-1: #199a64;
+  --key-2: #4c00f5;
+  --key-3: #7f2c5f;
+  --key-4: #912e16;
+  --key-5: #ff1e42;
+  --key-6: #f519db;
+  --key-7: #936900;
+  --key-8: #005896;
+  --key-other: #7d868d;
   --radius: 10px;
   --font: "Adwaita Sans", "Noto Sans", system-ui, sans-serif;
   --mono: "Ubuntu Sans Mono", "DejaVu Sans Mono", monospace;
@@ -67,14 +68,14 @@
     --wf-hot: #3ed9dd;
     --wf-peak: #ffce63;
     --wf-keyup: #77f5b1;
-    --key-1: #5b9bff;
-    --key-2: #ff9f43;
-    --key-3: #3fcf86;
-    --key-4: #f06ab8;
-    --key-5: #a88bff;
-    --key-6: #e0c040;
-    --key-7: #3fd0e8;
-    --key-8: #ff6f66;
+    --key-1: #10a070;
+    --key-2: #5faaff;
+    --key-3: #a4d282;
+    --key-4: #ff3b30;
+    --key-5: #ff9bb3;
+    --key-6: #ff9c11;
+    --key-7: #e040c0;
+    --key-8: #00d0e0;
     --key-other: #6b757d;
     --radius: 8px;
   }
@@ -2123,7 +2124,12 @@ dialog.cap-sheet[open] { display: flex; flex-direction: column; }
 .keyup-stepper button { min-width: 36px; }
 .keyup-stepper-at { min-width: 8.5em; text-align: center; font-variant-numeric: tabular-nums; color: var(--muted); }
 .colour-by { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
-.colour-by select { max-width: 11em; }
+.colour-by select { max-width: 11em; min-height: 30px; }
+/* On a phone the stepper's buttons and the Colour by select are finger-sized. */
+@media (max-width: 700px) {
+  .keyup-stepper button, .inspector-step button { min-width: 44px; min-height: 44px; }
+  .colour-by select { min-height: 44px; }
+}
 .key-swatch { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 2px; vertical-align: 1px; flex: none; }
 .span-editor { display: grid; gap: 8px; margin: 8px 0; }
 .span-editor p { margin: 0; }
