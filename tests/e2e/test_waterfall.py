@@ -116,6 +116,7 @@ def test_the_phone_waterfall_opens_from_the_run_header_and_reads_out_a_tap(brows
         expect(page.get_by_label("FFT")).to_have_count(0)
         canvas.tap(position={"x": 200, "y": 150})
         expect(page.locator(".wf-readout")).to_contain_text("dBFS")
+        expect(page.locator(".wf-readout")).to_be_in_viewport(ratio=1)
         assert re.search(r"dBc|no carrier|recorder gap", page.locator(".wf-readout").inner_text())
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
         assert errors == []

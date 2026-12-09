@@ -2195,6 +2195,7 @@ dialog.cap-sheet[open] { display: flex; flex-direction: column; }
   .wf-canvas { height: min(62vh, 520px); }
   .wf-sheet summary, .wf-bar button { min-height: 44px; }
   .wf-check { min-height: 44px; font-size: 14px; }
+  .wf-readout { min-height: 4.2em; font-size: 12px; } /* above the picture: three lines, so a tap does not move it */
 }
 .waterfall .panel-head h2 { flex: 0 0 auto; }
 .waterfall-run { flex: 1; text-align: right; }

@@ -527,12 +527,17 @@ def inspector_detail_scene(page: Page, server: DemoServer) -> None:
 
 
 def waterfall_explorer_scene(page: Page, server: DemoServer) -> None:
-    """Key-up 1's RF lane to the Waterfall: the key-up and its gap at +-35 kHz, the pointer on the carrier's edge."""
+    """Key-up 1's RF lane to the Waterfall: the key-up and its gap at +-35 kHz, the pointer on the carrier's edge.
+    The phone has no Inspector link: it opens the whole run from the run header and taps the picture."""
+    phone = page.viewport_size["width"] <= 700
     results = record_and_show(page, server, max_s=13)
     rows = results.locator("tbody tr")
     expect(rows.first).to_be_visible()
-    inspect_keyup(page, results, rows.nth(0))
-    page.get_by_role("region", name="Inspector", exact=True).get_by_role("link", name="Waterfall").click()
+    if phone:
+        page.get_by_role("region", name="This run").get_by_role("link", name="Waterfall").click()
+    else:
+        inspect_keyup(page, results, rows.nth(0))
+        page.get_by_role("region", name="Inspector", exact=True).get_by_role("link", name="Waterfall").click()
     canvas = page.locator("canvas.wf-canvas")
     expect(canvas).to_be_visible()
     page.wait_for_function(
@@ -550,6 +555,11 @@ def waterfall_explorer_scene(page: Page, server: DemoServer) -> None:
     box = canvas.bounding_box()
     readout = page.locator(".wf-readout")
     for fraction in (0.25, 0.32, 0.4, 0.5):
+        if phone:
+            canvas.tap(position={"x": box["width"] * 0.56, "y": box["height"] * fraction})
+            if "dBFS" in readout.inner_text():
+                break
+            continue
         page.mouse.move(box["x"] + box["width"] * 0.56, box["y"] + box["height"] * fraction)
         if "from key-up" in readout.inner_text():
             break

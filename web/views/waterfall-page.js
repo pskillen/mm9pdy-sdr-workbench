@@ -364,6 +364,8 @@ function Board({ address, phone, setup }) {
     <button type="button" onClick=${() => act("full")}>Full width</button>`;
   const flip = html`<label class="wf-check"><input type="checkbox" checked=${ui.flip} onChange=${(event) => act("flip", event.target.checked)} /> Flip time</label>`;
   const lock = html`<label class="wf-check"><input type="checkbox" checked=${locked} onChange=${(event) => act("lock", event.target.checked)} /> Lock</label>`;
+  // On the phone the readout sits above the picture: below it, a tap's reading would be under the tab bar.
+  const readoutLine = html`<p class="wf-readout" aria-live="off">${ui.readout}</p>`;
   return html`<div class="wf-board">
     ${phone
       ? html`<details class="wf-sheet"><summary>Controls</summary><div class="wf-bar">${presets}${flip}${lock}</div></details>`
@@ -385,9 +387,10 @@ function Board({ address, phone, setup }) {
         </span>
         ${flip}
       </div>`}
+    ${phone && readoutLine}
     <canvas class="wf-canvas" ref=${canvasRef} aria-label="Waterfall of the run"></canvas>
     <canvas class="wf-strip" ref=${stripRef} aria-label="Spectrum of the rows on screen"></canvas>
-    <p class="wf-readout" aria-live="off">${ui.readout}</p>
+    ${!phone && readoutLine}
     <p class="wf-note" role="status">${ui.note}${locked && ui.binHz ? html` <strong class="wf-lock-label">${lockLabel(ui.shown, ui.binHz)}</strong>` : ""}</p>
   </div>`;
 }
