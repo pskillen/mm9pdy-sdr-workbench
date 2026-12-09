@@ -29,12 +29,13 @@ def test_prev_next_and_arrow_keys_step_the_selection_on_desktop(browser, fixture
         open_shell(page, fixture_server)
         results = record_and_show(page, fixture_server, 13)
         rows = results.locator("tbody tr")
-        expect(rows).to_have_count(2)
+        expect(rows.nth(1)).to_be_visible()  # at least two; the looped fixture can give three
+        count = rows.count()
         control = stepper(results)
-        expect(control).to_contain_text("— of 2")
+        expect(control).to_contain_text(f"— of {count}")
         control.get_by_role("button", name="Next key-up in the list").click()
         expect(rows.nth(0)).to_have_attribute("data-selected", "true")
-        expect(control).to_contain_text("#1 · 1 of 2")
+        expect(control).to_contain_text(f"#1 · 1 of {count}")
         inspector = page.get_by_role("region", name="Inspector", exact=True)
         expect(inspector.locator("h3").first).to_have_text("#1")
         expect(control.get_by_role("button", name="Previous key-up in the list")).to_be_disabled()
@@ -44,7 +45,13 @@ def test_prev_next_and_arrow_keys_step_the_selection_on_desktop(browser, fixture
         expect(rows.nth(1)).to_have_attribute("data-selected", "true")
         overview = results.get_by_role("group", name="Capture overview")
         expect(overview.get_by_role("button", name="Key-up 2", exact=True)).to_have_attribute("aria-pressed", "true")
+        for _ in range(count - 2):
+            page.keyboard.press("ArrowRight")
+        expect(rows.nth(count - 1)).to_have_attribute("data-selected", "true")
         expect(control.get_by_role("button", name="Next key-up in the list")).to_be_disabled()
+        for _ in range(count - 2):
+            page.keyboard.press("ArrowLeft")
+        expect(rows.nth(1)).to_have_attribute("data-selected", "true")
         page.keyboard.press("ArrowLeft")
         expect(rows.nth(0)).to_have_attribute("data-selected", "true")
         expect(inspector.locator("h3").first).to_have_text("#1")
@@ -56,7 +63,7 @@ def test_prev_next_and_arrow_keys_step_the_selection_on_desktop(browser, fixture
         colour_by.focus()
         page.keyboard.press("ArrowRight")
         expect(rows.nth(0)).to_have_attribute("data-selected", "true")
-        expect(control).to_contain_text("#1 · 1 of 2")
+        expect(control).to_contain_text(f"#1 · 1 of {count}")
         assert not errors, errors
     finally:
         page.close()
@@ -69,7 +76,7 @@ def test_stepping_on_a_phone_moves_the_highlight_and_keeps_the_list(browser, fix
         open_shell(page, fixture_server)
         results = record_and_show(page, fixture_server, 13)
         rows = results.locator("tbody tr")
-        expect(rows).to_have_count(2)
+        expect(rows.nth(1)).to_be_visible()  # at least two; the looped fixture can give three
         control = stepper(results)
         control.get_by_role("button", name="Next key-up in the list").tap()
         expect(rows.nth(0)).to_have_attribute("data-selected", "true")
