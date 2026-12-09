@@ -161,13 +161,26 @@ The table lists each block's **extra** fields. Every block, `analyse` included, 
 
 | Block | Extra fields |
 | --- | --- |
-| `prompt` | `expect?: {keyups: n}` |
-| `timer` | `seconds` (1 to 3600) |
+| `prompt` | `expect?: {keyups: n}`; `auto_advance?: bool` (default false; needs `expect` with n of 1 or more); `advance_after_s?` (number 0 to 60, default 2, used only with `auto_advance`; `validate` warns when it is set without it) |
+| `timer` | `seconds` (1 to 3600); `auto_start?: bool` (default false: the countdown starts when the step becomes active, a Redo too, with no **Start**); `auto_advance?: bool` (default false: at zero the step finishes `done` and the run moves on, unless the owner pressed **Hold**) |
 | `input` | `fields[]: {name, type: choice \| text \| int \| number \| screen-log, options?, screen?, required?}`, `bind: latest-keyup \| pick \| run`. A `choice` field needs `options`; a `screen-log` field needs `screen`. |
 | `set-tags` | `tags: {...}` (set them) **or** `choose: {name: [values]}` (ask), `silent?: true`. Values must be declared under `tags`. |
 | `check` | `action`: the id of a `kind: check` action |
 | `action` | `action`: the id of a `kind: action` action; `confirm?`; `cue_s?` (number >= 0, a target tick on the running clock); `cue_text?` (at most 20 characters, the tick's label, only with `cue_s`) |
 | `analyse` | `analysers?: [...]`, `tests?: [...]` (and, as always, `id`, `block` and `text`) |
+
+A `prompt` with `auto_advance` moves on by itself `advance_after_s` seconds after its key-ups: the count is the live
+key-ups that started during this attempt (the page's "1 of 2"), and the delay starts when the count reaches exactly
+`n`, at the end of that key-up. It never moves on while the radio is keyed (the delay pauses), and more than `n`
+key-ups cancel it until the owner presses **Next** or **Redo**. A `timer` with `auto_advance` moves on at zero, or, if the radio is keyed then, as soon as it
+is quiet. `validate` warns about a `prompt` with `auto_advance` outside the recording window (before `recording.from`,
+after `recording.to`, or on `to` itself with `stop_after_s` 0): no key-up is heard there, so it never moves on.
+**Hold** on the step card cancels either for that attempt.
+
+```json
+{"id": "send", "block": "prompt", "text": "Key up twice", "expect": {"keyups": 2}, "auto_advance": true,
+ "advance_after_s": 1.5}
+```
 
 A `text` field takes up to 500 characters. A `screen-log` field holds a radio's log screens and names a
 [screen preset](screen-presets.md) in `screen`: a built-in such as `d890-list@1`, or an id under `screens` in
@@ -222,7 +235,8 @@ Errors:
 Warnings include frequencies below 24 MHz within the accepted range (“HF below 24 MHz needs a dongle
 with a built-in upconverter; other dongles record noise”), gain 0 or `"auto"`, a `workbench` range that excludes the running version (the project opens read-only),
 a shell with `-c` as `argv[0]`, an analyser with no `VERSION`, `enabled: false` on a built-in, a test `applies.steps`
-glob that matches nothing.
+glob that matches nothing, `advance_after_s` without `auto_advance`, a key-up prompt with `auto_advance` outside the
+recording window.
 
 ## What a run keeps
 

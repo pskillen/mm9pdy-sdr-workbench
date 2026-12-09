@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { clearBench } from "../bench.js";
 import { useKeys } from "../keyboard.js";
 import { blockIcon } from "../project-model.js";
+import { advanceText } from "../run-model.js";
 import { unresolvedChoices } from "../screen-model.js";
 import { analysisJob, clockOffset, liveKeyups, screenDraft, typingKeyup } from "../state.js";
 import { deviceLabel } from "../ws.js";
@@ -308,6 +309,12 @@ function KeyupHeard({ current, uid }) {
   const wanted = current.expect?.keyups;
   if (!wanted && !heard.length) return null;
   const last = heard.at(-1);
+  // More key-ups than expected stopped the step moving on by itself: the owner checks, then Next or Redo.
+  if (current.advance_held === "over") {
+    return html`<div class="rstep-heard over" role="status">
+      <span aria-hidden="true">!</span> ${heard.length} of ${wanted} heard: check, then Next or Redo
+    </div>`;
+  }
   return html`<div class=${"rstep-heard" + (last ? " yes" : "")} role="status">
     ${last ? html`<span class="tick" aria-hidden="true">✓</span> Key-up <strong>#${last.live_id}</strong> heard · ${
       (last.t1 - last.t0).toFixed(2)} s${wanted ? ` · ${heard.length} of ${wanted}` : ""}`
@@ -321,6 +328,27 @@ function TimerClock({ current }) {
   const total = current.seconds;
   const elapsed = running ? Math.min(total, Math.max(0, total - (current.timer_end - now / 1000))) : 0;
   return html`<${Clock} mode="down" elapsed=${elapsed} total=${total} note=${running ? "" : "press Start"} />`;
+}
+
+// A step that moves itself on (`auto_advance`): what it is waiting for, and Hold, which keeps it for this attempt.
+function AutoAdvance({ current, off, onHold, phone }) {
+  if (!current.auto_advance) return null;
+  if (current.advance_held === "owner") {
+    return html`<p class="rstep-advance held" role="status">Held: ${
+      current.block === "timer" ? "press Next when the clock reaches zero" : "press Next when ready"}.</p>`;
+  }
+  if (current.advance_held) return null;
+  return html`<div class="rstep-advance" role="status">
+    <span>${current.block === "timer"
+      ? (current.advance_paused ? "Paused while the radio is keyed" : "Moves on by itself at zero")
+      : html`<${AdvanceText} current=${current} />`}</span>
+    <button type="button" disabled=${off} aria-keyshortcuts="h" onClick=${onHold}>Hold${!phone && html` <${Kbd}>H<//>`}</button>
+  </div>`;
+}
+
+function AdvanceText({ current }) {
+  const now = useNow(current.advance_at != null, 100) + clockOffset;
+  return advanceText(current, now);
 }
 
 // The buttons the owner presses to move on: what the current step's primary action is, if it has one.
@@ -452,10 +480,13 @@ function Active({ run: state, current, phone, groupPos }) {
   const sheetOpen = phone && screenField && current.block === "input" ? sheet : null;
   const [icon, name] = blockIcon(current.block);
 
+  const canHold = current.auto_advance && !current.advance_held;
+  const hold = () => run(stepPath(uid, "hold"));
   const keysReady = { ref: root, generation: uid };
   useKeys({
     Enter: () => (!primary || primary.off || off || aborting || overriding || stopping ? false : press()),
     s: () => (off || aborting || overriding || stopping || frozen || discard ? false : run(stepPath(uid, "skip"))),
+    h: () => (!canHold || off || aborting || overriding || stopping || discard ? false : hold()),
     r: () => (off || aborting || overriding || stopping || frozen || act?.status === "blocked" || discard ? false
       : run(stepPath(uid, "redo"))),
   }, keysReady);
@@ -477,6 +508,7 @@ function Active({ run: state, current, phone, groupPos }) {
     ${command && html`<${CommandBlock} current=${current} runKey=${`${state.run.project}/${state.run.id}`} />`}
     ${current.block === "prompt" && html`<${KeyupHeard} current=${current} uid=${uid} />`}
     ${timer && html`<${TimerClock} current=${current} />`}
+    <${AutoAdvance} current=${current} off=${off} phone=${phone} onHold=${hold} />
     ${current.block === "set-tags" && current.tags && html`<p class="rstep-hint">Sets ${Object.entries(current.tags)
       .map(([name, value]) => `${name} = ${value}`).join(", ")}.</p>`}
     ${current.block === "input" && html`<${InputForm} key=${uid} step=${current} uid=${uid} busy=${off} run=${run} phone=${phone}

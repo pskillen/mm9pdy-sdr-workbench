@@ -89,3 +89,38 @@ def test_capture_ending_in_a_burst_still_gets_its_keyup(tmp_path):
     assert [kind for kind, _ in events] == ["onair", "onair", "keyup"]
     assert events[-1][1]["t0"] == pytest.approx(0.2, abs=0.08)
     assert events[-1][1]["t1"] == pytest.approx(0.6, abs=0.08)
+
+
+def test_a_key_up_is_open_while_on_air_and_until_it_is_published():
+    detector = KeyupDetector()
+    assert not detector.open
+    detector.feed(0, 10, -60)
+    assert detector.open and detector.on_air
+    assert detector.feed(0.06, 0, -60) == [("off", 0.06)]
+    assert detector.open and not detector.on_air  # it may still join the next burst, so it is not counted yet
+    assert detector.feed(0.12, 0, -60)[0][0] == "keyup"
+    assert not detector.open
+
+
+def test_the_tail_is_not_keyed_once_it_has_stopped(tmp_path):
+    path = tmp_path / "iq.u8"
+    path.write_bytes(_burst(0.5, pad=0.0).tobytes())  # the capture ends on air
+    tail = LiveTail(path, _RATE, _OFFSET, Mock(), KeyupDetector(), list)
+    assert not tail.keyed()
+    tail.start()
+    tail.stop()
+    assert not tail.keyed() and len(tail.keyups()) == 1
+
+
+def test_the_tail_stays_keyed_until_a_closing_key_up_is_in_its_list(tmp_path):
+    detector = KeyupDetector()
+    tail = LiveTail(tmp_path / "iq.u8", _RATE, _OFFSET, Mock(), detector, list)
+    tail._started = True
+    tail._dispatch(detector.feed(0, 10, -60))
+    tail._dispatch(detector.feed(0.06, 0, -60))
+    assert tail.keyed() and not tail.keyups()
+    events = detector.feed(0.12, 0, -60)  # the detector has closed it, but the key-up is not published yet
+    assert not detector.open
+    assert tail.keyed()
+    tail._dispatch(events)
+    assert not tail.keyed() and len(tail.keyups()) == 1

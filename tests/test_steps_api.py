@@ -116,6 +116,8 @@ def test_walk_a_timeline_with_bearer_auth_and_see_tags_and_input_in_the_results(
     assert step(rig, "keyup#1", "next").status_code == 200
     early = step(rig, "wait#1", "next")  # the countdown has not started
     assert early.status_code == 409
+    held = step(rig, "wait#1", "hold")  # this timer does not move on by itself
+    assert held.status_code == 409 and held.json()["error"] == "This step does not move on by itself"
     assert step(rig, "wait#1", "start-timer").status_code == 200
     assert step(rig, "wait#1", "next").status_code == 409
     time.sleep(1.1)
@@ -306,3 +308,21 @@ def test_a_screen_log_is_typed_up_to_8000_characters_and_keeps_its_lines():
         clean_values(step, {"log": "   "})
     with pytest.raises(StepError):
         clean_values(step, {"log": 5})
+
+
+def test_hold_keeps_an_auto_advance_timer_on_screen(tmp_path):
+    folder = tmp_path / "rig"
+    wait = {"id": "wait", "block": "timer", "text": "Wait", "seconds": 1, "auto_start": True, "auto_advance": True}
+    make_project(folder, [wait, prompt("after")], recording=WINDOW | {"from": "start"})
+    with make_client(tmp_path / "data", projects=[folder]) as client:
+        authorize(client)
+        assert client.post("/api/projects/current", json={"id": "rig"}).status_code == 200
+        start(client)
+        assert step(client, "wait#1", "hold").status_code == 200
+        assert step(client, "wait#1", "hold").status_code == 409
+        time.sleep(1.3)  # past zero: the engine's ticker would have moved an unheld timer on
+        state = client.get("/api/runs/current/steps").json()
+        first = state["steps"][0]
+        assert (first["uid"], first["status"], first.get("advance_held")) == ("wait#1", "active", "owner")
+        assert step(client, "wait#1", "next").status_code == 200
+        client.post("/api/runs/current/abort", json={"reason": "done"})

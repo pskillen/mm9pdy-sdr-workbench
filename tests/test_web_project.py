@@ -35,8 +35,10 @@ def test_step_facts_say_what_each_block_adds():
 const f = model.stepFacts;
 console.log(JSON.stringify([
   f({block: "timer", seconds: 20}),
+  f({block: "timer", seconds: 5, auto_start: true, auto_advance: true}),
   f({block: "prompt", expect: {keyups: 1}}),
   f({block: "prompt", expect: {keyups: 3}}),
+  f({block: "prompt", expect: {keyups: 2}, auto_advance: true, advance_after_s: 1.5}),
   f({block: "action", action: "send6", cue_s: 5, cue_text: "press OK", confirm: "Sure?"}),
   f({block: "check", action: "link-up"}),
   f({block: "input", fields: [{name: "rx"}, {name: "seq"}], bind: "latest-keyup"}),
@@ -47,8 +49,10 @@ console.log(JSON.stringify([
 """)
     assert result == [
         ["20 s"],
+        ["5 s", "starts by itself", "moves on at zero"],
         ["expects 1 key-up"],
         ["expects 3 key-ups"],
+        ["expects 2 key-ups", "moves on 1.5 s after the key-ups"],
         ["runs send6", "cue at 5 s “press OK”", "asks first"],
         ["runs link-up"],
         ["rx, seq · bound to latest-keyup"],

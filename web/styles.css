@@ -1547,6 +1547,10 @@ table.grid .num { text-align: right; padding-right: 14px; font-variant-numeric: 
 .rstep-heard { padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-alt); color: var(--muted); }
 .rstep-heard.yes { border-color: var(--ok); color: var(--ink); background: color-mix(in srgb, var(--ok) 10%, var(--panel)); }
 .rstep-heard .tick { color: var(--ok); font-weight: 800; }
+.rstep-heard.over { border-color: var(--warn-line); color: var(--ink); background: var(--warn-bg); }
+.rstep-advance { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0; color: var(--muted); }
+.rstep-advance > span { font-variant-numeric: tabular-nums; }
+.rstep-advance.held { font-style: italic; }
 .rstep-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .rstep-actions .primary { min-width: 110px; padding: 9px 18px; font-size: 15px; }
 .rstep-actions button { display: inline-flex; align-items: center; gap: 6px; }

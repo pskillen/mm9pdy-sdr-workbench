@@ -40,7 +40,7 @@ from workbench.reader import OffReader
 from workbench.run import record as keys
 from workbench.run.screens import Draft
 from workbench.run.shots import ShotsMixin, screen_fields
-from workbench.run.steps import REGISTRY, StepError, fill
+from workbench.run.steps import ADVANCE, CHANGED, REGISTRY, StepError, fill
 from workbench.run.tags import TagState, tags_at
 from workbench.screen_presets import PresetError, resolve_preset
 from workbench.server.action_lane import Job, LaneBusy
@@ -750,6 +750,16 @@ class RunEngine(ShotsMixin):
         found = self.recorder.live_keyups(f"{run.ref.project}/{run.ref.id}")
         return (found[-1]["t0"] + found[-1]["t1"]) / 2 if found else None
 
+    def heard(self, uid: str) -> int:
+        """How many live key-ups started during step attempt `uid`: the count the page shows as "1 of 2"."""
+        run = self._run
+        return sum(1 for row in self.recorder.live_keyups(f"{run.ref.project}/{run.ref.id}") if row.get("step") == uid)
+
+    def keyed(self) -> bool:
+        """The radio is on air, or a key-up has ended but is not published yet."""
+        run = self._run
+        return self.recorder.live_on_air(f"{run.ref.project}/{run.ref.id}")
+
     def run_analysis(self, step) -> None:
         run = self._run
         if self.analysis is None:
@@ -770,6 +780,24 @@ class RunEngine(ShotsMixin):
             run = self._run
             if run is not None and run.phase != "ended":
                 self._settle_timed(run)
+                self._tick_step(run)
+
+    def _tick_step(self, run: _Run) -> None:
+        """Let the active step move itself on: a timer at zero, a prompt after its key-ups (`auto_advance`)."""
+        inst = run.cur
+        if run.phase != "running" or inst is None or inst["status"] != "active":
+            return
+        step = run.step(inst["step_id"])
+        try:
+            outcome = REGISTRY[step.block].tick(self, step, inst)
+        except StepError:
+            return
+        if outcome == ADVANCE:
+            self._close(run, inst, "done")
+            self._advance(run)
+            self._settle(run)
+        elif outcome == CHANGED:
+            self._save(run)
 
     def _settle_timed(self, run: _Run) -> None:
         if run.window == "recording" and run.stop_at is not None and self.now() >= run.stop_at:
@@ -896,6 +924,11 @@ class RunEngine(ShotsMixin):
                 "attempt": run.cur["attempt"],
                 "status": run.cur["status"],
                 "timer_end": run.cur.get("timer_end"),
+                "auto_advance": False,
+                "advance_at": None,
+                "advance_left": None,
+                "advance_held": None,
+                "advance_paused": False,
                 "fields": None,
                 "choose": None,
                 "expect": None,

@@ -35,6 +35,7 @@ from workbench.project.schema import (
     Check,
     Input,
     Manifest,
+    Prompt,
     SetTags,
     TagDef,
     Timeline,
@@ -803,12 +804,34 @@ class _Checker:
                     f"No step has the id {value!r}",
                     f'Use "{special}" or the id of a step in this timeline',
                 )
+        first = 0 if recording.from_ == "start" else ids.index(recording.from_) if recording.from_ in ids else None
+        last = len(ids) - 1 if recording.to == "end" else ids.index(recording.to) if recording.to in ids else None
+        if last is not None and recording.to != "end" and not recording.stop_after_s:
+            last -= 1  # recording stops as the `to` step opens
         for index, step in enumerate(timeline.steps):
             where = f"{source}: steps[{index}] ({step.id})"
+            if (
+                isinstance(step, Prompt)
+                and step.auto_advance
+                and first is not None
+                and last is not None
+                and not first <= index <= last
+            ):
+                self.warn(
+                    f"{where}.auto_advance",
+                    "This step is outside the recording window, so no key-up is heard and it never moves on by itself",
+                    "Move recording.from or recording.to to take this step in, or remove auto_advance",
+                )
             for name in ("text", "hint"):
                 self.placeholders(f"{where}.{name}", getattr(step, name))
             if isinstance(step, ActionStep):
                 self.placeholders(f"{where}.confirm", step.confirm)
+            if isinstance(step, Prompt) and "advance_after_s" in step.model_fields_set and not step.auto_advance:
+                self.warn(
+                    f"{where}.advance_after_s",
+                    "advance_after_s is only used with auto_advance",
+                    'Add "auto_advance": true, or remove advance_after_s',
+                )
             if isinstance(step, SetTags):
                 for name, value in (step.tags or {}).items():
                     self.tag_value(f"{where}.tags.{name}", name, value)

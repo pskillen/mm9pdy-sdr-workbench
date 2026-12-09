@@ -142,6 +142,21 @@ def test_cue_s_is_accepted_on_action_steps_and_refused_elsewhere():
             Timeline.model_validate(timeline({**step, "cue_text": "x"}))
 
 
+def test_a_timer_can_start_by_itself():
+    step = {"id": "t", "block": "timer", "text": "x", "seconds": 3}
+    assert Timeline.model_validate(timeline(step)).steps[0].auto_start is False
+    assert Timeline.model_validate(timeline({**step, "auto_start": True})).steps[0].auto_start is True
+    assert Timeline.model_validate(timeline({**step, "auto_advance": True})).steps[0].auto_advance is True
+
+
+def test_a_key_up_prompt_can_move_on_by_itself():
+    step = {"id": "p", "block": "prompt", "text": "x", "expect": {"keyups": 2}, "auto_advance": True}
+    parsed = Timeline.model_validate(timeline(step)).steps[0]
+    assert parsed.auto_advance is True and parsed.advance_after_s == 2
+    assert Timeline.model_validate(timeline({**step, "advance_after_s": 0.5})).steps[0].advance_after_s == 0.5
+    assert Timeline.model_validate(timeline({**step, "advance_after_s": 0})).steps[0].advance_after_s == 0
+
+
 @pytest.mark.parametrize(
     "step, text",
     [
@@ -150,6 +165,26 @@ def test_cue_s_is_accepted_on_action_steps_and_refused_elsewhere():
         ({"id": "s", "block": "action", "action": "a", "text": "x", "cue_text": "now"}, "needs 'cue_s'"),
         ({"id": "s", "block": "timer", "text": "x", "seconds": 0}, "greater than or equal to 1"),
         ({"id": "s", "block": "timer", "text": "x", "seconds": 3601}, "less than or equal to 3600"),
+        ({"id": "s", "block": "timer", "text": "x", "seconds": 3, "auto_start": "yes"}, "valid boolean"),
+        ({"id": "s", "block": "timer", "text": "x", "seconds": 3, "auto_advance": 1}, "valid boolean"),
+        ({"id": "s", "block": "prompt", "text": "x", "auto_advance": True}, "auto_advance needs expect"),
+        (
+            {"id": "s", "block": "prompt", "text": "x", "auto_advance": True, "expect": {"keyups": 0}},
+            "with n of 1 or more",
+        ),
+        (
+            {
+                "id": "s",
+                "block": "prompt",
+                "text": "x",
+                "auto_advance": True,
+                "expect": {"keyups": 1},
+                "advance_after_s": 61,
+            },
+            "less than or equal to 60",
+        ),
+        ({"id": "s", "block": "prompt", "text": "x", "advance_after_s": -1}, "greater than or equal to 0"),
+        ({"id": "s", "block": "prompt", "text": "x", "expect": {"keyups": 1}, "auto_advance": "true"}, "valid boolean"),
         ({"id": "s", "block": "set-tags", "text": "x"}, "either 'tags'"),
         ({"id": "s", "block": "set-tags", "text": "x", "tags": {"a": 1}, "choose": {"a": [1]}}, "either 'tags'"),
         (

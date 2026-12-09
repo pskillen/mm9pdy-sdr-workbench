@@ -17,6 +17,14 @@ export function typedFor(row, inputs) {
   return found ? typedLine(found.values) : "";
 }
 
+// A key-up prompt's pending move: waiting for its key-ups, counting down, or paused while the radio is keyed.
+export function advanceText(current, nowMs) {
+  if (current.advance_at != null) return `Moving on in ${Math.max(0, current.advance_at - nowMs / 1000).toFixed(1)} s`;
+  if (current.advance_left != null) return `Paused while the radio is keyed · ${current.advance_left.toFixed(1)} s left`;
+  const n = current.expect?.keyups ?? 0;
+  return `Moves on ${current.advance_after_s} s after ${n === 1 ? "the key-up" : `key-up ${n} of ${n}`}`;
+}
+
 // --- check and action steps ---
 
 const ANSI = /\u001b\[[0-9;?]*[A-Za-z]/g;

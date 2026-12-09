@@ -23,11 +23,17 @@ the test source they run with no radio.
 3. A step that wants a key-up says "N key-ups expected". Key up. The strip turns orange and, when you let go, the line
    turns green: **Key-up #1 heard**. Press **Next**. Only a key-up that starts while the step is on screen counts.
    **Next** is not held back if nothing was heard; only a timer holds it. A key-up you missed is simply not in the
-   results.
+   results. If the step says "Moves on 2 s after the key-up", you need not press anything: once the key-ups are
+   heard it counts down ("Moving on in 1.6 s") and moves on; press **Hold** (or **H**) to stay. If it hears more
+   key-ups than it expects it stops and says so: check, then **Next** or **Redo**.
 
    ![A prompt step with its key-up heard](img/run-prompt.png)
 
-4. A timer step has **Start**, a countdown and a bar; **Next** stays grey until zero.
+   ![A key-up prompt that moves on by itself: its key-up heard, "Moving on in 1.9 s" and Hold](img/run-auto-advance.png)
+
+4. A timer step has **Start**, a countdown and a bar; **Next** stays grey until zero. A timer the project marks
+   `auto_start` is already counting down when it appears. One marked `auto_advance` says "Moves on by itself at
+   zero" and does, but waits for the radio to stop transmitting if it is keyed then; press **Hold** (or **H**) to keep it on screen, then **Next** when you are ready.
 5. An input step asks what you saw. Tap an answer (or its letter), fill the rest, **Submit**. The line "For key-up
    #2" says which key-up the answer belongs to; **Change key-up...** picks another.
 

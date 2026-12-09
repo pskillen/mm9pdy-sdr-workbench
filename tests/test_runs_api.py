@@ -308,3 +308,17 @@ def test_free_run_frequency_model_accepts_hf_and_rejects_below_range():
     assert RunRequest(frequency=7.15).frequency == 7_150_000
     with pytest.raises(ValidationError, match="between 500 kHz and 1.7 GHz"):
         RunRequest(frequency="400k")
+
+
+def test_live_on_air_reads_the_detector_of_the_active_recording_only(tmp_path):
+    controller = RecordingController(Config(data_dir=tmp_path), Mock(), demo=True, demo_iq=None)
+    assert controller.live_on_air() is False and controller.live_on_air("p/r1") is False  # nothing recording
+    live = Mock()
+    live.keyed.return_value = True
+    controller._active = SimpleNamespace(ref=runs.RunRef("p", "r1", tmp_path), live=live)
+    assert controller.live_on_air("p/r1") is True and controller.live_on_air() is True
+    assert controller.live_on_air("p/r2") is False and controller.live_on_air("q/r1") is False
+    live.keyed.return_value = False
+    assert controller.live_on_air("p/r1") is False
+    controller._active = SimpleNamespace(ref=runs.RunRef("p", "r1", tmp_path), live=None)  # no live tail
+    assert controller.live_on_air("p/r1") is False

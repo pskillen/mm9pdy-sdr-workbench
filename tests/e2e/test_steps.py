@@ -1,9 +1,14 @@
+from pathlib import Path
+
 import pytest
 from playwright.sync_api import expect
 
 from scripts.demo_shot import open_shell, start_server, start_timeline, watch_errors
+from tests.run_helpers import make_project, prompt
 
 pytestmark = pytest.mark.e2e
+# Key-ups at 2-4 s and 6-8 s of every 9 s (then 11-13, 15-17 on the capture clock).
+TWO_KEYUPS = Path(__file__).resolve().parents[2] / "scenarios" / "two-keyups.json"
 
 
 def _unexpected(errors):
@@ -129,5 +134,81 @@ def test_a_busy_dongle_shows_the_error_card_and_no_step_card(browser):
             start_timeline(page, "demo")
             expect(page.get_by_text("Dongle busy", exact=False).first).to_be_visible(timeout=10_000)
             expect(page.get_by_role("region", name="Run steps")).to_have_count(0)
+        finally:
+            page.close()
+
+
+def test_an_auto_advance_timer_moves_on_by_itself_and_hold_keeps_it(browser, tmp_path):
+    """A timeline whose timers start and finish by themselves: the first moves on with no click; Hold keeps the second
+    on screen past zero until Next."""
+    folder = tmp_path / "rig"
+    auto = {"block": "timer", "seconds": 2, "auto_start": True, "auto_advance": True}
+    make_project(
+        folder,
+        [
+            {"id": "w1", "text": "First wait", **auto},
+            {"id": "w2", "text": "Second wait", **auto, "seconds": 4},
+            prompt("end"),
+        ],
+    )
+    with start_server(projects=(folder,)) as server:
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        try:
+            errors = watch_errors(page)
+            server.api("POST", "/api/projects/current", {"id": "rig"})
+            open_shell(page, server)
+            start_timeline(page)
+            card = _card(page)
+            expect(card.get_by_text("First wait", exact=True)).to_be_visible(timeout=10_000)
+            expect(card.get_by_role("status").filter(has_text="Moves on by itself at zero")).to_be_visible()
+            expect(card.get_by_role("button", name="Start", exact=True)).to_have_count(0)  # auto_start: no Start
+            expect(card.get_by_text("Second wait", exact=True)).to_be_visible(timeout=10_000)  # no click
+            card.get_by_role("button", name="Hold").click()
+            expect(card.get_by_text("Held: press Next when the clock reaches zero.")).to_be_visible()
+            expect(card.get_by_role("button", name="Next")).to_be_enabled(timeout=10_000)
+            page.wait_for_timeout(500)  # past zero, and still here
+            expect(card.get_by_text("Second wait", exact=True)).to_be_visible()
+            card.get_by_role("button", name="Next").click()
+            expect(card.get_by_text("Do end", exact=True)).to_be_visible(timeout=10_000)
+            assert not _unexpected(errors), errors
+        finally:
+            page.close()
+
+
+def test_a_key_up_prompt_moves_on_after_its_key_ups_and_stops_on_one_too_many(browser, tmp_path):
+    """On the two-keyups source: the first prompt expects both key-ups of a loop and moves on 0.5 s after the second.
+    The second expects one and waits 3 s, so the next key-up starts during the delay: it pauses while the radio is
+    keyed, and when that key-up ends it is one too many, so the step waits for Next."""
+    folder = tmp_path / "rig"
+    make_project(
+        folder,
+        [
+            prompt("twice", expect={"keyups": 2}, auto_advance=True, advance_after_s=0.5),
+            prompt("once", expect={"keyups": 1}, auto_advance=True, advance_after_s=3),
+            prompt("end"),
+        ],
+        recording={"from": "start", "to": "end", "stop_after_s": 0, "max_s": 120},
+    )
+    with start_server(demo_scenario=TWO_KEYUPS, projects=(folder,)) as server:
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        try:
+            errors = watch_errors(page)
+            server.api("POST", "/api/projects/current", {"id": "rig"})
+            open_shell(page, server)
+            start_timeline(page)
+            card = _card(page)
+            expect(card.get_by_text("Do twice", exact=True)).to_be_visible(timeout=10_000)
+            expect(card.get_by_text("Moves on 0.5 s after key-up 2 of 2")).to_be_visible()
+            expect(card.get_by_text("1 of 2")).to_be_visible(timeout=10_000)
+            expect(card.get_by_text("Do once", exact=True)).to_be_visible(timeout=10_000)  # no click
+            expect(card.get_by_text("Moving on in")).to_be_visible(timeout=10_000)
+            expect(card.get_by_text("Paused while the radio is keyed")).to_be_visible(timeout=10_000)
+            expect(card.get_by_text("2 of 1 heard: check, then Next or Redo")).to_be_visible(timeout=10_000)
+            expect(card.get_by_role("button", name="Hold")).to_have_count(0)
+            page.wait_for_timeout(4000)  # well past the delay, and still here
+            expect(card.get_by_text("Do once", exact=True)).to_be_visible()
+            card.get_by_role("button", name="Next", exact=True).click()
+            expect(card.get_by_text("Do end", exact=True)).to_be_visible(timeout=10_000)
+            assert not _unexpected(errors), errors
         finally:
             page.close()

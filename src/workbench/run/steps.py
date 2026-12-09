@@ -1,7 +1,9 @@
 """One handler per step block. The engine owns the state; a handler decides what a command does to one step.
 
 A handler's `activate` runs when its step becomes active and returns True when the step finishes by itself (a
-silent set-tags, an analyse step). `command` runs when a browser sends a verb for the active step and returns True
+silent set-tags, an analyse step). `tick` runs on the engine's tick (every 0.1 s) for the active step and returns
+`ADVANCE` when the step should finish now (an auto-advance), `CHANGED` when it changed what it stores, else None.
+`command` runs when a browser sends a verb for the active step and returns True
 when that finishes the step. Both may raise `StepError`: status 409 for "this step is not waiting for that", 400
 (with `fields`) for input that does not fit. A `check` or `action` step stays active while its command runs; the
 engine finishes or fails it when the action lane reports the exit (see `RunEngine._action_exited`).
@@ -29,6 +31,10 @@ from workbench.project.schema import (
 _PLACEHOLDER = re.compile(r"\{\{|\}\}|\{([a-z][a-z0-9_]*)\}")
 
 
+ADVANCE = "advance"
+CHANGED = "changed"
+
+
 class StepError(ValueError):
     """A command that cannot be done. `status` is the HTTP code, `fields` the per-field messages for a 400."""
 
@@ -45,6 +51,8 @@ class Context(Protocol):
     def apply_tags(self, tags: dict, uid: str) -> None: ...
     def record_input(self, uid: str, step: Input, values: dict, keyup_t: float | None) -> None: ...
     def latest_keyup_t(self) -> float | None: ...
+    def heard(self, uid: str) -> int: ...
+    def keyed(self) -> bool: ...
     def run_analysis(self, step: Analyse) -> None: ...
     def device(self) -> str: ...
     def prepare_action(self, step, inst: dict) -> None: ...
@@ -167,6 +175,9 @@ class Handler:
     def activate(self, ctx: Context, step, inst: dict) -> bool:
         return False
 
+    def tick(self, ctx: Context, step, inst: dict) -> str | None:
+        return None
+
     def command(self, ctx: Context, step, inst: dict, verb: str, body: dict) -> bool:
         raise StepError("This step does not take that command")
 
@@ -175,9 +186,53 @@ class PromptHandler(Handler):
     block = "prompt"
 
     def view(self, step: Prompt, inst):
-        return {"expect": step.expect.model_dump() if step.expect else None}
+        return {
+            "expect": step.expect.model_dump() if step.expect else None,
+            "auto_advance": step.auto_advance,
+            "advance_after_s": step.advance_after_s if step.auto_advance else None,
+            "advance_at": inst.get("advance_at"),
+            "advance_left": inst.get("advance_left"),
+            "advance_held": inst.get("advance_held"),
+        }
+
+    def tick(self, ctx, step: Prompt, inst):
+        """Auto-advance after the key-ups. The count is the live key-ups that started during this attempt, as the
+        page counts them. It arms when the count is exactly the expected one, and the delay starts then (a key-up is
+        counted when it ends). While the radio is keyed the delay pauses (`advance_left`); a count over the expected
+        one cancels it (`advance_held: "over"`)."""
+        if not step.auto_advance or inst.get("advance_held"):
+            return None
+        # Keyed first: the live tail says quiet only once a closing key-up is in the count, so reading the count
+        # second can never see a quiet radio and the count from before that key-up.
+        keyed = ctx.keyed()
+        count = ctx.heard(inst["uid"])
+        wanted = step.expect.keyups
+        if count > wanted:
+            inst.pop("advance_at", None)
+            inst.pop("advance_left", None)
+            inst["advance_held"] = "over"
+            return CHANGED
+        if count < wanted:
+            return None
+        now = ctx.now()
+        changed = None
+        if "advance_at" not in inst and "advance_left" not in inst:
+            inst["advance_left"] = float(step.advance_after_s)  # armed, waiting for the radio to be quiet
+            changed = CHANGED
+        if keyed and "advance_at" in inst:
+            inst["advance_left"] = max(0.0, inst.pop("advance_at") - now)
+            return CHANGED
+        if not keyed and "advance_left" in inst:
+            inst["advance_at"] = now + inst.pop("advance_left")
+            changed = CHANGED
+        if "advance_at" in inst and now >= inst["advance_at"]:
+            return ADVANCE
+        return changed
 
     def command(self, ctx, step, inst, verb, body):
+        if verb == "hold":
+            hold(step, inst)
+            return False
         if verb != "next":
             return super().command(ctx, step, inst, verb, body)
         return True
@@ -187,9 +242,36 @@ class TimerHandler(Handler):
     block = "timer"
 
     def view(self, step: Timer, inst):
-        return {"seconds": step.seconds, "timer_end": inst.get("timer_end")}
+        return {
+            "seconds": step.seconds,
+            "timer_end": inst.get("timer_end"),
+            "auto_advance": step.auto_advance,
+            "advance_held": inst.get("advance_held"),
+            "advance_paused": bool(inst.get("advance_paused")),
+        }
+
+    def activate(self, ctx, step: Timer, inst):
+        if step.auto_start:
+            inst["timer_end"] = ctx.now() + step.seconds
+        return False
+
+    def tick(self, ctx, step: Timer, inst):
+        """Auto-advance at zero, but never while the radio is keyed: at zero it waits (`advance_paused`) until the
+        radio is quiet, so a key-up in progress belongs to this step and is not cut off."""
+        end = inst.get("timer_end")
+        if not step.auto_advance or inst.get("advance_held") or end is None or ctx.now() < end:
+            return None
+        if ctx.keyed():
+            if inst.get("advance_paused"):
+                return None
+            inst["advance_paused"] = True
+            return CHANGED
+        return ADVANCE
 
     def command(self, ctx, step: Timer, inst, verb, body):
+        if verb == "hold":
+            hold(step, inst)
+            return False
         if verb == "start-timer":
             if inst.get("timer_end") is not None:
                 raise StepError("The timer is already running")
@@ -203,6 +285,18 @@ class TimerHandler(Handler):
                 raise StepError("Wait for the timer to finish")
             return True
         return super().command(ctx, step, inst, verb, body)
+
+
+def hold(step, inst: dict) -> None:
+    """The owner's Hold: this attempt no longer moves on by itself. Next, Skip and Redo work as before."""
+    if not getattr(step, "auto_advance", False):
+        raise StepError("This step does not move on by itself")
+    if inst.get("advance_held"):
+        raise StepError("This step is already held")
+    inst["advance_held"] = "owner"
+    inst.pop("advance_at", None)
+    inst.pop("advance_left", None)
+    inst.pop("advance_paused", None)
 
 
 class InputHandler(Handler):
@@ -327,4 +421,4 @@ REGISTRY: dict[str, Handler] = {
 }
 for _block in ("check", "action"):
     REGISTRY[_block] = CommandHandler()
-VERBS = ("next", "skip", "redo", "start-timer", "input", "choose", "go", "override", "stop")
+VERBS = ("next", "skip", "redo", "start-timer", "hold", "input", "choose", "go", "override", "stop")
