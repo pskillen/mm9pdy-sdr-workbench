@@ -243,3 +243,25 @@ def test_raw_fm_uses_its_own_audio_spectrum(browser, tmp_path):
             expect(page.get_by_role("button", name="Skip gaps", exact=True)).to_have_count(0)
         finally:
             page.close()
+
+
+def test_expand_shows_the_decoded_voice_the_lane_plays(browser, joined_server):
+    from tests.e2e.detail_helpers import expand_audio
+
+    page = browser.new_page(viewport=PHONE, is_mobile=True, has_touch=True)
+    try:
+        errors = watch_errors(page)
+        open_shell(page, joined_server)
+        open_dmr_transmissions(page, joined_server)
+        panel = page.get_by_role("region", name="Inspector", exact=True)
+        expect(panel.locator(".lane-af")).to_have_attribute("data-source", "DMR decoded voice")
+        expand_audio(
+            page,
+            panel,
+            "DMR decoded voice spectrogram (detailed)",
+            "DMR decoded voice (8 kHz WAV) · 512-point FFT · 15.6 Hz bins",
+        )
+        assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+        assert not errors, errors
+    finally:
+        page.close()

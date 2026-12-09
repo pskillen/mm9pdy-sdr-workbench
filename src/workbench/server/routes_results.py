@@ -547,15 +547,21 @@ def detail_spectrogram_view(
     nfft: Annotated[int, Query()] = detail_spectrogram.NFFT_DEFAULT,
     project: str = "current",
     run: str | None = None,
+    analyser: Literal["am", "ssb", "fsk4", "p25", "nxdn", "dmr", "m17"] | None = None,
+    timeline: Literal["1"] | None = None,
 ):
-    """A detailed spectrogram of one key-up, computed from `iq.u8` on request and never stored (see
-    `analysis/detail_spectrogram.py`). A sync route, so it runs in the thread pool."""
+    """A detailed spectrogram of one key-up, computed on request and never stored (see
+    `analysis/detail_spectrogram.py`): from `iq.u8`, or with `src=af&analyser=` from the WAV that mode's lane plays
+    (`timeline=1` for a digital mode's listen WAV, as `GET .../voice/{n}.wav` takes them). A sync route, so it runs
+    in the thread pool."""
     ref = _resolve(request, project, run)
     if isinstance(ref, JSONResponse):
         return ref
     record = request.app.state.wb.recording.store.read(ref)
     try:
-        body, exact = detail_spectrogram.for_keyup(ref.dir, record, rev, n, src, nfft)
+        body, exact = detail_spectrogram.for_keyup(
+            ref.dir, record, rev, n, src, nfft, analyser=analyser, timeline=timeline == "1"
+        )
     except detail_spectrogram.DetailError as error:
         return _error(str(error), error.status)
     # A legacy revision without saved geometry reads the capture as it is now, which a recording run still changes.

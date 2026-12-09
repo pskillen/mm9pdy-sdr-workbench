@@ -11,7 +11,7 @@ import { attachGestures, createAxis } from "../plots/axis.js";
 import { axisLane, clipLane, packetLane, spectrogramLane, traceLane, traceScale, voiceLane } from "../plots/lanes.js";
 import { REPLACED, voiceBadges } from "../eye-model.js";
 import { loadCapture, loadKeyup } from "../results-cache.js";
-import { builtinResult, decodedVoiceSeconds, inspectorAudio, playbackPlot } from "../inspector-audio.js";
+import { builtinResult, decodedVoiceSeconds, detailSource, inspectorAudio, playbackPlot } from "../inspector-audio.js";
 import { playbackWindow } from "../listen-model.js";
 import { Listen, ListenPlayer } from "./listen.js";
 import { DecodePanel } from "./decode-panel.js";
@@ -278,8 +278,10 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
   const player = useMemo(() => row ? inspectorAudio(results, row, run, rev, n, skipped) : {}, [results, row, key, skipped]);
   const activeAudio = player.available ? player : (rawKey === key ? player.raw : null);
   const af = playbackPlot(results, player, activeAudio);
-  // The detailed audio view is of the FM discriminator, so it is offered only where the lane shows that audio.
-  const fmAudio = Boolean(af && (player.mode === "fm" || player.mode === "fsk2" || activeAudio === player.raw));
+  // The detailed audio view is of the audio the lane shows: the FM discriminator, or the WAV AM, SSB or a voice mode
+  // plays. With no audio selected there is no Expand.
+  const detail = detailSource(player, activeAudio);
+  const fmAudio = Boolean(af && detail?.fm);
   const measured = builtinResult(results, player.mode);
   const analogue = player.mode === "am" || player.mode === "ssb";
   const envelope = series(measured, player.mode === "am" ? "signed envelope" : "envelope power");
@@ -417,7 +419,7 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
         ${!player.packet && html`<${Lane} kind="af" name=${fmAudio ? "FM audio" : "Audio"}
           source=${activeAudio?.label} sub=${af && range(af)} canvasRef=${canvases.af}
           missing=${af ? null : hasClip ? "No plot saved for this audio." : "No audio selected."}
-          onExpand=${fmAudio && ((opener) => openDetail({ run, rev, n, src: "af", row, opener }))} />`}
+          onExpand=${af && detail && ((opener) => openDetail({ run, rev, n, src: "af", row, opener, audio: detail.fm ? null : detail }))} />`}
         ${player.packet
           ? html`<${Lane} kind="packets" name="Packets" sub=${spans.some(({ end }) => end == null) ? "Start markers where airtime is unknown" : "Time on air"} canvasRef=${canvases.packets} missing=${!spans.length && "No packet timings saved."} />`
           : html`<${Lane} kind="deviation" name=${signalName}
