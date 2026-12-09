@@ -9,6 +9,7 @@ import { ProjectView } from "./views/project.js";
 import { Runs } from "./views/runs.js";
 import { wasSwitchedHere } from "./views/project-chip.js";
 import { Bench, Shell } from "./views/shell.js";
+import { Waterfall } from "./views/waterfall-page.js";
 import { connect, phoneWidth } from "./ws.js";
 
 const html = htm.bind(h);
@@ -35,6 +36,7 @@ const views = new Map([
   ["project", ProjectView],
   ["runs", Runs],
   ["compare", Compare],
+  ["waterfall", Waterfall],
   ["catalog", CatalogView],
 ]);
 

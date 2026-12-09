@@ -98,13 +98,15 @@ function VoiceCoverage({ axis, runs, voiceMap }) {
 }
 
 // `onExpand(button)`, when given, adds an Expand button to the label (the detailed spectrogram). It stops the
-// pointer reaching the lanes' gestures, which would capture it and seek instead of clicking.
-export function Lane({ name, sub, canvasRef, kind, missing, source, onExpand }) {
+// pointer reaching the lanes' gestures, which would capture it and seek instead of clicking. `extra`, when given, is
+// more controls after Expand (the RF lane's Waterfall link).
+export function Lane({ name, sub, canvasRef, kind, missing, source, onExpand, extra }) {
   return html`<div class=${"lane lane-" + kind} data-source=${source}>
     <div class="lane-label"><strong>${name}</strong>${sub && html`<span>${sub}</span>`}
       ${onExpand && html`<button type="button" class="lane-expand" aria-label=${`Expand the ${name} spectrogram`}
         title="A detailed spectrogram of this key-up" onPointerDown=${(event) => event.stopPropagation()}
         onClick=${(event) => onExpand(event.currentTarget)}><span aria-hidden="true">⤢</span><span class="wide-only"> Expand</span></button>`}
+      ${extra}
     </div>
     ${missing ? html`<div class="lane-missing">${missing}</div>`
       : html`<canvas ref=${canvasRef} aria-label=${`${name} lane`}></canvas>`}
@@ -414,7 +416,9 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
         onRaw=${() => setRawKey(key)} zoomed=${zoomed} />
       <div class="lanes" ref=${plots} aria-label="Lanes on one time axis. Scroll to zoom, drag to pan.">
         <${Lane} kind="rf" name="RF" sub=${rf && range(rf)} canvasRef=${canvases.rf} missing=${!rf && "No RF plot saved."}
-          onExpand=${rf && ((opener) => openDetail({ run, rev, n, src: "rf", row, opener }))} />
+          onExpand=${rf && ((opener) => openDetail({ run, rev, n, src: "rf", row, opener }))}
+          extra=${rf && html`<a class="lane-expand lane-waterfall" href=${`#/waterfall?run=${run}&rev=${rev}&k=${n}`}
+            title="The whole capture as a waterfall, opened on this key-up" onPointerDown=${(event) => event.stopPropagation()}>Waterfall</a>`} />
         ${(player.voiceMap || runs.length > 0) && html`<${VoiceCoverage} axis=${axis} runs=${runs} voiceMap=${player.voiceMap} />`}
         ${!player.packet && html`<${Lane} kind="af" name=${fmAudio ? "FM audio" : "Audio"}
           source=${activeAudio?.label} sub=${af && range(af)} canvasRef=${canvases.af}

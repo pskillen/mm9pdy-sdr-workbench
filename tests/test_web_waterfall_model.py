@@ -125,6 +125,10 @@ def test_the_auto_scale_skips_gap_rows_and_the_lookup_clamps():
 const scale = model.autoScale(levels, body);
 assert.equal(scale.hi, -10);
 assert.ok(scale.lo < scale.hi && scale.lo >= -100, JSON.stringify(scale));
+// The top is the loudest cell, not a percentile: 99 cells at -50 dBFS and one at -5.
+const spike = Uint8Array.from([...Array(99).fill(100), 10]);
+const big = model.autoScale(spike, { rows: 1, cols: 100, gap_rows: [] });
+assert.deepEqual([big.lo, big.hi], [-50, -5]);
 const table = model.lookup({ lo: -100, hi: -20 });
 assert.equal(table[255], 0);   // -127.5 dBFS is below the scale
 assert.equal(table[0], 255);   // 0 dBFS is above it

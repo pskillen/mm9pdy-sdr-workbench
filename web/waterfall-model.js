@@ -144,18 +144,11 @@ export function autoScale(levels, body) {
     total += body.cols;
   }
   if (!total) return { lo: -100, hi: -20 };
-  // Levels count down in dB: the 5th percentile in dB is the 95th in level.
+  // Levels count down in dB: the loudest cell is the smallest level, the 5th percentile in dB the 95th in level.
+  let loudest = 0;
+  while (loudest < 255 && !counts[loudest]) loudest++;
   let seen = 0;
-  let low = 255;
-  for (let v = 0; v < 256; v++) {
-    seen += counts[v];
-    if (seen >= total * 0.05) {
-      low = v;
-      break;
-    }
-  }
   let floor = 255;
-  seen = 0;
   for (let v = 255; v >= 0; v--) {
     seen += counts[v];
     if (seen >= total * 0.05) {
@@ -163,7 +156,7 @@ export function autoScale(levels, body) {
       break;
     }
   }
-  const hi = dbfs(low);
+  const hi = dbfs(loudest);
   return { lo: Math.min(dbfs(floor), hi - 1), hi };
 }
 
