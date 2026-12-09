@@ -528,7 +528,7 @@ def inspector_detail_scene(page: Page, server: DemoServer) -> None:
 
 def waterfall_explorer_scene(page: Page, server: DemoServer) -> None:
     """Key-up 1's RF lane to the Waterfall: the key-up and its gap at +-35 kHz, the pointer on the carrier's edge."""
-    results = record_and_show(page, server, 13)
+    results = record_and_show(page, server, max_s=13)
     rows = results.locator("tbody tr")
     expect(rows.first).to_be_visible()
     inspect_keyup(page, results, rows.nth(0))

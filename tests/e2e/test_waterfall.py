@@ -47,7 +47,7 @@ def test_the_waterfall_opens_from_a_keyup_and_zooms_reads_out_and_locks(browser,
     try:
         errors = watch_errors(page)
         open_shell(page, fixture_server)
-        results = record_and_show(page, fixture_server, 13)
+        results = record_and_show(page, fixture_server, max_s=13)
         rows = results.locator("tbody tr")
         expect(rows.nth(1)).to_be_visible()  # at least two key-ups; the looped fixture can give three
         inspect_keyup(page, results, rows.nth(0))
@@ -102,7 +102,7 @@ def test_the_phone_waterfall_opens_from_the_run_header_and_reads_out_a_tap(brows
     try:
         errors = watch_errors(page)
         open_shell(page, fixture_server)
-        results = record_and_show(page, fixture_server, 13)
+        results = record_and_show(page, fixture_server, max_s=13)
         expect(results.locator("tbody tr").first).to_be_visible()
         page.get_by_role("region", name="This run").get_by_role("link", name="Waterfall").click()
         canvas = page.locator("canvas.wf-canvas")
