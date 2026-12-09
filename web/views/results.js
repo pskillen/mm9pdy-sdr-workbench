@@ -108,6 +108,8 @@ export function ReviewPanels({ wanted, phone, idle }) {
   const tabId = !table ? "all" : tab.run === wanted?.run ? tab.id : table.timeline ? "tag" : "all";
   const row = table && rowChoice.run === wanted?.run ? findRow(table, rowChoice.id) : null;
   // Colour by: remembered per project and kind of run; Table row by default for a timeline run, Off for a free one.
+  // The kind is known once the run's table has loaded (or failed to), so nothing is coloured before then.
+  const kindKnown = Boolean(summary && tableState?.key.startsWith(`${wanted.run}/`));
   const project = wanted ? wanted.run.split("/")[0] : "";
   const timelineRun = Boolean(table?.timeline);
   const [colourPick, setColourPick] = useState(null);
@@ -115,7 +117,7 @@ export function ReviewPanels({ wanted, phone, idle }) {
   const colourChoices = useMemo(() => (summary ? colourOptions(summary.keyups, table) : []), [summary, table]);
   const remembered = colourPick?.store === colourStore ? colourPick.by : rememberedColourBy(project, timelineRun);
   const colourBy = chooseColourBy(remembered, colourChoices, table);
-  const colours = useMemo(() => (summary ? keyupColours(summary.keyups, colourBy, table) : null), [summary, colourBy, table]);
+  const colours = useMemo(() => (summary && kindKnown ? keyupColours(summary.keyups, colourBy, table) : null), [summary, kindKnown, colourBy, table]);
   const tableColours = useMemo(() => rowColours(table, colourBy), [table, colourBy]);
   const pickColour = (by) => {
     rememberColourBy(project, timelineRun, by);
@@ -237,9 +239,9 @@ export function ReviewPanels({ wanted, phone, idle }) {
             else mark.open();
           }}>Mark key-up</button>
           ${shown.length > 0 && html`<${KeyupStepper} shown=${shown} selected=${selected?.n ?? null} onStep=${browse} />`}
-          <label class="colour-by">Colour by <select value=${colourBy} onChange=${(event) => pickColour(event.currentTarget.value)}>
+          ${kindKnown && html`<label class="colour-by">Colour by <select value=${colourBy} onChange=${(event) => pickColour(event.currentTarget.value)}>
             ${colourChoices.map((option) => html`<option key=${option.id} value=${option.id}>${option.label}</option>`)}
-          </select></label></div>
+          </select></label>`}</div>
           ${mark.active && html`<p class="live-muted">Drag or tap twice on a plot, or enter the start and end in seconds.</p>`}
           <${Overview} key=${revisionKey} revision=${summary} run=${wanted.run} selected=${selected?.n} onSelect=${select} colours=${colours} ...${plot} />
           ${mark.active && html`<${SpanEditor} fields=${mark.fields} onFields=${mark.onFields} onSave=${(span) => submit(null, span)}
