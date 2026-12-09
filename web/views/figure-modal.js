@@ -18,7 +18,10 @@ const html = htm.bind(h);
 // `ZoomView` shows one spec and is exported on its own: pinch (or ctrl-wheel) zooms about the fingers, one finger (or
 // the mouse) pans when zoomed, double-tap goes between fit and 2.5x, and "Reset" returns. All of it stays inside the
 // view; the page behind never zooms. A plot is transformed during the gesture, then redrawn at the zoomed size.
-// `openFigureImage({src, title, subtitle})` opens one picture from anywhere, with no card around it.
+// `openFigureImage({src, title, subtitle})` opens one picture from anywhere, with no card around it, and
+// `openFigureSpec({spec, subtitle})` one spec. A canvas spec with `readout` (the text shown until the pointer is on the
+// plot) gets a line under the figure: its draw's `extra` also carries `onReadout(text)` for that line and
+// `onNote(text)` for a note about the figure.
 
 const opened = signal(null);
 const MAX_ZOOM = 8; // a plot's top zoom; a picture's is twice its natural size
@@ -59,6 +62,11 @@ export function openFigureImage({ src, title, alt, subtitle = "", opener = null 
   };
 }
 
+// Open one spec, with no card around it (for a figure that is not on a card, such as the Inspector's Expand).
+export function openFigureSpec({ spec, subtitle = "", opener = null }) {
+  opened.value = { items: [spec], index: 0, opener, card: null, name: "", label: "", subtitle };
+}
+
 // Focus goes back to the figure that opened the modal. If a newer revision re-drew it meanwhile, to the same figure in
 // the card with the same analyser name, or failing that the card itself.
 function restoreFocus(closing) {
@@ -93,6 +101,8 @@ export function ZoomView({ item }) {
   const view = useRef({ s: 1, tx: 0, ty: 0, layout: 1 });
   const [zoomed, setZoomed] = useState(false);
   const [font, setFont] = useState(fontNow);
+  const [reading, setReading] = useState("");
+  const [note, setNote] = useState("");
 
   // Rotating a phone (or resizing a window) across the phone width changes the label size.
   useEffect(() => {
@@ -104,7 +114,7 @@ export function ZoomView({ item }) {
 
   useEffect(() => {
     if (item.kind !== "canvas" || !content.current) return undefined;
-    const mount = item.draw(content.current, { font });
+    const mount = item.draw(content.current, { font, onReadout: setReading, onNote: setNote });
     return () => mount.destroy();
   }, [item, font]);
 
@@ -273,7 +283,11 @@ export function ZoomView({ item }) {
   return html`<div class="figure-stage" ref=${stage}>
     ${shown}
     ${zoomed && html`<button type="button" class="figure-reset" onClick=${() => stage.current.dispatchEvent(new Event("zoom-reset"))}>Reset</button>`}
-  </div>`;
+  </div>
+  ${item.readout && html`<div class="figure-readings">
+    <output class=${"figure-readout" + (reading ? "" : " is-idle")}>${reading || item.readout}</output>
+    ${note && html`<p class="figure-note">${note}</p>`}
+  </div>`}`;
 }
 
 export function FigureModal() {

@@ -11,7 +11,7 @@ from fastapi import Path as PathParam
 from pydantic import BaseModel, Field, ValidationError
 from starlette.responses import FileResponse, JSONResponse, StreamingResponse
 
-from workbench.analysis import external, plugins, revs, worker
+from workbench.analysis import detail_spectrogram, external, plugins, revs, worker
 from workbench.analysis.builtins import (
     ANALOG_MODES,
     LORA_MODES,
@@ -535,6 +535,31 @@ def clip(
     if not path.is_file():
         return _error("That clip is not available", 404)
     return FileResponse(path, media_type="audio/wav", headers=_headers(project))
+
+
+@router.get("/api/runs/current/revs/{rev}/keyups/{n}/spectrogram")
+@router.get("/api/runs/{project}/{run}/revs/{rev}/keyups/{n}/spectrogram")
+def detail_spectrogram_view(
+    request: Request,
+    rev: Rev,
+    n: Annotated[int, PathParam(ge=1)],
+    src: Literal["rf", "af"],
+    nfft: Annotated[int, Query()] = detail_spectrogram.NFFT_DEFAULT,
+    project: str = "current",
+    run: str | None = None,
+):
+    """A detailed spectrogram of one key-up, computed from `iq.u8` on request and never stored (see
+    `analysis/detail_spectrogram.py`). A sync route, so it runs in the thread pool."""
+    ref = _resolve(request, project, run)
+    if isinstance(ref, JSONResponse):
+        return ref
+    record = request.app.state.wb.recording.store.read(ref)
+    try:
+        body, exact = detail_spectrogram.for_keyup(ref.dir, record, rev, n, src, nfft)
+    except detail_spectrogram.DetailError as error:
+        return _error(str(error), error.status)
+    # A legacy revision without saved geometry reads the capture as it is now, which a recording run still changes.
+    return JSONResponse(body, headers=_headers(project) if exact else _NO_STORE)
 
 
 VOICE_FOLDERS = ("fsk4", "p25", "nxdn", "dmr", "m17")

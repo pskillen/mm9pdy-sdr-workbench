@@ -22,6 +22,7 @@ import { AnalyserCard, rerunAnalyser } from "./analyser-card.js";
 import { clipText, isClipped } from "../verdict-model.js";
 import { captureTime } from "./keyup-strip.js";
 import { KeyupVerdict } from "./verdicts.js";
+import { openDetail } from "./detail-spectrogram.js";
 
 const html = htm.bind(h);
 const MARGIN_S = 0.2;
@@ -96,9 +97,15 @@ function VoiceCoverage({ axis, runs, voiceMap }) {
   </div>`;
 }
 
-export function Lane({ name, sub, canvasRef, kind, missing, source }) {
+// `onExpand(button)`, when given, adds an Expand button to the label (the detailed spectrogram). It stops the
+// pointer reaching the lanes' gestures, which would capture it and seek instead of clicking.
+export function Lane({ name, sub, canvasRef, kind, missing, source, onExpand }) {
   return html`<div class=${"lane lane-" + kind} data-source=${source}>
-    <div class="lane-label"><strong>${name}</strong>${sub && html`<span>${sub}</span>`}</div>
+    <div class="lane-label"><strong>${name}</strong>${sub && html`<span>${sub}</span>`}
+      ${onExpand && html`<button type="button" class="lane-expand" aria-label=${`Expand the ${name} spectrogram`}
+        title="A detailed spectrogram of this key-up" onPointerDown=${(event) => event.stopPropagation()}
+        onClick=${(event) => onExpand(event.currentTarget)}><span aria-hidden="true">⤢</span><span class="wide-only"> Expand</span></button>`}
+    </div>
     ${missing ? html`<div class="lane-missing">${missing}</div>`
       : html`<canvas ref=${canvasRef} aria-label=${`${name} lane`}></canvas>`}
   </div>`;
@@ -271,6 +278,8 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
   const player = useMemo(() => row ? inspectorAudio(results, row, run, rev, n, skipped) : {}, [results, row, key, skipped]);
   const activeAudio = player.available ? player : (rawKey === key ? player.raw : null);
   const af = playbackPlot(results, player, activeAudio);
+  // The detailed audio view is of the FM discriminator, so it is offered only where the lane shows that audio.
+  const fmAudio = Boolean(af && (player.mode === "fm" || player.mode === "fsk2" || activeAudio === player.raw));
   const measured = builtinResult(results, player.mode);
   const analogue = player.mode === "am" || player.mode === "ssb";
   const envelope = series(measured, player.mode === "am" ? "signed envelope" : "envelope power");
@@ -402,11 +411,13 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
         windows=${playable} skip=${skip} seekRef=${seekRef} playOverRef=${playOverRef}
         onRaw=${() => setRawKey(key)} zoomed=${zoomed} />
       <div class="lanes" ref=${plots} aria-label="Lanes on one time axis. Scroll to zoom, drag to pan.">
-        <${Lane} kind="rf" name="RF" sub=${rf && range(rf)} canvasRef=${canvases.rf} missing=${!rf && "No RF plot saved."} />
+        <${Lane} kind="rf" name="RF" sub=${rf && range(rf)} canvasRef=${canvases.rf} missing=${!rf && "No RF plot saved."}
+          onExpand=${rf && ((opener) => openDetail({ run, rev, n, src: "rf", row, opener }))} />
         ${(player.voiceMap || runs.length > 0) && html`<${VoiceCoverage} axis=${axis} runs=${runs} voiceMap=${player.voiceMap} />`}
-        ${!player.packet && html`<${Lane} kind="af" name=${af && (player.mode === "fm" || player.mode === "fsk2" || activeAudio === player.raw) ? "FM audio" : "Audio"}
+        ${!player.packet && html`<${Lane} kind="af" name=${fmAudio ? "FM audio" : "Audio"}
           source=${activeAudio?.label} sub=${af && range(af)} canvasRef=${canvases.af}
-          missing=${af ? null : hasClip ? "No plot saved for this audio." : "No audio selected."} />`}
+          missing=${af ? null : hasClip ? "No plot saved for this audio." : "No audio selected."}
+          onExpand=${fmAudio && ((opener) => openDetail({ run, rev, n, src: "af", row, opener }))} />`}
         ${player.packet
           ? html`<${Lane} kind="packets" name="Packets" sub=${spans.some(({ end }) => end == null) ? "Start markers where airtime is unknown" : "Time on air"} canvasRef=${canvases.packets} missing=${!spans.length && "No packet timings saved."} />`
           : html`<${Lane} kind="deviation" name=${signalName}

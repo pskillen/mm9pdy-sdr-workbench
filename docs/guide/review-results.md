@@ -38,6 +38,16 @@ against the cap.
 
    **Swap A <-> B** exchanges the sides. The address can be bookmarked.
 
+## Find a tone or a spur
+
+The RF and audio lanes are drawn coarse (about 156 Hz a column on RF) to fit beside the other lanes. To name a
+frequency, press **Expand** (⤢ on a phone) on the **RF** lane, or on the **FM audio** lane for the demodulated audio.
+A detailed spectrogram of the key-up opens, with 11.7 Hz bins, a Hz scale and a dB colour bar. Point at a line, or
+touch it on a phone, to read its time, frequency and level under the plot. It takes a moment to compute the first
+time: up to a few seconds for a long key-up.
+
+![The RF lane expanded: the carrier at 0 Hz, the voice sidebands, and the readout under the pointer](img/inspector-detail.png)
+
 ## Choose an analyser for one key-up
 
 Open the key-up in the Inspector and choose a mode from **Analyse as**. Choose **Automatic** to clear the

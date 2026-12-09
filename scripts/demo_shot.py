@@ -476,6 +476,33 @@ def inspector_voice_scene(page: Page, server: DemoServer) -> None:
     inspect_keyup(page, results, rows.nth(0))
 
 
+def inspector_detail_scene(page: Page, server: DemoServer) -> None:
+    """Key-up 1's RF lane expanded: the detailed spectrogram in the figure modal, the pointer reading out a point."""
+    results = record_and_show(page, server, 13)
+    rows = results.locator("tbody tr")
+    expect(rows.first).to_be_visible()
+    inspect_keyup(page, results, rows.nth(0))
+    page.get_by_role("region", name="Inspector", exact=True).get_by_role(
+        "button", name="Expand the RF spectrogram"
+    ).click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.locator(".figure-note")).to_contain_text("FFT", timeout=20_000)
+    page.wait_for_function(
+        """() => {
+          const c = document.querySelector("dialog[open] canvas");
+          if (!c || c.width < 4) return false;
+          const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+          const seen = new Set();
+          for (let i = 0; i < d.length; i += 4) { seen.add(d[i] << 16 | d[i + 1] << 8 | d[i + 2]); if (seen.size > 20) return true; }
+          return false;
+        }"""
+    )
+    box = dialog.locator("canvas").bounding_box()
+    page.mouse.move(box["x"] + box["width"] * 0.45, box["y"] + box["height"] * 0.5)
+    expect(dialog.locator(".figure-readout")).to_contain_text("dBFS")
+    page.wait_for_timeout(300)
+
+
 def inspector_dead_scene(page: Page, server: DemoServer) -> None:
     """The fixture capture: open key-up 2, the dead carrier, whose deviation stays inside the shaded zone."""
     results = record_and_show(page, server, 13)
@@ -1953,6 +1980,7 @@ FIXTURE_SCENES = {
     "results-no-keyups": no_keyups_scene,
     "inspector-voice": inspector_voice_scene,
     "inspector-dead": inspector_dead_scene,
+    "inspector-detail": inspector_detail_scene,
     "runs-library": runs_library_scene,
     "runs-open": runs_open_scene,
     "compare": compare_scene,
