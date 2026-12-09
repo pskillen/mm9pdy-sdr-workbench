@@ -3,7 +3,8 @@
 // when the view changes; the playhead has its own channel so a moving playhead never redraws a spectrogram.
 const MIN_SPAN = 0.05;
 
-export function createAxis(t0, t1, marks = []) {
+// `minSpan` is the narrowest view the axis zooms to (seconds for a time axis; the waterfall's frequency axis uses Hz).
+export function createAxis(t0, t1, marks = [], { minSpan = MIN_SPAN } = {}) {
   const domain = { t0, t1 };
   let view = { t0, t1 };
   let playhead = null;
@@ -11,7 +12,7 @@ export function createAxis(t0, t1, marks = []) {
   const listeners = new Set();
 
   function setView(a, b) {
-    const span = Math.min(Math.max(b - a, MIN_SPAN), t1 - t0);
+    const span = Math.min(Math.max(b - a, minSpan), t1 - t0);
     const start = Math.min(Math.max(a, t0), t1 - span);
     if (start === view.t0 && start + span === view.t1) return;
     view = { t0: start, t1: start + span };
@@ -43,7 +44,7 @@ export function createAxis(t0, t1, marks = []) {
     // Zoom by `factor` (above 1 zooms in) keeping time `at` where it is on screen.
     zoom(factor, at) {
       const span = view.t1 - view.t0;
-      const next = Math.min(Math.max(span / factor, MIN_SPAN), t1 - t0);
+      const next = Math.min(Math.max(span / factor, minSpan), t1 - t0);
       const ratio = (at - view.t0) / span;
       setView(at - ratio * next, at - ratio * next + next);
     },
@@ -162,6 +163,97 @@ export function attachGestures(el, axis, onSeek, plot = el) {
   el.addEventListener("dblclick", onDouble);
   return () => {
     detachWheel();
+    el.removeEventListener("pointerdown", onDown);
+    el.removeEventListener("pointermove", onMove);
+    el.removeEventListener("pointerup", onUp);
+    el.removeEventListener("pointercancel", onUp);
+    el.removeEventListener("dblclick", onDouble);
+  };
+}
+
+// Gestures for a picture with two axes: time down the side and frequency across. The wheel zooms time round the
+// pointer, Shift+wheel zooms frequency, a drag pans both, two fingers pinch both, a tap calls `onTap(t, f)` and a
+// double click calls `onReset`. Time runs bottom to top (newest at the top) unless `flip()` is true. `plot` is the
+// element whose box maps to the axes. Returns a function that removes the listeners.
+export function attachGestures2d(el, timeAxis, freqAxis, { flip = () => false, onTap, onReset, plot = el } = {}) {
+  const pointers = new Map();
+  let drag = null;
+  let pinch = null;
+
+  const box = () => plot.getBoundingClientRect();
+  const along = (axis, fraction) => axis.view.t0 + fraction * (axis.view.t1 - axis.view.t0);
+  const fractionDown = (y) => {
+    const { top, height } = box();
+    const down = Math.min(1, Math.max(0, (y - top) / (height || 1)));
+    return flip() ? down : 1 - down;
+  };
+  const timeAt = (y) => along(timeAxis, fractionDown(y));
+  const freqAt = (x) => {
+    const { left, width } = box();
+    return along(freqAxis, (x - left) / (width || 1));
+  };
+  const centre = () => {
+    const [a, b] = [...pointers.values()];
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  };
+  const spread = () => {
+    const [a, b] = [...pointers.values()];
+    return { x: Math.abs(a.x - b.x) || 1, y: Math.abs(a.y - b.y) || 1 };
+  };
+
+  function onWheel(event) {
+    if (!box().width) return;
+    event.preventDefault();
+    const factor = event.deltaY < 0 ? 1.25 : 0.8;
+    if (event.shiftKey) freqAxis.zoom(factor, freqAt(event.clientX));
+    else timeAxis.zoom(factor, timeAt(event.clientY));
+  }
+
+  function onDown(event) {
+    el.setPointerCapture?.(event.pointerId);
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.size === 1) drag = { x: event.clientX, y: event.clientY, moved: false };
+    if (pointers.size === 2) {
+      pinch = { ...spread(), at: { t: timeAt(centre().y), f: freqAt(centre().x) } };
+      drag = null;
+    }
+  }
+
+  function onMove(event) {
+    const before = pointers.get(event.pointerId);
+    if (!before) return;
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pinch && pointers.size === 2) {
+      const now = spread();
+      timeAxis.zoom(now.y / pinch.y, pinch.at.t);
+      freqAxis.zoom(now.x / pinch.x, pinch.at.f);
+      pinch.x = now.x;
+      pinch.y = now.y;
+    } else if (drag) {
+      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 4) drag.moved = true;
+      if (drag.moved) {
+        freqAxis.pan(freqAt(before.x) - freqAt(event.clientX));
+        timeAxis.pan(timeAt(before.y) - timeAt(event.clientY));
+      }
+    }
+  }
+
+  function onUp(event) {
+    pointers.delete(event.pointerId);
+    if (drag && !drag.moved && event.type === "pointerup") onTap?.(timeAt(event.clientY), freqAt(event.clientX));
+    if (pointers.size < 2) pinch = null;
+    if (pointers.size === 0) drag = null;
+  }
+
+  const onDouble = () => onReset?.();
+  el.addEventListener("wheel", onWheel, { passive: false });
+  el.addEventListener("pointerdown", onDown);
+  el.addEventListener("pointermove", onMove);
+  el.addEventListener("pointerup", onUp);
+  el.addEventListener("pointercancel", onUp);
+  el.addEventListener("dblclick", onDouble);
+  return () => {
+    el.removeEventListener("wheel", onWheel);
     el.removeEventListener("pointerdown", onDown);
     el.removeEventListener("pointermove", onMove);
     el.removeEventListener("pointerup", onUp);
