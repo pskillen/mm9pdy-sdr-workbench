@@ -50,7 +50,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
-      - run: .venv/bin/pytest -q -rs -n 4 -m "not e2e and not hardware and not slow"
+      - name: Unit tests
+        timeout-minutes: 25
+        run: .venv/bin/pytest -q -rs --durations=20 -n 4 -m "not e2e and not hardware and not slow"
+      - name: Runner state on failure
+        if: failure() || cancelled()
+        uses: ./.github/actions/diagnose
 
   slow:
     name: slow (memory and cost)
@@ -59,7 +64,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
-      - run: .venv/bin/pytest -q -rs -n 2 -m "slow and not hardware"
+      - name: Slow tests
+        timeout-minutes: 25
+        run: .venv/bin/pytest -q -rs --durations=20 -n 2 -m "slow and not hardware"
+      - name: Runner state on failure
+        if: failure() || cancelled()
+        uses: ./.github/actions/diagnose
 
   e2e:
     name: e2e ${{ matrix.shard }}/4
@@ -76,4 +86,11 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Chrome
         run: google-chrome --version
-      - run: .venv/bin/pytest -q -rs -n 2 -m e2e
+      # -v prints a line as each test finishes, so a hang shows which tests started and never ended. pytest-timeout
+      # (pyproject.toml) fails a hung test at 5 minutes; the step limit sits under the job's so the next step runs.
+      - name: e2e tests
+        timeout-minutes: 30
+        run: .venv/bin/pytest -v -rs --durations=20 -n 2 -m e2e
+      - name: Runner state on failure
+        if: failure() || cancelled()
+        uses: ./.github/actions/diagnose

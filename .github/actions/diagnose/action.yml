@@ -1,0 +1,13 @@
+name: Dump the runner's state
+description: Load, memory, the process tree and recent kernel messages (OOM kills), so a failed or wedged job leaves evidence.
+runs:
+  using: composite
+  steps:
+    - name: Runner state
+      shell: bash
+      run: |
+        set +e
+        echo "::group::uptime and memory"; uptime; free -m; echo "::endgroup::"
+        echo "::group::processes"; ps -eo pid,ppid,etimes,pcpu,rss,args --forest; echo "::endgroup::"
+        echo "::group::kernel messages"; sudo dmesg -T 2>/dev/null | tail -50 || echo "dmesg not available"; echo "::endgroup::"
+        exit 0
