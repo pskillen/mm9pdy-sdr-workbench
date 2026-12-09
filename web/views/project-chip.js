@@ -43,13 +43,16 @@ function useProjects(refresh) {
   const [list, setList] = useState(null);
   const [issue, setIssue] = useState("");
   const [pending, setPending] = useState(false);
+  // The list GET in flight: a rescan aborts it, so a list read before the rescan never replaces the rescan's reply.
+  const loading = useRef(null);
 
   useEffect(() => {
     if (!connected) return;
     const request = new AbortController();
+    loading.current = request;
     fetch("api/projects", { signal: request.signal, cache: "no-store" })
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error())))
-      .then((rows) => { setList(rows); setIssue(""); })
+      .then((rows) => { if (!request.signal.aborted) { setList(rows); setIssue(""); } })
       .catch(() => { if (!request.signal.aborted) setIssue("Could not load the projects."); });
     return () => request.abort();
   }, [connected, current?.id, current?.changed_on_disk, refresh]);
@@ -60,6 +63,7 @@ function useProjects(refresh) {
     if (pending) return;
     setPending(true);
     setIssue("");
+    loading.current?.abort();
     try {
       const response = await fetch("api/projects/rescan", { method: "POST" });
       const data = await response.json().catch(() => null);
