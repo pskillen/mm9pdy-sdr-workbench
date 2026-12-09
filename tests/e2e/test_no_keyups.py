@@ -1,5 +1,7 @@
 """A run with no key-ups still shows the whole capture: the overview strip and the detector's lanes."""
 
+import re
+
 import pytest
 from playwright.sync_api import expect
 
@@ -33,6 +35,7 @@ def test_no_keyups_shows_the_capture(browser, noise_server, viewport):
         expect(view.locator(".lane canvas")).to_have_count(5)
         expect(view.locator(".tile-label")).to_have_text(["Floor", "Threshold", "Peak SNR", "Length"])
         expect(view.get_by_text("Floor taken from the whole capture.")).to_be_visible()
+        expect(results.get_by_role("group", name=re.compile("Step through key-ups"))).to_have_count(0)
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
         assert errors == []
     finally:

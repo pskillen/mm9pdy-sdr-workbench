@@ -1,11 +1,13 @@
 import re
 
+import numpy as np
 import pytest
 from playwright.sync_api import expect
 
 from scripts.demo_shot import open_bench_run, open_shell, record_and_show, start_server, watch_errors
 from tests.conftest import FIXTURES
 from tests.project_helpers import UV5R
+from workbench.sdk import synthetic
 
 pytestmark = pytest.mark.e2e
 
@@ -98,6 +100,40 @@ def test_stepping_walks_only_the_key_ups_a_table_row_shows(browser):
             expect(results.locator('[data-tile="8"]')).to_have_attribute("aria-pressed", "true")
             page.keyboard.press("ArrowRight")  # the end of the row: nothing past it
             expect(control).to_contain_text("#8 · 2 of 2")
+            # The Inspector's ◀ ▶ walk the same row, so its ▶ is off at the row's end and ◀ at its start.
+            inspector = page.get_by_role("region", name="Inspector", exact=True)
+            expect(inspector.locator("h3").first).to_have_text("#8")
+            expect(inspector.get_by_role("button", name="Next key-up", exact=True)).to_be_disabled()
+            inspector.get_by_role("button", name="Previous key-up", exact=True).click()
+            expect(inspector.locator("h3").first).to_have_text("#7")
+            expect(control).to_contain_text("#7 · 1 of 2")
+            expect(inspector.get_by_role("button", name="Previous key-up", exact=True)).to_be_disabled()
+            expect(inspector.get_by_role("button", name="Next key-up", exact=True)).to_be_enabled()
+            assert not errors, errors
+        finally:
+            page.close()
+
+
+def test_one_key_up_leaves_both_steps_off(browser, tmp_path):
+    burst = synthetic.tone_burst(1.5, pad=1.0, offset_hz=0, deviation_hz=2500, tone_hz=1000)
+    iq = tmp_path / "one-keyup.u8"
+    np.concatenate([burst, synthetic.noise(30, sigma=1.0, seed=5)]).tofile(iq)
+    with start_server(demo_iq=iq) as server:
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        try:
+            errors = watch_errors(page)
+            open_shell(page, server)
+            results = record_and_show(page, server, 5, cap=20)
+            expect(results.locator("tbody tr")).to_have_count(1, timeout=10_000)
+            control = stepper(results)
+            expect(control).to_contain_text("— of 1")
+            control.get_by_role("button", name="Next key-up in the list").click()
+            expect(control).to_contain_text("#1 · 1 of 1")
+            expect(control.get_by_role("button", name="Previous key-up in the list")).to_be_disabled()
+            expect(control.get_by_role("button", name="Next key-up in the list")).to_be_disabled()
+            inspector = page.get_by_role("region", name="Inspector", exact=True)
+            expect(inspector.get_by_role("button", name="Previous key-up", exact=True)).to_be_disabled()
+            expect(inspector.get_by_role("button", name="Next key-up", exact=True)).to_be_disabled()
             assert not errors, errors
         finally:
             page.close()

@@ -177,6 +177,8 @@ export function ReviewPanels({ wanted, phone, idle }) {
     const next = stepKeyup(shownRef.current, selectedRef.current?.n, delta);
     if (next != null) select(next, options);
   }, [select]);
+  // Whether ◀ or ▶ goes anywhere from the selection, within the key-ups on screen.
+  const canStep = (delta) => stepKeyup(shown, selected?.n, delta) != null;
   // Prev/next on the Results side keeps the Inspector as it is: open stays open, closed stays closed.
   const browse = useCallback((delta) => step(delta, { open: Boolean(selectedRef.current?.open) }), [step]);
   const close = useCallback(() => {
@@ -264,7 +266,7 @@ export function ReviewPanels({ wanted, phone, idle }) {
         ${ready && !phone && (mark.active || (!selected && summary.keyups.length === 0))
           ? captureView
           : selected
-          ? html`<${Inspector} revision=${summary} run=${wanted.run} n=${selected.n} onBack=${phone ? back : null} onStep=${step} onSelect=${select} editDisabled=${editDisabled || Boolean(request?.pending)} job=${job} onEditQueued=${pinEdit} onEditFailed=${clearEdit}
+          ? html`<${Inspector} revision=${summary} run=${wanted.run} n=${selected.n} onBack=${phone ? back : null} onStep=${step} canStep=${canStep} onSelect=${select} editDisabled=${editDisabled || Boolean(request?.pending)} job=${job} onEditQueued=${pinEdit} onEditFailed=${clearEdit}
             manualDisabled=${spanDisabled} manualRequest=${request} onManualSubmit=${submit} onManualCancel=${clearError} />`
           : html`<p class="live-muted">${ready ? "Choose a key-up in the list to inspect it." : "Results appear here once they are shown."}</p>`}
       </div>
