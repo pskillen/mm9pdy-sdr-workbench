@@ -1,6 +1,6 @@
 import htm from "htm";
 import { h } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { formatFrequency } from "../format.js";
 import { useKeys } from "../keyboard.js";
 import { factsLine, timelineFacts } from "../run-model.js";
@@ -61,10 +61,12 @@ export function Ready({ phone }) {
     rememberTimeline(project.id, selected);
     start({ timeline: selected });
   }
-  useKeys({ Enter: () => begin() });
+  const card = useRef(null);
+  // The card carries data-keys-ready once Enter is bound (after paint): a press before that is lost.
+  useKeys({ Enter: () => begin() }, { ref: card, generation: "ready" });
 
   return html`<div class="run-column">
-    <section class="panel run-panel ready-panel" aria-label="Guided run">
+    <section class="panel run-panel ready-panel" aria-label="Guided run" ref=${card}>
       <h2>Guided run</h2>
       <div class="run-content ready-body">
         <p class="ready-state"><span class="ready-now">READY <small>not recording yet</small></span>
