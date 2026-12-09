@@ -17,6 +17,7 @@ the page reads the displayed revision and submits edits as requests for a new re
 | [Analyser cards](../plugins/cards.md) | The card every analyser result is shown as, error in place, the stale badge, Re-run, plug-in lanes |
 | [eye-panel.md](eye-panel.md) | The **Eye** card for 4-level FSK key-ups: three eyes, levels, histogram, H(f), the M17 decode, the decoded voice player and the preamble reading rule |
 | [compare.md](compare.md) | **Compare**: two key-ups from any runs on the same scales, with a B minus A column |
+| [waterfall.md](waterfall.md) | **Waterfall**: one run's whole capture, full width, any time window, recomputed per view with a lockable colour scale and dBFS and dBc readouts |
 
 ## Layout
 
@@ -185,9 +186,9 @@ The server computes it on request from `iq.u8` (`GET .../revs/{rev}/keyups/{n}/s
 revision's WAV with `src=af&analyser=<mode>` (and `timeline=1` for the listen WAV; see
 [analysis](../analysis/README.md#the-server-and-the-page)), and never writes it into the revision, so results stay immutable. Cost is
 bounded: a key-up longer than 60 s is cut to its first 60 s and says so, the step widens to keep at most 1000 rows,
-one computation runs at a time, and recent key-ups are kept in memory up to 32 MB (both sources from one read of the
+one computation runs at a time (shared with the [waterfall](waterfall.md)), and recent key-ups are kept in memory up to 32 MB (both sources from one read of the
 IQ; a WAV's body is kept on its own). A key-up already in memory is answered at once even while another is being computed; at most two requests wait
-for the running one, for up to 15 s each, and any others get a 503 "Another detailed spectrogram is being computed"
+for the running one, for up to 15 s each, and any others get a 503 "Another spectrogram is being computed"
 that the modal shows. A revision from before saved geometry reads the capture as it is now, so its result is neither
 kept nor marked cacheable. Measured on this machine: about 0.2 s for a 4 s key-up, 0.5 s for 10 s and 2.5 s at the
 60 s cap. Reading and resampling the IQ is most of it; the FFTs take under 0.1 s. At the default 4096-point FFT a
@@ -243,8 +244,20 @@ Screenshots of the stepper and Colour by: `scripts/demo_shot.py table-row-open`.
   voice (the audio the lane shows, not a re-demodulation), and are not stored in the revision. A revision's
   detail is the same on every request, so its address is cached as immutable, like the other revision routes.
 
+## Waterfall explorer
+
+The Inspector's RF lane has a **Waterfall** link, and the run header one too. It opens `#/waterfall`: the run's whole
+capture at the width the dongle recorded, time up the side, with a spectrum strip, a readout of time, frequency, dBFS
+and dBc, and a colour scale that can be locked. It is the place to look for a spur pair, a fixed line from the
+dongle or a key-down comb; see [waterfall.md](waterfall.md) and the guide's
+[spur hunting](../../guide/spur-hunting.md). Code: `analysis/waterfall_view.py` and `analysis/derived_gate.py`
+(server), `web/views/waterfall-page.js`, `web/plots/waterfall-view.js`, `web/waterfall-model.js` and the two-axis
+gestures in `web/plots/axis.js` (page).
+
 ## Known gaps
 
+- The waterfall has no spur-pair detector, no view of two key-ups on one scale, no harmonics, long views are sampled
+  (the note says how much), and the dongle's band edge is not drawn.
 - The detailed spectrogram covers the channel only (±12.5 kHz), not the full capture bandwidth, and has no peak-hold
   or average trace, colour-scale or window controls, FFT size choice in the page (the route takes `nfft`), recompute
   for a zoomed window, or audio above 8 kHz.

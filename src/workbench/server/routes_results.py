@@ -11,7 +11,7 @@ from fastapi import Path as PathParam
 from pydantic import BaseModel, Field, ValidationError
 from starlette.responses import FileResponse, JSONResponse, StreamingResponse
 
-from workbench.analysis import detail_spectrogram, external, plugins, revs, worker
+from workbench.analysis import detail_spectrogram, external, plugins, revs, waterfall_view, worker
 from workbench.analysis.builtins import (
     ANALOG_MODES,
     LORA_MODES,
@@ -566,6 +566,39 @@ def detail_spectrogram_view(
         return _error(str(error), error.status)
     # A legacy revision without saved geometry reads the capture as it is now, which a recording run still changes.
     return JSONResponse(body, headers=_headers(project) if exact else _NO_STORE)
+
+
+@router.get("/api/runs/current/waterfall")
+@router.get("/api/runs/{project}/{run}/waterfall")
+def waterfall(
+    request: Request,
+    project: str = "current",
+    run: str | None = None,
+    t0: float | None = None,
+    t1: float | None = None,
+    f0: float | None = None,
+    f1: float | None = None,
+    rows: Annotated[int, Query(ge=1, le=1200)] = 600,
+    cols: Annotated[int, Query(ge=16, le=2048)] = 1024,
+    nfft: str = "auto",
+    row: Literal["mean", "max"] = "mean",
+):
+    """The waterfall of one run's `iq.u8` for a window (`t0`, `t1`: file seconds) and band (`f0`, `f1`: Hz from the
+    channel), computed on request and never stored (see `analysis/waterfall_view.py`). A sync route, so it runs in
+    the thread pool. A run still recording is served `no-store`."""
+    ref = _resolve(request, project, run)
+    if isinstance(ref, JSONResponse):
+        return ref
+    wb = request.app.state.wb
+    record = wb.recording.store.read(ref)
+    live = wb.recording.is_recording(ref)
+    try:
+        body = waterfall_view.for_run(
+            ref.dir, record, t0=t0, t1=t1, f0=f0, f1=f1, rows=rows, cols=cols, nfft=nfft, row=row, exact=not live
+        )
+    except waterfall_view.WaterfallError as error:
+        return _error(str(error), error.status)
+    return JSONResponse(body, headers=_NO_STORE if live else _headers(project))
 
 
 VOICE_FOLDERS = ("fsk4", "p25", "nxdn", "dmr", "m17")

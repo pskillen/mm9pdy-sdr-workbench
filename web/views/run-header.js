@@ -95,6 +95,8 @@ export function RunHeader({ run, mode, row: given, newer, onShowNewer }) {
         <button type="button" class="primary" onClick=${onShowNewer}>Show</button></span>`}
       <button type="button" disabled=${!connected || thisRecords || busy || !(row.bytes > 0)}
         onClick=${reanalyse}>${label}</button>
+      ${row.bytes > 0 && html`<a class="button-link" href=${`#/waterfall?run=${run}${analysed ? `&rev=${row.current_rev}` : ""}`}
+        title="The whole capture as a waterfall">Waterfall</a>`}
       ${mode === "bench" && html`<button type="button" class="primary" onClick=${clearBench}>New run</button>`}
       ${foreign && html`<button type="button" class="primary" disabled=${recordingNow}
         title=${recordingNow ? "Stop the current run first" : undefined}

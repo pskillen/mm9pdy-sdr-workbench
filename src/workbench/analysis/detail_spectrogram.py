@@ -7,10 +7,10 @@ It is a derived view, not a result: nothing is written into the revision, so res
 the default 4096 points, over the same span the Inspector shows (the key-up plus 200 ms either side).
 
 Cost is bounded: the span comes from `keyup_audio.load` (48 kHz), cut at `MAX_KEYUP_S`; the hop widens so there are at most
-`MAX_ROWS` rows, the FFTs run in blocks of `_BLOCK` rows, and one computation runs at a time (`_GATE`), so a phone
-tapping Expand during a recording cannot pile work onto the machine. A cached key-up is answered without the gate; at
-most `MAX_WAITERS` requests wait for it, each for at most `GATE_TIMEOUT_S`, and any more get a 503, so a script
-looping over key-ups cannot hold the server's shared thread pool. Building the 48 kHz baseband is most of the
+`MAX_ROWS` rows, the FFTs run in blocks of `_BLOCK` rows, and one computation runs at a time (`derived_gate`, shared with the
+waterfall), so a phone tapping Expand during a recording cannot pile work onto the machine. A cached key-up is
+answered without the gate; a request the gate turns away gets a 503, so a script looping over key-ups cannot hold
+the server's shared thread pool. Building the 48 kHz baseband is most of the
 cost (about 0.2 s for a 4 s key-up, 2.5 s at the 60 s cap, against under 0.1 s for the FFTs), so one load fills the
 cache for both sources. A WAV is read whole (cut at `MAX_KEYUP_S` too) under the same gate and cache; its FFT keeps
 about the same length in time as the IQ's (4096 points at 48 kHz: 1024 for 16 kHz AM and SSB, 512 for 8 kHz voice), and its axis stops at the lower of
@@ -30,7 +30,7 @@ from pathlib import Path
 
 import numpy as np
 
-from workbench.analysis import keyup_audio, revs, worker
+from workbench.analysis import derived_gate, keyup_audio, revs, worker
 from workbench.analysis.framed_voice import TIMELINE_MODES, listen_name
 from workbench.analysis.keyup_audio import KeyAudio
 from workbench.analysis.keyup_edits import CaptureGrid, EditError
@@ -48,14 +48,9 @@ AF_MAX_HZ = 8_000.0
 _BLOCK = 64  # rows per FFT block: 64 x 16384 complex128 is 16 MB at the largest size
 _FULL_SCALE = 127.5  # a u8 IQ sample's full scale after centring
 _PCM_FULL_SCALE = 32_768.0
-_GATE = threading.Lock()  # one computation at a time
-_LOCK = threading.Lock()  # guards `_CACHE` and `_waiting`; never held while computing
+_LOCK = threading.Lock()  # guards `_CACHE`; never held while computing
 _CACHE: OrderedDict[tuple, dict[str, dict]] = OrderedDict()
 _CACHE_BYTES = 32 * 1024 * 1024  # about eight key-ups at the default nfft, two at 16384
-MAX_WAITERS = 2
-GATE_TIMEOUT_S = 15.0
-BUSY = "Another detailed spectrogram is being computed. Try again in a moment."
-_waiting = 0
 
 
 class DetailError(Exception):
@@ -271,7 +266,6 @@ def for_keyup(
     cacheable). With no `analyser` it is computed from the run's `iq.u8` (`af` is the FM discriminator); with one,
     `src` must be `af` and it is the audio that mode's lane plays: its `k{n}-voice.wav`, or with `timeline` (DMR, M17,
     NXDN, P25) its capture-timed listen WAV. Raises `DetailError`."""
-    global _waiting
     if src not in SOURCES:
         raise DetailError("Choose rf or af.", 400)
     if not NFFT_MIN <= nfft <= NFFT_MAX or nfft & (nfft - 1):
@@ -284,26 +278,16 @@ def for_keyup(
     hit = _cached(key, src)
     if hit is not None:
         return hit, True
-    with _LOCK:
-        if _waiting >= MAX_WAITERS:
-            raise DetailError(BUSY, 503)
-        _waiting += 1
     try:
-        acquired = _GATE.acquire(timeout=GATE_TIMEOUT_S)
-    finally:
-        with _LOCK:
-            _waiting -= 1
-    if not acquired:
-        raise DetailError(BUSY, 503)
-    try:
-        hit = _cached(key, src)  # computed while this request waited
-        if hit is not None:
-            return hit, True
-        if analyser is not None:
-            return _compute_wav(key, run_dir, rev, n, nfft, analyser, timeline)
-        return _compute(key, run_dir, record, rev, n, src, nfft)
-    finally:
-        _GATE.release()
+        with derived_gate.held():
+            hit = _cached(key, src)  # computed while this request waited
+            if hit is not None:
+                return hit, True
+            if analyser is not None:
+                return _compute_wav(key, run_dir, rev, n, nfft, analyser, timeline)
+            return _compute(key, run_dir, record, rev, n, src, nfft)
+    except derived_gate.Busy as busy:
+        raise DetailError(str(busy), 503) from None
 
 
 def _compute(key: tuple, run_dir: Path, record: dict, rev: int, n: int, src: str, nfft: int) -> tuple[dict, bool]:

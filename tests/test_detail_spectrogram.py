@@ -7,6 +7,7 @@ import pytest
 
 from tests.fsk4_helpers import build_run, load
 from tests.test_runs_api import authorize, make_client
+from workbench.analysis import derived_gate as gate
 from workbench.analysis import detail_spectrogram as detail
 from workbench.analysis import worker
 from workbench.sdk import synthetic
@@ -119,10 +120,10 @@ def test_a_cached_keyup_answers_while_another_is_computed_and_waiters_are_capped
     import json
 
     monkeypatch.setattr(detail, "_CACHE", type(detail._CACHE)())
-    monkeypatch.setattr(detail, "GATE_TIMEOUT_S", 0.2)
+    monkeypatch.setattr(gate, "GATE_TIMEOUT_S", 0.2)
     record = json.loads((tone_run / "run.json").read_text())
     cached, _ = detail.for_keyup(tone_run, record, 1, 1, "rf")
-    assert detail._GATE.acquire(timeout=1)  # a cold computation in progress
+    assert gate._GATE.acquire(timeout=1)  # a cold computation in progress
     try:
         hit, exact = detail.for_keyup(tone_run, record, 1, 1, "af")
         assert exact and hit["src"] == "af"
@@ -131,14 +132,14 @@ def test_a_cached_keyup_answers_while_another_is_computed_and_waiters_are_capped
         with pytest.raises(detail.DetailError) as busy:
             detail.for_keyup(tone_run, record, 1, 1, "rf", nfft=8192)
         assert busy.value.status == 503 and "try again" in str(busy.value).lower()
-        assert detail._waiting == 0
+        assert gate._waiting == 0
         # Past MAX_WAITERS a request is turned away at once.
-        monkeypatch.setattr(detail, "_waiting", detail.MAX_WAITERS)
+        monkeypatch.setattr(gate, "_waiting", gate.MAX_WAITERS)
         with pytest.raises(detail.DetailError) as full:
             detail.for_keyup(tone_run, record, 1, 1, "rf", nfft=8192)
         assert full.value.status == 503
     finally:
-        detail._GATE.release()
+        gate._GATE.release()
 
 
 def test_a_revision_without_saved_geometry_is_not_cached(tone_run, monkeypatch):
