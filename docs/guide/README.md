@@ -18,6 +18,7 @@ See [First look](first-look.md).
 | Record and see what is there | [Quick look: a free run](quick-look.md) | 3 min |
 | Have the workbench walk me through key-ups and radio changes | [Run a guided run](guided-run.md) | 5 min |
 | Read, re-analyse or compare runs already made | [Review results](review-results.md) | 5 min |
+| Find a spur or a fixed line beside a carrier | [Spur hunting](spur-hunting.md) | 5 min |
 
 Other pages: [the browser reference](browser.md), [the phone camera](phone-camera.md),
 [the 4FSK, M17 and DMR eye](m17-eye.md), [writing a project](writing-a-project.md),

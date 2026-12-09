@@ -49,6 +49,25 @@ time: up to a few seconds for a long key-up.
 
 ![The RF lane expanded: the carrier at 0 Hz, the voice sidebands, and the readout under the pointer](img/inspector-detail.png)
 
+### Explore the whole capture
+
+**Expand** shows the channel only. To see everything the dongle recorded, press **Waterfall** on the RF lane (or
+**Waterfall** in the run header, for the whole run). It opens a full page with the whole width of the capture across,
+time up the side with the newest at the top, a spectrum strip under it and a readout for the point you hover or tap:
+"+4.21 s from key-up 8 start · +17.42 kHz from carrier (433.417 838 MHz) · −71.5 dBFS · −49.8 dBc".
+
+- The wheel zooms time, **Shift** and the wheel zoom frequency, a drag pans, a double click goes back. **[** and **]**
+  step between key-ups. On a phone a pinch zooms, a finger pans and a tap reads out.
+- The presets **Whole run**, **Key-up + gap**, **±35 kHz** and **Full width** set the window. Every zoom is
+  recomputed from the capture, so the detail is real, not stretched.
+- **Lock** keeps the colour scale and the FFT size, so two key-ups opened one after the other can be compared by eye.
+- The line under the strip says how it was made ("4096-point FFT, 58.6 Hz bins") and when the server sampled
+  rather than read everything.
+
+![The waterfall of key-up 1: the carrier at 0 Hz and its sidebands, the key-up's start and end dashed, the DC line, and the readout](img/waterfall.png)
+
+See [Spur hunting](spur-hunting.md) for what to look for.
+
 ## Choose an analyser for one key-up
 
 Open the key-up in the Inspector and choose a mode from **Analyse as**. Choose **Automatic** to clear the

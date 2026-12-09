@@ -74,7 +74,8 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   or **Skip gaps**. Read the cursor spectrum alongside the whole-voice average and seek from the pinned strip
   on a phone. AM shows the signed envelope, SSB shows envelope power, and digital modes show symbols. LoRa and mesh show packet airtime and in-channel power. **Expand** on the RF or
   audio lane (FM, AM, SSB or decoded voice) opens a detailed spectrogram (11.7 Hz bins, Hz and dB scales, a readout under the pointer) to name a
-  tone or a spur. A strip above the
+  tone or a spur, and **Waterfall** opens the run's whole capture (full width, any time window, a lockable colour scale,
+  dBFS and dBc readouts) to hunt for one. A strip above the
   list shows the whole capture. Nothing on screen changes when a new analysis arrives until you press **Show**.
 - Edit a finished run's key-ups. Use **Analyse as** to measure one key-up with a chosen analyser, or **Mark key-up**
   to add a span on the capture plots. Use the Inspector to edit or remove a manual span. Press **Show** to open
