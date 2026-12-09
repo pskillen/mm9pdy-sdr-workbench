@@ -159,6 +159,14 @@ def test_frames_per_row_and_the_sample_budget_are_bounded_and_say_so(sweep, monk
     assert any(note.startswith("Sampled") for note in body["notes"])
 
 
+def test_rows_limited_by_the_fft_length_are_not_said_to_be_capped(sweep):
+    folder, record = sweep
+    body = wf.for_run(folder, record, t0=1, t1=1.05, rows=600, nfft=4096)
+    assert body["rows"] < 600
+    assert f"Rows limited to {body['rows']}: a row is never finer than a quarter of the FFT length." in body["notes"]
+    assert not any("capped" in note for note in body["notes"])
+
+
 def test_notes_say_when_time_or_frequency_resolution_is_limited(sweep):
     folder, record = sweep
     body = wf.for_run(folder, record, t0=1, t1=1.05, f0=0, f1=10, rows=40, nfft=4096)

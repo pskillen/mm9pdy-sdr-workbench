@@ -87,7 +87,8 @@ the whole run), `f0`, `f1` (Hz from the channel, default the full span `[-rate/2
   16384.
 - **Rows and frames.** Row `i` covers `[t0 + i*dt, t0 + (i+1)*dt)` and holds up to 16 Hann-windowed frames spread
   evenly across it, combined by the row mode. A row is never given more than four times overlap, so a long FFT over a
-  short window has fewer rows than asked for.
+  short window has fewer rows than asked for, and the body says so ("Rows limited to 13: a row is never finer than a
+  quarter of the FFT length.").
 - **Budget.** At most 2^25 samples are FFT'd per request: fewer frames per row first, then fewer rows. The body says
   so ("Sampled 12 % of the capture in this view: a brief event between frames can be missed." and "Rows were
   capped at 488 to bound the work."). Other notes: "Time resolution is limited by the FFT length (17 ms).", "Zoomed

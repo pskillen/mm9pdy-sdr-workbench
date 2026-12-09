@@ -171,14 +171,15 @@ def _plan(cap: Capture, req: Request, nfft: int):
     notes = []
     view = (req.t1 - req.t0) * cap.rate
     rows = min(req.rows, max(1, math.ceil(view / (nfft / 4))))
+    if rows < req.rows:
+        notes.append(f"Rows limited to {rows}: a row is never finer than a quarter of the FFT length.")
     frames = min(MAX_FRAMES, max(1, int(view / rows // nfft)))
     if rows * frames * nfft > BUDGET_SAMPLES:
         frames = max(1, BUDGET_SAMPLES // (rows * nfft))
     if rows * frames * nfft > BUDGET_SAMPLES:
         rows = max(1, BUDGET_SAMPLES // nfft)
         frames = 1
-    if rows < req.rows:
-        notes.append(f"Rows were capped at {rows} to bound the work.")
+        notes = [f"Rows were capped at {rows} to bound the work."]
     row_len = view / rows
     first = req.t0 * cap.rate
     centres = (first + (np.arange(rows)[:, None] + (np.arange(frames)[None, :] + 0.5) / frames) * row_len).ravel()
