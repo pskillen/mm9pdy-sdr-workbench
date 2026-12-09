@@ -103,14 +103,17 @@ def test_walk_a_timeline_with_bearer_auth_and_see_tags_and_input_in_the_results(
     run = rig.get("/api/runs/current").json()
     assert run["kind"] == "timeline" and run["timeline"]["id"] == "t" and run["state"] == "recording"
     assert [s["status"] for s in run["steps"]][:3] == ["active", "pending", "pending"]
+    # Starting waits for `armed`, and the window stays shut until `go` becomes active: nothing written yet.
+    assert run["rec"]["state"] == "armed"
+    assert run["rec"]["samples"] == 0 and run["rec"]["first_buffer_unix"] is None
 
-    assert step(rig, "ra#1", "next").status_code == 200  # tags A; the silent step applies kind=voice
+    # Tags A; the silent step applies kind=voice, and `go`, the from step, opens the window as it becomes active.
+    # The recorder leaves `armed` on its next buffer (68 ms), so wait for samples rather than look for `armed`.
+    assert step(rig, "ra#1", "next").status_code == 200
     assert uid_of(rig) == "go#1"
-    run = wait_run(rig, lambda run: run["rec"] and run["rec"]["state"] == "armed", "armed")
-    assert run["rec"]["samples"] == 0 and run["rec"]["first_buffer_unix"] is None  # armed: nothing written yet
-
-    assert step(rig, "go#1", "next").status_code == 200  # `go` is the from step: it opened the window
     wait_run(rig, lambda run: run["rec"] and run["rec"]["samples"] > 0)
+
+    assert step(rig, "go#1", "next").status_code == 200
     assert uid_of(rig) == "keyup#1"
     wait_keyup(rig)
     assert step(rig, "keyup#1", "next").status_code == 200
