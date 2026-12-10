@@ -157,3 +157,40 @@ def test_a_clear_packet_transmission_still_gives_its_text():
     result = m17.finish_frames({"frames": [setup, packet]})
     assert result["packets"][0]["text"] == "Hello"
     assert "packets_reason" not in result
+
+
+def test_an_eot_then_another_stream_frame_still_drops_the_earlier_flag():
+    frames = [stream_frame(0), stream_frame(1, last=True), {"kind": "EOT"}, stream_frame(2)]
+    m17.finish_frames({"frames": frames})
+    assert frames[1]["last"] is False
+    assert frames[1]["last_dropped"]
+
+
+def test_a_hash_address_in_the_source_field_is_shown_as_received():
+    raw = bytes.fromhex("ee6b28001311ee6b28000001") + bytes(18)
+    assert m17.lsf(raw)["source"] == "#A"
+
+
+def packet_result(type_hex: str, *, crc_ok: bool = True) -> dict:
+    lsf = bytes.fromhex("00004b13d10600004b13d12e" + type_hex) + bytes(14)
+    body = b"\x05Hello\x00"
+    body += m17.crc(body).to_bytes(2, "big")
+    setup = {**m17.lsf(lsf), "kind": "LSF", "crc_ok": crc_ok, "raw_hex": (lsf + bytes(2)).hex()}
+    packet = {"kind": "packet", "packet_last": True, "counter": len(body), "payload_hex": body.ljust(25, b"\0").hex()}
+    return m17.finish_frames({"frames": [setup, packet]})
+
+
+@pytest.mark.parametrize(
+    ("type_hex", "reason"),
+    [("0008", "Scrambled (8-bit)"), ("0010", "Encrypted (AES 128)"), ("0018", "Encrypted (unknown method)")],
+)
+def test_scrambled_and_reserved_method_packets_are_withheld_too(type_hex, reason):
+    result = packet_result(type_hex)
+    assert "packets" not in result
+    assert result["packets_reason"].startswith(reason)
+
+
+def test_an_encrypted_setup_with_a_bad_crc_is_not_trusted_to_withhold_the_packet():
+    result = packet_result("0010", crc_ok=False)
+    assert result["packets"][0]["text"] == "Hello"
+    assert "packets_reason" not in result
