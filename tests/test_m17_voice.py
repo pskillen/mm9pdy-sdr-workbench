@@ -79,6 +79,7 @@ def test_an_lsf_that_failed_its_crc_is_not_a_setup():
         ("000d", "Scrambled (8-bit): the voice cannot be decoded without the key."),
         ("0004", "Packet mode: no voice in this transmission."),
         ("0003", "Data-only stream: no voice."),
+        ("0001", "The stream's payload type is reserved: no voice was decoded."),
     ],
 )
 def test_each_reason_there_is_no_voice(setup, reason):
