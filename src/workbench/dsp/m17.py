@@ -215,8 +215,15 @@ def finish_frames(result):
         result["lich_lsf"] = assembled
     packet = bytearray()
     expected = 0
+    # Spec 2.2.0 3.1.2: a receiver discards a packet transmission whose encryption type is not None. The frames and
+    # counts stay (this is an analyser); the payload is not reassembled and no text is shown.
+    secret = next((item["encryption"] for item in _setup_frames(result) if item.get("encryption")), None)
+    if secret and not any(f["kind"] == "packet" for f in frames):
+        secret = None
+    if secret:
+        result["packets_reason"] = f"{secret}: the packet data cannot be read without the key."
     for f in frames:
-        if f["kind"] != "packet":
+        if secret or f["kind"] != "packet":
             continue
         data = bytes.fromhex(f["payload_hex"])
         if f["packet_last"]:
