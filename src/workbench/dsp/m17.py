@@ -229,8 +229,13 @@ def finish_frames(result):
             packet = bytearray()
             expected = 0
     stream = [f for f in frames if f["kind"] == "stream"]
+    # A transmitter sends an EoT after the final stream frame, so the final stream frame is the last one before it.
+    ended = len(frames)
+    while ended and frames[ended - 1]["kind"] == "EOT":
+        ended -= 1
+    final = frames[ended - 1] if ended else None
     for f in stream:
-        if f.get("last") and f is not frames[-1]:
+        if f.get("last") and f is not final:
             f["last"] = False
             f["last_dropped"] = "last flag before final grid frame"
     return result
