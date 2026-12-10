@@ -63,38 +63,20 @@ def _encryption(kind: str | None, size: int) -> str | None:
 
 
 def lsf(data):
-    """Read a link setup frame. The TYPE field has two layouts. The older one (spec 2.x, what the radios send) has
-    a zero top nibble: bit 0 stream, bits 1-2 the data type, bits 3-4 encryption, 5-6 its subtype, 7-10 the CAN. The
-    3.0.0-draft layout (Part I, 16 Nov 2025, 3.2-3.4) has Payload (4 bits), Encryption (3), Signed (1), Meta (4)
-    and CAN (4); a zero Payload nibble means the older layout. In the older layout (spec 2.1.1, 3.2) the Signed Stream
-    flag is TYPE bit 11."""
+    """Read a link setup frame. The TYPE field follows spec 2.2.0 (3.1.2): bit 0 stream (else packet), bits 1-2 the
+    data type, bits 3-4 encryption, bits 5-6 the encryption subtype (the META type when encryption is None, and then
+    ignored), bits 7-10 the CAN, and bit 11 the Signed Stream flag. Bits 15..12 are reserved and ignored. The
+    3.0.0-draft layout is not read."""
     typ = int.from_bytes(data[12:14], "big")
-    legacy = typ >> 12 == 0
-    if legacy:
-        mode = "stream" if typ & 1 else "packet"
-        data_type = _DATA_TYPES[(typ >> 1) & 3]
-        encryption = _encryption((None, "scrambler", "aes", "?")[(typ >> 3) & 3], (typ >> 5) & 3)
-        signed = bool(typ & 0x0800)
-        can = (typ >> 7) & 15
-    else:
-        payload = typ >> 12
-        mode = "packet" if payload == 0xF else "stream"
-        data_type = "packet" if payload == 0xF else _DATA_TYPES[payload if payload < 4 else 0]
-        code = (typ >> 9) & 7  # 0 none, 1-3 scrambler 8/16/24-bit, 4-6 AES 128/192/256, 7 reserved
-        kind = None if code == 0 else "scrambler" if code <= 3 else "aes" if code <= 6 else "?"
-        encryption = _encryption(kind, (code - 1) % 3)
-        signed = bool((typ >> 8) & 1)
-        can = typ & 15
     return {
         "destination": callsign(data[:6]),
         "source": callsign(data[6:12]),
-        "mode": mode,
-        "data_type": data_type,
-        "can": can,
+        "mode": "stream" if typ & 1 else "packet",
+        "data_type": _DATA_TYPES[(typ >> 1) & 3],
+        "can": (typ >> 7) & 15,
         "type_hex": f"{typ:04x}",
-        "layout": "legacy" if legacy else "v3",
-        "encryption": encryption,
-        "signed": signed,
+        "encryption": _encryption((None, "scrambler", "aes", "?")[(typ >> 3) & 3], (typ >> 5) & 3),
+        "signed": bool(typ & 0x0800),
         "meta_hex": data[14:28].hex(),
         "crc_ok": crc(data[:28]) == int.from_bytes(data[28:30], "big"),
     }
@@ -474,7 +456,7 @@ def inspect(audio, rate):
 
 
 # A signed stream ends with an Authentication Frame (FN 0x7FFB) and four signature frames (0x7FFC-0x7FFF): not voice
-# (spec 2.1.1, 'Digital Signatures').
+# (spec 2.2.0, 'Digital Signatures').
 SIGNATURE_FRAMES = range(0x7FFB, 0x8000)
 FRAME_WRAP = 0x8000
 MAX_FILL = 300  # a bigger jump in frame numbers is a break in the stream, not loss: no silence is made for it

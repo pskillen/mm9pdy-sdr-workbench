@@ -125,8 +125,9 @@ def test_a_last_flag_is_kept_with_or_without_the_eot():
         assert frames[1]["last"] is True
 
 
-def test_an_encrypted_packet_transmission_is_not_reassembled():
-    vec = vector("robust/type/packet-encrypted")
+def synth_result(name: str) -> dict:
+    """Render a symbol-level vector to 48 kHz baseband with the suite's own RRC taps and decode it."""
+    vec = vector(name)
     taps = next(
         t
         for t in json.loads((VECTORS / "baseband" / "rrc-taps.json").read_text())["tables"]
@@ -138,7 +139,11 @@ def test_an_encrypted_packet_transmission_is_not_reassembled():
     audio = np.convolve(impulses, np.array(taps), mode="same")
     streams = m17.inspect_streams(audio, 48000)
     assert len(streams) == 1
-    result = streams[0]
+    return streams[0]
+
+
+def test_an_encrypted_packet_transmission_is_not_reassembled():
+    result = synth_result("robust/type/packet-encrypted")
     kinds = [f["kind"] for f in result["frames"]]
     assert kinds.count("LSF") == 1
     assert kinds.count("packet") >= 1
@@ -194,3 +199,32 @@ def test_an_encrypted_setup_with_a_bad_crc_is_not_trusted_to_withhold_the_packet
     result = packet_result("0010", crc_ok=False)
     assert result["packets"][0]["text"] == "Hello"
     assert "packets_reason" not in result
+
+
+def test_reserved_type_bits_do_not_change_a_voice_stream():
+    """TYPE 0xF005: bits 15..12 are reserved and ignored (spec 2.2.0 3.1.2)."""
+    vec = vector("robust/type/reserved-bits-set")
+    result = synth_result("robust/type/reserved-bits-set")
+    setup = next(f for f in result["frames"] if f["kind"] == "LSF")
+    assert setup["raw_hex"] == vec["expected"]["lsf"]["hex"]
+    assert (setup["type_hex"], setup["mode"], setup["data_type"], setup["encryption"]) == (
+        "f005",
+        "stream",
+        "voice",
+        None,
+    )
+    stream = [f for f in result["frames"] if f["kind"] == "stream"]
+    assert [f["number"] | (0x8000 if f["last"] else 0) for f in stream] == vec["expected"]["fns"]
+    assert m17.voice_plan(result).reason is None
+
+
+def test_reserved_packet_mode_bits_do_not_hide_a_clear_packet():
+    """TYPE 0x5806: reserved bits 14 and 12 and reserved Packet Mode fields are ignored, and the data is delivered."""
+    vec = vector("robust/type/packet-reserved-fields-set")
+    result = synth_result("robust/type/packet-reserved-fields-set")
+    setup = next(f for f in result["frames"] if f["kind"] == "LSF")
+    assert (setup["type_hex"], setup["mode"], setup["encryption"]) == ("5806", "packet", None)
+    assert "packets_reason" not in result
+    (packet,) = result["packets"]
+    assert packet["crc_ok"] is True
+    assert bytes.fromhex(packet["payload_hex"]) == hex_of(vec["expected"]["packet_data"])
