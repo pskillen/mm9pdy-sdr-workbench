@@ -13,6 +13,7 @@ RANDOM = bytes.fromhex("d6b5e23082ff8462ba4e9690d898dd5d0cc85243911df86e682f35da
 P1 = [1, 1, 0, 1] * 15 + [1]
 P2 = [1] * 11 + [0]
 P3 = [1] * 7 + [0]
+HASH_FIRST, HASH_LAST = 0xEE6B28000001, 0xF46108FFFFFF  # spec 2.2.0 A.3: "#" and up to 8 characters; destination only
 ALPHABET = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/."
 
 
@@ -26,11 +27,19 @@ def crc(data):
 
 
 def callsign(data):
+    """Text for a 6-byte address: @ALL, a base-40 callsign, or a 2.2.0 hash address (`#ROOM`). The reserved values
+    (0 and 0xEE6B28000000) and application-use extended addresses give None."""
     n = int.from_bytes(data, "big")
     if n == 0xFFFFFFFFFFFF:
         return "@ALL"
+    if HASH_FIRST <= n <= HASH_LAST:
+        return "#" + _base40(n - 40**9)
     if not n or n >= 40**9:
         return None
+    return _base40(n)
+
+
+def _base40(n):
     s = ""
     while n:
         n, i = divmod(n, 40)
