@@ -1,0 +1,117 @@
+{
+  "format": 1,
+  "id": "lsf/decode/data-stream",
+  "layer": 2,
+  "mode": "decode",
+  "op": "lsf_decode",
+  "spec_version": "2.2.0",
+  "spec_sections": [
+    "2.5.1 Link Setup Data",
+    "2.5.2 Link Setup Frame",
+    "2.6 CRC",
+    "2.7 LSF Contents ECC/FEC",
+    "3.1.2 TYPE",
+    "C Convolutional Encoder",
+    "E Code Puncturing",
+    "F Interleaving",
+    "1.4.4 Randomizer",
+    "2.4 Synchronization Burst",
+    "2.1 Frame"
+  ],
+  "description": "Data stream (Data Type 01). Error-free 384-bit frame (sync burst included) back to fields.",
+  "tags": [
+    "data",
+    "lsf",
+    "stream"
+  ],
+  "inputs": {
+    "frame": {
+      "hex": "55f79634a2b08aff847bda0ecec0fae2e57d14c05c59d31ff8726c2339da16784ce29d08d484f5b28693d7982d2c78e3",
+      "bits": 384
+    }
+  },
+  "expected": {
+    "crc": {
+      "hex": "b234",
+      "bits": 16
+    },
+    "crc_ok": true,
+    "dst": {
+      "hex": "00004b13d106",
+      "bits": 48
+    },
+    "meta": {
+      "hex": "0000000000000000000000000000",
+      "bits": 112
+    },
+    "src": {
+      "hex": "00004b13d12e",
+      "bits": 48
+    },
+    "type": {
+      "hex": "0003",
+      "bits": 16
+    },
+    "type1": {
+      "hex": "00004b13d10600004b13d12e00030000000000000000000000000000b234",
+      "bits": 240
+    },
+    "type3": {
+      "hex": "0000002d4e9accc54cd800003b8796de85d11800033600000000000000000000000000000000000000002cf920b8",
+      "bits": 368
+    },
+    "type4": {
+      "hex": "408140800800001960405850227a382018080e1a4202001c040c0c00029281948485010424810180808000050020",
+      "bits": 368
+    }
+  },
+  "stages": [
+    "type4",
+    "type3",
+    "type1",
+    "dst",
+    "src",
+    "type",
+    "meta",
+    "crc",
+    "crc_ok"
+  ],
+  "required": [
+    "dst",
+    "src",
+    "type",
+    "meta",
+    "crc_ok"
+  ],
+  "decoder_expectation": "exact",
+  "annotations": {
+    "dst": "N0CALL",
+    "src": "N1CALL",
+    "type": {
+      "can": 0,
+      "data_type": "01",
+      "encryption_subtype": "00",
+      "encryption_type": "00",
+      "packet_stream": "1 (stream)",
+      "signed_stream": false
+    }
+  },
+  "cross_checked_with": [
+    {
+      "implementation": "github.com/jancona/m17",
+      "version": "v0.10.6"
+    },
+    {
+      "implementation": "github.com/M17-Project/libm17",
+      "version": "1.4.5+c749bb4"
+    },
+    {
+      "implementation": "github.com/OpenRTX/OpenRTX",
+      "version": "571f2d84"
+    },
+    {
+      "implementation": "github.com/M17-Project/pyM17",
+      "version": "0.3.3+d9ac339"
+    }
+  ]
+}

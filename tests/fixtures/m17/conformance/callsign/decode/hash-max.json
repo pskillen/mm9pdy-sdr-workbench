@@ -1,0 +1,56 @@
+{
+  "format": 1,
+  "id": "callsign/decode/hash-max",
+  "layer": 1,
+  "mode": "decode",
+  "op": "callsign_decode",
+  "spec_version": "2.2.0",
+  "spec_sections": [
+    "A.1 The M17 alphabet",
+    "A.2 Callsign Encoding",
+    "A.3 Encoded Addresses",
+    "A.3 Encoded Addresses"
+  ],
+  "description": "Decode of: Hash address with eight characters, the most allowed: #........ is the highest, 0xF46108FFFFFF (spec 2.2.0 Appendix A.2, A.3). A decoder returns a hash address as # followed by the decoded characters (spec 2.2.0 Appendix A.2).",
+  "tags": [
+    "boundary",
+    "callsign",
+    "hash"
+  ],
+  "inputs": {
+    "address": {
+      "hex": "f46108ffffff",
+      "bits": 48
+    }
+  },
+  "expected": {
+    "callsign": "#........",
+    "category": "extended"
+  },
+  "stages": [
+    "category",
+    "callsign"
+  ],
+  "required": [
+    "callsign"
+  ],
+  "decoder_expectation": "exact",
+  "cross_checked_with": [
+    {
+      "implementation": "github.com/jancona/m17",
+      "version": "v0.10.6"
+    },
+    {
+      "implementation": "github.com/M17-Project/libm17",
+      "version": "1.4.5+c749bb4"
+    },
+    {
+      "implementation": "github.com/M17-Project/MMDVMHost",
+      "version": "c6d0a9f7"
+    },
+    {
+      "implementation": "github.com/M17-Project/pyM17",
+      "version": "0.3.3+d9ac339"
+    }
+  ]
+}

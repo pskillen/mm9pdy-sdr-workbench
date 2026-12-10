@@ -1,0 +1,30 @@
+{
+  "format": 1,
+  "id": "callsign/decode/extended-min",
+  "layer": 1,
+  "mode": "decode",
+  "op": "callsign_decode",
+  "spec_version": "2.2.0",
+  "spec_sections": [
+    "A.3 Encoded Addresses"
+  ],
+  "description": "Lowest extended (application use) address, 0xF46109000000 (spec 2.2.0 Appendix A.3). The spec leaves decoding of Extended addresses other than hash addresses to the developer, so the decoder's output is recorded, not judged.",
+  "tags": [
+    "address-space",
+    "callsign"
+  ],
+  "inputs": {
+    "address": {
+      "hex": "f46109000000",
+      "bits": 48
+    }
+  },
+  "expected": {},
+  "stages": [],
+  "required": [],
+  "decoder_expectation": "unspecified",
+  "annotations": {
+    "category": "extended"
+  },
+  "cross_checked_with": []
+}

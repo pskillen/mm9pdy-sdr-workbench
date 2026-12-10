@@ -1,0 +1,82 @@
+{
+  "format": 1,
+  "id": "packet/frame-decode/raw-24-f01",
+  "layer": 2,
+  "mode": "decode",
+  "op": "packet_frame_decode",
+  "spec_version": "2.2.0",
+  "spec_sections": [
+    "2.9 Packet Mode",
+    "2.9.1 Packet Frames",
+    "2.6 CRC",
+    "C Convolutional Encoder",
+    "E Code Puncturing",
+    "F Interleaving",
+    "1.4.4 Randomizer",
+    "2.4 Synchronization Burst",
+    "2.1 Frame"
+  ],
+  "description": "Frame 1 of 2 of packet raw-24: EOF 1, counter 1. Error-free frame back to chunk, EOF and counter.",
+  "tags": [
+    "packet",
+    "packet-frame"
+  ],
+  "inputs": {
+    "frame": {
+      "hex": "75ff5635e23083fe8563ba6eb6b0f898dd1d0c8852039115f866602f25ca14eadd76198fd782d3338313571c2d2978c3",
+      "bits": 384
+    }
+  },
+  "expected": {
+    "chunk": {
+      "hex": "ce000000000000000000000000000000000000000000000000",
+      "bits": 200
+    },
+    "counter": 1,
+    "eof": true,
+    "type1": {
+      "hex": "ce00000000000000000000000000000000000000000000000084",
+      "bits": 206
+    },
+    "type3": {
+      "hex": "e33c7000000000000000000000000000000000000000000000000000000000000000000000000000000000035fab",
+      "bits": 368
+    },
+    "type4": {
+      "hex": "80800000010101010020202020000040004000400008000808001010000010000002020202000400000400000000",
+      "bits": 368
+    }
+  },
+  "stages": [
+    "type4",
+    "type3",
+    "type1",
+    "chunk",
+    "eof",
+    "counter"
+  ],
+  "required": [
+    "chunk",
+    "eof",
+    "counter"
+  ],
+  "decoder_expectation": "exact",
+  "cross_checked_with": [
+    {
+      "implementation": "github.com/jancona/m17",
+      "version": "v0.10.6"
+    },
+    {
+      "implementation": "github.com/M17-Project/libm17",
+      "version": "1.4.5+c749bb4"
+    },
+    {
+      "implementation": "github.com/OpenRTX/OpenRTX",
+      "version": "571f2d84"
+    },
+    {
+      "implementation": "github.com/M17-Project/pyM17",
+      "version": "0.3.3+d9ac339"
+    }
+  ]
+}
