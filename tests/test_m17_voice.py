@@ -48,12 +48,12 @@ def test_1600_takes_the_first_eight_bytes_only_and_a_gap_is_one_slot_per_frame()
     assert plan.slots == [bytes([7]) * 8, None, bytes([9]) * 8]
 
 
-@pytest.mark.parametrize("type_hex", ["2100", "0805"])  # the draft layout and the 2.1.1 layout (bit 11)
+@pytest.mark.parametrize("type_hex", ["0805"])  # Signed Stream is TYPE bit 11
 def test_a_signed_streams_authentication_and_signature_frames_are_left_out_and_counted(type_hex):
     frames = [_setup(type_hex), _stream(0x7FFA), _stream(0x7FFB), _stream(0x7FFC), _stream(0x7FFF)]
     plan = m17.voice_plan(_result(frames))
     assert (plan.frames, plan.skipped, plan.missing) == (1, 3, 0)
-    unsigned = m17.voice_plan(_result([_setup("2000"), _stream(0x7FFB), _stream(0x7FFC)]))
+    unsigned = m17.voice_plan(_result([_setup("0005"), _stream(0x7FFB), _stream(0x7FFC)]))
     assert unsigned.skipped == 0 and unsigned.frames == 2
 
 
@@ -77,12 +77,9 @@ def test_an_lsf_that_failed_its_crc_is_not_a_setup():
     [
         ("0015", "Encrypted (AES 128): the voice cannot be decoded without the key."),
         ("000d", "Scrambled (8-bit): the voice cannot be decoded without the key."),
-        ("2800", "Encrypted (AES 128): the voice cannot be decoded without the key."),
         ("0004", "Packet mode: no voice in this transmission."),
-        ("f000", "Packet mode: no voice in this transmission."),
         ("0003", "Data-only stream: no voice."),
-        ("1000", "Data-only stream: no voice."),
-        ("5000", "The stream's payload type is reserved: no voice was decoded."),
+        ("0001", "The stream's payload type is reserved: no voice was decoded."),
     ],
 )
 def test_each_reason_there_is_no_voice(setup, reason):
@@ -98,7 +95,7 @@ def test_any_encrypted_setup_means_no_audio_even_when_the_first_is_clear():
 def test_no_setup_and_no_stream_frames_have_their_own_reasons():
     assert m17.voice_plan(_result([_stream(0)])).reason == m17.NO_SETUP
     assert m17.voice_plan(_result([_setup()])).reason == m17.NO_FRAMES
-    assert m17.voice_plan(_result([_setup("2100"), _stream(0x7FFD)])).reason == m17.NO_FRAMES
+    assert m17.voice_plan(_result([_setup("0805"), _stream(0x7FFD)])).reason == m17.NO_FRAMES
 
 
 @pytest.mark.parametrize(("setup", "offsets"), [("0805", [0, 0.02]), ("0807", [0])])

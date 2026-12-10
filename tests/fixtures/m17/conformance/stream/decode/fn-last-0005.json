@@ -1,0 +1,96 @@
+{
+  "format": 1,
+  "id": "stream/decode/fn-last-0005",
+  "layer": 2,
+  "mode": "decode",
+  "op": "stream_decode",
+  "spec_version": "2.2.0",
+  "spec_sections": [
+    "2.8.1 Stream Frames",
+    "D Golay Encoder",
+    "C Convolutional Encoder",
+    "E Code Puncturing",
+    "F Interleaving",
+    "1.4.4 Randomizer",
+    "2.4 Synchronization Burst",
+    "2.1 Frame"
+  ],
+  "description": "Last frame of a stream: FN 5 with the end-of-stream bit (0x8005). Error-free 384-bit frame (sync burst included) back to LICH and contents.",
+  "tags": [
+    "stream"
+  ],
+  "inputs": {
+    "frame": {
+      "hex": "ff5df0e99298c4aecc783f0d941f43a35efc195c94a2314eeb6d4b0d5cbd59ea14f3656d3fdb83717700c916727a26c5",
+      "bits": 384
+    }
+  },
+  "expected": {
+    "combined": {
+      "hex": "0000000000009215e72a0a7fd6c000dbd800006b435e07372b60dbd9cdc370f5b06a9bd75b63bf170e057b867647",
+      "bits": 368
+    },
+    "fn": {
+      "hex": "8005",
+      "bits": 16
+    },
+    "lich": {
+      "hex": "0000009212a0",
+      "bits": 48
+    },
+    "lich_chunk": {
+      "hex": "0000009212",
+      "bits": 40
+    },
+    "lich_cnt": 5,
+    "payload": {
+      "hex": "000102030405060708090a0b0c0d0e0f",
+      "bits": 128
+    },
+    "type1": {
+      "hex": "8005000102030405060708090a0b0c0d0e0f",
+      "bits": 144
+    },
+    "type4": {
+      "hex": "265c70a84651481a8543028f9b3b83a11594c6e1a0531303232269674d00d9857ce0ea5b5242f0139e0e5f535e06",
+      "bits": 368
+    }
+  },
+  "stages": [
+    "type4",
+    "combined",
+    "lich",
+    "lich_cnt",
+    "lich_chunk",
+    "type1",
+    "fn",
+    "payload"
+  ],
+  "required": [
+    "lich_cnt",
+    "lich_chunk",
+    "fn",
+    "payload"
+  ],
+  "decoder_expectation": "exact",
+  "annotations": {
+    "end_of_stream": true,
+    "frame_number": 5,
+    "lsf_vector": "lsf/encode/voice-basic",
+    "payload": "counting"
+  },
+  "cross_checked_with": [
+    {
+      "implementation": "github.com/jancona/m17",
+      "version": "v0.10.6"
+    },
+    {
+      "implementation": "github.com/M17-Project/libm17",
+      "version": "1.4.5+c749bb4"
+    },
+    {
+      "implementation": "github.com/M17-Project/pyM17",
+      "version": "0.3.3+d9ac339"
+    }
+  ]
+}

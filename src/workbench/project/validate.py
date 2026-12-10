@@ -839,13 +839,13 @@ class _Checker:
                     for value in values:
                         self.tag_value(f"{where}.choose.{name}", name, value)
             if isinstance(step, Input):
-                for field in step.fields:
-                    if field.type == "screen-log" and field.screen:
+                for input_field in step.fields:
+                    if input_field.type == "screen-log" and input_field.screen:
                         try:
-                            resolve_preset(field.screen, self.manifest)
+                            resolve_preset(input_field.screen, self.manifest)
                         except PresetError as error:
                             self.error(
-                                f"{where}.fields.{field.name}.screen",
+                                f"{where}.fields.{input_field.name}.screen",
                                 str(error),
                                 f"Name a built-in preset (d890-list@1) or add it under `screens` in {MANIFEST}",
                             )

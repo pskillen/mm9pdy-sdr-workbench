@@ -1,0 +1,82 @@
+{
+  "format": 1,
+  "id": "packet/frame-decode/sms-typical-f00",
+  "layer": 2,
+  "mode": "decode",
+  "op": "packet_frame_decode",
+  "spec_version": "2.2.0",
+  "spec_sections": [
+    "2.9 Packet Mode",
+    "2.9.1 Packet Frames",
+    "2.6 CRC",
+    "C Convolutional Encoder",
+    "E Code Puncturing",
+    "F Interleaving",
+    "1.4.4 Randomizer",
+    "2.4 Synchronization Burst",
+    "2.1 Frame"
+  ],
+  "description": "Frame 0 of 2 of packet sms-typical: EOF 0, counter 0. Error-free frame back to chunk, EOF and counter.",
+  "tags": [
+    "packet",
+    "packet-frame"
+  ],
+  "inputs": {
+    "frame": {
+      "hex": "75ffe1e8d34d52fba6f30e2c7f9e0f0bf1a2e64c7bcceaf38c1e153a845cb84fff199a90702574438162c55ba4054181",
+      "bits": 384
+    }
+  },
+  "expected": {
+    "chunk": {
+      "hex": "0548656c6c6f2066726f6d20746865204d313720636f6e666f",
+      "bits": 200
+    },
+    "counter": 0,
+    "eof": false,
+    "type1": {
+      "hex": "0548656c6c6f2066726f6d20746865204d313720636f6e666f00",
+      "bits": 206
+    },
+    "type3": {
+      "hex": "006f7b3f9d749f487d2184ad8e72e7155187e789b63b66205f9d79b634a091a541a2b639a43987e64972e4611800",
+      "bits": 368
+    },
+    "type4": {
+      "hex": "375d317dd0042291b462e90ed7932cffea84298f7bee74707d15b186aca5326f831da5a5a57006719243892c3942",
+      "bits": 368
+    }
+  },
+  "stages": [
+    "type4",
+    "type3",
+    "type1",
+    "chunk",
+    "eof",
+    "counter"
+  ],
+  "required": [
+    "chunk",
+    "eof",
+    "counter"
+  ],
+  "decoder_expectation": "exact",
+  "cross_checked_with": [
+    {
+      "implementation": "github.com/jancona/m17",
+      "version": "v0.10.6"
+    },
+    {
+      "implementation": "github.com/M17-Project/libm17",
+      "version": "1.4.5+c749bb4"
+    },
+    {
+      "implementation": "github.com/OpenRTX/OpenRTX",
+      "version": "571f2d84"
+    },
+    {
+      "implementation": "github.com/M17-Project/pyM17",
+      "version": "0.3.3+d9ac339"
+    }
+  ]
+}

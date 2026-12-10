@@ -1,0 +1,120 @@
+{
+  "format": 1,
+  "id": "lsf/decode/voice-aes-128",
+  "layer": 2,
+  "mode": "decode",
+  "op": "lsf_decode",
+  "spec_version": "2.2.0",
+  "spec_sections": [
+    "2.5.1 Link Setup Data",
+    "2.5.2 Link Setup Frame",
+    "2.6 CRC",
+    "2.7 LSF Contents ECC/FEC",
+    "3.1.2 TYPE",
+    "C Convolutional Encoder",
+    "E Code Puncturing",
+    "F Interleaving",
+    "1.4.4 Randomizer",
+    "2.4 Synchronization Burst",
+    "2.1 Frame",
+    "3.2.2 Encryption Types"
+  ],
+  "description": "Voice stream, AES-128 (subtype 00), with a nonce in META. Error-free 384-bit frame (sync burst included) back to fields.",
+  "tags": [
+    "aes",
+    "encryption",
+    "lsf",
+    "voice"
+  ],
+  "inputs": {
+    "frame": {
+      "hex": "55f79e2ebea21efd10eb5c88cb445be2c45db5c4dc3832bed9d3ece318bb57093dd29560e4d4b5dadc999b82656670f9",
+      "bits": 384
+    }
+  },
+  "expected": {
+    "crc": {
+      "hex": "b4ae",
+      "bits": 16
+    },
+    "crc_ok": true,
+    "dst": {
+      "hex": "00004b13d106",
+      "bits": 48
+    },
+    "meta": {
+      "hex": "0cf10980b385475c9c387888dc88",
+      "bits": 112
+    },
+    "src": {
+      "hex": "00004b13d12e",
+      "bits": 48
+    },
+    "type": {
+      "hex": "0015",
+      "bits": 16
+    },
+    "type1": {
+      "hex": "00004b13d10600004b13d12e00150cf10980b385475c9c387888dc88b4ae",
+      "bits": 240
+    },
+    "type3": {
+      "hex": "0000002d4e9accc54cd800003b8796de85d118006aef9de93bdaf879ef1def2d0254e3ec7ba4e39093228c89708c",
+      "bits": 368
+    },
+    "type4": {
+      "hex": "489b5c929c029489e6c65dd4837a1900b90c8e7ba3a321bd84cc2d6143e3f0a48ced315464e95b8acc9a484f083a",
+      "bits": 368
+    }
+  },
+  "stages": [
+    "type4",
+    "type3",
+    "type1",
+    "dst",
+    "src",
+    "type",
+    "meta",
+    "crc",
+    "crc_ok"
+  ],
+  "required": [
+    "dst",
+    "src",
+    "type",
+    "meta",
+    "crc_ok"
+  ],
+  "decoder_expectation": "exact",
+  "annotations": {
+    "dst": "N0CALL",
+    "meta": "AES nonce: timestamp 217123200 (2026-11-18T00:00:00Z) then 80 fixed pseudo-random bits",
+    "src": "N1CALL",
+    "type": {
+      "can": 0,
+      "data_type": "10",
+      "encryption_subtype": "00",
+      "encryption_type": "10",
+      "packet_stream": "1 (stream)",
+      "signed_stream": false
+    }
+  },
+  "cross_checked_with": [
+    {
+      "implementation": "github.com/jancona/m17",
+      "version": "v0.10.6"
+    },
+    {
+      "implementation": "github.com/M17-Project/libm17",
+      "version": "1.4.5+c749bb4"
+    },
+    {
+      "implementation": "github.com/OpenRTX/OpenRTX",
+      "version": "571f2d84"
+    },
+    {
+      "implementation": "github.com/M17-Project/pyM17",
+      "version": "0.3.3+d9ac339"
+    }
+  ]
+}

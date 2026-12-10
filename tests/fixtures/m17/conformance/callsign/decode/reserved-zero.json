@@ -1,0 +1,58 @@
+{
+  "format": 1,
+  "id": "callsign/decode/reserved-zero",
+  "layer": 1,
+  "mode": "decode",
+  "op": "callsign_decode",
+  "spec_version": "2.2.0",
+  "spec_sections": [
+    "A.3 Encoded Addresses"
+  ],
+  "description": "Address 0 is reserved. Decoders report the address category.",
+  "tags": [
+    "address-space",
+    "callsign"
+  ],
+  "inputs": {
+    "address": {
+      "hex": "000000000000",
+      "bits": 48
+    }
+  },
+  "expected": {
+    "category": "reserved"
+  },
+  "stages": [
+    "category"
+  ],
+  "required": [
+    "category"
+  ],
+  "decoder_expectation": "exact",
+  "cross_checked_with": [
+    {
+      "implementation": "github.com/jancona/m17",
+      "version": "v0.10.6"
+    },
+    {
+      "implementation": "github.com/M17-Project/libm17",
+      "version": "1.4.5+c749bb4"
+    },
+    {
+      "implementation": "github.com/thombles/m17rt",
+      "version": "m17core@3fde2966"
+    },
+    {
+      "implementation": "github.com/M17-Project/MMDVMHost",
+      "version": "c6d0a9f7"
+    },
+    {
+      "implementation": "github.com/OpenRTX/OpenRTX",
+      "version": "571f2d84"
+    },
+    {
+      "implementation": "github.com/M17-Project/pyM17",
+      "version": "0.3.3+d9ac339"
+    }
+  ]
+}

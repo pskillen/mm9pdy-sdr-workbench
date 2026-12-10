@@ -13,6 +13,7 @@ RANDOM = bytes.fromhex("d6b5e23082ff8462ba4e9690d898dd5d0cc85243911df86e682f35da
 P1 = [1, 1, 0, 1] * 15 + [1]
 P2 = [1] * 11 + [0]
 P3 = [1] * 7 + [0]
+HASH_FIRST, HASH_LAST = 0xEE6B28000001, 0xF46108FFFFFF  # spec 2.2.0 A.3: "#" and up to 8 characters; destination only
 ALPHABET = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/."
 
 
@@ -26,11 +27,19 @@ def crc(data):
 
 
 def callsign(data):
+    """Text for a 6-byte address: @ALL, a base-40 callsign, or a 2.2.0 hash address (`#ROOM`). The reserved values
+    (0 and 0xEE6B28000000) and application-use extended addresses give None."""
     n = int.from_bytes(data, "big")
     if n == 0xFFFFFFFFFFFF:
         return "@ALL"
+    if HASH_FIRST <= n <= HASH_LAST:
+        return "#" + _base40(n - 40**9)
     if not n or n >= 40**9:
         return None
+    return _base40(n)
+
+
+def _base40(n):
     s = ""
     while n:
         n, i = divmod(n, 40)
@@ -54,38 +63,20 @@ def _encryption(kind: str | None, size: int) -> str | None:
 
 
 def lsf(data):
-    """Read a link setup frame. The TYPE field has two layouts. The older one (spec 2.x, what the radios send) has
-    a zero top nibble: bit 0 stream, bits 1-2 the data type, bits 3-4 encryption, 5-6 its subtype, 7-10 the CAN. The
-    3.0.0-draft layout (Part I, 16 Nov 2025, 3.2-3.4) has Payload (4 bits), Encryption (3), Signed (1), Meta (4)
-    and CAN (4); a zero Payload nibble means the older layout. In the older layout (spec 2.1.1, 3.2) the Signed Stream
-    flag is TYPE bit 11."""
+    """Read a link setup frame. The TYPE field follows spec 2.2.0 (3.1.2): bit 0 stream (else packet), bits 1-2 the
+    data type, bits 3-4 encryption, bits 5-6 the encryption subtype (the META type when encryption is None, and then
+    ignored), bits 7-10 the CAN, and bit 11 the Signed Stream flag. Bits 15..12 are reserved and ignored. The
+    3.0.0-draft layout is not read."""
     typ = int.from_bytes(data[12:14], "big")
-    legacy = typ >> 12 == 0
-    if legacy:
-        mode = "stream" if typ & 1 else "packet"
-        data_type = _DATA_TYPES[(typ >> 1) & 3]
-        encryption = _encryption((None, "scrambler", "aes", "?")[(typ >> 3) & 3], (typ >> 5) & 3)
-        signed = bool(typ & 0x0800)
-        can = (typ >> 7) & 15
-    else:
-        payload = typ >> 12
-        mode = "packet" if payload == 0xF else "stream"
-        data_type = "packet" if payload == 0xF else _DATA_TYPES[payload if payload < 4 else 0]
-        code = (typ >> 9) & 7  # 0 none, 1-3 scrambler 8/16/24-bit, 4-6 AES 128/192/256, 7 reserved
-        kind = None if code == 0 else "scrambler" if code <= 3 else "aes" if code <= 6 else "?"
-        encryption = _encryption(kind, (code - 1) % 3)
-        signed = bool((typ >> 8) & 1)
-        can = typ & 15
     return {
         "destination": callsign(data[:6]),
         "source": callsign(data[6:12]),
-        "mode": mode,
-        "data_type": data_type,
-        "can": can,
+        "mode": "stream" if typ & 1 else "packet",
+        "data_type": _DATA_TYPES[(typ >> 1) & 3],
+        "can": (typ >> 7) & 15,
         "type_hex": f"{typ:04x}",
-        "layout": "legacy" if legacy else "v3",
-        "encryption": encryption,
-        "signed": signed,
+        "encryption": _encryption((None, "scrambler", "aes", "?")[(typ >> 3) & 3], (typ >> 5) & 3),
+        "signed": bool(typ & 0x0800),
         "meta_hex": data[14:28].hex(),
         "crc_ok": crc(data[:28]) == int.from_bytes(data[28:30], "big"),
     }
@@ -206,8 +197,15 @@ def finish_frames(result):
         result["lich_lsf"] = assembled
     packet = bytearray()
     expected = 0
+    # Spec 2.2.0 3.1.2: a receiver discards a packet transmission whose encryption type is not None. The frames and
+    # counts stay (this is an analyser); the payload is not reassembled and no text is shown.
+    secret = next((item["encryption"] for item in _setup_frames(result) if item.get("encryption")), None)
+    if secret and not any(f["kind"] == "packet" for f in frames):
+        secret = None
+    if secret:
+        result["packets_reason"] = f"{secret}: the packet data cannot be read without the key."
     for f in frames:
-        if f["kind"] != "packet":
+        if secret or f["kind"] != "packet":
             continue
         data = bytes.fromhex(f["payload_hex"])
         if f["packet_last"]:
@@ -229,8 +227,13 @@ def finish_frames(result):
             packet = bytearray()
             expected = 0
     stream = [f for f in frames if f["kind"] == "stream"]
+    # A transmitter sends an EoT after the final stream frame, so the final stream frame is the last one before it.
+    ended = len(frames)
+    while ended and frames[ended - 1]["kind"] == "EOT":
+        ended -= 1
+    final = frames[ended - 1] if ended else None
     for f in stream:
-        if f.get("last") and f is not frames[-1]:
+        if f.get("last") and f is not final:
             f["last"] = False
             f["last_dropped"] = "last flag before final grid frame"
     return result
@@ -453,7 +456,7 @@ def inspect(audio, rate):
 
 
 # A signed stream ends with an Authentication Frame (FN 0x7FFB) and four signature frames (0x7FFC-0x7FFF): not voice
-# (spec 2.1.1, 'Digital Signatures').
+# (spec 2.2.0, 'Digital Signatures').
 SIGNATURE_FRAMES = range(0x7FFB, 0x8000)
 FRAME_WRAP = 0x8000
 MAX_FILL = 300  # a bigger jump in frame numbers is a break in the stream, not loss: no silence is made for it
