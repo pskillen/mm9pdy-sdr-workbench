@@ -20,14 +20,33 @@ COMMON = (
     "raw_hex",
     "truncated",
 )
-FIVE = ("format", "weak", "sender", "number", "part", "parts", "kind", "reply_to", "message", "relay")
+FIVE = (
+    "format",
+    "weak",
+    "sender",
+    "number",
+    "part",
+    "parts",
+    "kind",
+    "reply_to_sender",
+    "reply_to_number",
+    "message",
+    "relay",
+)
 K5 = ("length", "crc", "seed")
+DESCRIPTIONS = {
+    "reply_to_sender": "Sender of the original message acknowledged by this reply.",
+    "reply_to_number": "Number of the original message acknowledged by this reply.",
+}
 
 
 def declarations(name, fields):
     return {
         "sync": value(None, "Whether a packet sync was found."),
-        **{f"{name}_{field}": value(None, f"TEXT {field.replace('_', ' ')}.") for field in fields},
+        **{
+            f"{name}_{field}": value(None, DESCRIPTIONS.get(field, f"TEXT {field.replace('_', ' ')}."))
+            for field in fields
+        },
     }
 
 
@@ -49,7 +68,10 @@ def run(module, key, kind, expect):
         for field in COMMON + (FIVE if kind == "5rm" else K5):
             if field in ("packets", "packets_ok", "message"):
                 continue
-            val = first["result"].get(field, first.get(field))
+            if field in ("reply_to_sender", "reply_to_number"):
+                val = (first["result"].get("reply_to") or {}).get(field.removeprefix("reply_to_"))
+            else:
+                val = first["result"].get(field, first.get(field))
             if val is not None or field == "ok" and field in first["result"]:
                 values[prefix + field] = val
         if kind == "5rm":

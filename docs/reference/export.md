@@ -191,4 +191,4 @@ frame-sync confirmation. The revision summary's `decode_mode` and `skip_visibili
 
 ### TEXT
 
-`keyups.csv` includes `text5rm_*` and `textk5_*` values when available, including text, check status and modem measurements. AES TEXT exports only the clear header, never text or raw bytes.
+`keyups.csv` includes `text5rm_*` and `textk5_*` values when available, including text, check status and modem measurements. For a 5RM reply, `text5rm_sender` is the radio that heard and acknowledged the message; `text5rm_reply_to_sender` and `text5rm_reply_to_number` identify the original message. AES TEXT exports only the clear header, never text or raw bytes.
