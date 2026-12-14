@@ -110,6 +110,7 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   DMR, M17, P25 and NXDN acquire and decode each over independently when a key-up contains several transmissions.
   The Inspector plays joined spans on the capture clock, with silence between overs. The mode card and its downloads
   describe the primary over, and analysis saves available records and timings for each over.
+- Decode opt-in Open UV5R Mini 5RM and K5 text messages, and inspect AES TEXT headers. [Capture guide](docs/guide/text-capture.md)
 - Measure LoRa frames, check CRCs and preview payloads. Read Meshtastic and MeshCore packet headers and supported
   public-channel contents and configured private or hashtag channels in the Inspector. [LoRa](docs/features/analysis/lora.md) · [Meshtastic](docs/features/analysis/meshtastic.md) · [MeshCore](docs/features/analysis/meshcore.md) · [Capture guide](docs/guide/lora-capture.md)
 - See what you can use: the **Catalog** tab lists the built-in analysers (version, scope, options, every value with
