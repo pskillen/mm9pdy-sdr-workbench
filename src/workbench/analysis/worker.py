@@ -39,6 +39,7 @@ from workbench.analysis.builtins import (
     MESH_MODES,
     MODES,
     RRC_EYE_ANALYSERS,
+    TEXT_MODES,
     am,
     audio,
     detector,
@@ -58,6 +59,8 @@ from workbench.analysis.builtins import (
     snapshot_analyser_settings,
     spectra,
     ssb,
+    text5rm,
+    textk5,
 )
 from workbench.analysis.framed_voice import TIMELINE_MODES, listen_name, over_frames_dir
 from workbench.analysis.keyup_edits import (
@@ -100,6 +103,7 @@ PER_KEYUP = (
     "nxdn",
     *ANALOG_MODES,
     *LORA_MODES,
+    *TEXT_MODES,
 )
 GATED = (
     "fsk4",
@@ -110,9 +114,10 @@ GATED = (
     "nxdn",
     *ANALOG_MODES,
     *LORA_MODES,
+    *TEXT_MODES,
 )  # analysers whose gate can turn a key-up away: their file lists those under `skipped`
 ANALYSERS = ("detector", *PER_KEYUP)
-_AUDIO_BASED = ("spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn", *ANALOG_MODES)
+_AUDIO_BASED = ("spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn", *ANALOG_MODES, *TEXT_MODES)
 MODULES = {
     "detector": detector,
     "levels": levels,
@@ -130,6 +135,8 @@ MODULES = {
     "lora": lora,
     "meshcore": meshcore,
     "meshtastic": meshtastic,
+    "text5rm": text5rm,
+    "textk5": textk5,
 }
 DEFAULT_PROFILES = ("bk4819-2fsk@1",)
 SUMMARY_VALUES = ("level_db", "snr_db", "offset_hz", "peak_dev_hz", "rms_dev_audio_hz", "silent", "clip_frac")
@@ -231,6 +238,10 @@ def _preferred_eye(by_name: dict, n: str) -> dict | None:
 
 def _preferred_decode(by_name: dict, n: str, choice: str | None = None) -> dict | None:
     """Choose a compact, revision-local description without changing the legacy projections."""
+    for mode in TEXT_MODES:
+        item = by_name.get(mode, {}).get(n)
+        if item and item.get("status") == "ok" and item.get("values", {}).get("sync") is True:
+            return {"mode": mode, "values": item["values"]}
     decode = _decode_summary(by_name["fsk2"].get(n))
     if decode and decode.get("sync_found") is True:
         return {"mode": "fsk2", "values": decode}
@@ -378,6 +389,15 @@ def _more_options(settings: dict, levels_options: dict | None, mesh_key_block: d
         | {name: analog_options.normalize(name, _options(settings, name)) for name in ANALOG_MODES}
         | {name: digital_options.normalize(_options(settings, name)) for name in DIGITAL_MODES}
     )
+    for name in TEXT_MODES:
+        rates = _options(settings, name).get("rates", [450, 1200])
+        more[name] = {
+            "rates": rates
+            if isinstance(rates, list)
+            and all(isinstance(x, (int, float)) and not isinstance(x, bool) and 150 <= x <= 4800 for x in rates)
+            and rates
+            else [450, 1200]
+        }
     for name in MESH_MODES:
         more[name] = {"decrypt": _options(settings, name).get("decrypt", "public")}
     hashtags = _options(settings, "meshcore").get("hashtags", [])
@@ -581,6 +601,15 @@ def _measure_keyup(
         loaded = keyup_audio.load(det, keyup, iq, _candidate_windows(wanted, more_options))
     except Exception as error:  # noqa: BLE001
         return made | {name: _failure(MODULES[name], error) for name in wanted}
+    rates = set()
+    for name in TEXT_MODES:
+        if name in wanted:
+            rates.update(more_options.get(name, {}).get("rates", (450, 1200)))
+    if rates:
+        loaded.text_rates = tuple(sorted(rates))
+    for name in TEXT_MODES:
+        if name in wanted:
+            attempt(name, MODULES[name].run, loaded, expect=name in expect)
     if "spectra" in wanted:
         attempt("spectra", lambda: spectra.run(loaded))
     if "audio" in wanted:
@@ -750,6 +779,7 @@ def analyse_run(
             and not _same_geometry(record, previous_rev, previous, det, merged.identities)
         ):
             only = None
+            off = {name for name in MODES if intent(name, settings) == "off"}
             expect = {name for name in MODES if intent(name, settings) == "expect"}
         run_names = ANALYSERS if only is None else ("detector", only)
         files["detector.json"] = detector.run(det)
@@ -1513,7 +1543,7 @@ _FOLDERS = {
     "m17": "m17",
     "p25": "p25",
     "nxdn": "nxdn",
-    **{name: name for name in (*ANALOG_MODES, *LORA_MODES)},
+    **{name: name for name in (*ANALOG_MODES, *LORA_MODES, *TEXT_MODES)},
 }
 # analysers whose whole result goes to `<folder>/k{n:02d}.json`
 _OFFLOAD = {
@@ -1524,7 +1554,7 @@ _OFFLOAD = {
     "m17": "m17",
     "p25": "p25",
     "nxdn": "nxdn",
-    **{name: name for name in (*ANALOG_MODES, *LORA_MODES)},
+    **{name: name for name in (*ANALOG_MODES, *LORA_MODES, *TEXT_MODES)},
 }
 
 

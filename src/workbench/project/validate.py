@@ -19,7 +19,7 @@ from pathlib import Path
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
 from workbench.analysis import analog_options, detector_options, digital_options, mesh_packets
-from workbench.analysis.builtins import DIGITAL_MODES, MESH_MODES, MODES, legacy_fsk4_mode, lora
+from workbench.analysis.builtins import DIGITAL_MODES, MESH_MODES, MODES, TEXT_MODES, legacy_fsk4_mode, lora
 from workbench.analysis.plugins import NAME as ANALYSER_NAME
 from workbench.analysis.plugins import PluginError, _literals, resolve_reference
 from workbench.config import FREQUENCY_RANGE, HF_UPPER_HZ
@@ -447,6 +447,20 @@ class _Checker:
                     elif value != "auto" and (type(value) is not int or value not in choices[key]):
                         allowed = ", ".join(str(choice) for choice in choices[key])
                         self.error(option_path, f"LoRa {key} has an unsupported value", f"Use one of {allowed}")
+            if name in TEXT_MODES:
+                for key, value in settings.options.items():
+                    if key != "rates":
+                        self.error(f"{where}.options.{key}", f"`{name}` has no option {key!r}", "Use `rates`")
+                    elif (
+                        not isinstance(value, list)
+                        or not value
+                        or any(type(x) not in (int, float) or not 150 <= x <= 4800 for x in value)
+                    ):
+                        self.error(
+                            f"{where}.options.rates",
+                            "TEXT rates must be a non-empty list from 150 to 4800",
+                            "Use rates such as 450 and 1200",
+                        )
             if name in MESH_MODES:
                 for key, value in settings.options.items():
                     option_path = f"{where}.options.{key}"

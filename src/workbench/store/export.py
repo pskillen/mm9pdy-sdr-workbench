@@ -16,7 +16,16 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from workbench.analysis import revs
-from workbench.analysis.builtins import ANALOG_MODES, LORA_MODES, MESH_MODES, meshcore, meshtastic
+from workbench.analysis.builtins import (
+    ANALOG_MODES,
+    LORA_MODES,
+    MESH_MODES,
+    TEXT_MODES,
+    meshcore,
+    meshtastic,
+    text5rm,
+    textk5,
+)
 from workbench.analysis.verdicts import run_verdict_view
 from workbench.store.paths import PathError, inside
 
@@ -135,6 +144,8 @@ _MODE_COLUMN_VALUES = {
         "lora_frames_crc_failed",
         "lora_payload_hex",
     ),
+    "text5rm": tuple(text5rm.VALUES),
+    "textk5": tuple(textk5.VALUES),
     "meshtastic": tuple(meshtastic.VALUES),
     "meshcore": tuple(meshcore.VALUES),
     "m17": (
@@ -210,7 +221,22 @@ def _keyup_files(directory: Path) -> dict[str, dict]:
     order = {
         f"{name}.json": index
         for index, name in enumerate(
-            ("levels", "spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn", "am", "ssb", *LORA_MODES)
+            (
+                "levels",
+                "spectra",
+                "audio",
+                "fsk2",
+                "fsk4",
+                "dmr",
+                "m17",
+                "fm",
+                "p25",
+                "nxdn",
+                "am",
+                "ssb",
+                *LORA_MODES,
+                *TEXT_MODES,
+            )
         )
     }
     for path in sorted(directory.glob("*.json"), key=lambda p: (order.get(p.name, len(order)), p.name)):
