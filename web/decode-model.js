@@ -39,7 +39,7 @@ export function rowDecodeText(row) {
     if (v.text5rm_ok === false) parts.push((v.text5rm_check || "check").replace(" (", " fail ("));
     else {
       if (v.text5rm_weak) parts.push("weak");
-      if (v.text5rm_kind === "reply") parts.push(`reply to ${hex(v.text5rm_reply_to?.sender)} #${v.text5rm_reply_to?.number}`);
+      if (v.text5rm_kind === "reply") parts.push(`reply to ${hex(v.text5rm_reply_to_sender ?? v.text5rm_reply_to?.sender)} #${v.text5rm_reply_to_number ?? v.text5rm_reply_to?.number}`);
       else if (v.text5rm_sender != null) parts.push(`${hex(v.text5rm_sender)} #${v.text5rm_number}`);
       if (v.text5rm_text != null) parts.push(`"${String(v.text5rm_text).slice(0, 24)}"`);
     }
