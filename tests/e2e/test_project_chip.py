@@ -13,6 +13,9 @@ def chip(page):
 
 def test_pick_a_project_from_the_header(browser):
     with start_server(projects=(UV5R, DM32, BROKEN)) as server:
+        server.api("POST", "/api/projects/current", {"id": "dm32-m17-rx"})
+        server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
+        server.api("POST", "/api/projects/current", {"id": "default"})
         page = browser.new_page(viewport={"width": 1440, "height": 900})
         try:
             errors = watch_errors(page)
@@ -23,11 +26,14 @@ def test_pick_a_project_from_the_header(browser):
 
             chip(page).click()
             menu = page.locator(".project-menu")
-            expect(menu.locator("li button")).to_have_count(5)  # default, demo and the three registered
+            expect(menu.locator("li button")).to_have_count(3)  # current and two recently used
             expect(menu.get_by_role("button", name="Default project")).to_have_attribute("aria-current", "true")
-            broken = menu.get_by_role("button", name="Broken demo")
-            expect(broken).to_be_disabled()
-            expect(broken).to_contain_text("timelines/bad.json")
+            expect(menu.get_by_role("button", name="Broken demo")).to_have_count(0)
+            menu.get_by_role("link", name="All projects…").click()
+            expect(page.get_by_role("region", name="All projects")).to_contain_text("Broken demo")
+            page.goto(f"{server.base_url}/#/bench")
+            chip(page).click()
+            menu = page.locator(".project-menu")
             menu.get_by_role("button", name="DM32 M17 RX").click()
             expect(menu).to_have_count(0)  # picking closes the menu
             expect(chip(page)).to_contain_text("DM32 M17 RX")
@@ -46,6 +52,8 @@ def test_pick_a_project_from_the_header(browser):
 
 def test_the_list_is_locked_while_recording(browser):
     with start_server(projects=(UV5R,)) as server:
+        server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
+        server.api("POST", "/api/projects/current", {"id": "default"})
         page = browser.new_page(viewport={"width": 1440, "height": 900})
         try:
             errors = watch_errors(page)
@@ -67,6 +75,8 @@ def test_a_read_only_project_cannot_start(browser, tmp_path):
     folder = copy_project(UV5R, tmp_path / "old")
     edit_manifest(folder, lambda m: m.update(workbench=">=9,<10"))
     with start_server(projects=(folder,)) as server:
+        server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
+        server.api("POST", "/api/projects/current", {"id": "default"})
         page = browser.new_page(viewport={"width": 1440, "height": 900})
         try:
             errors = watch_errors(page)
@@ -84,6 +94,8 @@ def test_a_read_only_project_cannot_start(browser, tmp_path):
 def test_the_chip_says_when_the_project_changed_on_disk(browser, tmp_path):
     folder = copy_project(UV5R, tmp_path / "mine")
     with start_server(projects=(folder,)) as server:
+        server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
+        server.api("POST", "/api/projects/current", {"id": "default"})
         page = browser.new_page(viewport={"width": 1440, "height": 900})
         try:
             errors = watch_errors(page)
@@ -105,6 +117,8 @@ def test_the_chip_says_when_the_project_changed_on_disk(browser, tmp_path):
 
 def test_the_phone_switches_project_in_the_device_menu(browser):
     with start_server(projects=(UV5R,)) as server:
+        server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
+        server.api("POST", "/api/projects/current", {"id": "default"})
         page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
         try:
             errors = watch_errors(page)
@@ -138,6 +152,8 @@ def test_the_desktop_chip_says_project(browser):
 
 def test_the_phone_header_shows_and_switches_the_project(browser):
     with start_server(projects=(UV5R,)) as server:
+        server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
+        server.api("POST", "/api/projects/current", {"id": "default"})
         page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
         try:
             errors = watch_errors(page)

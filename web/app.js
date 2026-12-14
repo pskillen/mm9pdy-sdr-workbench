@@ -5,6 +5,7 @@ import { clearBench } from "./bench.js";
 import { benchRun, libraryNotice, selectedKeyup, serverState, shownResults, switchNotice } from "./state.js";
 import { CatalogView } from "./views/catalog.js";
 import { Compare } from "./views/compare.js";
+import { Projects } from "./views/projects.js";
 import { ProjectView } from "./views/project.js";
 import { Runs } from "./views/runs.js";
 import { wasSwitchedHere } from "./views/project-chip.js";
@@ -34,6 +35,7 @@ const views = new Map([
   ["live", Bench],
   ["results", Bench],
   ["project", ProjectView],
+  ["projects", Projects],
   ["runs", Runs],
   ["compare", Compare],
   ["waterfall", Waterfall],

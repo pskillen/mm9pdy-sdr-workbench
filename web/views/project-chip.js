@@ -1,6 +1,7 @@
 import htm from "htm";
 import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { recentProjects } from "../project-model.js";
 import { conn, serverState } from "../state.js";
 
 const html = htm.bind(h);
@@ -37,7 +38,7 @@ export async function switchProject(id) {
 
 // The registered projects, fetched when the page connects, when the current project changes and when a menu opens.
 // Picking one posts it as the current project; the server publishes the new `project` state part to every browser.
-function useProjects(refresh) {
+export function useProjects(refresh) {
   const connected = conn.value === "open";
   const current = serverState.value.project?.value;
   const [list, setList] = useState(null);
@@ -154,7 +155,7 @@ export function ProjectChip({ phone = false }) {
     ${open && html`<div class="project-menu">
       ${locked && html`<p class="field-hint">Stop the run to switch project.</p>`}
       <ul>
-        ${(list ?? []).map((row) => html`<li key=${row.id}>
+        ${recentProjects(list).map((row) => html`<li key=${row.id}>
           <button type="button" aria-current=${row.current ? "true" : undefined}
             disabled=${locked || pending || !row.selectable} onClick=${() => pick(row.id)}>
             <span class="project-menu-name">${row.name}</span>
@@ -167,6 +168,7 @@ export function ProjectChip({ phone = false }) {
       </ul>
       <button type="button" class="project-refresh" disabled=${pending} onClick=${rescan}>Refresh projects</button>
       <p class="project-add">Add a project: <code>${"sdr-workbench projects add <path>"}</code>
+        <br /><a href="#/projects" onClick=${() => setOpen(false)}>All projects…</a>
         <br /><a href="#/project" onClick=${() => setOpen(false)}>Open the Project view</a></p>
       ${issue && html`<p role="alert" class="project-issue">${issue}</p>`}
     </div>`}
@@ -177,18 +179,20 @@ export function ProjectChip({ phone = false }) {
 export function ProjectSelect() {
   const { current, list, issue, choose, rescan, locked, pending } = useProjects(0);
   if (!current) return null;
+  const recent = recentProjects(list);
   return html`<div class="menu-project-switch">
     <p class="menu-project">${current.name}</p>
     <div class="menu-project-pins"><${Pins} project=${current} /></div>
-    ${list && list.length > 1 && html`<label>Switch project
+    ${recent.length > 1 && html`<label>Switch project
       <select aria-label="Switch project" value=${current.id} disabled=${locked || pending}
         onChange=${(event) => choose(event.currentTarget.value)}>
-        ${list.map((row) => html`<option key=${row.id} value=${row.id} disabled=${!row.selectable}>${row.name}${
-          !row.selectable ? " (cannot be opened)" : row.read_only ? " (read-only)" : row.warnings?.length ? " (warnings)" : ""}</option>`)}
+        ${recent.map((row) => html`<option key=${row.id} value=${row.id} disabled=${!row.selectable}>${row.name}${
+          !row.selectable ? ` (cannot be opened: ${row.reason ?? "unknown reason"})` : row.read_only ? " (read-only)" : row.warnings?.length ? " (warnings)" : ""}</option>`)}
       </select></label>`}
     ${locked && html`<p class="field-hint">Stop the run to switch project.</p>`}
     <button type="button" class="project-refresh" disabled=${pending} onClick=${rescan}>Refresh projects</button>
     ${issue && html`<p role="alert" class="project-issue">${issue}</p>`}
+    <p><a href="#/projects">All projects…</a></p>
     <p class="field-hint">Add a project: <code>${"sdr-workbench projects add <path>"}</code></p>
   </div>`;
 }

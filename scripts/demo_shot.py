@@ -1348,53 +1348,37 @@ def inspector_m17_scene(page: Page, server: DemoServer) -> None:
 
 
 def project_chip_scene(page: Page, server: DemoServer) -> None:
-    """Three projects are registered (two good, one that does not load). Pick the UV-5R one and leave the switcher
-    open: the header chip with its firmware pin, the list, and the Run form on the project's frequency."""
-    phone = page.viewport_size["width"] <= 700
+    """A recent project in the picker, with the current project's firmware pin."""
+    for identity in ("dm32-m17-rx", "uv5r-mini-messaging"):
+        server.api("POST", "/api/projects/current", {"id": identity})
+    page.reload()
     header = page.get_by_role("banner")
-    if phone:
-        header.get_by_label("Device options").click()
-        header.get_by_label("Switch project").select_option("uv5r-mini-messaging")
-        expect(header.locator(".menu-project")).to_have_text("UV-5R Mini FSK messaging")
-        expect(header.get_by_label("Switch project")).to_have_value("uv5r-mini-messaging")
-    else:
-        chip = header.locator(".project-switch summary")
-        chip.click()
-        header.get_by_role("button", name="UV-5R Mini FSK messaging").click()
-        expect(chip).to_contain_text("UV-5R Mini FSK messaging")
-        expect(chip).to_contain_text("fw 0.9.2-rc.1")
-        expect(page.get_by_label("Frequency")).to_have_value("433.4M")
-        chip.click()
-        expect(header.get_by_role("button", name="DM32 M17 RX")).to_be_visible()
-        expect(header.locator(".project-menu-problem")).to_have_count(1)
+    expect(header.locator(".project-name")).to_contain_text("UV-5R Mini FSK messaging")
+    header.locator(".project-switch summary").click()
+    expect(header.get_by_role("button", name="DM32 M17 RX")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
 def project_refresh_scene(page: Page, server: DemoServer) -> None:
-    """Only the UV-5R project was registered when the server started. Register the DM32 one on disk (what
-    `sdr-workbench projects add` does), press Refresh projects and see it appear without a restart."""
+    """Register a project, refresh, and find the never-used project on All projects."""
     from workbench.project import registry
 
-    phone = page.viewport_size["width"] <= 700
-    header = page.get_by_role("banner")
-    # The scene runs once per layout on one server: register the project the first time only, and look at the
-    # list the page already has before pressing Refresh.
     config = server.data / "config.json"
-    added = str(_EXAMPLE_PROJECTS[1].resolve()) in config.read_text(encoding="utf-8")
-    before = 4 if added else 3  # default, demo, UV-5R and, once Refresh has run on this server, DM32
-    if not added:
+    if str(_EXAMPLE_PROJECTS[1].resolve()) not in config.read_text(encoding="utf-8"):
         registry.add(_EXAMPLE_PROJECTS[1], config)
-    if phone:
-        header.get_by_label("Device options").click()
-        expect(header.get_by_label("Switch project").locator("option")).to_have_count(before)
-        header.get_by_role("button", name="Refresh projects").click()
-        expect(header.get_by_label("Switch project").locator("option")).to_have_count(4)
-    else:
-        header.locator(".project-switch summary").click()
-        expect(header.locator(".project-menu li")).to_have_count(before)
-        header.get_by_role("button", name="Refresh projects").click()
-        expect(header.locator(".project-menu li")).to_have_count(4)
-        expect(header.get_by_role("button", name="DM32 M17 RX")).to_be_visible()
+    header = page.get_by_role("banner")
+    header.locator(".project-switch summary").click()
+    header.get_by_role("button", name="Refresh projects").click()
+    header.get_by_role("link", name="All projects…").click()
+    expect(page.get_by_role("region", name="All projects")).to_contain_text("DM32 M17 RX")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def projects_page_scene(page: Page, server: DemoServer) -> None:
+    """All registered projects, including ones that have never been used."""
+    server.api("POST", "/api/projects/current", {"id": "uv5r-mini-messaging"})
+    page.goto(f"{server.base_url}/#/projects")
+    expect(page.get_by_role("region", name="All projects")).to_contain_text("DM32 M17 RX")
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
@@ -2069,6 +2053,7 @@ FIXTURE_SCENES = {
 PROJECT_SCENES = {
     "project-chip": project_chip_scene,
     "project-view": project_view_scene,
+    "projects-page": projects_page_scene,
     "project-refresh": project_refresh_scene,
     "project-mismatch": project_mismatch_scene,
     "cards": cards_scene,

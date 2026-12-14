@@ -117,3 +117,21 @@ export function pinState(project, running) {
 export function pickSection(wanted, sections) {
   return sections.includes(wanted) ? wanted : sections[0];
 }
+
+// Current project first, followed by projects used within the past seven days.
+export const RECENT_PROJECT_DAYS = 7;
+export function recentProjects(rows, now = Date.now()) {
+  return [...(rows ?? [])].filter((row) => row.current || (row.last_used &&
+    Number.isFinite(Date.parse(row.last_used)) && now - Date.parse(row.last_used) < RECENT_PROJECT_DAYS * 86400000))
+    .sort((a, b) => Number(Boolean(b.current)) - Number(Boolean(a.current)) || (Date.parse(b.last_used) || 0) - (Date.parse(a.last_used) || 0));
+}
+export function relativeProjectTime(value, now = Date.now()) {
+  if (!value || !Number.isFinite(Date.parse(value))) return "never";
+  const seconds = Math.max(0, Math.floor((now - Date.parse(value)) / 1000));
+  if (seconds < 60) return "just now";
+  for (const [unit, size] of [["year", 31536000], ["month", 2592000], ["day", 86400], ["hour", 3600], ["minute", 60]]) {
+    const n = Math.floor(seconds / size);
+    if (n) return `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+  }
+  return "just now";
+}
