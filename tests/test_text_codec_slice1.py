@@ -77,3 +77,43 @@ def test_5rm_corruption(index, check):
 
 def test_self_check_failure():
     assert text_codec.decode_5rm(bytes([0x55]) * 32)["ok"] is False
+
+
+@pytest.mark.parametrize(
+    ("wire", "kind", "sender", "number", "content"),
+    [
+        (
+            "10953f40ce566720e8c9424b4e1848d3e7f71ae816a259b279f2f9efc3517e03",
+            "message",
+            0xC2,
+            0x91,
+            "LOUD DEER 83:PING",
+        ),
+        (
+            "10be3f4140883264c88d070e1c3870e0dda753a651a259b279f2f9efc3477e03",
+            "reply",
+            0xE9,
+            0x91,
+            {"sender": 0xC2, "number": 0x91},
+        ),
+        ("10be7f40c0567e20e8ca484f481842d2e7e512f451a259b279f2f9efc3527e03", "message", 0xE9, 0xD1, "BOLD GOAT 22:BAR"),
+        (
+            "10957f416bc83264c88d070e1c3870e0dda753a651a259b279f2f9efc3c77e03",
+            "reply",
+            0xC2,
+            0xD1,
+            {"sender": 0xE9, "number": 0xD1},
+        ),
+    ],
+)
+def test_measured_5rm_frames(wire, kind, sender, number, content):
+    result = text_codec.decode_5rm(bytes.fromhex(wire))
+    assert result["ok"] is True
+    assert (result["kind"], result["sender"], result["number"]) == (kind, sender, number)
+    assert result["text" if kind == "message" else "reply_to"] == content
+
+
+def test_transform_search():
+    packet = text_codec.seal_5rm("BAR", 1, 2)
+    swapped = bytes(v for i in range(0, 32, 2) for v in packet[i : i + 2][::-1])
+    assert text_codec.find_transform(swapped) == "valid after pairs swapped"

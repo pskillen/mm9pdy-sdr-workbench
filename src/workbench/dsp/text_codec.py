@@ -8,14 +8,44 @@ from __future__ import annotations
 import binascii
 
 
-def whiten(data: bytes) -> bytes:
+def whiten(data: bytes, start: int = 0xA5) -> bytes:
     """Apply the 5RM whitening stream; applying it twice restores the input."""
-    state = 0xA5
+    state = start
     result = bytearray()
     for byte in data:
         result.append(byte ^ state)
         state = ((state << 1) ^ (0x1D if state & 0x80 else 0)) & 0xFF
     return bytes(result)
+
+
+def find_transform(data: bytes) -> str | None:
+    """Find a 5RM frame hidden by byte/bit transforms or a different whitening seed."""
+    if len(data) != 32:
+        return None
+    for swapped in (False, True):
+        for reversed_bits in (False, True):
+            for inverted in (False, True):
+                transformed = bytes(int(f"{byte:08b}"[::-1], 2) if reversed_bits else byte for byte in data)
+                if inverted:
+                    transformed = bytes(byte ^ 0xFF for byte in transformed)
+                if swapped:
+                    transformed = bytes(v for i in range(0, 32, 2) for v in transformed[i : i + 2][::-1])
+                for seed in (0xA5, *range(0xA5), *range(0xA6, 256)):
+                    plain = whiten(transformed, seed)
+                    if plain[0] != 0xB5 or plain[30:] != b"\x55\x55":
+                        continue
+                    if decode_5rm(whiten(plain)).get("ok"):
+                        parts = []
+                        if swapped:
+                            parts.append("pairs swapped")
+                        if reversed_bits:
+                            parts.append("bits reversed")
+                        if inverted:
+                            parts.append("inverted")
+                        if seed != 0xA5:
+                            parts.append(f"LFSR start 0x{seed:02x}")
+                        return "valid after " + ", ".join(parts) if parts else None
+    return None
 
 
 def decode_5rm(data: bytes) -> dict:
