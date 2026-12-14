@@ -17,8 +17,8 @@ from workbench.analysis.builtins import (
     LORA_MODES,
     MODES,
     RRC_EYE_ANALYSERS,
+    intent,
     legacy_explicit_modes,
-    mode_intent,
     snapshot_analyser_settings,
 )
 from workbench.analysis.framed_voice import TIMELINE_MODES, listen_name
@@ -93,7 +93,7 @@ def _analyse(request: Request, body: AnalyseRequest, project: str, run: str | No
     ref = _resolve(request, project, run)
     if isinstance(ref, JSONResponse):
         return ref
-    if body.only in MODES and mode_intent(_project_analysers(ref).get(body.only)) == "off":
+    if body.only in MODES and intent(body.only, _project_analysers(ref), named=True) == "off":
         return _error(f"The {body.only} analyser is off for this run.", 409)
     wb = request.app.state.wb
     recording = wb.recording.is_recording(ref)
@@ -127,7 +127,7 @@ def _edit_context(request: Request, project: str, run: str | None, base_rev: int
 
 def _available(record: dict) -> list[str]:
     settings = snapshot_analyser_settings(record)
-    names = [name for name in MODES if mode_intent(settings.get(name)) != "off"]
+    names = [name for name in MODES if intent(name, settings, named=True) != "off"]
     _, folder, _ = worker._project_settings(record)
     names.extend(name for name in worker._custom_names(folder) if worker._choice_plugin(folder, [name], settings, name))
     return names

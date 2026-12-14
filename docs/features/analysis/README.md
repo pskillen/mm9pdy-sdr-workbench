@@ -122,6 +122,8 @@ is never cut off; `--only` copies the previous clips over when it keeps the prev
 | `dmr` | key-up | 1.0.0 | Burst eyes, signalling, BER and voice frames. [Details](dmr.md) |
 | `m17` | key-up | 1.0.0 | Eyes, callsigns, frames, BER and decoded voice. [Details](m17.md) |
 | `p25` | key-up | 1.0.0 | P25 Phase 1 C4FM: eye and levels against ±1800 / ±600 Hz, NAC, frame counts, call IDs, encryption, BER estimate, the IMBE frames file and, with your own decoder set, the decoded voice; [details](p25.md) |
+| `text5rm` | key-up | 1.0.0 | 5RM messages and AES TEXT headers; [details](text.md) |
+| `textk5` | key-up | 1.0.0 | K5 messages and CRC; [details](text.md) |
 | `lora` | key-up | 1.1.0 | LoRa frame measurements, CRC and payload previews; [details](lora.md) |
 | `meshtastic` | key-up | 1.0.0 | Meshtastic headers and public-channel contents. [Details](meshtastic.md) |
 | `meshcore` | key-up | 1.0.0 | MeshCore routes, paths, adverts and Public channel contents. [Details](meshcore.md) |
@@ -131,8 +133,7 @@ is never cut off; `--only` copies the previous clips over when it keeps the prev
 | `ssb` | key-up | 1.0.0 | USB and LSB selection, occupied band edges, leakage, wanted power and demodulated audio. [Details](ssb.md) |
 
 For older projects and revisions, see [DMR and M17 migration](mode-migration.md). Definitions are in [levels.md](levels.md), [fsk4.md](fsk4.md), [dmr.md](dmr.md), [m17.md](m17.md), [fm.md](fm.md), [am.md](am.md), [ssb.md](ssb.md), [p25.md](p25.md), [nxdn.md](nxdn.md) and next to each analyser (`analysis/builtins/*.md`). `levels`,
-`fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `am`, `ssb`, `p25` and `nxdn` cast no verdict: a pass or fail is a project's threshold test. `fsk2` is generic: the UV-5R messaging frame
-(`bk4819-2fsk@2`) is a project's own profile and does not ship with the workbench.
+`fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `am`, `ssb`, `p25` and `nxdn` cast no verdict: a pass or fail is a project's threshold test. `fsk2` remains generic. Open UV5R Mini TEXT formats ship as `text5rm` and `textk5`, off unless a project turns them on. Analyse as can run an absent opt-in mode on a key-up. AES TEXT is never decrypted. See [TEXT](text.md).
 
 ## Fixtures
 

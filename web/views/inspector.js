@@ -28,7 +28,7 @@ const html = htm.bind(h);
 const MARGIN_S = 0.2;
 // The server keeps the two newest revisions; an older one on screen can lose its files.
 export { REPLACED };
-const BUILTIN_CARDS = ["fm", "levels", "spectra", "audio", "lora", "meshtastic", "meshcore"];
+const BUILTIN_CARDS = ["fm", "levels", "spectra", "audio", "lora", "meshtastic", "meshcore", "text5rm", "textk5"];
 const ANALOG_CARDS = ["am", "ssb"];
 const LORA_CARDS = ["lora", "meshtastic", "meshcore"];
 const EYE_CARDS = ["dmr", "m17", "fsk4"];
@@ -424,6 +424,7 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
           source=${activeAudio?.label} sub=${af && range(af)} canvasRef=${canvases.af}
           missing=${af ? null : hasClip ? "No plot saved for this audio." : "No audio selected."}
           onExpand=${af && detail && ((opener) => openDetail({ run, rev, n, src: "af", row, opener, audio: detail.fm ? null : detail }))} />`}
+        ${!player.packet && ["text5rm", "textk5"].includes(player.mode) && spans.length > 0 && html`<${Lane} kind="packets" name="Packets" sub="Time on air" canvasRef=${canvases.packets} />`}
         ${player.packet
           ? html`<${Lane} kind="packets" name="Packets" sub=${spans.some(({ end }) => end == null) ? "Start markers where airtime is unknown" : "Time on air"} canvasRef=${canvases.packets} missing=${!spans.length && "No packet timings saved."} />`
           : html`<${Lane} kind="deviation" name=${signalName}
@@ -458,7 +459,7 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
         })}
         ${BUILTIN_CARDS.filter((name) => results[name]).map((name) => {
           // Open the selected packet analyser so its table or diagnostic is visible.
-          const selectedPacket = LORA_CARDS.includes(name) && name === player.mode;
+          const selectedPacket = (LORA_CARDS.includes(name) || ["text5rm", "textk5"].includes(name)) && name === player.mode;
           return html`<${AnalyserCard} key=${selectedPacket ? `${name}/selected` : name} result=${results[name]} builtin compact open=${selectedPacket}
             spectrograms=${name !== "spectra"} run=${run} rev=${rev} onRerun=${rerun} />`;
         })}

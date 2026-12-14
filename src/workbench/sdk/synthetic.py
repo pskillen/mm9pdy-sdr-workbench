@@ -17,7 +17,7 @@ import numpy as np
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scipy import signal
 
-from workbench.analysis.builtins import LORA_MODES, MESH_MODES
+from workbench.analysis.builtins import LORA_MODES, MESH_MODES, TEXT_MODES
 from workbench.dsp import fsk
 from workbench.dsp import lora as lora_dsp
 from workbench.dsp.fsk4 import SPS, rrc_taps
@@ -626,6 +626,34 @@ def nxdn_voice(
     )
 
 
+def text_packet(
+    payload: bytes,
+    *,
+    kind: str = "5rm",
+    rate: int | None = None,
+    deviation_hz: float = 2100,
+    fs: int = 240_000,
+    rf_hz: float = 50_000,
+    pad: float = 0.5,
+    amp: float = 40,
+    seed: int = 1,
+) -> np.ndarray:
+    """Generate one FM TEXT packet as unsigned IQ for a synthetic capture."""
+    from workbench.dsp.text import SYNC_WORDS, _bits
+
+    if kind not in SYNC_WORDS:
+        raise ValueError("kind must be 5rm or k5")
+    rate = rate or (450 if kind == "5rm" else 1200)
+    bits = [0, 1] * 64 + _bits(SYNC_WORDS[kind], "msb") + _bits(payload, "msb") + [0] * 9
+    indices = np.minimum((np.arange(round(len(bits) * fs / rate)) * rate / fs).astype(int), len(bits) - 1)
+    frequency = rf_hz + (np.asarray(bits)[indices] * 2 - 1) * deviation_hz
+    wave = amp * np.exp(2j * np.pi * np.cumsum(frequency) / fs)
+    padding = round(pad * fs)
+    samples = _noise(len(wave) + 2 * padding, 3, np.random.default_rng(seed))
+    samples[padding : padding + len(wave)] += wave
+    return to_u8(samples)
+
+
 def lora_packet(
     payload: bytes,
     *,
@@ -731,7 +759,22 @@ def meshcore_group_text(
 # JSON `{"project_dir", "references": {name: path}, "options": {...}, "builtin_options": {name: {...}}}`, set by
 # `sdr-workbench selftest` from the project's own `analysers` settings.
 SELFTEST_ENV = "WORKBENCH_SELFTEST"
-BUILTINS = ("levels", "spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn", "am", "ssb", *LORA_MODES)
+BUILTINS = (
+    "levels",
+    "spectra",
+    "audio",
+    "fsk2",
+    "fsk4",
+    "dmr",
+    "m17",
+    "fm",
+    "p25",
+    "nxdn",
+    "am",
+    "ssb",
+    *LORA_MODES,
+    *TEXT_MODES,
+)
 
 
 def _selftest_context() -> dict:
@@ -793,16 +836,18 @@ def make_keyup(
         fm,
         fsk2,
         fsk4,
+        intent,
         levels,
         lora,
         m17,
         meshcore,
         meshtastic,
-        mode_intent,
         nxdn,
         p25,
         spectra,
         ssb,
+        text5rm,
+        textk5,
     )
     from workbench.analysis.stream import detect
     from workbench.profiles import resolve_profile
@@ -824,14 +869,19 @@ def make_keyup(
     extra = {**project_options, **(builtin_options or {})}
     intents = {}
     for name in MODES:
-        project_intent = mode_intent(project_options.get(name), named=not automatic)
+        project_intent = intent(name, project_options, named=not automatic)
         override = extra.get(name)
         intents[name] = project_intent
-        if project_intent != "off" and isinstance(override, dict) and "mode" in override:
-            intents[name] = mode_intent(override, named=not automatic)
+        if (
+            (project_intent != "off" or name not in project_options)
+            and isinstance(override, dict)
+            and "mode" in override
+        ):
+            intents[name] = intent(name, {name: override}, named=not automatic)
     digital_modes = {"dmr": dmr, "m17": m17, "nxdn": nxdn, "p25": p25}
     analog_modes = {"am": am, "ssb": ssb}
     lora_modes = {"lora": lora, "meshtastic": meshtastic, "meshcore": meshcore}
+    text_modes = {"text5rm": text5rm, "textk5": textk5}
     for name, path in given.items():
         if not path.is_file():
             raise ValueError(f"reference {name!r}: {path} is not a file")
@@ -872,7 +922,15 @@ def make_keyup(
                 result = lora_modes[name].run(key_iq, expect=intent == "expect", **mesh_options)
             else:
                 loaded = loaded or keyup_audio.load(det, found, path)
-                if name == "spectra":
+                if name in text_modes:
+                    rates = set()
+                    for text_name in TEXT_MODES:
+                        if text_name in ordered and intents.get(text_name) != "off":
+                            entry = extra.get(text_name, {})
+                            rates.update(entry.get("options", entry).get("rates", [450, 1200]))
+                    loaded.text_rates = tuple(sorted(rates))
+                    result = text_modes[name].run(loaded, expect=intent == "expect")
+                elif name == "spectra":
                     result = spectra.run(loaded)
                 elif name == "audio":
                     result = audio.run(found.n, loaded, Path(folder.name) / "clips")

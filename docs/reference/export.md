@@ -188,3 +188,7 @@ tables existed and for none else; a run with no group-by tag has a header that s
 Expect may produce a digital result with `status: "ok"` and `values.sync: false`; this is a diagnostic, not
 frame-sync confirmation. The revision summary's `decode_mode` and `skip_visibility` fields are described in
 [analysis](../features/analysis/README.md#mode-settings-and-revision-summaries).
+
+### TEXT
+
+`keyups.csv` includes `text5rm_*` and `textk5_*` values when available, including text, check status and modem measurements. AES TEXT exports only the clear header, never text or raw bytes.

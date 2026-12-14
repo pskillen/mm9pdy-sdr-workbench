@@ -4,11 +4,11 @@ import { dmrText, m17Text } from "./eye-model.js";
 const FM_TONE_SHARE = 0.8;
 
 export function decodeModeName(mode) {
-  return { meshtastic: "Meshtastic", meshcore: "MeshCore" }[mode] ?? mode.toUpperCase();
+  return { meshtastic: "Meshtastic", meshcore: "MeshCore", text5rm: "5RM", textk5: "K5" }[mode] ?? mode.toUpperCase();
 }
 
 export function noFrameSync(result) {
-  return (result.status ?? "ok") === "ok" && ["m17", "dmr", "nxdn", "p25", "lora", "meshtastic", "meshcore"].includes(result.name) && result.values?.sync === false;
+  return (result.status ?? "ok") === "ok" && ["m17", "dmr", "nxdn", "p25", "lora", "meshtastic", "meshcore", "text5rm", "textk5"].includes(result.name) && result.values?.sync === false;
 }
 
 export function decodeText(decode) {
@@ -32,6 +32,25 @@ export function rowDecodeText(row) {
   if (!selected) return decodeOrEyeText(row.decode, row.eye);
   const { mode, values: v = {} } = selected;
   if (selected.sync === false) return `${decodeModeName(mode)} · no frame sync`;
+  if (mode === "text5rm") {
+    const hex = (n) => `0x${Number(n).toString(16).toUpperCase().padStart(2, "0")}`;
+    if (v.text5rm_format === "aes") return ["AES TEXT", "encrypted", v.text5rm_sender != null ? `${hex(v.text5rm_sender)} part ${v.text5rm_part + 1} of ${v.text5rm_parts}` : null].filter(Boolean).join(" · ");
+    const parts = ["5RM"];
+    if (v.text5rm_ok === false) parts.push((v.text5rm_check || "check").replace(" (", " fail ("));
+    else {
+      if (v.text5rm_weak) parts.push("weak");
+      if (v.text5rm_kind === "reply") parts.push(`reply to ${hex(v.text5rm_reply_to?.sender)} #${v.text5rm_reply_to?.number}`);
+      else if (v.text5rm_sender != null) parts.push(`${hex(v.text5rm_sender)} #${v.text5rm_number}`);
+      if (v.text5rm_text != null) parts.push(`"${String(v.text5rm_text).slice(0, 24)}"`);
+    }
+    return parts.join(" · ");
+  }
+  if (mode === "textk5") {
+    const parts = ["K5"];
+    if (v.textk5_text != null) parts.push(`"${String(v.textk5_text).slice(0, 24)}"`);
+    parts.push(v.textk5_ok ? "CRC ok" : "CRC fail");
+    return parts.join(" · ");
+  }
   if (mode === "fsk2") return decodeText(v);
   if (mode === "m17") return m17Text(v) ?? "M17";
   if (mode === "dmr") return dmrText(v) ?? "DMR";

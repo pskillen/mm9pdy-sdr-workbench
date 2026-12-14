@@ -1,5 +1,6 @@
 import htm from "htm";
 import { noFrameSync } from "../decode-model.js";
+import { textCardValue } from "../text-card-values.js";
 import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { createAxis } from "../plots/axis.js";
@@ -47,7 +48,9 @@ function number(value) {
   return String(rounded).replace("-", "−");
 }
 
-function Value({ name, value }) {
+function Value({ name, value, values, analyser }) {
+  const warning = textCardValue(name, value, values, analyser);
+  if (warning) return html`<span class=${warning.className}>${warning.label}</span>`;
   if (value === true || value === false) {
     return html`<span class=${"chip " + (value ? "chip-on" : "chip-off")}>${value ? "yes" : "no"}</span>`;
   }
@@ -56,12 +59,12 @@ function Value({ name, value }) {
   return typeof value === "number" ? number(value) : String(value);
 }
 
-export function ValuesTable({ values, units }) {
+export function ValuesTable({ values, units, analyser }) {
   const rows = Object.entries(values ?? {});
   if (rows.length === 0) return null;
   return html`<table class="decode-fields acard-values"><tbody>${rows.map(([name, value]) => html`<tr key=${name}>
     <th scope="row">${name}</th>
-    <td><${Value} name=${name} value=${value} />${units?.[name] && value != null && typeof value !== "boolean" ? html` <span class="unit">${units[name]}</span>` : ""}</td>
+    <td><${Value} name=${name} value=${value} values=${values} analyser=${analyser} />${units?.[name] && value != null && typeof value !== "boolean" ? html` <span class="unit">${units[name]}</span>` : ""}</td>
   </tr>`)}</tbody></table>`;
 }
 
@@ -266,7 +269,7 @@ export function AnalyserCard({ result, builtin = false, run, rev, lanes = [], sp
     ${!failed && html`${children ?? html`
       ${action && html`<${Checks} checks=${result.checks} />`}
       ${beforeValues}
-      <${ValuesTable} values=${result.values} units=${result.units} />
+      <${ValuesTable} values=${result.values} units=${result.units} analyser=${result.name} />
       ${plots.length > 0 && html`<div class="acard-plots">${plots.map((item) => html`${item.kind === "spectrogram" ? html`<${SpectrogramPlot} key=${item.name} series=${item} />` : html`<${XYPlot} key=${item.name} series=${item} />`}`)}</div>`}
       ${(result.density ?? []).length > 0 && html`<div class="acard-plots">${result.density.map((entry) => html`<${DensityPlot} key=${entry.name} entry=${entry} />`)}</div>`}
       ${images.length > 0 && html`<${Images} images=${images} run=${run} rev=${rev} />`}

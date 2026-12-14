@@ -26,7 +26,7 @@ from workbench.analysis.stream import (
     to_audio,
     window_raw,
 )
-from workbench.dsp import core
+from workbench.dsp import core, text
 
 MAX_KEYUP_S = 120.0
 _CHUNK_SAMPLES = 1_000_000
@@ -42,6 +42,7 @@ class KeyAudio:
     truncated_s: float | None = None  # set when the key-up was longer than MAX_KEYUP_S: the length analysed
     hot_windows: np.ndarray | None = None  # complete windows from a0, up to the requested candidate cap
     hot_source: str = "power"
+    text_rates: tuple[float, ...] = text.DEFAULT_RATES
 
     @property
     def rate(self) -> int:
@@ -61,6 +62,11 @@ class KeyAudio:
     @property
     def core_freq(self) -> np.ndarray:
         return self.freq[self.a0 : max(self.a0, self.a1 - 1)]
+
+    @cached_property
+    def text_scan(self) -> list[dict]:
+        """Share one bounded TEXT search between the two packet formats."""
+        return text.scan(self.core_freq, self.text_rates)
 
     @cached_property
     def centred(self) -> np.ndarray:

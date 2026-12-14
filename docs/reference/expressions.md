@@ -81,3 +81,5 @@ fsk2.crc_ok == true and fsk2.fields.seq >= 0
 (tags.rate == 1200 or tags.rate == 700) and fsk2.crc_ok == true
 input.rx == "Good"
 ```
+
+TEXT results can be checked with expressions such as `text5rm_ok == true and not text5rm_weak`. See [TEXT analysis](../features/analysis/text.md).
