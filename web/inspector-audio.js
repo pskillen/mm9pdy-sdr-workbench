@@ -2,7 +2,7 @@ import { clipUrl, voiceUrl } from "./results-cache.js";
 
 const ANALOGUE = ["am", "ssb"];
 const TIMELINE_MODES = ["dmr", "p25", "nxdn", "m17"];
-const DIGITAL = [...TIMELINE_MODES, "fsk4", "fsk2"];
+const DIGITAL = [...TIMELINE_MODES, "fsk4", "fsk2", "text5rm", "textk5"];
 const PACKETS = { lora: "LoRa", meshtastic: "Meshtastic", meshcore: "MeshCore" };
 const SUPPORTED = new Set(["fm", ...ANALOGUE, ...DIGITAL, ...Object.keys(PACKETS)]);
 
@@ -35,7 +35,7 @@ export function inspectorAudio(results, row, run, rev, n, skipped) {
   const model = { mode, digital, packet, genericClip: Boolean(raw), available: false, voiceMap };
   if (packet) return { ...model, reason: `${PACKETS[mode]} carries packets.` };
   // The 2-FSK profile decodes frames from the FM discriminator, which is also its listening source.
-  if (mode === "fm" || mode === "fsk2") {
+  if (mode === "fm" || ["fsk2", "text5rm", "textk5"].includes(mode)) {
     return { ...model, ...raw, available: Boolean(raw), reason: raw ? null : "No audio clip for this key-up." };
   }
 
@@ -71,7 +71,7 @@ export function inspectorAudio(results, row, run, rev, n, skipped) {
 // (`{analyser, timeline}`) and the capture time that WAV starts at.
 export function detailSource(player, activeAudio) {
   if (!activeAudio) return null;
-  if (activeAudio === player.raw || player.mode === "fm" || player.mode === "fsk2") return { fm: true };
+  if (activeAudio === player.raw || player.mode === "fm" || ["fsk2", "text5rm", "textk5"].includes(player.mode)) return { fm: true };
   if (!activeAudio.detail || !Number.isFinite(activeAudio.start)) return null;
   return { ...activeAudio.detail, start: activeAudio.start, label: activeAudio.label };
 }
@@ -79,7 +79,7 @@ export function detailSource(player, activeAudio) {
 // A historical FM clip can use the saved discriminator plot. Voice has its own PCM and clock.
 export function playbackPlot(results, player, activeAudio) {
   if (!activeAudio) return null;
-  const fromClip = activeAudio === player.raw || player.mode === "fm" || player.mode === "fsk2";
+  const fromClip = activeAudio === player.raw || player.mode === "fm" || ["fsk2", "text5rm", "textk5"].includes(player.mode);
   const plots = (mode) => builtinResult(results, mode)?.series ?? [];
   return plots(fromClip ? "audio" : player.mode).find((item) => item.name === "playback audio")
     ?? (fromClip ? plots("spectra").find((item) => item.name === "af") : null);

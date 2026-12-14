@@ -1055,6 +1055,21 @@ def inspector_ssb_scene(page: Page, server: DemoServer) -> None:
     inspector_analog_scene(page, server, "ssb")
 
 
+def inspector_text_scene(page: Page, server: DemoServer) -> None:
+    """Decode the real 5RM BAR fixture through Analyse as."""
+    results = record_and_show(page, server, max_s=3)
+    inspect_keyup(page, results, results.locator("tbody tr").first)
+    page.get_by_label("Analyse as", exact=True).select_option("text5rm")
+    toast = page.get_by_role("status").filter(has_text="Results updated")
+    expect(toast).to_be_visible(timeout=60_000)
+    toast.get_by_role("button", name="Show").click()
+    card = page.locator('[data-analyser="text5rm"]')
+    expect(card).to_be_visible(timeout=10_000)
+    expect(card).to_contain_text("BAR")
+    card.evaluate("element => element.scrollIntoView({ block: 'start' })")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 def inspector_lora_scene(page: Page, server: DemoServer) -> None:
     """Two synthetic LoRa frames in one key-up."""
     results = record_and_show(page, server, 3)
@@ -2087,6 +2102,7 @@ DEMO_SCENES = {
     "inspector-ssb": inspector_ssb_scene,
     "inspector-p25": inspector_p25_scene,
     "inspector-lora": inspector_lora_scene,
+    "inspector-text": inspector_text_scene,
     "inspector-meshtastic": inspector_meshtastic_scene,
     "inspector-meshcore": inspector_meshcore_scene,
     "inspector-nxdn": inspector_nxdn_scene,
@@ -2302,6 +2318,13 @@ def _scene_iq(scene: str, scratch: Path) -> Path | None:
         return dmr_iq(scratch / "dmr.u8")
     if scene == "inspector-dmr-transmissions":
         return dmr_transmissions_iq(scratch / "dmr.u8")
+    if scene == "inspector-text":
+        import gzip
+
+        fixture = Path(__file__).resolve().parents[1] / "tests/fixtures/iq/text5rm-bar.u8.gz"
+        path = scratch / "text5rm.u8"
+        path.write_bytes(gzip.decompress(fixture.read_bytes()))
+        return path
     if scene == "inspector-lora":
         return lora_iq(scratch / "lora.u8")
     if scene in ("inspector-meshtastic", "inspector-meshcore"):

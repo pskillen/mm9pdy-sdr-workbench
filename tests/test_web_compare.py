@@ -226,3 +226,30 @@ console.log(JSON.stringify([
         "MeshCore · no frame sync",
         True,
     ]
+
+
+def test_text_decode_labels_and_no_sync():
+    result = run_module(f'''
+const {{ rowDecodeText, noFrameSync }} = await import("{WEB / "decode-model.js"}");
+const row = (mode, values, sync = true) => rowDecodeText({{decode_mode: {{mode, values, sync}}}});
+console.log(JSON.stringify([
+  row("text5rm", {{text5rm_ok: true, text5rm_sender: 194, text5rm_number: 91, text5rm_text: "LOUD DEER 83:PING"}}),
+  row("text5rm", {{text5rm_ok: true, text5rm_weak: true, text5rm_text: "abcdefghijklmnopqrstuvwxyz"}}),
+  row("text5rm", {{text5rm_format: "aes", text5rm_sender: 194, text5rm_part: 0, text5rm_parts: 3}}),
+  row("text5rm", {{text5rm_ok: true, text5rm_kind: "reply", text5rm_reply_to: {{sender: 194, number: 91}}}}),
+  row("text5rm", {{text5rm_ok: false, text5rm_check: "checksum (byte 29)"}}),
+  row("textk5", {{textk5_ok: true, textk5_text: "HELLO"}}),
+  row("textk5", {{}}, false),
+  noFrameSync({{name: "text5rm", values: {{sync: false}}}}),
+]));
+''')
+    assert result == [
+        '5RM · 0xC2 #91 · "LOUD DEER 83:PING"',
+        '5RM · weak · "abcdefghijklmnopqrstuvwx"',
+        "AES TEXT · encrypted · 0xC2 part 1 of 3",
+        "5RM · reply to 0xC2 #91",
+        "5RM · checksum fail (byte 29)",
+        'K5 · "HELLO" · CRC ok',
+        "K5 · no frame sync",
+        True,
+    ]
