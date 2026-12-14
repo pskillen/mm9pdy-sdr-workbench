@@ -20,6 +20,8 @@ NOTHING = "No results to show yet."
 @contextmanager
 def bench(browser, *, width=1440, height=900, mobile=False):
     with start_server(demo_scenario=SCENARIO, projects=(MIC_GAIN,)) as server:
+        for identity in ("mic-gain-ab", "default"):
+            server.api("POST", "/api/projects/current", {"id": identity})
         page = browser.new_page(viewport={"width": width, "height": height}, is_mobile=mobile, has_touch=mobile)
         try:
             errors = watch_errors(page)

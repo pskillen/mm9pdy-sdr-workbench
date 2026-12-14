@@ -253,8 +253,9 @@ function RunOnBench({ project, id }) {
   const state = serverState.value.recording?.value.state;
   const busy = ["starting", "recording", "stopping"].includes(state);
   const readOnly = Boolean(project?.read_only);
-  return html`<button type="button" class="timeline-run" disabled=${busy || readOnly}
-    title=${busy ? "Stop the run first" : readOnly ? "This project is read-only" : undefined}
+  const otherProject = project?.id !== serverState.value.project?.value?.id;
+  return html`<button type="button" class="timeline-run" disabled=${busy || readOnly || otherProject}
+    title=${busy ? "Stop the run first" : otherProject ? "Open this project first" : readOnly ? "This project is read-only" : undefined}
     onClick=${() => { rememberTimeline(project.id, id); edit("timeline", id); setMode("guided"); location.hash = "#/bench"; }}>Run on the Bench</button>`;
 }
 
@@ -333,7 +334,9 @@ function Body({ id, detail, project }) {
 // The Project view. Desktop: a section list at the left, the section at the right. Phone: an accordion with one
 // section open. The open section is in the address (`#/project?section=timelines`) so a reload keeps it.
 export function ProjectView({ phone, query }) {
-  const project = serverState.value.project?.value;
+  const current = serverState.value.project?.value;
+  const requested = query?.get("id");
+  const project = requested && requested !== current?.id ? { id: requested } : current;
   const { detail, failed } = useDetail(project);
   const wanted = query?.get("section");
   const open = phone && wanted === "none" ? null : pickSection(wanted, IDS);
@@ -347,14 +350,15 @@ export function ProjectView({ phone, query }) {
     : html`<p class="muted" role="status">${failed ? "Could not load the project. Reload the page to try again." : "Loading the project…"}</p>`;
 
   return html`<div class="project-view" role="region" aria-label="Project">
-    <${Pins} phone=${phone} />
+    ${project.id === current?.id && html`<${Pins} phone=${phone} />`}
+    <p><a href="#/projects">All projects…</a></p>
     ${phone
       ? html`<${RefreshProjects} /><div class="accordion">${SECTIONS.map(([id, label]) => html`<section key=${id} class="panel acc-item">
           <h2><a href=${id === open ? link("none") : link(id)} aria-expanded=${id === open}>${label}<span class="chev" aria-hidden="true">${id === open ? "▾" : "▸"}</span></a></h2>
           ${id === open && html`<div class="pbody">${content}</div>`}
         </section>`)}</div>`
       : html`<div class="project-grid">
-          <nav class="panel project-nav" aria-label="Project sections"><h2>${project.name}</h2>
+          <nav class="panel project-nav" aria-label="Project sections"><h2>${detail?.name ?? project.name ?? project.id}</h2>
             ${SECTIONS.map(([id, label]) => html`<a key=${id} href=${link(id)}
               aria-current=${id === open ? "page" : undefined}>${label}</a>`)}
             <${RefreshProjects} />

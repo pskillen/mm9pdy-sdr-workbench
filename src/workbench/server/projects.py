@@ -29,6 +29,7 @@ from workbench.project import (
 )
 from workbench.project.validate import Report
 from workbench.server import project_view
+from workbench.server.project_usage import ProjectUsage
 from workbench.server.ws import Hub
 from workbench.store.runs import SLUG, write_json
 
@@ -75,6 +76,7 @@ class ProjectManager:
         self.hub = hub
         self._lock = RLock()
         self._state_file = cfg.data_dir / "current-project.json"
+        self.usage = ProjectUsage(cfg.data_dir)
         self._changed = False
         self._stop = Event()
         self._thread: Thread | None = None
@@ -135,10 +137,11 @@ class ProjectManager:
                 identity = _slug(Path(folder).name)
             elif project is not None:
                 identity = project.id
+                self.usage.identity(Path(folder), identity)
             elif loaded is not None and loaded.dir == Path(folder).expanduser().resolve():
                 identity, name = loaded.id, loaded.name  # the current project, whose folder stopped loading
             else:
-                identity = _slug(Path(folder).name)
+                identity = self.usage.identity(Path(folder)) or _slug(Path(folder).name)
             while identity in seen:
                 identity += "-x"
             seen.add(identity)
@@ -237,7 +240,17 @@ class ProjectManager:
     def list(self) -> list[dict]:
         self.check_changed()
         current = self.current_id
-        return [self._item(entry, current) for entry in self._scan()]
+        rows = []
+        for entry in self._scan():
+            last_used, run_count = self.usage.get(entry.id)
+            rows.append(
+                {
+                    **self._item(entry, current),
+                    "last_used": last_used,
+                    "run_count": run_count,
+                }
+            )
+        return rows
 
     @staticmethod
     def _item(entry: _Entry, current: str | None = None) -> dict:
@@ -359,6 +372,7 @@ class ProjectManager:
                 why = f": {first.where}: {first.message}" if first else ""
                 raise ProjectError(f"That project cannot be opened{why}. Run `sdr-workbench validate {entry.folder}`")
             self._loaded = entry.project
+            self.usage.touch(entry.id)
             self._changed = False
             try:
                 write_json(self._state_file, {"id": entry.id})

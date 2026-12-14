@@ -96,6 +96,8 @@ def test_a_script_in_markdown_is_text_and_bad_links_are_not_links(browser, tmp_p
 
 def test_switching_project_changes_the_pins_the_markers_and_the_free_run_frequency(browser):
     with start_server(projects=(UV5R, DM32)) as server:
+        for identity in ("uv5r-mini-messaging", "dm32-m17-rx", "default"):
+            server.api("POST", "/api/projects/current", {"id": identity})
         page = browser.new_page(viewport=DESKTOP)
         try:
             errors = watch_errors(page)
@@ -176,6 +178,8 @@ def test_the_pins_say_when_the_project_changed_on_disk(browser, tmp_path):
 
 def test_switching_is_disabled_while_a_run_records(browser):
     with start_server(projects=(UV5R,)) as server:
+        for identity in ("uv5r-mini-messaging", "default"):
+            server.api("POST", "/api/projects/current", {"id": identity})
         page = browser.new_page(viewport=DESKTOP)
         try:
             errors = watch_errors(page)

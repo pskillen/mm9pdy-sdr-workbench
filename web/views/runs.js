@@ -337,10 +337,10 @@ function RunRow({ row, phone, showProject, selected, expanded, onToggle, onOpen,
     ${expanded && html`<tr class="run-details-row"><td colspan="9">${details}</td></tr>`}`;
 }
 
-function Library({ phone, scope }) {
+function Library({ phone, scope, projectFilter }) {
   const project = serverState.value.project?.value;
-  const projectId = project?.id ?? "default";
-  const projectName = project?.name || projectId;
+  const projectId = projectFilter || project?.id || "default";
+  const projectName = projectFilter && projectFilter !== project?.id ? projectFilter : project?.name || projectId;
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
   const [rows, setRows] = useState(null);
@@ -403,7 +403,7 @@ function Library({ phone, scope }) {
         <input type="search" class="runs-search" placeholder="Search label, notes, frequency" aria-label="Search runs"
           value=${search} onInput=${(event) => setSearch(event.target.value)} />
         <nav class="scope-links" aria-label="Which runs">
-          <a href="#/runs" aria-current=${scoped ? "page" : undefined}>${projectName} <span class="scope-count">${counts.this}</span></a>
+          <a href=${projectFilter ? `#/runs?project=${encodeURIComponent(projectFilter)}` : "#/runs"} aria-current=${scoped ? "page" : undefined}>${projectName} <span class="scope-count">${counts.this}</span></a>
           <a href="#/runs?scope=all" aria-current=${scoped ? undefined : "page"}>All projects <span class="scope-count">${counts.all}</span></a>
         </nav>
         <${Menu} label="More for the list" className="bar-menu">${(close) => html`
@@ -469,7 +469,8 @@ function Viewer({ run, phone }) {
 export function Runs({ phone, query }) {
   const scope = query.get("scope") === "all" ? "all" : "this";
   const open = query.get("open");
+  const projectFilter = query.get("project");
   return open && /^[a-z0-9][a-z0-9_-]*\/[a-z0-9][a-z0-9_-]*$/.test(open)
     ? html`<${Viewer} key=${open} run=${open} phone=${phone} />`
-    : html`<${Library} phone=${phone} scope=${scope} />`;
+    : html`<${Library} phone=${phone} scope=${scope} projectFilter=${projectFilter && /^[a-z0-9][a-z0-9_-]*$/.test(projectFilter) ? projectFilter : null} />`;
 }

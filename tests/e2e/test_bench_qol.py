@@ -27,13 +27,16 @@ def test_refresh_projects_shows_a_project_added_while_the_server_runs(browser):
             header = page.get_by_role("banner")
             header.locator(".project-switch summary").click()
             rows = header.locator(".project-menu li")
-            expect(rows).to_have_count(3)  # default, demo and the UV-5R project
+            expect(rows).to_have_count(1)  # only the current project
 
             registry.add(DM32, server.data / "config.json")  # what `sdr-workbench projects add` does
-            expect(rows).to_have_count(3)  # nothing changes until Refresh
+            expect(rows).to_have_count(1)  # nothing changes until Refresh
             header.get_by_role("button", name="Refresh projects").click()
-            expect(rows).to_have_count(4)
-            expect(header.get_by_role("button", name="DM32 M17 RX")).to_be_visible()
+            expect(rows).to_have_count(1)
+            expect(header.get_by_role("button", name="DM32 M17 RX")).to_have_count(0)
+            header.get_by_role("link", name="All projects…").click()
+            expect(page.get_by_role("region", name="All projects")).to_contain_text("DM32 M17 RX")
+            header.locator(".project-switch summary").click()
             expect(header.get_by_role("button", name="Default project")).to_have_attribute("aria-current", "true")
             assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
             assert not errors, errors
@@ -49,11 +52,12 @@ def test_refresh_projects_is_in_the_phone_menu_and_the_project_view(browser):
             open_shell(page, server)
             header = page.get_by_role("banner")
             header.get_by_label("Device options").click()
-            options = header.get_by_label("Switch project").locator("option")
-            expect(options).to_have_count(3)
+            expect(header.get_by_label("Switch project")).to_have_count(0)
             registry.add(DM32, server.data / "config.json")
             header.get_by_role("button", name="Refresh projects").click()
-            expect(options).to_have_count(4)
+            expect(header.get_by_label("Switch project")).to_have_count(0)
+            header.get_by_role("link", name="All projects…").click()
+            expect(page.get_by_role("region", name="All projects")).to_contain_text("DM32 M17 RX")
 
             page.goto(f"{server.base_url}/#/project")
             view = page.get_by_role("region", name="Project", exact=True)

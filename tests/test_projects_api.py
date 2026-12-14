@@ -57,6 +57,8 @@ def test_list_has_the_built_in_default_and_every_registered_project(tmp_path):
             "reason": None,
             "errors": [],
             "warnings": [],
+            "last_used": None,
+            "run_count": 0,
         }
         assert rows["uv5r-mini-messaging"]["valid"] and rows["uv5r-mini-messaging"]["path"] == str(UV5R.resolve())
         assert rows["dm32-m17-rx"]["valid"] and len(rows["dm32-m17-rx"]["warnings"]) == 1

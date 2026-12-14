@@ -451,6 +451,7 @@ class RecordingController:
             keep_empty=timeline is not None,
         )
         self._active = active
+        self.projects.usage.touch(project.id)
         try:
             active.live = LiveTail(
                 iq,
