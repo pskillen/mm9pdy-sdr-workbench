@@ -44,6 +44,7 @@ from workbench.analysis.builtins import (
     audio,
     detector,
     dmr,
+    dtmf,
     fm,
     fsk2,
     fsk4,
@@ -104,6 +105,7 @@ PER_KEYUP = (
     *ANALOG_MODES,
     *LORA_MODES,
     *TEXT_MODES,
+    "dtmf",
 )
 GATED = (
     "fsk4",
@@ -115,9 +117,23 @@ GATED = (
     *ANALOG_MODES,
     *LORA_MODES,
     *TEXT_MODES,
+    "dtmf",
 )  # analysers whose gate can turn a key-up away: their file lists those under `skipped`
 ANALYSERS = ("detector", *PER_KEYUP)
-_AUDIO_BASED = ("spectra", "audio", "fsk2", "fsk4", "dmr", "m17", "fm", "p25", "nxdn", *ANALOG_MODES, *TEXT_MODES)
+_AUDIO_BASED = (
+    "spectra",
+    "audio",
+    "fsk2",
+    "fsk4",
+    "dmr",
+    "m17",
+    "fm",
+    "p25",
+    "nxdn",
+    *ANALOG_MODES,
+    *TEXT_MODES,
+    "dtmf",
+)
 MODULES = {
     "detector": detector,
     "levels": levels,
@@ -126,6 +142,7 @@ MODULES = {
     "fsk2": fsk2,
     "fsk4": fsk4,
     "dmr": dmr,
+    "dtmf": dtmf,
     "m17": m17,
     "fm": fm,
     "p25": p25,
@@ -273,6 +290,16 @@ def _preferred_decode(by_name: dict, n: str, choice: str | None = None) -> dict 
         )
         if synced:
             return compact(mode, values)
+    item = by_name.get("dtmf", {}).get(n)
+    values = item.get("values", {}) if item and item.get("status") == "ok" else {}
+    digits = values.get("dtmf_digits")
+    if (
+        isinstance(digits, str)
+        and digits
+        and all(c in "123A456B789C*0#D" for c in digits)
+        and values.get("dtmf_count") == len(digits)
+    ):
+        return {"mode": "dtmf", "values": {"dtmf_digits": digits, "dtmf_count": len(digits)}}
     for mode in ("am", "ssb"):
         item = by_name[mode].get(n)
         if item and item.get("source") != "plugin" and item.get("auto_mode_match") is True:
@@ -610,6 +637,8 @@ def _measure_keyup(
     for name in TEXT_MODES:
         if name in wanted:
             attempt(name, MODULES[name].run, loaded, expect=name in expect)
+    if "dtmf" in wanted:
+        attempt("dtmf", dtmf.run, loaded, expect="dtmf" in expect)
     if "spectra" in wanted:
         attempt("spectra", lambda: spectra.run(loaded))
     if "audio" in wanted:
@@ -1543,7 +1572,7 @@ _FOLDERS = {
     "m17": "m17",
     "p25": "p25",
     "nxdn": "nxdn",
-    **{name: name for name in (*ANALOG_MODES, *LORA_MODES, *TEXT_MODES)},
+    **{name: name for name in (*ANALOG_MODES, *LORA_MODES, *TEXT_MODES, "dtmf")},
 }
 # analysers whose whole result goes to `<folder>/k{n:02d}.json`
 _OFFLOAD = {
@@ -1554,7 +1583,7 @@ _OFFLOAD = {
     "m17": "m17",
     "p25": "p25",
     "nxdn": "nxdn",
-    **{name: name for name in (*ANALOG_MODES, *LORA_MODES, *TEXT_MODES)},
+    **{name: name for name in (*ANALOG_MODES, *LORA_MODES, *TEXT_MODES, "dtmf")},
 }
 
 

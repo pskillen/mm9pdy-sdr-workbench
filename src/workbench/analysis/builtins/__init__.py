@@ -14,6 +14,7 @@ NAMES = (
     "audio",
     "detector",
     "dmr",
+    "dtmf",
     "fm",
     "fsk2",
     "fsk4",
@@ -35,7 +36,7 @@ ANALOG_MODES = ("am", "ssb")
 MESH_MODES = ("meshtastic", "meshcore")
 LORA_MODES = ("lora", *MESH_MODES)
 TEXT_MODES = ("text5rm", "textk5")
-MODES = (*DIGITAL_MODES, "fm", *ANALOG_MODES, *LORA_MODES, *TEXT_MODES)
+MODES = (*DIGITAL_MODES, "fm", *ANALOG_MODES, *LORA_MODES, *TEXT_MODES, "dtmf")
 ModeIntent = Literal["off", "detect", "expect"]
 LEGACY_FSK4_MODES = {"dmr": "dmr", "m17": "m17", "nxdn96": "nxdn"}
 
@@ -52,7 +53,7 @@ def mode_intent(entry: object, *, named: bool = False) -> ModeIntent:
     return "expect" if named or mode == "expect" else "detect"
 
 
-OPT_IN_MODES = ("text5rm", "textk5")
+OPT_IN_MODES = ("text5rm", "textk5", "dtmf")
 
 
 def intent(name: str, settings: dict, *, named: bool = False) -> ModeIntent:

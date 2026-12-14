@@ -21,6 +21,7 @@ from workbench.analysis.builtins import (
     LORA_MODES,
     MESH_MODES,
     TEXT_MODES,
+    dtmf,
     meshcore,
     meshtastic,
     text5rm,
@@ -144,6 +145,7 @@ _MODE_COLUMN_VALUES = {
         "lora_frames_crc_failed",
         "lora_payload_hex",
     ),
+    "dtmf": tuple(dtmf.VALUES),
     "text5rm": tuple(text5rm.VALUES),
     "textk5": tuple(textk5.VALUES),
     "meshtastic": tuple(meshtastic.VALUES),
@@ -236,6 +238,7 @@ def _keyup_files(directory: Path) -> dict[str, dict]:
                 "ssb",
                 *LORA_MODES,
                 *TEXT_MODES,
+                "dtmf",
             )
         )
     }

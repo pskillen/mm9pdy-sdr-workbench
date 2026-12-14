@@ -51,6 +51,7 @@ BUILTIN_ANALYSERS = (
     *ANALOG_MODES,
     *LORA_MODES,
     *TEXT_MODES,
+    "dtmf",
 )
 BLOCKS = ("prompt", "timer", "input", "set-tags", "check", "action", "analyse")
 PLACEHOLDERS = ("run_dir", "run_id", "project_dir", "step", "capture", "firmware")

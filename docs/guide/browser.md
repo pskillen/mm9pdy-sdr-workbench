@@ -188,6 +188,8 @@ and **Pair phone** then shows a link to that address. Pair each device at the pu
 year). Behind Cloudflare Access you can set `auth` to `cloudflare` instead, and the public address needs no pairing
 at all. See [public address](../features/public-url/README.md).
 
+For FM DTMF, choose **Analyse as → dtmf** on a key-up or enable `dtmf` in the project. The Inspector lists the digits and their measurements; DTMF has no checksum. See [DTMF analysis](../features/analysis/dtmf.md).
+
 ## Projects
 
 The project chip lists the current project and projects used in the last seven days. Select **All projects…** to search every registered project, open one, inspect its details or view its runs. Switching is unavailable while recording.

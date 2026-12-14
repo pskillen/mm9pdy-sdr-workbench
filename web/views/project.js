@@ -175,7 +175,7 @@ function Analysers({ detail }) {
   return html`
     <h4>Built in</h4>
     <ul class="cards">${detail.builtin_analysers.map((item) => html`<li key=${item.name} class="card">
-      <${Fold} summary=${html`<b>${item.name}</b> <span class="badge">built-in</span> <span class="muted">v${item.version} · ${item.scope} scope · always on</span>`}>
+      <${Fold} summary=${html`<b>${item.name}</b> <span class="badge">built-in</span> <span class="muted">v${item.version} · ${item.scope} scope · ${item.name === "dtmf" ? (settings.dtmf?.mode ?? (settings.dtmf ? "detect" : "off")) : "always on"}</span>`}>
         <${Doc} project=${detail.id} builtin=${item.builtin} />
       <//></li>`)}</ul>
     <h4>This project's own</h4>

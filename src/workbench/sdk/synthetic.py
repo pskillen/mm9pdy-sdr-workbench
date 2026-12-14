@@ -774,6 +774,7 @@ BUILTINS = (
     "ssb",
     *LORA_MODES,
     *TEXT_MODES,
+    "dtmf",
 )
 
 
@@ -833,6 +834,7 @@ def make_keyup(
         am,
         audio,
         dmr,
+        dtmf,
         fm,
         fsk2,
         fsk4,
@@ -930,6 +932,8 @@ def make_keyup(
                             rates.update(entry.get("options", entry).get("rates", [450, 1200]))
                     loaded.text_rates = tuple(sorted(rates))
                     result = text_modes[name].run(loaded, expect=intent == "expect")
+                elif name == "dtmf":
+                    result = dtmf.run(loaded, expect=intent == "expect")
                 elif name == "spectra":
                     result = spectra.run(loaded)
                 elif name == "audio":
