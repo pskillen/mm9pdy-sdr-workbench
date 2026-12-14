@@ -46,13 +46,13 @@ from workbench.analysis.builtins import (
     fm,
     fsk2,
     fsk4,
+    intent,
     legacy_explicit_modes,
     levels,
     lora,
     m17,
     meshcore,
     meshtastic,
-    mode_intent,
     nxdn,
     p25,
     snapshot_analyser_settings,
@@ -687,7 +687,7 @@ def analyse_run(
     saved_edits = edits if edits is not None else KeyupEdits.from_record(record)
     project_profiles, project_folder, levels_options = _project_settings(record)
     settings = snapshot_analyser_settings(record)
-    intents = {name: mode_intent(settings.get(name), named=name == only) for name in MODES}
+    intents = {name: intent(name, settings, named=name == only) for name in MODES}
     off = {name for name, intent in intents.items() if intent == "off"}
     if only in off:
         raise ValueError(f"The {only} analyser is off for this run.")
@@ -750,7 +750,7 @@ def analyse_run(
             and not _same_geometry(record, previous_rev, previous, det, merged.identities)
         ):
             only = None
-            expect = {name for name in MODES if mode_intent(settings.get(name)) == "expect"}
+            expect = {name for name in MODES if intent(name, settings) == "expect"}
         run_names = ANALYSERS if only is None else ("detector", only)
         files["detector.json"] = detector.run(det)
         chosen = [name for name in PER_KEYUP if name in run_names and name not in off]
@@ -1124,7 +1124,7 @@ def analyse_keyup(
     profiles, project_dir, levels_options = _project_settings(record)
     custom = _custom_names(project_dir)
     names = list(dict.fromkeys(name for name in (former.analyser if former else None, analyser) if name is not None))
-    off = {name for name in MODES if mode_intent(settings.get(name)) == "off"}
+    off = {name for name in MODES if intent(name, settings, named=name == analyser) == "off"}
     blocks = {name: _choice_plugin(project_dir, custom, settings, name) for name in names if name not in PER_KEYUP}
     if analyser is not None and (analyser in off or analyser not in PER_KEYUP and blocks.get(analyser) is None):
         raise EditError(f"The {analyser} analyser is unavailable for this key-up.")
@@ -1175,7 +1175,7 @@ def analyse_keyup(
             )
             width = bind.bandwidth_hz(row.get("tags", {}))
             options = {**levels_options, "bandwidth_hz": width} if width else levels_options
-            expect = {name for name in MODES if mode_intent(settings.get(name), named=name == analyser) == "expect"}
+            expect = {name for name in MODES if intent(name, settings, named=name == analyser) == "expect"}
             made = _measure_keyup(
                 det,
                 keyup,

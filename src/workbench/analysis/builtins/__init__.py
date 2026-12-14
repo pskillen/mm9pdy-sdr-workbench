@@ -49,6 +49,16 @@ def mode_intent(entry: object, *, named: bool = False) -> ModeIntent:
     return "expect" if named or mode == "expect" else "detect"
 
 
+OPT_IN_MODES = ("text5rm", "textk5")
+
+
+def intent(name: str, settings: dict, *, named: bool = False) -> ModeIntent:
+    """Resolve a mode, keeping opt-in modes off until named or configured."""
+    if name in OPT_IN_MODES and name not in settings:
+        return "expect" if named else "off"
+    return mode_intent(settings.get(name), named=named)
+
+
 def snapshot_analyser_settings(record: dict) -> dict:
     """Read analyser entries from a run without consulting the current project."""
     snap = record.get("project_snapshot")

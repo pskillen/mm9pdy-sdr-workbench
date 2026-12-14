@@ -793,12 +793,12 @@ def make_keyup(
         fm,
         fsk2,
         fsk4,
+        intent,
         levels,
         lora,
         m17,
         meshcore,
         meshtastic,
-        mode_intent,
         nxdn,
         p25,
         spectra,
@@ -824,11 +824,11 @@ def make_keyup(
     extra = {**project_options, **(builtin_options or {})}
     intents = {}
     for name in MODES:
-        project_intent = mode_intent(project_options.get(name), named=not automatic)
+        project_intent = intent(name, project_options, named=not automatic)
         override = extra.get(name)
         intents[name] = project_intent
         if project_intent != "off" and isinstance(override, dict) and "mode" in override:
-            intents[name] = mode_intent(override, named=not automatic)
+            intents[name] = intent(name, {name: override}, named=not automatic)
     digital_modes = {"dmr": dmr, "m17": m17, "nxdn": nxdn, "p25": p25}
     analog_modes = {"am": am, "ssb": ssb}
     lora_modes = {"lora": lora, "meshtastic": meshtastic, "meshcore": meshcore}
