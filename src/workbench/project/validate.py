@@ -447,6 +447,9 @@ class _Checker:
                     elif value != "auto" and (type(value) is not int or value not in choices[key]):
                         allowed = ", ".join(str(choice) for choice in choices[key])
                         self.error(option_path, f"LoRa {key} has an unsupported value", f"Use one of {allowed}")
+            if name == "dtmf":
+                for key in settings.options:
+                    self.error(f"{where}.options.{key}", f"`dtmf` has no option {key!r}", "Remove this option")
             if name in TEXT_MODES:
                 for key, value in settings.options.items():
                     if key != "rates":

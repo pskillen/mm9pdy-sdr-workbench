@@ -19,6 +19,7 @@ import { EyePanel, EyeSkipped, VoiceRow } from "./eye-panel.js";
 import { P25Card } from "./p25-card.js";
 import { NxdnCard } from "./nxdn-card.js";
 import { AnalyserCard, rerunAnalyser } from "./analyser-card.js";
+import { DtmfCard } from "./dtmf-card.js";
 import { clipText, isClipped } from "../verdict-model.js";
 import { captureTime } from "./keyup-strip.js";
 import { KeyupVerdict } from "./verdicts.js";
@@ -439,9 +440,9 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
         <div class="lane lane-axis"><div class="lane-label"><span>s from start</span></div><canvas ref=${canvases.axis} aria-label="Time axis"></canvas></div>
         <div class="playhead-layer" aria-hidden="true"><div class="playhead" ref=${playhead} hidden></div></div>
       </div>
-      <${Listen} row=${row} axis=${axis} overs=${overs} windows=${windows} skip=${skip}
+      <div id="inspector-fm-player"><${Listen} row=${row} axis=${axis} overs=${overs} windows=${windows} skip=${skip}
         onSkip=${(enabled) => setSkipKey(enabled ? key : null)} onPlayOver=${(window) => playOverRef.current?.(window)}
-        series=${af} coverage=${coverage} />
+        series=${af} coverage=${coverage} /></div>
       <${DecodePanel} result=${results.fsk2} run=${run} rev=${rev} onRerun=${rerun} />
       ${EYE_CARDS.map((name) => results[name]
         ? html`<${EyePanel} key=${`${key}/${name}`} result=${results[name]} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`
@@ -449,6 +450,7 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
       ${results.p25 && html`<${P25Card} result=${results.p25} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`}
       ${results.nxdn && html`<${NxdnCard} result=${results.nxdn} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`}
       <section class="analysers" aria-label="Analysers">
+        ${results.dtmf && html`<${DtmfCard} result=${results.dtmf} run=${run} rev=${rev} onRerun=${rerun} />`}
         ${ANALOG_CARDS.map((name) => {
           const result = results[name];
           if (result && result.source !== "plugin") {

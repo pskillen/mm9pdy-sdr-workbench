@@ -32,6 +32,7 @@ export function rowDecodeText(row) {
   if (!selected) return decodeOrEyeText(row.decode, row.eye);
   const { mode, values: v = {} } = selected;
   if (selected.sync === false) return `${decodeModeName(mode)} · no frame sync`;
+  if (mode === "dtmf") return /^[0-9A-D*#]+$/.test(v.dtmf_digits ?? "") && v.dtmf_count === v.dtmf_digits.length ? `DTMF ${v.dtmf_digits}` : "—";
   if (mode === "text5rm") {
     const hex = (n) => `0x${Number(n).toString(16).toUpperCase().padStart(2, "0")}`;
     if (v.text5rm_format === "aes") return ["AES TEXT", "encrypted", v.text5rm_sender != null ? `${hex(v.text5rm_sender)} part ${v.text5rm_part + 1} of ${v.text5rm_parts}` : null].filter(Boolean).join(" · ");

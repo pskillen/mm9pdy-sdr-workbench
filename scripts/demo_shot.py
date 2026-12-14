@@ -1070,6 +1070,39 @@ def inspector_text_scene(page: Page, server: DemoServer) -> None:
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
+def inspector_dtmf_scene(page: Page, server: DemoServer) -> None:
+    """Decode the cleared DTMF clip carried by synthetic FM IQ."""
+    results = record_and_show(page, server, max_s=3)
+    inspect_keyup(page, results, results.locator("tbody tr").first)
+    page.get_by_label("Analyse as", exact=True).select_option("dtmf")
+    toast = page.get_by_role("status").filter(has_text="Results updated")
+    expect(toast).to_be_visible(timeout=60_000)
+    toast.get_by_role("button", name="Show").click()
+    card = page.locator('[data-analyser="dtmf"]')
+    expect(card).to_contain_text("D661D", timeout=10_000)
+    card.locator("details summary").click()
+    card.evaluate("element => element.scrollIntoView({ block: 'start' })")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def dtmf_iq() -> np.ndarray:
+    """Put the cleared discriminator WAV on a synthetic FM carrier."""
+    import gzip
+    import io
+    import wave
+
+    from workbench.sdk import synthetic
+
+    fixture = _ROOT / "tests/fixtures/audio/dtmf-k01.wav.gz"
+    with wave.open(io.BytesIO(gzip.decompress(fixture.read_bytes())), "rb") as wav:
+        assert wav.getframerate() == 48_000
+        audio = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2") * (5000 / 30000)
+    pad = np.zeros(120_000)
+    freq = np.r_[pad, np.repeat(audio, 5), pad]
+    on = np.r_[np.zeros(len(pad), bool), np.ones(len(audio) * 5, bool), np.zeros(len(pad), bool)]
+    return synthetic._fm_iq(freq, on, 50_000, 40, np.random.default_rng(4), 240_000)
+
+
 def inspector_lora_scene(page: Page, server: DemoServer) -> None:
     """Two synthetic LoRa frames in one key-up."""
     results = record_and_show(page, server, 3)
@@ -2088,6 +2121,7 @@ DEMO_SCENES = {
     "inspector-p25": inspector_p25_scene,
     "inspector-lora": inspector_lora_scene,
     "inspector-text": inspector_text_scene,
+    "inspector-dtmf": inspector_dtmf_scene,
     "inspector-meshtastic": inspector_meshtastic_scene,
     "inspector-meshcore": inspector_meshcore_scene,
     "inspector-nxdn": inspector_nxdn_scene,
@@ -2303,6 +2337,10 @@ def _scene_iq(scene: str, scratch: Path) -> Path | None:
         return dmr_iq(scratch / "dmr.u8")
     if scene == "inspector-dmr-transmissions":
         return dmr_transmissions_iq(scratch / "dmr.u8")
+    if scene == "inspector-dtmf":
+        path = scratch / "dtmf.u8"
+        dtmf_iq().tofile(path)
+        return path
     if scene == "inspector-text":
         import gzip
 
