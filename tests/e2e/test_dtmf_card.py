@@ -18,7 +18,11 @@ def test_dtmf_card_and_decode(browser, tmp_path, viewport):
             errors = watch_errors(page)
             open_shell(page, server)
             demo_shot.inspector_dtmf_scene(page, server)
-            expect(page.locator("tbody tr td.decode").filter(has_text="DTMF D661D").first).to_be_visible()
+            decode = page.locator("tbody tr td.decode").filter(has_text="DTMF D661D").first
+            if phone:  # the phone layout hides the Decode column; the cell is still rendered
+                expect(decode).to_be_attached()
+            else:
+                expect(decode).to_be_visible()
             card = page.locator('[data-analyser="dtmf"]')
             expect(card.locator(".acard-table tbody tr")).to_have_count(5)
             expect(card).to_contain_text("Twist (dB)")
