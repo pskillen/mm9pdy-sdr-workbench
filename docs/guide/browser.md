@@ -187,3 +187,7 @@ If you run an HTTPS reverse proxy with its own sign-in, you can publish the work
 and **Pair phone** then shows a link to that address. Pair each device at the public address once (the cookie lasts a
 year). Behind Cloudflare Access you can set `auth` to `cloudflare` instead, and the public address needs no pairing
 at all. See [public address](../features/public-url/README.md).
+
+## Projects
+
+The project chip lists the current project and projects used in the last seven days. Select **All projects…** to search every registered project, open one, inspect its details or view its runs. Switching is unavailable while recording.

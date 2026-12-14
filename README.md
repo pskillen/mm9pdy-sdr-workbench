@@ -134,7 +134,7 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
 - Work in projects: a folder with a versioned `project.json` (frequencies, dongle settings, tags, markers, decode
   profiles, and timelines, tests and actions that are stored and checked; timelines, checks and actions run, and its own analysers do too).
   `sdr-workbench validate <folder>` lists every problem with a fix, `sdr-workbench projects add <folder>` registers
-  it, and the header's project chip picks the current project. Runs start under it with its frequency and dongle
+  it, and the header's project chip picks from recently used projects. All projects lists every registered project, with status, runs and details. Runs start under it with its frequency and dongle
   settings and keep a snapshot of it. See [writing a project](docs/guide/writing-a-project.md).
 - Look into a project: the **Project** tab shows its frequencies, tags and markers, analysers and tests with their
   rendered notes, decode profiles, timelines as step lists, actions (argv, and which environment names are set) and

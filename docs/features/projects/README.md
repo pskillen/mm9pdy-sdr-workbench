@@ -29,6 +29,17 @@ to switch; the Project tab shows everything in it ([Project view](project-view.m
 `<data>/current-project.json`. A project that does not load cannot be picked; its row says why. Switching is refused
 while a run is recording.
 
+The picker shows the current project first, then projects used within the last seven days, newest first. Default
+follows the same rule. A recent project that no longer loads remains visible but disabled with its reason. **All
+projects…** opens the searchable projects page: it includes every registered project and Default, their load and
+compatibility status, last use and run count. Open makes a project current; Runs filters the library to that project;
+Details shows its Project view without switching. The page uses cards on a phone.
+
+The server updates last use on a switch and when a run starts, storing it atomically in `<data>/project-usage.json`.
+On first read of each project it backfills from the newest existing run's start time; projects with no runs show
+“never”. Run counts reflect the run records currently on disk. The usage file also remembers registered folder
+identities so recently used projects can still be identified if their files stop loading.
+
 **Refresh projects** (in the header's project menu, the phone's device menu and the Project view) makes the server read
 `config.json` and every project folder again, so a project registered with `projects add` (or edited, or removed)
 shows up without a restart (`POST /api/projects/rescan` returns the new list). The current project stays current; a
@@ -63,7 +74,7 @@ project folder, each with a sidecar `.md` where it is code. Nothing a project ho
 
 | Route | Purpose |
 | --- | --- |
-| `GET /api/projects` | The built-in project and every registered one: `{id, name, path, builtin, current, selectable, valid, read_only, reason, errors, warnings}`. |
+| `GET /api/projects` | The built-in project and every registered one: `{id, name, path, builtin, current, selectable, valid, read_only, reason, errors, warnings, last_used, run_count}`. |
 | `GET /api/projects/{id}` | The parsed manifest, timelines, analysers with their sidecar text, tests (python ones with sidecar text), actions, decode profile files, the validation report and the raw `README.md`. |
 | `POST /api/projects/current` | `{id}`: make a project current. 404 for an unknown id, 409 when it does not load or a run is recording. |
 

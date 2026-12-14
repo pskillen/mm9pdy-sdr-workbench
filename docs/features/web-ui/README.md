@@ -10,12 +10,13 @@ pairing and signing out devices. See the [browser guide](../../guide/browser.md)
 - `web/app.js` registers hash routes. Desktop has Bench, Project, Runs, Compare and Catalog. At widths up to 700 px the
   bottom bar offers Steps, Live, Results, Project, Runs and Catalog (see [catalog](../catalog/README.md)). A route may carry a query: `#/runs?open=<project>/<id>`
   shows a past run and `#/compare?a=...&b=...` a comparison (see [results review](../results-review/README.md)).
-  The Project view shows the current project and takes `#/project?section=<name>`
+  `#/projects` lists all projects; `#/runs?project=<id>` filters runs for one.
+  The Project view defaults to the current project and takes `#/project?id=<id>&section=<name>`
   (see [the Project view](../projects/project-view.md)). The pins line (workbench range and firmware pin, with the
   read-only and changed-on-disk banners) sits at the top of the Bench page on a desktop. On a phone the banners stay
   at the top and the line moves to the end of the **Steps** tab.
 - The header carries the **project chip** (`web/views/project-chip.js`), labelled **PROJECT** on desktop: the current
-  project's name, a read-only or "changed on disk" badge and the firmware pin, and a menu of registered projects with
+  project's name, a read-only or "changed on disk" badge and the firmware pin, and a menu of recent projects with
   their valid, warning or read-only marks and the `projects add` hint. The phone header fits on one row: the same chip
   in place of the app name (its menu opens as a full-width sheet under the header, rows 44 px high), connection status,
   Demo chip in demo mode and device menu. The device menu keeps a **Switch project** select. Pair phone is available

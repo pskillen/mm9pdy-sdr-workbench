@@ -1,6 +1,6 @@
 # The Project view
 
-The **Project** tab shows everything in the current project, read from the project's own folder. It is read-only:
+The **Project** tab shows everything in the current project (or a project chosen with Details on All projects), read from the project's own folder. It is read-only:
 projects arrive as files (an agent writes them, `sdr-workbench projects add <folder>` registers them) and are never
 edited from the browser. The view follows the server's current project, so it changes when any browser switches
 project, when the folder changes on disk, and when a run start picks an edit up.
@@ -11,8 +11,7 @@ server, `src/workbench/server/project_view.py` and `src/workbench/markdown.py`.
 
 ## The switcher
 
-The header chip (desktop) and the device menu's select (phone) list the built-in Default project and every registered
-one. Each row says **valid**, **valid, N warnings**, **read-only: <reason>**, or why it cannot be opened (its first
+The header chip (desktop) and the device menu's select (phone) list the current project and projects used in the last seven days. The All projects link opens the complete searchable list. Each row says **valid**, **valid, N warnings**, **read-only: <reason>**, or why it cannot be opened (its first
 load problem in red). The list ends with the hint **Add a project: `sdr-workbench projects add <path>`** (there is no
 path entry in the browser) and a link to the Project view. Picking a project makes it current for every browser;
 the list is disabled with "Stop the run to switch project." while a run records.
