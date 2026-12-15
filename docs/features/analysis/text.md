@@ -6,7 +6,7 @@
 
 For a 5RM reply, `text5rm_sender` is the radio that heard and acknowledged the message. `text5rm_reply_to_sender` and `text5rm_reply_to_number` identify the original message.
 
-The 5RM sender id comes from the sending radio's name, not its hardware: renaming a radio changes the id it sends.
+The 5RM sender id is a random number from 1 to 255 that the radio picks each time its TEXT app opens. It changes when TEXT is reopened, and two radios can share one, so it does not identify a radio for long.
 
 The radios send D 6 6 1 D as a DTMF wake-up before messages, unless the sender's key 4 is set to CALLS NOBODY or it heard TEXT in the last 60 seconds; on K5 this is a separate key-up about 0.3 seconds earlier. The 5RM frame has nine trailing FSK bits after byte 31; K5 has one after its CRC. These are not decoded. The measured deviations were about ±2.1 kHz for 5RM and ±2.25 kHz for K5.
 
