@@ -52,8 +52,11 @@ def test_with_a_decoder_the_nxdn_card_has_the_call_and_the_voice_row(browser, tm
             expect(eyes.locator("canvas[aria-label*='levels ±']")).to_have_count(2)
             expect(card.locator(".acard-compact")).not_to_have_attribute("open", "")
             card.locator(".acard-compact summary").click()
-            expect(card.locator(".acard-compact canvas")).to_have_count(0)
             expect(card.locator(".acard-compact")).to_contain_text("nxdn_ran")
+            # The eyes and histogram are drawn up front, not again here. (A voice decoder adds its own
+            # "playback audio" spectrogram to the disclosure, so canvases as such are not counted.)
+            expect(card.locator(".acard-compact [data-density]")).to_have_count(0)
+            expect(card.locator(".acard-compact [data-series=histogram]")).to_have_count(0)
             assert not errors, errors
         finally:
             page.close()
