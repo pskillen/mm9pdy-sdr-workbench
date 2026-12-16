@@ -14,9 +14,12 @@ decoder when one is set. It casts no verdict.
   result (its generic 4800 Bd eye).
 - **Method.** On the first 10 s: the carrier is found and removed as `fsk4` does, the channel is discriminated at
   192 kS/s (80 samples per symbol at NXDN48, 40 at NXDN96) and viewed two ways: the **raw** discriminator and
-  through the **NXDN receive filter** (`nxdn`: a root-raised cosine, alpha 0.2, and an integrate over one symbol,
-  which undoes the transmitter's x/sin(x) shaping). The `nxdn` view is the headline: an ideal transmitter reads the
-  rate's nominal deviation there.
+  through the **NXDN receive filter** (`nxdn`: the spec's root-raised cosine, alpha 0.2, times x/sin(x), which undoes
+  the sin(x)/x NXDN puts on transmit; the reverse of P25). The `nxdn` view is the headline: a transmitter that follows
+  the spec reads the rate's nominal deviation there. A **plain RRC** view (root-raised cosine alone) is measured beside
+  it for radios that send plain RRC, off spec (the DM-32UV does): frames are sliced and decoded through whichever view
+  has the more open eye (`nxdn_decode_view`), `nxdn_shaping` says which shape the transmitter matches, and the plain
+  view's figures are `plain_rrc_*`. The headline deviation and eye stay the spec view's.
 - **Decode** (`dsp/nxdn.py`, from the NXDN common air interface). Every symbol is decided, the frame grid is found
   from the FSWs and each frame is descrambled (a 9-bit sequence, x^9 + x^4 + 1, inverts the sign of the symbols it
   marks). Then: the **LICH** (RF channel type, functional channel, option, direction and a parity bit), the
@@ -61,6 +64,8 @@ the reason. Extractable frames from a call with an unread cipher are handed over
 
 ## Known gaps
 
+- The gate's 2400 Bd clock line is weaker on spec-shaped NXDN48 than on the old pulse, so a short synthetic spec call
+  can fall under it where plain RRC passes; real D890 key-ups pass.
 - A real half-rate NXDN96 capture from a DM-32UV matches the voice records from an independent extraction. The
   other checks use synthetic calls.
 - Full-rate NXDN96 voice is unsupported. NXDN96 needs a readable half-rate voice option to extract voice.
