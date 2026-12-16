@@ -31,14 +31,22 @@ def result(*, closed=False, prefix=""):
 
 def run(expression: str):
     script = f'import * as m from "{WEB / "two-level-model.js"}"; console.log(JSON.stringify({expression}));'
-    out = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, timeout=60, check=False)
+    out = subprocess.run(
+        ["node", "--input-type=module", "-e", script], capture_output=True, text=True, timeout=60, check=False
+    )
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
 
 
 def test_the_figures_table_has_tones_separation_snr_and_opening():
     out = run(f"m.twoLevelFigureRows({json.dumps(result())})")
-    assert [row["key"] for row in out["rows"]] == ["level_low_hz", "level_high_hz", "separation_hz", "eye_snr_db", "eye_open"]
+    assert [row["key"] for row in out["rows"]] == [
+        "level_low_hz",
+        "level_high_hz",
+        "separation_hz",
+        "eye_snr_db",
+        "eye_open",
+    ]
     rows = {row["key"]: row["cells"] for row in out["rows"]}
     assert rows["separation_hz"] == ["4400", "4400"] and rows["eye_snr_db"] == ["17.5", "23.4"]
     assert rows["level_low_hz"] == ["−2190", "−2200"]
@@ -51,11 +59,14 @@ def test_caption_levels_and_labels():
     assert run(f"m.twoLevelEyeLabel({r}, 'decoder', 'x')") == "Matched eye, x: open 0.84, tones −2200 and 2200 Hz"
     closed = json.dumps(result(closed=True))
     assert run(f"m.twoLevelEyeLabel({closed}, 'raw', 'x')") == "Raw eye: open 0.70, levels not trusted (closed eye)"
-    assert run(f"m.twoLevelEyeLabel({{values: {{}}}}, 'raw', 'x')") == "Raw eye: no figures"
+    assert run("m.twoLevelEyeLabel({values: {}}, 'raw', 'x')") == "Raw eye: no figures"
 
 
 def test_the_eye_line_names_a_closed_eye():
-    assert run(f"m.twoLevelEyeLine({json.dumps(result()['values'])})") == "Eye: tones −2,200 / 2,200 Hz, open 0.84, 23.4 dB"
+    assert (
+        run(f"m.twoLevelEyeLine({json.dumps(result()['values'])})")
+        == "Eye: tones −2,200 / 2,200 Hz, open 0.84, 23.4 dB"
+    )
     line = run(f"m.twoLevelEyeLine({json.dumps(result(closed=True)['values'])})")
     assert line.startswith("Eye (levels unreliable, closed eye): ")
     assert run("m.twoLevelEyeLine({})") is None
