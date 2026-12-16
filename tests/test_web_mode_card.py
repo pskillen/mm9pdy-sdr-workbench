@@ -11,12 +11,27 @@ import pytest
 WEB = Path(__file__).resolve().parents[1] / "web"
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 
-COLUMNS = ["view", "outer_hz", "inner_hz", "ratio", "eye_snr_db", "eye_open", "level_m3_hz", "level_m1_hz", "level_p1_hz", "level_p3_hz"]
+COLUMNS = [
+    "view",
+    "outer_hz",
+    "inner_hz",
+    "ratio",
+    "eye_snr_db",
+    "eye_open",
+    "level_m3_hz",
+    "level_m1_hz",
+    "level_p1_hz",
+    "level_p3_hz",
+]
 
 
 def result(matched: str, *, closed: bool = False, outer: float = 1802.0, inner: float = 601.0) -> dict:
     return {
-        "values": {"nominal_outer_hz": 1800.0, "nominal_inner_hz": 600.0, **({"decisions_reliable": False} if closed else {})},
+        "values": {
+            "nominal_outer_hz": 1800.0,
+            "nominal_inner_hz": 600.0,
+            **({"decisions_reliable": False} if closed else {}),
+        },
         "table": {
             "columns": COLUMNS,
             "rows": [
@@ -85,7 +100,9 @@ def test_the_disclosure_keeps_the_values_but_not_the_plots_the_card_draws():
 
 def test_the_card_draws_eyes_only_where_the_result_has_them():
     bare = {**result("c4fm"), "density": []}
-    assert run(f"[mode.hasEyes({json.dumps(result('c4fm'))}, p25.P25_MODE), mode.hasEyes({json.dumps(bare)}, p25.P25_MODE)]") == [True, False]
+    assert run(
+        f"[mode.hasEyes({json.dumps(result('c4fm'))}, p25.P25_MODE), mode.hasEyes({json.dumps(bare)}, p25.P25_MODE)]"
+    ) == [True, False]
 
 
 def test_the_closed_eye_strikes_outer_inner_and_ratio_only():
@@ -98,6 +115,12 @@ def test_the_histogram_label_has_one_decimal_unless_whole():
 
 def test_p25_ticks_run_every_kilohertz_and_a_closed_eye_flags_its_line():
     assert run("mode.histogramTicks({ x: [-2500, 2500] }, { nominal_outer_hz: 1800 })") == [-2000, -1000, 0, 1000, 2000]
-    values = {"outer_hz": 1801.7, "inner_hz": 600.8, "outer_vs_nominal_pct": 0.1, "eye_open": 0.2, "decisions_reliable": False}
+    values = {
+        "outer_hz": 1801.7,
+        "inner_hz": 600.8,
+        "outer_vs_nominal_pct": 0.1,
+        "eye_open": 0.2,
+        "decisions_reliable": False,
+    }
     line = run(f"p25.p25Lines({json.dumps(values)}).lines.at(-1)")
     assert line.startswith("C4FM eye (levels unreliable, closed eye): outer ±1802 Hz") and "outer +" not in line
