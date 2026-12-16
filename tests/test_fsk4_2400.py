@@ -142,19 +142,13 @@ def test_analyse_as_fsk4_picks_the_stronger_clock_line_as_well(weak):
 # ---- the headline filter against NXDN's own, the H(f) band and two-level signals ------------------------------------
 
 
-def test_the_alpha_02_headline_reads_a_spec_shaped_nxdn48_high_and_a_plain_rrc_one_true(tmp_path_factory):
-    """The headline is a plain RRC alpha 0.2: a transmitter with NXDN's x/sin(x) shaping reads about 19 % high with
-    a small eye, a plain RRC one at its true level. The NXDN card's filter reads the first one true (see fsk4.md)."""
-    folder = analyse_to(tmp_path_factory.mktemp("spec"), synthetic.nxdn_voice(2, rate=48), name="spec")
-    spec = whole(folder)[0]["1"]
-    v = spec["values"]
-    assert v["baud"] == 2400 and v["matched_view"] == "rrc0.2"
-    assert v["outer_hz"] == pytest.approx(1253, rel=0.04) and v["inner_hz"] == pytest.approx(420, rel=0.04)
-    assert v["outer_vs_nominal_pct"] == pytest.approx(19, abs=4)
-    assert v["eye_open"] < 0.4
-    assert any(note.startswith("The levels here are read through a plain RRC alpha 0.2") for note in spec["notes"])
-    plain = _run_2400(tmp_path_factory, "plain")[0]["1"]["values"]
-    assert plain["outer_hz"] == pytest.approx(1050, rel=0.03) and plain["eye_open"] > 0.8
+def test_the_alpha_02_headline_reads_a_plain_rrc_nxdn48_true_and_carries_the_filter_note(tmp_path_factory):
+    """The headline is a plain RRC alpha 0.2: a plain-RRC transmitter reads at its true level. The note tells the
+    reader a spec-shaped one reads low (fsk4.md); no direction is pinned from our own NXDN transmit model."""
+    results = _run_2400(tmp_path_factory, "plain")[0]["1"]
+    v = results["values"]
+    assert v["outer_hz"] == pytest.approx(1050, rel=0.03) and v["eye_open"] > 0.8
+    assert any(note.startswith("The levels here are read through a plain RRC alpha 0.2") for note in results["notes"])
 
 
 def test_a_2400_bd_2fsk_signal_is_not_an_nxdn48_result(tmp_path_factory):

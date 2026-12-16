@@ -126,8 +126,8 @@ TWO_LEVEL = "two-level or unknown 4800 Bd signal (not a 2400 Hz preamble tone)"
 TWO_LEVEL_2400 = "two-level or unknown 2400 Bd signal (the symbols do not fall into four levels)"
 FOUR_LEVEL_SHARE = (0.25, 0.75)  # four equally likely levels put about half the symbols near zero
 FILTER_NOTE_2400 = (
-    "The levels here are read through a plain RRC alpha 0.2 filter. A transmitter shaped as the NXDN spec says "
-    "(RRC times x/sin x) reads about 19 % high and with a small eye; the NXDN card reads through NXDN's own filter."
+    "The levels here are read through a plain RRC alpha 0.2 filter. A transmitter that follows NXDN's spec shaping "
+    "reads about 13 % low and with a smaller eye here; the NXDN card reads through the NXDN receive filter."
 )
 TONE_BAND_HZ = (2250.0, 2550.0)
 TONE_SHARE = 0.8

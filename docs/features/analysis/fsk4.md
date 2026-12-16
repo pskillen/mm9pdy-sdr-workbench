@@ -49,11 +49,10 @@ Clearing the choice returns `fsk4` to its gate.
 ## The 2400 Bd headline and the NXDN card
 
 The 2400 Bd headline reads through a plain root-raised-cosine filter with α 0.2. The [NXDN card](nxdn.md) reads
-through NXDN's own filter, which also undoes the x/sin(x) shaping the NXDN spec puts on the transmitter, so the two
-can disagree on one key-up. A transmitter that follows the spec shape (RRC × x/sin x) reads about 19 % high on the
-headline, with a small eye, while the NXDN card reads it at its true level. A transmitter that uses a plain RRC pulse
-reads at its true level on the headline and about 13 % low on the NXDN card. The headline is not wrong for such a
-transmitter: it is a measurement through one fixed filter.
+through the NXDN receive filter, so the two can disagree on one key-up. A transmitter that follows NXDN's spec
+shaping reads about 13 % low on the headline (870 Hz against 1006 Hz through the NXDN filter on one D890 key-up),
+with a smaller eye; a transmitter that uses a plain RRC pulse reads at its true level. For a spec-shaped NXDN48
+transmitter the NXDN card is the reference and this headline is a measurement through one fixed filter.
 
 ## Reliability on a closed eye
 
