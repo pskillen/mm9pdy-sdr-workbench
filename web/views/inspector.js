@@ -15,6 +15,7 @@ import { builtinResult, decodedVoiceSeconds, detailSource, inspectorAudio, playb
 import { playbackWindow } from "../listen-model.js";
 import { Listen, ListenPlayer } from "./listen.js";
 import { DecodePanel } from "./decode-panel.js";
+import { TextCard } from "./text-card.js";
 import { EyePanel, EyeSkipped, VoiceRow } from "./eye-panel.js";
 import { P25Card } from "./p25-card.js";
 import { NxdnCard } from "./nxdn-card.js";
@@ -462,6 +463,9 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
         ${BUILTIN_CARDS.filter((name) => results[name]).map((name) => {
           // Open the selected packet analyser so its table or diagnostic is visible.
           const selectedPacket = (LORA_CARDS.includes(name) || ["text5rm", "textk5"].includes(name)) && name === player.mode;
+          if (name === "text5rm" || name === "textk5") {
+            return html`<${TextCard} key=${`${key}/${name}${selectedPacket ? "/selected" : ""}`} mode=${name} result=${results[name]} open=${selectedPacket} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`;
+          }
           return html`<${AnalyserCard} key=${selectedPacket ? `${name}/selected` : name} result=${results[name]} builtin compact open=${selectedPacket}
             spectrograms=${name !== "spectra"} run=${run} rev=${rev} onRerun=${rerun} />`;
         })}
