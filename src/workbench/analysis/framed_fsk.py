@@ -20,6 +20,7 @@ class FrameSync:
     symbols: int
     sps: int = dsp.SPS
     protocol_rate: int | None = None
+    shaping: dict | None = None  # a mode that reads the key-up through more than one receive filter says how
 
 
 @dataclass

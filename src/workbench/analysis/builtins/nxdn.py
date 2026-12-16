@@ -27,7 +27,7 @@ from workbench.dsp import nxdn
 from workbench.dsp.fm import clock_line
 
 NAME = "nxdn"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 
@@ -57,6 +57,16 @@ VALUES = {
     "eye_snr_db": value("dB", "Closest level gap over twice the RMS error, from the NXDN eye."),
     "eye_open": value("fraction", "NXDN eye opening: 1 is fully open, 0 or below is closed."),
     "eye_open_raw": value("fraction", "Eye opening of the raw discriminator view."),
+    "nxdn_shaping": value(
+        None,
+        "Which transmit shape the eye matches: spec (the spec's root-raised cosine times sin(x)/x) or plain_rrc (a "
+        "plain root-raised cosine, off spec); absent when neither eye is open enough to tell.",
+    ),
+    "nxdn_decode_view": value(None, "The receive view the frames were sliced and decoded through: spec or plain_rrc."),
+    "plain_rrc_outer_hz": value("Hz", "Outer deviation through the plain root-raised cosine (alpha 0.2) view."),
+    "plain_rrc_inner_hz": value("Hz", "Inner deviation through the plain root-raised cosine (alpha 0.2) view."),
+    "plain_rrc_eye_snr_db": value("dB", "Eye SNR through the plain root-raised cosine (alpha 0.2) view."),
+    "plain_rrc_eye_open": value("fraction", "Eye opening through the plain root-raised cosine (alpha 0.2) view."),
     "decisions_reliable": value(None, "False when the eye SNR is under 6 dB: the fitted levels are not measurements."),
     "decisions_reason": value(None, "The plain reason the decisions are not trusted, or null."),
     "nominal_outer_hz": value("Hz", "The rate's nominal outer deviation: 1050 (NXDN48) or 2400 (NXDN96)."),
@@ -107,9 +117,16 @@ NXDN96_LAYOUT = (
     "Signalling frames take no audio time."
 )
 VIEW_NOTE = (
-    "The headline view is the NXDN receive filter (root-raised cosine alpha 0.2 and an integrate over one symbol): "
-    "an ideal transmitter reads +-{outer:.0f} Hz outer and +-{inner:.0f} Hz inner there."
+    "The headline view is the NXDN receive filter (the spec's root-raised cosine alpha 0.2 times x/sin(x)): "
+    "a transmitter that follows the spec reads +-{outer:.0f} Hz outer and +-{inner:.0f} Hz inner there."
 )
+PLAIN_NOTE = (
+    "The eye is more open through a plain root-raised cosine (alpha 0.2) than through the spec's receive filter: the "
+    "transmitter sends plain RRC, off spec. The headline stays the spec view's, so its deviation reads high."
+)
+VIEWS = ("spec", "plain_rrc")
+TIE_OPEN = 0.03  # eye-open difference under which two views count as equally open (the spec wins)
+MIN_SHAPING_SNR_DB = 6.0  # under this neither eye says anything about the shape
 ENCRYPTED_REASON = "The call is encrypted: its voice is not handed to the decoder."
 ENCRYPTED_NOTE = (
     "The call is encrypted ({cipher}): the frames file holds cipher text and was not handed to the decoder."
@@ -218,18 +235,45 @@ class NxdnAnalyser(FramedFskAnalyser):
     def has_voice(over):
         return any(v is not None for frame in over.found["frames"] for v in frame["voice"])
 
+    @staticmethod
+    def eye_pick(spec: dict, plain: dict, *, frames: bool = False) -> str:
+        """The view with the more open eye; within `TIE_OPEN` it is the one with more frames (with `frames`), and the
+        spec's when still equal."""
+        gap = plain["view"][0]["eye_open"] - spec["view"][0]["eye_open"]
+        if abs(gap) > TIE_OPEN:
+            return "plain_rrc" if gap > 0 else "spec"
+        if frames and len(plain["found"]["frames"]) > len(spec["found"]["frames"]):
+            return "plain_rrc"
+        return "spec"
+
     def sync_eye(self, full, core, candidates, *, fit):
         fallback = None
         for rate, _ in candidates:
             sps = dsp.F4 // nxdn.SYMBOL_RATE[rate]
-            rx = nxdn.rx_taps(sps)
-            matched_view = self.fit_matched_eye(core, rx, sps=sps)
-            if matched_view is None:
+            tried = {}
+            for name in VIEWS:
+                rx = nxdn.rx_taps(sps, plain=name == "plain_rrc")
+                view = self.fit_matched_eye(core, rx, sps=sps)
+                if view is not None:
+                    levels, instants = dsp.slice_symbols(full, rx, view[0]["slope"], sps, fit=fit)
+                    found = nxdn.inspect(nxdn.to_dibits(levels))
+                    tried[name] = {"view": view, "instants": instants, "levels": levels, "found": found}
+            if "spec" not in tried:
                 continue
-            levels, instants = dsp.slice_symbols(full, rx, matched_view[0]["slope"], sps, fit=fit)
-            found = nxdn.inspect(nxdn.to_dibits(levels))
-            setup = FrameSync(matched_view, instants, found, len(levels), sps, rate)
-            if found is not None:
+            spec, plain = tried["spec"], tried.get("plain_rrc")
+            decode = shape = "spec"
+            if plain is not None:
+                shape = self.eye_pick(spec, plain)
+                heard = [name for name in VIEWS if tried[name]["found"] is not None]
+                decode = heard[0] if len(heard) == 1 else self.eye_pick(spec, plain, frames=len(heard) == 2)
+                if tried[shape]["view"][0]["eye_snr_db"] < MIN_SHAPING_SNR_DB:
+                    shape = None
+            chosen = tried[decode]
+            shaping = {"shape": shape, "decoded": decode, **{name: tried[name]["view"][0] for name in tried}}
+            setup = FrameSync(
+                spec["view"], chosen["instants"], chosen["found"], len(chosen["levels"]), sps, rate, shaping
+            )
+            if chosen["found"] is not None:
                 return setup
             if fallback is None:
                 fallback = setup
@@ -276,6 +320,25 @@ class NxdnAnalyser(FramedFskAnalyser):
                 output.reason = ENCRYPTED_REASON
                 output.note = ENCRYPTED_NOTE.format(cipher=cipher)
         return output
+
+    @staticmethod
+    def add_shaping(values, notes, shaping) -> None:
+        """Which transmit shape the eye matches, the view that decoded, and the plain-RRC view's figures."""
+        if shaping is None:
+            return
+        if shaping["shape"] is not None:
+            values["nxdn_shaping"] = shaping["shape"]
+        values["nxdn_decode_view"] = shaping["decoded"]
+        plain = shaping.get("plain_rrc")
+        if plain is not None:
+            values.update(
+                plain_rrc_outer_hz=_clean(plain["outer_hz"], 1),
+                plain_rrc_inner_hz=_clean(plain["inner_hz"], 1),
+                plain_rrc_eye_snr_db=_clean(plain["eye_snr_db"], 1),
+                plain_rrc_eye_open=_clean(plain["eye_open"], 3),
+            )
+        if shaping["shape"] == "plain_rrc":
+            notes.append(PLAIN_NOTE)
 
     def protocol_results(self, found, values, notes, say):
         if found["rans_seen"] > 1:
@@ -337,6 +400,7 @@ class NxdnAnalyser(FramedFskAnalyser):
         values = {"nxdn_rate": rate, **self.clock_values(measured, line, offset, matched, analysed_s)}
         values.update(self.eye_values(matched, views["raw"][0]))
         notes = [VIEW_NOTE.format(outer=nominal_outer, inner=nominal_inner), *self.capture_notes(capped, near_gap)]
+        self.add_shaping(values, notes, over.sync.shaping)
         self.add_reliability(values, notes, matched)
         self.add_nominal(values, (nominal_outer, nominal_inner))
         if found is not None:
