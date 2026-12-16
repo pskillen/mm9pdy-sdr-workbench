@@ -92,7 +92,14 @@ def test_the_voice_row_names_imbe_for_7200_bits_a_second():
 
 
 def test_a_p25_or_nxdn_summary_eye_renders_in_the_list_and_compare():
-    eye = {"mode": "4fsk", "eye_mode": "p25", "outer_hz": 1801.7, "inner_hz": 600.8, "eye_open": 0.919, "eye_snr_db": 21.5}
+    eye = {
+        "mode": "4fsk",
+        "eye_mode": "p25",
+        "outer_hz": 1801.7,
+        "inner_hz": 600.8,
+        "eye_open": 0.919,
+        "eye_snr_db": 21.5,
+    }
     script = f"""
 import * as model from {json.dumps((WEB / "eye-model.js").as_uri())};
 const eye = {json.dumps(eye)};
