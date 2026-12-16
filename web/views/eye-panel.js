@@ -2,7 +2,7 @@ import htm from "htm";
 import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
-  BER_TITLE, DMR_BER_TITLE, DMR_UNITS_HELP, RAW_WIDER, UNITS_HELP, VIEWS, dmrEyesLine, dmrLines, eyeDecodeMode, isDmr, legacyEye, matchedView, noNominalText, viewTitle, protocolText, carrierText, caveat, eyeCaption, eyeLabel, figureRows, fittedLevels,
+  BER_TITLE, DMR_BER_TITLE, DMR_UNITS_HELP, NXDN48_UNITS_HELP, RAW_WIDER, UNITS_HELP, VIEWS, dmrEyesLine, dmrLines, eyeDecodeMode, isDmr, legacyEye, matchedView, noNominalText, viewTitle, protocolText, carrierText, caveat, eyeCaption, eyeLabel, figureRows, fittedLevels,
   REPLACED, fixed, headline, m17Lines, modeText, skipText, nominalLevels, otherNotes, responseText, t5Text, unreliable, unreliableReason, voiceBadges, voiceRow, vsNominalText,
 } from "../eye-model.js";
 import { drawDensity } from "../plots/density.js";
@@ -121,7 +121,7 @@ function figureDraws(result, closed, preamble) {
   if (histogram) {
     const refLines = nominal ? [nominal[0], nominal[1], -nominal[1], -nominal[0]].map((value) => ({ axis: "x", value })) : [];
     draws.histogram = (canvas, extra = {}) => drawXY(canvas, histogram, {
-      kind: "bars", refLines, xFormat: (x) => kilo(x), xTicks: [-3000, -2000, -1000, 0, 1000, 2000, 3000].filter((t) => t >= histogram.x[0] && t <= histogram.x.at(-1)),
+      kind: "bars", refLines, xFormat: (x) => kilo(x), xTicks: (v.baud === 2400 ? [-1500, -1000, -500, 0, 500, 1000, 1500] : [-3000, -2000, -1000, 0, 1000, 2000, 3000]).filter((t) => t >= histogram.x[0] && t <= histogram.x.at(-1)),
       xLabel: "symbol level, kHz", yLabel: "symbols", label: `Symbol histogram, matched view, ${preamble ? "two clusters" : "four clusters"}`, ...extra,
     });
   }
@@ -129,11 +129,11 @@ function figureDraws(result, closed, preamble) {
   const coherence = named(result.series, "coherence");
   if (response) {
     draws.response = (canvas, extra = {}) => drawXY(canvas, response, {
-      kind: "line", logX: true, xMin: 10, xMax: 3600, yMin: -20, yMax: 6, yTicks: [-20, -15, -10, -5, 0, 5],
+      kind: "line", logX: true, xMin: 10, xMax: Math.min(3600, response.x.at(-1)), yMin: -20, yMax: 6, yTicks: [-20, -15, -10, -5, 0, 5],
       refLines: [{ axis: "y", value: 0 }], dimWhere: coherence ? (i) => coherence.y[i] < 0.5 : null,
       xFormat: (x) => (x >= 1000 ? `${x / 1000}k` : String(x)), xLabel: "Hz", yLabel: "dB re 1 kHz",
       unreliable: closed || response.unreliable === true,
-      label: closed ? "H of f, the FM path's response: not a measurement, the eye is too closed" : `H of f, the FM path's response: ${fixed(v.h_db_300hz, 1)} dB at 300 Hz, ${fixed(v.h_db_3000hz, 1)} dB at 3 kHz`,
+      label: closed ? "H of f, the FM path's response: not a measurement, the eye is too closed" : `H of f, the FM path's response: ${fixed(v.h_db_300hz, 1)} dB at 300 Hz, ${v.baud === 2400 ? "up to 1.5 kHz" : `${fixed(v.h_db_3000hz, 1)} dB at 3 kHz`}`,
       ...extra,
     });
   }
@@ -229,7 +229,7 @@ export function EyePanel({ result, run, rev, n, onRerun }) {
     </table>`}
     ${!preamble && vs && html`<p class="eye-vs">${vs}</p>`}
     ${!preamble && !vs && html`<p class="eye-vs live-muted">${noNominalText(v)}</p>`}
-    ${figures && html`<p class="eye-help">${mode === "dmr" ? DMR_UNITS_HELP : UNITS_HELP}</p>`}
+    ${figures && html`<p class="eye-help">${mode === "dmr" ? DMR_UNITS_HELP : v.baud === 2400 ? NXDN48_UNITS_HELP : UNITS_HELP}</p>`}
     ${rawWider && html`<p class="eye-help">${RAW_WIDER}</p>`}
     <p class="eye-carrier">${carrierText(v)}</p>
     ${(hasHistogram || hasResponse) && html`<div class="eye-plots">
