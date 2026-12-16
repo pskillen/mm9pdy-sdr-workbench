@@ -189,7 +189,11 @@ export function t5Text() {
 }
 
 // The nominal levels' protocol in words: "M17", "DMR", "NXDN48/dPMR".
-const protocolName = (values) => (values.protocol === "m17" ? "M17" : protocolText(values));
+const protocolName = (values) => {
+  if (values.protocol === "m17") return "M17";
+  if (values.protocol === "nxdn48") return NXDN48_NAME;
+  return String(values.protocol ?? "").toUpperCase();
+};
 
 export function vsNominalText(values) {
   const nominal = nominalLevels(values);
