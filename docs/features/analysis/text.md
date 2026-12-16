@@ -20,5 +20,6 @@ Both cards draw the first packet's two eyes (the raw discriminator and the decod
 
 - Parts are joined only within one key-up. Real two-part and 1200 Bd 5RM messages have not yet been seen.
 - The 5RM checksum is weak and cannot guarantee that a message is correct.
+- The two-level eye has no nominal tone marks: the decode profiles carry no tone positions.
 
 See the [analysis hub](README.md), [5RM sidecar](../../../src/workbench/analysis/builtins/text5rm.md), [K5 sidecar](../../../src/workbench/analysis/builtins/textk5.md), and [capture guide](../../guide/text-capture.md).

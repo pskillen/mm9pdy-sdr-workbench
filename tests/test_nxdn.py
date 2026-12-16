@@ -379,8 +379,8 @@ def test_the_spec_pulse_puts_the_sinc_on_transmit_and_the_inverse_sinc_on_receiv
 
 def test_the_spec_transmit_pulse_gives_the_reference_tone_of_section_3_6():
     """+3 +3 -3 -3 repeating peaks at 4/pi of the nominal outer deviation (1337 Hz at 1050) with the sinc on
-    transmit. Our pulse reads 1 through the receive filter, so the peak is 1354 Hz (the spec's own scaling gives
-    1342); plain RRC would give 1505 Hz."""
+    transmit. The exact value is 1336.9 Hz; ours reads 1354 Hz because the pulse is cut at +/-8 symbols and scaled to
+    read 1 through the receive filter, which lifts the transmit gain by about 0.8 %. Plain RRC would give 1505 Hz."""
     sps = 80
     for plain, expect in ((False, 4 / np.pi * 1050), (True, 1505)):
         up = np.zeros(160 * sps)

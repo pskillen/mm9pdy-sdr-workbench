@@ -64,20 +64,18 @@ the reason. Extractable frames from a call with an unread cipher are handed over
 
 ## Known gaps
 
-- The gate's 2400 Bd clock line is weaker on spec-shaped NXDN48 than it was on the old (wrong) pulse, so nxdn's own
-  automatic detection is affected too: a clean synthetic 3-superframe spec call reads a line of 6 at 30 dB carrier SNR
-  (gate: 10) and is skipped as "no clock", 16 at 35 dB; the same call sent as plain RRC reads 16 at 30 dB, and a short
-  (two-superframe) spec call fails at several SNRs. The real D890 key-ups pass. A weak spec NXDN48 signal is measured
-  with Analyse as NXDN (Expect). The gate is not redesigned here.
+- Automatic detection of NXDN48 is unreliable. The gate's 2400 Bd clock line is weak on spec-shaped NXDN48: a clean
+  synthetic 3-superframe spec call reads a line of 6 at 30 dB carrier SNR (gate: 10) and is skipped as "no clock", 16
+  at 35 dB; the same call sent as plain RRC reads 16 at 30 dB, and a short (two-superframe) spec call fails at several
+  SNRs. The 4 s cut of a real D890 key-up in the test fixtures is not detected either: it lands as FM voice until
+  Analyse as is set to NXDN. Measure NXDN48 with Analyse as NXDN (Expect). NXDN96 keeps its line down to a far weaker
+  signal. The gate is not redesigned here.
 - A real half-rate NXDN96 capture from a DM-32UV matches the voice records from an independent extraction. The
   other checks use synthetic calls.
 - Full-rate NXDN96 voice is unsupported. NXDN96 needs a readable half-rate voice option to extract voice.
 - The nominal deviations are read at the receive filter's symbol instants.
 - Trunking control channels (RCCH), UDCH and FACCH2 data and the call-type and cipher code points beyond those
   named above are not decoded.
-- The gate's clock line drowns early at NXDN48: on synthetic calls an NXDN48 key-up loses it while its eye is still
-  wide open (about 29 dB of eye SNR), so a weak NXDN48 signal is skipped as "no clock" rather than measured. NXDN96
-  keeps its line down to a far weaker signal.
 - The first 10 s only.
 
 Set `analysers.nxdn.mode` to `expect` or request a named re-run to attempt an eye measurement even when neither clock
