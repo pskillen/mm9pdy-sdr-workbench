@@ -101,5 +101,5 @@ The decoder is written from the NXDN common air interface's structure.
 - Trunking control channels (RCCH), UDCH and FACCH2 data and the call-type and cipher code points beyond those named
   above are not decoded.
 - Analysis covers the first 10 s of a key-up by default. The project can set a different cap.
-- The results list and `keyups.csv` have no NXDN columns, and the Inspector header's voice badges come from `fsk4`
+- `keyups.csv` has no NXDN columns, and the Inspector header's voice badges come from `fsk4`
   only; `results.json` and project tests have every value.

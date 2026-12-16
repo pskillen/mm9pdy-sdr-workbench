@@ -43,7 +43,7 @@ panes so every row is on screen at once. B minus A of Level means little across 
 sample rate; the screen does not show either, so check the runs' `run.json` (`dongle`) before reading a level difference.
  A value either side lacks gives `—` and no
 difference. The **Decode** row shows each side's decode summary and **Dead carrier** says whether the key-up was
-marked silent. When either side has an eye result (a 4-level FSK key-up) the table adds Outer (matched), Inner
+marked silent. When either side has an eye result (a 4-level FSK key-up, including a synced P25 or NXDN one) the table adds Outer (matched), Inner
 (matched), Ratio, Eye opening, Eye SNR and BER est. rows (Preamble RMS and Preamble matched for a preamble key-up), then Voice RMS, Under 300 Hz and C2 energy when either side has a decoded voice; a
 side without the value shows `—`. See [eye-panel.md](eye-panel.md). The table reads the revision summaries, not the lanes.
 

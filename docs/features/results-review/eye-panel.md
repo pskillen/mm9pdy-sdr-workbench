@@ -155,8 +155,8 @@ Decoded voice  [▶ Play]  0.00 / 3.12 s   Codec 2 3200 · −19.2 dBFS · 14 % 
 
 ## In the results list and Compare
 
-The selected revision supplies `summary.eye`. Current summaries prefer a sync-confirmed mode and fall back
-to the generic eye. Stored historical summaries keep their existing shape.
+The selected revision supplies `summary.eye`. Current summaries prefer a sync-confirmed mode (M17, then DMR, then P25 or NXDN with their own matched-filter
+figures, which carry `eye_mode`) and fall back to the generic eye. Stored historical summaries keep their existing shape.
 
 - The list's **Eye** column (desktop) reads "±2402 / ±803 · 0.98" (matched outer, inner, opening; an amber "closed
   eye, unreliable" badge goes on its own line under the figures when the decisions are not trusted, and wraps rather
