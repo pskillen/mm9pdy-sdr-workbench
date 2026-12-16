@@ -30,10 +30,16 @@ VALUES = {
     "tone_high_hz": value("Hz", "Frequency of the upper tone, relative to the carrier."),
     "tone_separation_hz": value("Hz", "Gap between the two tones."),
     "occupancy": value("fraction", "Share of samples sitting on one of the two tones (under 0.65 is not square FSK)."),
-    "eye_snr_db": value("dB", "Half the gap between the tones over the RMS error of the symbols, from the decoder's view of the eye."),
+    "eye_snr_db": value(
+        "dB", "Half the gap between the tones over the RMS error of the symbols, from the decoder's view of the eye."
+    ),
     "eye_open": value("fraction", "Eye opening of the decoder's view: 1 is fully open, 0 or below is closed."),
-    "level_low_hz": value("Hz", "The lower tone as fitted to the symbols of the decoder's view (the mean of the low cluster)."),
-    "level_high_hz": value("Hz", "The upper tone as fitted to the symbols of the decoder's view (the mean of the high cluster)."),
+    "level_low_hz": value(
+        "Hz", "The lower tone as fitted to the symbols of the decoder's view (the mean of the low cluster)."
+    ),
+    "level_high_hz": value(
+        "Hz", "The upper tone as fitted to the symbols of the decoder's view (the mean of the high cluster)."
+    ),
     "decisions_reliable": value(None, "False when the eye SNR is under 6 dB: the fitted levels are not measurements."),
     "decisions_reason": value(None, "Why the symbol decisions are not trusted, in plain words; empty when they are."),
     "bit_order": value(None, "Bit order that decoded (msb or lsb first)."),
@@ -107,4 +113,6 @@ def run(audio: KeyAudio, profiles: list[Profile]) -> dict:
     notes.extend(info.get("field_notes") or [])
     if audio.truncated_s is not None or len(audio.core_freq) > len(freq):
         notes.append(f"Only the first {MAX_ANALYSED_S:.0f} s of the key-up was searched.")
-    return make_result(NAME, VERSION, SHA256, SCOPE, values=values, units=UNITS, series=series, density=density, notes=notes)
+    return make_result(
+        NAME, VERSION, SHA256, SCOPE, values=values, units=UNITS, series=series, density=density, notes=notes
+    )
