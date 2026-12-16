@@ -66,6 +66,24 @@ def test_a_clean_group_call_reads_its_ran_ids_frames_and_ber():
     assert out["voice"] == run("nxdn.NXDN_VOICE")  # voice frames and no decoder set: point at the guide
 
 
+def test_the_shaping_line_names_the_transmit_shape_the_decoding_view_and_the_plain_view():
+    spec = {
+        "nxdn_shaping": "spec",
+        "nxdn_decode_view": "spec",
+        "plain_rrc_outer_hz": 870.8,
+        "plain_rrc_inner_hz": 281.2,
+    }
+    out = run(with_changes({**spec, "plain_rrc_eye_snr_db": 10.2}))
+    assert out["lines"][3] == (
+        "Transmit shaping: spec shaping · decoded through spec view · plain RRC view: ±871 / ±281 Hz, 10.2 dB"
+    )
+    plain = {"nxdn_shaping": "plain_rrc", "nxdn_decode_view": "plain_rrc"}
+    assert run(with_changes(plain))["lines"][3] == (
+        "Transmit shaping: plain RRC (off spec) · decoded through plain RRC view"
+    )
+    assert len(run("nxdn.nxdnLines(CLEAN)")["lines"]) == 3  # older results have no shaping line
+
+
 def test_an_individual_ciphered_call_with_lost_frames_and_two_rans():
     changes = {
         "nxdn_call": "individual",

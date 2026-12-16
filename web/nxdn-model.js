@@ -21,6 +21,23 @@ function cipherText(v) {
   return `encrypted (${v.nxdn_cipher}, key ${v.nxdn_key_id ?? "?"})`;
 }
 
+const VIEW_WORDS = { spec: "spec", plain_rrc: "plain RRC" };
+
+// The transmit-shape line: which shape the eye matches, the view that decoded, and the plain-RRC view's figures. The
+// headline eye above stays the spec view's, so an off-spec radio shows its off-spec numbers.
+function shapingLine(v) {
+  if (!v.nxdn_shaping && !v.nxdn_decode_view) return null;
+  const shape = v.nxdn_shaping === "plain_rrc" ? "plain RRC (off spec)" : v.nxdn_shaping === "spec" ? "spec shaping" : null;
+  const parts = [];
+  if (shape) parts.push(`Transmit shaping: ${shape}`);
+  if (v.nxdn_decode_view) parts.push(`decoded through ${VIEW_WORDS[v.nxdn_decode_view] ?? v.nxdn_decode_view} view`);
+  if (num(v.plain_rrc_outer_hz)) {
+    const snr = num(v.plain_rrc_eye_snr_db) ? `, ${fixed(v.plain_rrc_eye_snr_db, 1)} dB` : "";
+    parts.push(`plain RRC view: ±${fixed(v.plain_rrc_outer_hz)} / ±${fixed(v.plain_rrc_inner_hz)} Hz${snr}`);
+  }
+  return parts.join(" · ");
+}
+
 export function nxdnLines(values, notes = []) {
   const v = values ?? {};
   const rate = num(v.nxdn_rate) ? `NXDN${v.nxdn_rate}` : "NXDN";
@@ -42,6 +59,8 @@ export function nxdnLines(values, notes = []) {
       (num(v.eye_open) ? `, open ${fixed(v.eye_open, 2)}` : "")
     : null;
   if (eye) lines.push(eye);
+  const shaping = shapingLine(v);
+  if (shaping) lines.push(shaping);
   let ber = null;
   if (num(v.ber_est) && v.ber_bits > 0) {
     ber = `FEC BER ≈ ${fixed(v.ber_est * 100, 2)} % (${fixed(Math.round(v.ber_est * v.ber_bits), 0, true)} of ${fixed(v.ber_bits, 0, true)} bits, ${v.ber_frames} frames: sync, LICH, SACCH, FACCH1; the voice bits are not counted; a lower bound)`;
