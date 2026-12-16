@@ -321,3 +321,33 @@ def test_changed_pin_after_measurement_discards_staging_and_leaves_exports_untou
     assert not (scene / "analysis/.rev-3.tmp").exists() and not rev_dir(scene, 3).exists()
     assert _read_record(scene)["analysis"]["current_rev"] == 2
     assert "keyup_edits" not in _read_record(scene) and _bytes(scene / "export") == exports
+
+
+def test_preferred_eye_precedence_is_m17_dmr_p25_nxdn_then_fsk4():
+    def result(**values):
+        return {"1": {"status": "ok", "values": values}}
+
+    figures = {"outer_hz": 1800.0, "inner_hz": 600.0, "ratio": 0.333, "eye_open": 0.9, "eye_snr_db": 20.0}
+    results = {name: {} for name in worker.PER_KEYUP}
+    results["fsk4"] = result(mode="4fsk", **{**figures, "outer_hz": 1.0})
+    assert worker._preferred_eye(results, "1")["outer_hz"] == 1.0
+    results["nxdn"] = result(sync=True, **{**figures, "outer_hz": 1050.0})
+    eye = worker._preferred_eye(results, "1")
+    assert (eye["outer_hz"], eye["mode"], eye["eye_mode"]) == (1050.0, "4fsk", "nxdn")
+    results["p25"] = result(sync=True, **figures)
+    assert worker._preferred_eye(results, "1")["eye_mode"] == "p25"
+    results["dmr"] = result(dmr_sync_found=True, mode="4fsk", **{**figures, "outer_hz": 1944.0})
+    assert worker._preferred_eye(results, "1")["outer_hz"] == 1944.0
+    results["m17"] = result(m17_sync_found=True, mode="4fsk", **{**figures, "outer_hz": 2400.0})
+    assert worker._preferred_eye(results, "1")["outer_hz"] == 2400.0
+
+
+def test_preferred_eye_ignores_unsynced_or_figureless_p25_and_nxdn():
+    def result(**values):
+        return {"1": {"status": "ok", "values": values}}
+
+    results = {name: {} for name in worker.PER_KEYUP}
+    results["fsk4"] = result(mode="4fsk", outer_hz=1.0)
+    results["p25"] = result(sync=False, outer_hz=1800.0)
+    results["nxdn"] = result(sync=True)
+    assert worker._preferred_eye(results, "1")["outer_hz"] == 1.0

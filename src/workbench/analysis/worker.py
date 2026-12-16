@@ -252,11 +252,27 @@ def _eye_summary(result: dict | None) -> dict | None:
     return {key: values.get(key) for key in EYE_VALUES}
 
 
+def _own_eye(result: dict | None, mode: str) -> dict | None:
+    """A sync-confirmed P25 or NXDN result's matched-filter eye in the summary's `eye` shape.
+
+    The figures are the same fields fsk4's carry, so the Eye column and Compare read them unchanged: `mode` is the eye
+    kind ("4fsk", what those views switch on) and `eye_mode` names the protocol the figures were measured for."""
+    eye = _eye_summary(result)
+    if eye is None or result["values"].get("sync") is not True or not isinstance(eye["outer_hz"], (int, float)):
+        return None
+    return {**eye, "mode": "4fsk", "eye_mode": mode}
+
+
 def _preferred_eye(by_name: dict, n: str) -> dict | None:
-    """Use a sync-confirmed mode for the list and Compare. M17 takes precedence as in the historical Decode cell."""
+    """Use a sync-confirmed mode for the list and Compare: M17 (as in the historical Decode cell), then DMR, then
+    P25 or NXDN with their own matched-filter figures, then the generic fsk4 eye."""
     for mode in ("m17", "dmr"):
         eye = _eye_summary(by_name[mode].get(n))
         if eye and eye[f"{mode}_sync_found"] is True:
+            return eye
+    for mode in ("p25", "nxdn"):
+        eye = _own_eye(by_name.get(mode, {}).get(n), mode)
+        if eye:
             return eye
     return _eye_summary(by_name["fsk4"].get(n))
 
