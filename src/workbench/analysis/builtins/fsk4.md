@@ -26,13 +26,13 @@ on the raw discriminator and reads near 2400 Hz in the RMS and matched measureme
 When the matched-eye SNR is under 6 dB, fitted deviation and ratio are flagged as unreliable. The response
 curve also carries that flag and the scalar H(f) readings are omitted. With at least 0.4 s of four-level symbols
 the analyser estimates H(f) against an ideal alpha 0.5 pulse shape (alpha 0.2 at 2400 Bd). The response and
-coherence span 5 Hz to 4 kHz (5 Hz to 1.5 kHz at 2400 Bd, which leaves out `h_db_2400hz` and `h_db_3000hz`) and the
+coherence span 5 Hz to 4 kHz (5 Hz to 1.4 kHz at 2400 Bd, which leaves out `h_db_2400hz` and `h_db_3000hz`) and the
 response is normalised at 1 kHz. Different transmitter pulse shaping contributes to this reading.
 The histogram contains 60 bins of matched samples at the symbol instants.
 
 ## Analyze as NXDN
 
-Choosing Analyse as NXDN (or fsk4) on a key-up runs this analyser in Expect: the stronger of the 2400 and 4800 Bd
+Choosing Analyse as NXDN on a key-up runs this analyser in Expect: the stronger of the 2400 and 4800 Bd
 clock lines is measured even when it is under the gate, so a weak NXDN48 key-up still gets its 2400 Bd eye.
 
 ## Digital diagnostics

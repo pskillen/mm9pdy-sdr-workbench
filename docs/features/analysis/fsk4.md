@@ -29,7 +29,7 @@ See [revision compatibility](mode-migration.md) for past combined results.
    symbols are skipped. The remaining signals are measured as four-level data.
 5. **H(f).** At 0.4 s or longer, the analyser rebuilds the ideal α 0.5 signal (α 0.2 at 2400 Bd) from its symbol
    decisions, estimates the transfer function at 48 kHz and normalises at 1 kHz. The response includes any
-   difference in transmit pulse shaping. At 4800 Bd it spans 5 Hz to 4 kHz; at 2400 Bd only **5 Hz to 1.5 kHz**,
+   difference in transmit pulse shaping. At 4800 Bd it spans 5 Hz to 4 kHz; at 2400 Bd only **5 Hz to 1.4 kHz**,
    the band the signal fills (2400 × 1.2 / 2 = 1440 Hz), so `h_db_2400hz` and `h_db_3000hz` are left out and the
    caveat says "measured against ideal NXDN48/dPMR RRC". The result includes a 60-bin histogram of the matched
    symbol samples.
@@ -41,10 +41,19 @@ See [revision compatibility](mode-migration.md) for past combined results.
 
 A weak NXDN48 key-up has too faint a 2400 Bd clock line to pass the gate (see the known gap below). Choosing
 **Analyse as: NXDN** on a key-up measures `fsk4` in Expect as well as `nxdn`, in both the full run and the one
-key-up revision. Choosing **Analyse as: fsk4** does the same. In Expect the gate does not stop the measurement: the
+key-up revision (the Analyse as list does not offer fsk4 itself). In Expect the gate does not stop the measurement: the
 stronger of the 2400 Bd and 4800 Bd lines, relative to the spectrum median, sets the rate, a note says what the
 clock check reported, and a signal that is not four-level still gets a result carrying only its clock and eye SNR.
 Clearing the choice returns `fsk4` to its gate.
+
+## The 2400 Bd headline and the NXDN card
+
+The 2400 Bd headline reads through a plain root-raised-cosine filter with α 0.2. The [NXDN card](nxdn.md) reads
+through NXDN's own filter, which also undoes the x/sin(x) shaping the NXDN spec puts on the transmitter, so the two
+can disagree on one key-up. A transmitter that follows the spec shape (RRC × x/sin x) reads about 19 % high on the
+headline, with a small eye, while the NXDN card reads it at its true level. A transmitter that uses a plain RRC pulse
+reads at its true level on the headline and about 13 % low on the NXDN card. The headline is not wrong for such a
+transmitter: it is a measurement through one fixed filter.
 
 ## Reliability on a closed eye
 
@@ -124,7 +133,7 @@ inside the lane's three-minute stall limit.
 
 - The analyser measures the 2400 and 4800 Bd clocks. The dedicated [NXDN analyser](nxdn.md) measures NXDN48 and
   NXDN96. Automatic detection of a *weak* NXDN48 key-up is still a known gap: its 2400 Bd clock line drowns early,
-  so such a key-up is skipped unless you choose Analyse as NXDN (or fsk4).
+  so such a key-up is skipped unless you choose Analyse as NXDN.
 - Other symbol rates (for example 1200 Bd or 3200 Bd) are not measured.
 - The plots can show differences in pulse shaping. They provide no transmit-shaping classification or occupied bandwidth.
 - The 6 dB reliability rule uses the decisions the analyser made. A highly unbalanced symbol distribution can

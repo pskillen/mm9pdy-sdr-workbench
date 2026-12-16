@@ -228,7 +228,7 @@ export function carrierText(values) {
   return parts.join(" · ");
 }
 
-// H(f)'s figures. A 2400 Bd result stops at 1.5 kHz, so it has no 2.4 kHz and 3 kHz readings and the line leaves them out.
+// H(f)'s figures. A 2400 Bd result stops at 1.4 kHz, so it has no 2.4 kHz and 3 kHz readings and the line leaves them out.
 export function responseText(values) {
   if (unreliable(values)) return "H(f) is not a measurement here: the eye is too closed, so no figures are given from it.";
   const db = (v) => (num(v) ? `${fixed(v, 1)} dB` : "—");

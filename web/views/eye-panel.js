@@ -133,7 +133,7 @@ function figureDraws(result, closed, preamble) {
       refLines: [{ axis: "y", value: 0 }], dimWhere: coherence ? (i) => coherence.y[i] < 0.5 : null,
       xFormat: (x) => (x >= 1000 ? `${x / 1000}k` : String(x)), xLabel: "Hz", yLabel: "dB re 1 kHz",
       unreliable: closed || response.unreliable === true,
-      label: closed ? "H of f, the FM path's response: not a measurement, the eye is too closed" : `H of f, the FM path's response: ${fixed(v.h_db_300hz, 1)} dB at 300 Hz, ${v.baud === 2400 ? "up to 1.5 kHz" : `${fixed(v.h_db_3000hz, 1)} dB at 3 kHz`}`,
+      label: closed ? "H of f, the FM path's response: not a measurement, the eye is too closed" : `H of f, the FM path's response: ${fixed(v.h_db_300hz, 1)} dB at 300 Hz, ${v.baud === 2400 ? "up to 1.4 kHz" : `${fixed(v.h_db_3000hz, 1)} dB at 3 kHz`}`,
       ...extra,
     });
   }

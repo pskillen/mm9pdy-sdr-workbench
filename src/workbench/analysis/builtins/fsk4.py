@@ -31,7 +31,7 @@ VIEWS = (("raw", None), ("rrc0.5", 0.5), ("rrc0.2", 0.2))
 NO_EYE = "There were too few usable symbols to fit an eye."
 SYNC_VALUE = value(None, "Whether frame sync was confirmed in an Expect diagnostic.")
 H_BAND = (5.0, 4000.0)
-H_BAND_2400 = (5.0, 1500.0)  # 2400 x (1 + 0.2) / 2 = 1440 Hz: nothing above is a measurement at 2400 Bd
+H_BAND_2400 = (5.0, 1400.0)  # 2400 x (1 + 0.2) / 2 = 1440 Hz: the estimate is junk from about 1450 Hz up, so end below
 RATES = (dsp.BAUD_2400, dsp.BAUD)  # the symbol rates the generic analyser measures
 NXDN48_PROTOCOL = "nxdn48"
 NXDN48_NOMINAL = (1050.0, 350.0)
@@ -113,7 +113,7 @@ HF_NOTE = (
 )
 HF_NOTE_2400 = (
     "H(f) is measured against ideal NXDN48/dPMR RRC: a transmitter that shapes its symbols differently shows that "
-    "shaping here as response. It is drawn only up to 1.5 kHz, the band a 2400 Bd signal fills."
+    "shaping here as response. It is drawn only up to 1.4 kHz, the band a 2400 Bd signal fills."
 )
 PREAMBLE_NOTE = (
     "Preamble: a near-pure 2400 Hz tone. At the correct +-2400 Hz outer deviation it peaks at about 3.4 kHz raw "
@@ -123,6 +123,12 @@ PREAMBLE_NO_PROTOCOL_NOTE = (
     'To compare this preamble with M17\'s nominal deviation, set `analysers.m17.mode` to "expect".'
 )
 TWO_LEVEL = "two-level or unknown 4800 Bd signal (not a 2400 Hz preamble tone)"
+TWO_LEVEL_2400 = "two-level or unknown 2400 Bd signal (the symbols do not fall into four levels)"
+FOUR_LEVEL_SHARE = (0.25, 0.75)  # four equally likely levels put about half the symbols near zero
+FILTER_NOTE_2400 = (
+    "The levels here are read through a plain RRC alpha 0.2 filter. A transmitter shaped as the NXDN spec says "
+    "(RRC times x/sin x) reads about 19 % high and with a small eye; the NXDN card reads through NXDN's own filter."
+)
 TONE_BAND_HZ = (2250.0, 2550.0)
 TONE_SHARE = 0.8
 
@@ -518,6 +524,10 @@ class Fsk4Analyser:
         density = None
         table = None
         notes = self.capture_notes(capped, near_gap, clock_rate=rate, baud=baud)
+        if baud == dsp.BAUD_2400 and not expect and instants is None and not preamble:
+            lower, upper = FOUR_LEVEL_SHARE
+            if not reliability(matched["eye_snr_db"])[0] and not lower <= share <= upper:
+                return Skipped(TWO_LEVEL_2400)
         if preamble and not tone:
             if expect:
                 values.pop("mode")
@@ -542,6 +552,8 @@ class Fsk4Analyser:
                 matched_view=headline,
             )
             self.add_reliability(values, notes, matched)
+            if baud == dsp.BAUD_2400:
+                notes.append(FILTER_NOTE_2400)
             table, density = self.render_views(views, view_radius, sps=sps, phase_column=True)
         say(0.6)
         return Eye(values, table, density, notes, [self.histogram(symbols, view_radius)])

@@ -404,7 +404,7 @@ def test_a_closed_eye_is_flagged_with_its_reason_and_h_of_f_is_not_a_measurement
 @pytest.mark.parametrize("scene", ["eye-2400", "eye-nxdn48"])
 def test_a_2400_bd_key_up_gets_an_eye_card_in_nxdn48_dpmr_terms(browser, tmp_path, scene):
     """A clean 2400 Bd key-up gets the card on its own; the owner's weak NXDN48 key-up gets it from Analyse as NXDN.
-    Either way: 2400 Bd, the alpha 0.2 headline, nominal 1050 / 350, and an H(f) axis that stops at 1.5 kHz."""
+    Either way: 2400 Bd, the alpha 0.2 headline, nominal 1050 / 350, and an H(f) axis that stops at 1.4 kHz."""
     from scripts import demo_shot
 
     with start_server(demo_iq=demo_shot._scene_iq(scene, tmp_path)) as server:
