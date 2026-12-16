@@ -82,7 +82,7 @@ SAMPLE = {
 
 def run_module(source: str):
     script = f"""
-import {{ densityToRgba }} from "{WEB / "plots/density.js"}";
+import {{ densityToRgba, kilo }} from "{WEB / "plots/density.js"}";
 import {{ niceTicks, logTicks }} from "{WEB / "plots/xy.js"}";
 import * as model from "{WEB / "eye-model.js"}";
 import {{ metricRows }} from "{WEB / "compare-model.js"}";
@@ -455,3 +455,8 @@ def test_voice_urls_select_the_new_cards_own_files_and_keep_legacy_urls():
         "api/runs/project/run/revs/2/voice/1.wav?analyser=dmr",
         "api/runs/project/run/revs/2/voice/1.mp3?download=1&analyser=m17",
     ]
+
+
+def test_density_axis_labels_read_sub_kilohertz_nominals_to_two_decimals():
+    labels = run_module("console.log(JSON.stringify([1050, 350, -1050, 2400, 800, 0, 12000].map(kilo)))")
+    assert labels == ["1.05", "0.35", "−1.05", "2.4", "0.8", "0", "12"]
