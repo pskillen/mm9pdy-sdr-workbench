@@ -354,6 +354,86 @@ def test_dm32_nxdn96_matches_the_independent_voice_extraction(tmp_path):
     assert sha256(data).hexdigest() == "864cd06eda446b363726c8b8b7ab280831e03583854b5010c54810a4b6534769"
 
 
+# --- the filter pair and the transmit shape (TS 1-A sections 3.4 to 3.6) ----------------------------------------------
+
+
+@pytest.mark.parametrize("plain", [False, True])
+@pytest.mark.parametrize("sps", [80, 40])
+def test_transmit_and_receive_pulses_are_a_nyquist_pair(sps, plain):
+    chain = signal.fftconvolve(nxdn.tx_taps(sps, plain=plain), nxdn.rx_taps(sps, plain=plain))
+    centre = int(chain.argmax())
+    assert chain[centre] == pytest.approx(1.0, abs=1e-6)
+    assert np.abs(chain[centre + sps * np.arange(1, 6)]).max() < 0.02  # no ISI at the other symbol instants
+    assert nxdn.rx_taps(sps, plain=plain).sum() == pytest.approx(1.0)  # DC gain 1
+
+
+def test_the_spec_pulse_puts_the_sinc_on_transmit_and_the_inverse_sinc_on_receive():
+    """The spec transmit pulse read through plain RRC reads 0.865 and a plain-RRC transmitter read through the spec
+    receive filter reads 1.152: the reverse of P25's pair."""
+    sps = 80
+    spec_tx, plain_tx = nxdn.tx_taps(sps), nxdn.tx_taps(sps, plain=True)
+    spec_rx, plain_rx = nxdn.rx_taps(sps), nxdn.rx_taps(sps, plain=True)
+    assert signal.fftconvolve(spec_tx, plain_rx).max() == pytest.approx(0.865, abs=0.02)
+    assert signal.fftconvolve(plain_tx, spec_rx).max() == pytest.approx(1.152, abs=0.02)
+
+
+def test_the_spec_transmit_pulse_gives_the_reference_tone_of_section_3_6():
+    """+3 +3 -3 -3 repeating peaks at 4/pi of the nominal outer deviation (1337 Hz at 1050) with the sinc on
+    transmit. Our pulse reads 1 through the receive filter, so the peak is 1354 Hz (the spec's own scaling gives
+    1342); plain RRC would give 1505 Hz."""
+    sps = 80
+    for plain, expect in ((False, 4 / np.pi * 1050), (True, 1505)):
+        up = np.zeros(160 * sps)
+        up[::sps] = np.tile([3, 3, -3, -3], 40) * 350.0
+        wave = signal.fftconvolve(up, nxdn.tx_taps(sps, plain=plain))
+        middle = wave[len(wave) // 2 - 4 * sps : len(wave) // 2 + 4 * sps]
+        assert middle.max() == pytest.approx(expect, abs=20)
+
+
+def load_fixture(name):
+    spec = json.loads((IQ / f"{name}.json").read_text())
+    return np.frombuffer(gzip.decompress((IQ / f"{name}.u8.gz").read_bytes()), np.uint8), spec
+
+
+def test_the_d890_nxdn48_capture_decodes_through_the_spec_filter(tmp_path):
+    """Hardware, not our own model: a 4 s cut of the owner's AT-D890UV NXDN48 key-up. Through the old (swapped)
+    filter this read 772 Hz outer and lost frames; through the spec's it is 1006 Hz outer (-4 %), every frame at
+    BER 0, and the eye matches spec shaping."""
+    iq, spec = load_fixture("nxdn48-d890-short")
+    run = analyse_to(tmp_path, iq, sample_rate=spec["sample_rate"], offset_hz=spec["offset_hz"], only="nxdn")
+    v = load(run, "nxdn/k01.json")["values"]
+    assert v["nxdn_rate"] == 48 and v["nxdn_frames"] == v["nxdn_frames_expected"] == 38 and v["ber_est"] == 0
+    assert v["nxdn_sacch_ok"] == 38
+    assert v["outer_hz"] == pytest.approx(1006, rel=0.05) and v["inner_hz"] == pytest.approx(333, rel=0.05)
+    assert v["eye_snr_db"] > 15 and v["decisions_reliable"]
+    assert (v["nxdn_shaping"], v["nxdn_decode_view"]) == ("spec", "spec")
+    assert v["plain_rrc_eye_snr_db"] < v["eye_snr_db"] - 5 and v["plain_rrc_outer_hz"] < v["outer_hz"]
+
+
+def test_the_dm32_nxdn96_capture_is_plain_rrc_and_decodes_through_that_view(tmp_path):
+    """The DM-32UV sends plain RRC, off spec: the headline stays the spec view (so the deviation reads high), the
+    frames decode through the plain view and the card says so."""
+    iq, spec = load_fixture("nxdn96-dm32-short")
+    run = analyse_to(tmp_path, iq, sample_rate=spec["sample_rate"], offset_hz=spec["offset_hz"], only="nxdn")
+    result = load(run, "nxdn/k01.json")
+    v = result["values"]
+    assert v["nxdn_frames"] == v["nxdn_frames_expected"] == 21 and v["ber_est"] == 0
+    assert (v["nxdn_shaping"], v["nxdn_decode_view"]) == ("plain_rrc", "plain_rrc")
+    assert v["eye_snr_db"] < 12 and v["outer_vs_nominal_pct"] > 15  # the headline is the spec view
+    assert v["plain_rrc_eye_snr_db"] > 20 and v["plain_rrc_outer_hz"] == pytest.approx(2562, rel=0.03)
+    assert analyser.PLAIN_NOTE in result["notes"]
+
+
+def test_a_spec_call_is_read_as_spec_and_a_plain_rrc_call_as_plain_rrc(tmp_path):
+    spec = measure(tmp_path, synthetic.nxdn_voice(3, ran=7))["values"]
+    plain = measure(tmp_path, synthetic.nxdn_voice(3, ran=7, plain_rrc=True))["values"]
+    assert (spec["nxdn_shaping"], spec["nxdn_decode_view"]) == ("spec", "spec")
+    assert spec["outer_hz"] == pytest.approx(1050, rel=0.03) and spec["nxdn_frames"] == 14
+    assert (plain["nxdn_shaping"], plain["nxdn_decode_view"]) == ("plain_rrc", "plain_rrc")
+    assert plain["plain_rrc_outer_hz"] == pytest.approx(1050, rel=0.03) and plain["nxdn_frames"] == 14
+    assert plain["outer_vs_nominal_pct"] > 5  # the spec view reads a plain-RRC transmitter high (x1.15)
+
+
 def test_a_run_writes_nxdn_json_the_whole_result_and_the_frames(tmp_path):
     iq = np.concatenate([synthetic.nxdn_voice(1), synthetic.fm_voice(1.0)])
     folder = analyse_to(tmp_path, iq)
