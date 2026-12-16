@@ -104,6 +104,8 @@ The key-up response includes relevant skip reasons according to the revision’s
 
 ## Canvases
 
+The NXDN card draws its two eyes (raw and the NXDN receive filter) and its symbol histogram with the same renderer and closed-eye rules; see [NXDN](../analysis/nxdn.md).
+
 Each canvas is sized in device pixels, redrawn when it is resized or the colour scheme flips, and has an `aria-label`
 that states its content ("Matched eye, RRC alpha 0.5: open 0.98, levels ±2402 and ±803 Hz").
 

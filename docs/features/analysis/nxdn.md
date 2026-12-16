@@ -43,8 +43,14 @@ The Inspector shows the result as an **NXDN** card: the call line (the rate, the
 destination and source, clear, encrypted or cipher not read), the frame count with the RF channel, direction and
 messages, the eye line against the rate's nominal and the FEC BER, then the **Decoded voice** row when a decoder ran
 (Play, the level line naming AMBE+2, the WAV and MP3). When voice frames are available and no decoder is set, the card
-points to the voice decoder guide. Full-rate NXDN96 gets an unsupported voice note. Every value, the table, the two
-eyes and the histogram open under it.
+points to the voice decoder guide. Full-rate NXDN96 gets an unsupported voice note. Under the voice row the card draws
+the **two eyes** (raw, and the view through the NXDN receive filter as the headline "(matched)" eye), the figures table
+(outer, inner, ratio, eye SNR and opening for both views) and the **symbol histogram**, in the same look as the Eye and
+DMR cards: nominal levels dashed (±1050 / ±350 Hz at NXDN48, ±2400 / ±800 Hz at NXDN96), short yellow ticks at the
+fitted levels, a caption per eye, click to enlarge. On a closed eye (`decisions_reliable` false) an **Unreliable** line
+gives the analyser's reason, the fitted ticks are left out and the Outer, Inner and Ratio rows are struck through; the
+eyes, histogram, opening and SNR are still drawn. Every value, the table and the notes open under it ("nxdn values");
+the plots are not drawn twice. A key-up with no frame sync stays the plain analyser card.
 
 ## Voice
 
