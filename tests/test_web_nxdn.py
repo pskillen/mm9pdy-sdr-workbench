@@ -136,7 +136,9 @@ def test_the_figures_table_has_a_raw_and_an_nxdn_column():
 
 def test_a_closed_eye_flags_the_eye_line_and_the_canvas_label():
     closed = {**RESULT, "values": {**RESULT["values"], "decisions_reliable": False}}
-    out = run(f"[nxdn.nxdnLines({json.dumps(closed['values'])}).lines[2], nxdn.nxdnEyeLabel({json.dumps(closed)}, 'nxdn'), nxdn.nxdnEyeLabel({json.dumps(RESULT)}, 'nxdn'), eye.unreliable({json.dumps(closed['values'])}), eye.unreliable(CLEAN)]")
+    out = run(
+        f"[nxdn.nxdnLines({json.dumps(closed['values'])}).lines[2], nxdn.nxdnEyeLabel({json.dumps(closed)}, 'nxdn'), nxdn.nxdnEyeLabel({json.dumps(RESULT)}, 'nxdn'), eye.unreliable({json.dumps(closed['values'])}), eye.unreliable(CLEAN)]"
+    )
     assert out[0].startswith("Eye (levels unreliable, closed eye): outer ±1051 Hz")
     assert out[1] == "Matched eye, NXDN receive filter: open 0.92, levels not trusted (closed eye)"
     assert out[2] == "Matched eye, NXDN receive filter: open 0.92, levels ±1051 and ±351 Hz"
@@ -145,6 +147,22 @@ def test_a_closed_eye_flags_the_eye_line_and_the_canvas_label():
 
 def test_the_histogram_ticks_follow_the_rate():
     hist = {"x": [-1600, 1600]}
-    assert run(f"nxdn.nxdnHistogramTicks({json.dumps(hist)}, {{ nominal_outer_hz: 1050 }})") == [-1500, -1000, -500, 0, 500, 1000, 1500]
+    assert run(f"nxdn.nxdnHistogramTicks({json.dumps(hist)}, {{ nominal_outer_hz: 1050 }})") == [
+        -1500,
+        -1000,
+        -500,
+        0,
+        500,
+        1000,
+        1500,
+    ]
     wide = {"x": [-3200, 3200]}
-    assert run(f"nxdn.nxdnHistogramTicks({json.dumps(wide)}, {{ nominal_outer_hz: 2400 }})") == [-3000, -2000, -1000, 0, 1000, 2000, 3000]
+    assert run(f"nxdn.nxdnHistogramTicks({json.dumps(wide)}, {{ nominal_outer_hz: 2400 }})") == [
+        -3000,
+        -2000,
+        -1000,
+        0,
+        1000,
+        2000,
+        3000,
+    ]
