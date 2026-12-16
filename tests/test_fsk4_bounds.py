@@ -78,7 +78,7 @@ def test_a_10_s_burst_stays_under_300_mb(tmp_path, capsys):
 
 @pytest.mark.slow
 def test_a_long_burst_at_1_mega_sample_per_second_stays_under_400_mb_with_the_cap_at_2_s(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(fsk4, "_ANALYSER", fsk4.Fsk4Analyser(2.0))
+    monkeypatch.setattr(fsk4, "_ANALYSER", fsk4.GenericFsk4Analyser(2.0))
     fs = 1_024_000
     iq = synthetic.fsk4_burst(12.0, 7.0, fs=fs, seed=9)
     folder = build_run(tmp_path, iq, sample_rate=fs)

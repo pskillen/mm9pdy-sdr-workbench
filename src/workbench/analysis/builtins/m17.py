@@ -32,7 +32,7 @@ _VOICED = "an M17 sync was found"
 _VOICE = voice_hook.VOICE
 VALUES = {
     "sync": SYNC_VALUE,
-    **fsk4.VALUES,
+    **fsk4.SHARED_VALUES,
     "analysed_s": digital_options.ANALYSED_S,
     **fsk4.NOMINAL_VALUES,
     "m17_sync_found": value(None, "True when the M17 decoder found a sync word."),

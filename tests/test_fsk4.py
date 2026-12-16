@@ -37,7 +37,7 @@ def test_ideal_take_3_gives_one_4fsk_result_and_one_preamble_result(ideal):
     _, results, skipped = ideal
     assert skipped == {} and sorted(results) == ["1", "2"]
     assert results["1"]["values"]["mode"] == "4fsk" and results["2"]["values"]["mode"] == "preamble"
-    assert all(r["status"] == "ok" and r["name"] == "fsk4" and r["version"] == "2.0.0" for r in results.values())
+    assert all(r["status"] == "ok" and r["name"] == "fsk4" and r["version"] == "2.1.0" for r in results.values())
 
 
 def test_ideal_burst_levels_and_eyes(ideal):
@@ -209,7 +209,7 @@ def test_a_2400_hz_tone_reads_as_preamble_by_design(tmp_path_factory):
 # ---- the gate -----------------------------------------------------------------------------------------------------
 
 
-def test_the_gate_turns_away_everything_that_is_not_4800_baud_4fsk(tmp_path_factory):
+def test_the_gate_turns_away_everything_that_is_not_2400_or_4800_baud_4fsk(tmp_path_factory):
     scene = np.concatenate(
         [
             synthetic.tone_burst(1.0, 0.4, 100.0, 2000.0, 1000.0, amp=45, seed=1),
@@ -224,7 +224,9 @@ def test_the_gate_turns_away_everything_that_is_not_4800_baud_4fsk(tmp_path_fact
     assert results == {}
     count = len(load(folder, "summary.json")["keyups"])
     assert count >= 5 and sorted(skipped, key=int) == [str(n) for n in range(1, count + 1)]
-    assert all(reason.startswith("no 4800 Bd symbol clock") for reason in skipped.values()), skipped
+    refusals = ("no 2400 or 4800 Bd symbol clock", "the 2400 Hz line is the harmonic of a 1200 Bd clock")
+    assert all(reason.startswith(refusals) for reason in skipped.values()), skipped
+    assert skipped["4"].startswith(refusals[1])  # a 1200 Bd 2FSK burst is not 2400 Bd 4FSK
 
 
 def test_the_skip_reason_says_what_the_strongest_line_was(tmp_path_factory):

@@ -34,7 +34,7 @@ def test_light_copies_in_the_shared_file_and_the_whole_result_in_its_own(scene):
     body = load(scene, "fsk4.json")
     assert sorted(body) == ["keyups", "skipped"]
     assert sorted(body["keyups"]) == ["2", "3"] and list(body["skipped"]) == ["1"]
-    assert body["skipped"]["1"].startswith("no 4800 Bd symbol clock")
+    assert body["skipped"]["1"].startswith("no 2400 or 4800 Bd symbol clock")
     for n, light in body["keyups"].items():
         assert light["series"] == [] and light["series_file"] == f"fsk4/k{int(n):02d}.json"
         assert "density" not in light and "table" not in light
@@ -169,7 +169,7 @@ def test_the_keyup_route_says_why_a_keyup_has_no_fsk4_result_when_4fsk_is_in_pla
     """Another key-up of the revision got an eye, so the voice key-up's reason is worth showing."""
     bodies = _keyup_bodies(tmp_path, _scene(), n=(1, 2))
     assert "fsk4" not in bodies[1]["results"]
-    assert bodies[1]["skipped"]["fsk4"].startswith("no 4800 Bd symbol clock")
+    assert bodies[1]["skipped"]["fsk4"].startswith("no 2400 or 4800 Bd symbol clock")
     assert bodies[1]["skipped"]["m17"].startswith("no 4800 Bd symbol clock")
     assert bodies[2]["skipped"]["fm"] == "M17 frame sync on this key-up"
 
@@ -187,7 +187,7 @@ def test_a_project_that_sets_up_fsk4_hears_why_even_when_no_key_up_has_an_eye(tm
     edit_manifest(folder, lambda m: m["analysers"].update(fsk4={"options": {"protocol": "m17"}}))
     voice = synthetic.tone_burst(1.0, 0.5, 300.0, 2000.0, 1000.0, amp=45, seed=3)
     [body] = _keyup_bodies(tmp_path, voice, project="uv5r-mini-messaging", projects=[folder]).values()
-    assert body["skipped"]["fsk4"].startswith("no 4800 Bd symbol clock")
+    assert body["skipped"]["fsk4"].startswith("no 2400 or 4800 Bd symbol clock")
     assert body["skipped"]["m17"].startswith("no 4800 Bd symbol clock")
 
 

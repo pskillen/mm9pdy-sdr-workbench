@@ -319,4 +319,5 @@ def test_declared_options_are_arguments_of_run():
         assert [option["name"] for option in analyser.OPTIONS] == ["max_analysed_s"]
     for analyser in (fsk4, dmr, m17):
         assert "protocol" not in inspect.signature(analyser.run).parameters
-    assert {"protocol", "dmr_sync_found", "m17_sync_found", "ber_est", "voice_decoded"}.isdisjoint(fsk4.VALUES)
+    assert {"dmr_sync_found", "m17_sync_found", "ber_est", "voice_decoded"}.isdisjoint(fsk4.VALUES)
+    assert fsk4.VALUES["protocol"]["meaning"] == "The mode whose nominal deviation is used."  # NXDN48/dPMR at 2400 Bd

@@ -1,4 +1,4 @@
-"""Key-up-scope built-in: generic four-level FSK at 4800 symbols/s. See fsk4.md."""
+"""Key-up-scope built-in: generic four-level FSK at 4800 or 2400 symbols/s. See fsk4.md."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from workbench.dsp import fsk4 as dsp
 from workbench.dsp.fm import clock_line
 
 NAME = "fsk4"
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 
@@ -24,22 +24,33 @@ MAX_ANALYSED_S = 10.0  # the generic analyser always uses this cap
 MIN_S = 0.29  # a shorter key-up is not analysed (0.3 s less the detector window rounding: a 0.3 s burst gets in)
 MIN_CLOCK_S = 0.009  # one detector window is enough to sample the clock band for Expect
 RATE_TOLERANCE_HZ = 48.0
-MIN_LINE = 10.0  # how far the 4800 Bd clock line must stand above the spectrum's median
+MIN_LINE = 10.0  # how far the 4800 or 2400 Bd clock line must stand above the spectrum's median
 PREAMBLE_SHARE = 0.10  # under this share of symbols near zero, the key-up is the preamble tone
 MIN_DECISION_SNR_DB = 6.0  # under this matched eye SNR the symbol decisions are not trusted (see `reliability`)
 VIEWS = (("raw", None), ("rrc0.5", 0.5), ("rrc0.2", 0.2))
 NO_EYE = "There were too few usable symbols to fit an eye."
 SYNC_VALUE = value(None, "Whether frame sync was confirmed in an Expect diagnostic.")
 H_BAND = (5.0, 4000.0)
+H_BAND_2400 = (5.0, 1500.0)  # 2400 x (1 + 0.2) / 2 = 1440 Hz: nothing above is a measurement at 2400 Bd
+RATES = (dsp.BAUD_2400, dsp.BAUD)  # the symbol rates the generic analyser measures
+NXDN48_PROTOCOL = "nxdn48"
+NXDN48_NOMINAL = (1050.0, 350.0)
+NXDN48_ALPHA = 0.2
+TWO_LEVEL_SHARE = 0.5  # a 2400 Bd candidate whose 1200 Hz line stands this share as high is a 1200 Bd clock
 H_MIN_S = 0.4
-SUMMARY = "Measures the eye, levels, preamble and H(f) of a four-level FSK key-up at 4800 symbols/s."
+SUMMARY = (
+    "Measures the eye, levels, preamble and H(f) of a four-level FSK key-up at 4800 symbols/s, or at 2400 "
+    "symbols/s (NXDN48 and dPMR)."
+)
 OPTIONS = ()
 _PREAMBLE = "preamble mode (the key-up is a 2400 Hz tone)"
 _FSK = "4fsk mode"
 _TRUSTED = "4fsk mode, and the eye is open enough to trust the decisions"
-VALUES = {
+SHARED_VALUES = {  # DMR and M17 declare these too
     "mode": value(None, "preamble (a 2400 Hz tone) or 4fsk (symbols)."),
-    "symbol_rate_hz": value("Hz", "Measured symbol clock (4800 on a correct transmitter)."),
+    "symbol_rate_hz": value(
+        "Hz", "Measured symbol clock (the baud on a correct transmitter); left out when the clock line is too weak."
+    ),
     "symbol_line": value("x median", "How far the clock line stands above the spectrum's median."),
     "carrier_offset_hz": value("Hz", "Carrier offset found from the spectral centroid."),
     "inner_share": value("fraction", "Share of matched symbols near zero (the inner levels)."),
@@ -70,10 +81,9 @@ VALUES = {
     ),
     "h_db_35hz": value("dB", "FM path response at 35 Hz.", _TRUSTED + ", 0.4 s or more"),
     "h_db_300hz": value("dB", "FM path response at 300 Hz.", _TRUSTED + ", 0.4 s or more"),
-    "h_db_2400hz": value("dB", "FM path response at 2400 Hz.", _TRUSTED + ", 0.4 s or more"),
-    "h_db_3000hz": value("dB", "FM path response at 3000 Hz.", _TRUSTED + ", 0.4 s or more"),
+    "h_db_2400hz": value("dB", "FM path response at 2400 Hz.", _TRUSTED + ", 0.4 s or more, at 4800 Bd"),
+    "h_db_3000hz": value("dB", "FM path response at 3000 Hz.", _TRUSTED + ", 0.4 s or more, at 4800 Bd"),
 }
-UNITS = units(VALUES)
 NOMINAL_VALUES = {
     "protocol": value(None, "The mode whose nominal deviation is used."),
     "nominal_outer_hz": value("Hz", "That protocol's nominal outer deviation.", "a protocol is set or found"),
@@ -88,6 +98,10 @@ NOMINAL_VALUES = {
     ),
 }
 
+BAUD_VALUE = {"baud": value("Bd", "The symbol rate measured: 4800, or 2400 (NXDN48 and dPMR).")}
+VALUES = {**SHARED_VALUES, **BAUD_VALUE, **NOMINAL_VALUES}  # this analyser's own
+UNITS = units(VALUES)
+
 UNRELIABLE_PLAIN = (
     "H(f), the fitted outer and inner levels and the ratio are worked out from those decisions, so they are "
     "unreliable here and are not measurements."
@@ -96,6 +110,10 @@ GAP_NOTE = "Samples may be missing near the end of this key-up; the eye may be s
 HF_NOTE = (
     "H(f) is measured against ideal M17 RRC: a transmitter that shapes its symbols differently shows that "
     "shaping here as response."
+)
+HF_NOTE_2400 = (
+    "H(f) is measured against ideal NXDN48/dPMR RRC: a transmitter that shapes its symbols differently shows that "
+    "shaping here as response. It is drawn only up to 1.5 kHz, the band a 2400 Bd signal fills."
 )
 PREAMBLE_NOTE = (
     "Preamble: a near-pure 2400 Hz tone. At the correct +-2400 Hz outer deviation it peaks at about 3.4 kHz raw "
@@ -162,10 +180,23 @@ def reliability(eye_snr_db: float | None) -> tuple[bool, str | None]:
     )
 
 
-def _response(full: np.ndarray, reliable: bool = True, alpha: float = 0.5) -> tuple[dict, list[dict]]:
-    fr, h, coh, ref = dsp.dd_response(full, alpha)
+def _in_band(key: str, h_band: tuple[float, float]) -> bool:
+    """False for an `h_db_<hz>hz` value whose frequency lies beyond the H(f) band: left out, not reported as junk."""
+    hz = key.removeprefix("h_db_").removesuffix("hz")
+    return not hz.isdigit() or float(hz) <= h_band[1]
+
+
+def _response(
+    full: np.ndarray,
+    reliable: bool = True,
+    alpha: float = 0.5,
+    *,
+    sps: int = dsp.SPS,
+    h_band: tuple[float, float] = H_BAND,
+) -> tuple[dict, list[dict]]:
+    fr, h, coh, ref = dsp.dd_response(full, alpha, sps)
     db = 20 * np.log10(np.maximum(h, 1e-6))
-    band = (fr > H_BAND[0]) & (fr <= H_BAND[1])
+    band = (fr > h_band[0]) & (fr <= h_band[1])
     x = [round(float(v), 2) for v in fr[band]]
 
     def at(hz: float) -> float | None:
@@ -178,6 +209,7 @@ def _response(full: np.ndarray, reliable: bool = True, alpha: float = 0.5) -> tu
         "h_db_2400hz": at(2400),
         "h_db_3000hz": at(3000),
     }
+    values = {key: reading for key, reading in values.items() if _in_band(key, h_band)}
     series = [
         {
             "name": "response",
@@ -275,6 +307,7 @@ class Fsk4Analyser:
         *,
         instants: np.ndarray | None = None,
         keep: np.ndarray | None = None,
+        sps: int = dsp.SPS,
     ):
         made = {}
         slope = None  # the headline fit finds the clock drift and the other views follow it
@@ -282,9 +315,9 @@ class Fsk4Analyser:
         for step, (name, alpha) in enumerate(order):
             if instants is not None:
                 search = 0 if alpha == headline_alpha else 4
-                made[name] = dsp.eye(discriminator, alpha, instants=instants, search=search)
+                made[name] = dsp.eye(discriminator, alpha, instants=instants, search=search, sps=sps)
             else:
-                made[name] = dsp.eye(discriminator, alpha, slope, keep=keep)
+                made[name] = dsp.eye(discriminator, alpha, slope, keep=keep, sps=sps)
                 slope = made[name][0]["slope"] if slope is None else slope
             say(0.1 + 0.15 * (step + 1))
         return {name: made[name] for name, _ in VIEWS}
@@ -316,15 +349,17 @@ class Fsk4Analyser:
             "eye_open_raw": _clean(raw["eye_open"], 3),
         }
 
-    def capture_notes(self, capped: bool, near_gap: bool, *, clock_rate: float | None = None) -> list[str]:
+    def capture_notes(
+        self, capped: bool, near_gap: bool, *, clock_rate: float | None = None, baud: int = dsp.BAUD
+    ) -> list[str]:
         notes = []
         if capped:
             notes.append(f"Only the first {self.max_analysed_s:g} s of the key-up was analysed.")
         if near_gap:
             notes.append(GAP_NOTE)
-        if clock_rate is not None and abs(clock_rate - dsp.BAUD) > 0.1:
+        if clock_rate is not None and abs(clock_rate - baud) > 0.1:
             notes.append(
-                f"The symbol clock reads {clock_rate:.2f} Hz, not 4800: the transmitter or the dongle clock is off."
+                f"The symbol clock reads {clock_rate:.2f} Hz, not {baud}: the transmitter or the dongle clock is off."
             )
         return notes
 
@@ -440,23 +475,6 @@ class Fsk4Analyser:
 
     alpha = 0.5
 
-    def run(self, audio: KeyAudio, *, near_gap: bool = False, progress=None) -> dict | Skipped:
-        say = progress or (lambda frac: None)
-        skipped, rate, line, n_cap = self.gate(audio)
-        if skipped is not None:
-            return skipped
-        bb, analysed_s, capped = self.capped_baseband(audio, n_cap)
-        say(0.0)
-        offset, full, core = self.discriminator(bb)
-        eye = self.measure_eye(full, core, offset, rate, line, analysed_s, capped, near_gap, say)
-        if isinstance(eye, Skipped):
-            return eye
-        if eye.values["mode"] == "preamble":
-            eye.notes.append(PREAMBLE_NO_PROTOCOL_NOTE)
-        say(0.7)
-        say(0.8)
-        return self.finish_eye(eye, full, core, say)
-
     def measure_eye(
         self,
         full,
@@ -472,21 +490,25 @@ class Fsk4Analyser:
         instants=None,
         keep=None,
         expect=False,
+        sps: int = dsp.SPS,
+        alpha: float | None = None,
     ) -> Eye | Skipped:
         say(0.1)
+        alpha = self.alpha if alpha is None else alpha
+        baud = dsp.F4 // sps
         span = full if instants is not None else core
-        if len(span) < 40 * dsp.SPS or (keep is not None and not keep[16 * dsp.SPS : -16 * dsp.SPS].any()):
+        if len(span) < 40 * sps or (keep is not None and not keep[16 * sps : -16 * sps].any()):
             return Skipped(NO_EYE)
         try:
-            views = self.fit_rrc_views(span, self.alpha, say, instants=instants, keep=keep)
+            views = self.fit_rrc_views(span, alpha, say, instants=instants, keep=keep, sps=sps)
         except ValueError as error:
             if str(error) != "too short for an eye":
                 raise
             return Skipped(NO_EYE)
-        headline = f"rrc{self.alpha}"
+        headline = f"rrc{alpha}"
         matched, _, symbols = views[headline]
         share = dsp.inner_share(symbols)
-        tone = instants is None and _is_tone(core)
+        tone = baud == dsp.BAUD and instants is None and _is_tone(core)  # the M17 preamble is a 4800 Bd signal
         preamble = tone or (share < PREAMBLE_SHARE and instants is None)
         values: dict = {
             "mode": "preamble" if preamble else "4fsk",
@@ -495,14 +517,14 @@ class Fsk4Analyser:
         values.update(clock, inner_share=_clean(share, 3))
         density = None
         table = None
-        notes = self.capture_notes(capped, near_gap, clock_rate=rate)
+        notes = self.capture_notes(capped, near_gap, clock_rate=rate, baud=baud)
         if preamble and not tone:
             if expect:
                 values.pop("mode")
                 values["eye_snr_db"] = _clean(matched["eye_snr_db"], 1)
                 return Eye(values, None, None, [*notes, TWO_LEVEL], [])
             return Skipped(TWO_LEVEL)
-        view_radius = dsp.view_radius(views["raw"][0]["levels_hz"])
+        view_radius = dsp.view_radius(views["raw"][0]["levels_hz"], 1800.0 if baud != dsp.BAUD else 3600.0)
         if preamble:
             tone = dsp.preamble_levels(core)
             values.update(
@@ -520,19 +542,36 @@ class Fsk4Analyser:
                 matched_view=headline,
             )
             self.add_reliability(values, notes, matched)
-            table, density = self.render_views(views, view_radius, phase_column=True)
+            table, density = self.render_views(views, view_radius, sps=sps, phase_column=True)
         say(0.6)
         return Eye(values, table, density, notes, [self.histogram(symbols, view_radius)])
 
-    def finish_eye(self, eye: Eye, full, core, say, *, response_skip: str | None = None) -> dict:
+    def finish_eye(
+        self,
+        eye: Eye,
+        full,
+        core,
+        say,
+        *,
+        response_skip: str | None = None,
+        sps: int = dsp.SPS,
+        alpha: float | None = None,
+    ) -> dict:
         if eye.values.get("mode") == "4fsk" and len(core) >= H_MIN_S * dsp.F4:
             if response_skip is not None:
                 eye.notes.append(response_skip)
             else:
-                readings, series = _response(full, eye.values["decisions_reliable"], self.alpha)
+                at_2400 = sps != dsp.SPS
+                readings, series = _response(
+                    full,
+                    eye.values["decisions_reliable"],
+                    self.alpha if alpha is None else alpha,
+                    sps=sps,
+                    h_band=H_BAND_2400 if at_2400 else H_BAND,
+                )
                 eye.values.update(readings)
                 eye.series[:0] = series
-                eye.notes.append(HF_NOTE)
+                eye.notes.append(HF_NOTE_2400 if at_2400 else HF_NOTE)
         say(1.0)
         return self.result(eye.values, eye.series, eye.table, eye.density, eye.notes)
 
@@ -546,9 +585,73 @@ class Eye:
     series: list[dict]
 
 
-_ANALYSER = Fsk4Analyser()
+class GenericFsk4Analyser(Fsk4Analyser):
+    """The generic analyser: four-level FSK at 4800 Bd (alpha 0.5, M17's pulse) or at 2400 Bd (alpha 0.2, NXDN48
+    and dPMR). DMR, M17, P25 and NXDN keep `Fsk4Analyser`'s 4800 Bd gate (or their own)."""
+
+    def clock_candidates(
+        self, x: np.ndarray, sample_rate: int, *, expect: bool = False
+    ) -> tuple[Skipped | None, list[tuple[float | None, float]]]:
+        """The strongest clock line must lie within 48 Hz of 2400 or 4800 Hz and stand 10 times above the median, as
+        the 4800 Bd gate of the other 4FSK analysers does. A 2400 Hz line with a 1200 Hz line over half its height is
+        the second harmonic of a 1200 Bd two-level clock, not 4FSK. With `expect` a key-up that fails still gets the
+        stronger of the 2400 and 4800 Bd lines, even if weak (the owner forced a mode that reads it)."""
+        rate, line = dsp.sym_rate(x, sample_rate)
+        baud = next((b for b in RATES if abs(rate - b) <= RATE_TOLERANCE_HZ), None)
+        skipped = None
+        if baud is None:
+            skipped = Skipped(f"no 2400 or 4800 Bd symbol clock (strongest line {rate:.0f} Hz)")
+        elif line < MIN_LINE:
+            skipped = Skipped(f"{baud} Bd clock line too weak ({line:.0f} x the median, needs {MIN_LINE:.0f})")
+        elif baud == dsp.BAUD_2400 and clock_line(x, sample_rate, 1200, RATE_TOLERANCE_HZ) >= TWO_LEVEL_SHARE * line:
+            skipped = Skipped("the 2400 Hz line is the harmonic of a 1200 Bd clock (a two-level signal, not 4FSK)")
+        if skipped is None or not expect:
+            return skipped, [(rate, line)]
+        readings = sorted(
+            (dsp.clock_reading(x, sample_rate, b, RATE_TOLERANCE_HZ) for b in RATES), key=lambda item: -item[1]
+        )
+        return skipped, readings
+
+    def run(self, audio: KeyAudio, *, near_gap: bool = False, progress=None, expect: bool = False) -> dict | Skipped:
+        """Gate and measure. With `expect` (the owner forced a mode that shares this eye, like NXDN) a weak clock
+        line does not stop the measurement: the stronger of the 2400 and 4800 Bd lines is taken."""
+        say = progress or (lambda frac: None)
+        skipped, candidates, n_cap = self.select_clocks(audio, expect=expect)
+        if skipped is not None and not (expect and candidates):
+            return skipped
+        reading, line = candidates[0]
+        baud = min(RATES, key=lambda b: abs(b - reading))
+        sps = dsp.F4 // baud
+        alpha = NXDN48_ALPHA if baud == dsp.BAUD_2400 else self.alpha
+        rate = reading if line >= MIN_LINE else None  # a clock line under the gate is not a reading of the rate
+        bb, analysed_s, capped = self.capped_baseband(audio, n_cap)
+        say(0.0)
+        offset, full, core = self.discriminator(bb)
+        eye = self.measure_eye(
+            full, core, offset, rate, line, analysed_s, capped, near_gap, say, expect=expect, sps=sps, alpha=alpha
+        )
+        if isinstance(eye, Skipped):
+            return eye
+        eye.values["baud"] = baud
+        if skipped is not None:
+            eye.notes.append(
+                f"The clock check reported {skipped.reason}. The {baud} Bd line, the higher of the 2400 and 4800 Bd "
+                "lines, was measured anyway."
+            )
+        if eye.values.get("mode") == "preamble":
+            eye.notes.append(PREAMBLE_NO_PROTOCOL_NOTE)
+        elif baud == dsp.BAUD_2400 and eye.values.get("mode") == "4fsk":
+            eye.values["protocol"] = NXDN48_PROTOCOL
+            self.add_nominal(eye.values, NXDN48_NOMINAL)
+            self.compare_nominal(eye.values, eye.values)
+        say(0.7)
+        say(0.8)
+        return self.finish_eye(eye, full, core, say, sps=sps, alpha=alpha)
 
 
-def run(audio: KeyAudio, *, near_gap: bool = False, progress=None) -> dict | Skipped:
-    """Gate and measure a generic four-level FSK key-up."""
-    return _ANALYSER.run(audio, near_gap=near_gap, progress=progress)
+_ANALYSER = GenericFsk4Analyser()
+
+
+def run(audio: KeyAudio, *, near_gap: bool = False, progress=None, expect: bool = False) -> dict | Skipped:
+    """Gate and measure a generic four-level FSK key-up (2400 or 4800 Bd)."""
+    return _ANALYSER.run(audio, near_gap=near_gap, progress=progress, expect=expect)
