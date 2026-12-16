@@ -592,7 +592,7 @@ def nxdn_voice(
     outer_hz: float | None = None,
     pad: float = 0.5,
     offset_hz: float = 0.0,
-    snr_db: float = 30.0,
+    snr_db: float = 35.0,
     fs: int = 240_000,
     rf_hz: float = 50_000.0,
     seed: int = 3,

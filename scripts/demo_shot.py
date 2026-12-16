@@ -2311,7 +2311,7 @@ def nxdn_iq(path: Path, rate: int = 48) -> Path:
     if rate == 96:
         header, *voice, release = frames
         frames = [frame for voice_frame in voice for frame in (header, voice_frame)] + [release]
-    synthetic.nxdn_voice(rate=rate, frames=frames, offset_hz=150, snr_db=30, pad=0.6).tofile(path)
+    synthetic.nxdn_voice(rate=rate, frames=frames, offset_hz=150, snr_db=35, pad=0.6).tofile(path)
     return path
 
 

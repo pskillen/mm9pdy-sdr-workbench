@@ -161,7 +161,7 @@ def test_the_frames_file_holds_the_descrambled_voice_bits(tmp_path):
     )
     full = nxdn.frame_dibits(nxdn.lich_bits(2, 2, 3, False), sacch, (voice[0], voice[1]))
     frames = [("V", full), ("V", stolen), ("V", full), ("V", full)]
-    measure(tmp_path, synthetic.nxdn_voice(frames=frames, drop=(2,)), n=1, frames_dir=tmp_path / "nxdn")
+    measure(tmp_path, synthetic.nxdn_voice(frames=frames, drop=(2,), plain_rrc=True), n=1, frames_dir=tmp_path / "nxdn")
     data = (tmp_path / "nxdn" / "1.frames").read_bytes()
     records = [data[i : i + 10] for i in range(0, len(data), 10)]
     assert len(records) == 16
@@ -190,7 +190,7 @@ def closed_eye_call() -> np.ndarray:
     dibits = np.concatenate([rng.integers(0, 4, 24), *(d for _, d in frames), rng.integers(0, 4, 24)])
     high_pass = signal.firwin(4001, 180, fs=192_000, pass_zero=False)
     taps = signal.fftconvolve(nxdn.tx_taps(80), high_pass, "full")
-    return synthetic._symbols_iq(nxdn.DIBIT_SYMBOL[dibits], taps, 1050.0, sps=80, seed=8)
+    return synthetic._symbols_iq(nxdn.DIBIT_SYMBOL[dibits], taps, 1050.0, sps=80, seed=8, snr_db=35.0)
 
 
 def test_a_closed_eye_says_its_decisions_are_not_trusted(tmp_path):
