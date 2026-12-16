@@ -954,6 +954,8 @@ dialog form { margin: 0; }
 .eye-headline { font: 700 14px var(--mono); }
 .eye-views { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .eye-view { margin: 0; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); min-width: 0; }
+.eye-views-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.eye-nxdn-figures { display: grid; gap: 8px; }
 .eye-view.is-matched { border-color: var(--accent); }
 .eye-view canvas, .eye-plot canvas { display: block; width: 100%; border-radius: 4px; }
 .eye-view canvas { aspect-ratio: 8 / 7; background: var(--wf-floor); }

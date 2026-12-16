@@ -80,7 +80,7 @@ export function nominalLevels(values) {
 // True when the analyser says the symbol decisions cannot be trusted (a closed eye): H(f), the fitted outer and
 // inner levels and the ratio are decision-directed, so they are not measurements then.
 export function unreliable(values) {
-  return values?.mode === "4fsk" && values.decisions_reliable === false;
+  return values?.decisions_reliable === false && values.mode !== "preamble";
 }
 
 // The analyser's plain reason, or null when the decisions are trusted.
