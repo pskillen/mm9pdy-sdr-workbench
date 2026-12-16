@@ -117,8 +117,11 @@ analyser reads it through the NXDN receive filter.
 
 ## Known gaps
 
-- The gate's 2400 Bd clock line is weaker on spec-shaped NXDN48 than it was on the old (wrong) pulse: a short synthetic
-  spec-shaped call can fall under the gate's threshold (10 times the spectrum's median) that a plain-RRC one passes.
+- The gate's 2400 Bd clock line is weaker on spec-shaped NXDN48 than it was on the old (wrong) pulse, so nxdn's own
+  automatic detection is affected too: a clean synthetic 3-superframe spec call reads a line of 6 at 30 dB carrier SNR
+  (gate: 10) and is skipped as "no clock", 16 at 35 dB; the same call sent as plain RRC reads 16 at 30 dB, and a short
+  (two-superframe) spec call fails at several SNRs. The real D890 key-ups pass. A weak spec NXDN48 signal is measured
+  with Analyse as NXDN (Expect). The gate is not redesigned here.
   Real D890 key-ups pass.
 
 - Full-rate NXDN96 voice is unsupported. Calls with an unread NXDN96 voice option retain their measurements
