@@ -2,6 +2,8 @@
 Decoded voice row naming AMBE+2; without one, the line pointing at the guide. Runs on the demo source, never the
 dongle."""
 
+import re
+
 import pytest
 from playwright.sync_api import expect
 
@@ -99,5 +101,19 @@ def test_a_closed_eye_is_flagged_and_draws_no_fitted_levels(browser, tmp_path):
             expect(eyes.locator("tr.is-unreliable")).to_have_count(3)
             expect(eyes.locator(".eye-plot canvas")).to_be_visible()
             expect(card.locator("[data-block=nxdn]")).to_contain_text("levels unreliable, closed eye")
+        finally:
+            page.close()
+
+
+def test_the_results_list_eye_cell_shows_the_nxdn_figures(browser, tmp_path):
+    with start_server(demo_iq=nxdn_iq(tmp_path / "nxdn.u8")) as server:
+        page = browser.new_page(viewport=DESKTOP)
+        try:
+            open_shell(page, server)
+            results = record_and_show(page, server, 3)
+            column = results.locator("thead th").all_inner_texts().index("Eye")
+            cell = results.locator("tbody tr").first.locator("td").nth(column)
+            # The NXDN48 matched-filter figures (about +-1050 / +-350 Hz), not the generic 4FSK eye's.
+            expect(cell).to_contain_text(re.compile(r"±10\d\d / ±3\d\d"), timeout=10_000)
         finally:
             page.close()

@@ -111,3 +111,17 @@ def test_a_closed_eye_is_flagged_and_draws_no_fitted_levels(browser, tmp_path):
             expect(card.locator("[data-block=p25]")).to_contain_text("levels unreliable, closed eye")
         finally:
             page.close()
+
+
+def test_the_results_list_eye_cell_shows_the_p25_figures(browser, tmp_path):
+    with start_server(demo_iq=p25_iq(tmp_path / "p25.u8")) as server:
+        page = browser.new_page(viewport=DESKTOP)
+        try:
+            open_shell(page, server)
+            results = record_and_show(page, server, 3)
+            column = results.locator("thead th").all_inner_texts().index("Eye")
+            cell = results.locator("tbody tr").first.locator("td").nth(column)
+            # The P25 matched-filter figures (about +-1800 / +-600 Hz), not the generic 4FSK eye's.
+            expect(cell).to_contain_text(re.compile(r"±18\d\d / ±6\d\d"), timeout=10_000)
+        finally:
+            page.close()
