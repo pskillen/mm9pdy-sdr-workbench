@@ -1,8 +1,12 @@
 """Shared result construction for the two TEXT analysers."""
 
-from workbench.analysis.builtins.fsk4 import Skipped
+import numpy as np
+
+from workbench.analysis.builtins.fsk4 import Skipped, reliability
 from workbench.analysis.declare import option, units, value
 from workbench.analysis.result import make_result
+from workbench.dsp import eye2
+from workbench.dsp.text import RATE
 
 OPTIONS = (option("rates", "list", [450, 1200], "Baud rates to search, from 150 to 4800."),)
 COMMON = (
@@ -20,6 +24,9 @@ COMMON = (
     "raw_hex",
     "truncated",
 )
+EYE = ("eye_snr_db", "eye_open", "level_low_hz", "level_high_hz", "decisions_reliable", "decisions_reason")
+EYE_UNITS = {"eye_snr_db": "dB", "eye_open": "fraction", "level_low_hz": "Hz", "level_high_hz": "Hz"}
+EYE_VIEWS = ("raw", "decoder")  # the discriminator as it is, then the half-bit mean the decoder slices on
 FIVE = (
     "format",
     "weak",
@@ -37,17 +44,37 @@ K5 = ("length", "crc", "seed")
 DESCRIPTIONS = {
     "reply_to_sender": "Sender of the original message acknowledged by this reply.",
     "reply_to_number": "Number of the original message acknowledged by this reply.",
+    "eye_snr_db": "Half the gap between the tones over the RMS error of the symbols, from the first packet's eye.",
+    "eye_open": "Eye opening of the first packet, as the decoder sees it: 1 is fully open, 0 or below is closed.",
+    "level_low_hz": "The lower tone as fitted to the symbols of the first packet (the mean of the low cluster).",
+    "level_high_hz": "The upper tone as fitted to the symbols of the first packet (the mean of the high cluster).",
+    "decisions_reliable": "False when the eye SNR is under 6 dB: the fitted levels are not measurements.",
+    "decisions_reason": "Why the symbol decisions are not trusted, in plain words; empty when they are.",
 }
+LEVELS_CONSEQUENCE = "The fitted tone levels are worked out from those decisions, so they are not measurements."
 
 
 def declarations(name, fields):
     return {
         "sync": value(None, "Whether a packet sync was found."),
         **{
-            f"{name}_{field}": value(None, DESCRIPTIONS.get(field, f"TEXT {field.replace('_', ' ')}."))
+            f"{name}_{field}": value(EYE_UNITS.get(field), DESCRIPTIONS.get(field, f"TEXT {field.replace('_', ' ')}."))
             for field in fields
         },
     }
+
+
+def packet_eye(freq: np.ndarray, packet: dict) -> dict | None:
+    """The two-level eye of one packet's span of the key-up: the raw discriminator, then the signal as the decoder
+    slices it (the mean over each bit's middle half, which a half-bit boxcar centred on the bit gives)."""
+    lo, hi = int(packet["t_start_s"] * RATE), int(packet["t_end_s"] * RATE)
+    raw = np.asarray(freq[lo:hi], np.float64)
+    step = RATE / packet["bit_rate"]
+    width = max(1, round(step / 2))
+    if len(raw) < 2 * width + 1:
+        return None
+    sliced = np.convolve(raw, np.ones(width) / width, mode="same")
+    return eye2.eyes({"raw": raw, "decoder": sliced}, step)
 
 
 def run(module, key, kind, expect):
@@ -62,6 +89,7 @@ def run(module, key, kind, expect):
     }
     notes = []
     rows = []
+    density, series = None, None
     columns = ["t_s", "airtime_ms", "ok", "check", "text", "weak"]
     if packets:
         first = packets[0]
@@ -87,6 +115,14 @@ def run(module, key, kind, expect):
             }
             if parts:
                 values[prefix + "message"] = "".join(parts[index] for index in sorted(parts))
+        freq = getattr(key, "core_freq", None)  # a stub key without audio has no eye
+        eye = None if freq is None else packet_eye(freq, first)
+        if eye is not None:
+            reliable, reason = reliability(eye["eye_snr_raw"], LEVELS_CONSEQUENCE)
+            matched = eye["figures"][eye["matched"]]
+            values.update({prefix + name: matched[name] for name in EYE[:4]})
+            values.update({prefix + "decisions_reliable": reliable, prefix + "decisions_reason": reason})
+            density, series = eye["density"], [eye["histogram"]]
         for p in packets:
             result = p["result"]
             rows.append(
@@ -111,6 +147,8 @@ def run(module, key, kind, expect):
         module.SCOPE,
         values=values,
         units=units(module.VALUES),
+        series=series,
+        density=density,
         table={"columns": columns, "rows": rows} if rows else None,
         notes=notes,
     )
