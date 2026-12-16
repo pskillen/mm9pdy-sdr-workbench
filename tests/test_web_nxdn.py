@@ -145,6 +145,14 @@ def test_a_closed_eye_flags_the_eye_line_and_the_canvas_label():
     assert out[3] is True and out[4] is False
 
 
+def test_a_closed_eye_leaves_the_percentage_against_nominal_out():
+    values = {**RESULT["values"], "outer_vs_nominal_pct": 0.1}
+    closed = {**values, "decisions_reliable": False}
+    out = run(f"[nxdn.nxdnLines({json.dumps(values)}).lines[2], nxdn.nxdnLines({json.dumps(closed)}).lines[2]]")
+    assert "outer +0.1 %" in out[0]
+    assert "nominal" in out[1] and "outer +" not in out[1] and " %" not in out[1]
+
+
 def test_the_histogram_ticks_follow_the_rate():
     hist = {"x": [-1600, 1600]}
     assert run(f"nxdn.nxdnHistogramTicks({json.dumps(hist)}, {{ nominal_outer_hz: 1050 }})") == [

@@ -37,7 +37,7 @@ export function nxdnLines(values, notes = []) {
   const closed = unreliable(v) ? " (levels unreliable, closed eye)" : "";
   const eye = num(v.outer_hz)
     ? `Eye${closed}: outer ±${fixed(v.outer_hz)} Hz, inner ±${fixed(v.inner_hz)} Hz${nominal}` +
-      (num(v.outer_vs_nominal_pct) ? `, outer ${v.outer_vs_nominal_pct > 0 ? "+" : ""}${fixed(v.outer_vs_nominal_pct, 1)} %` : "") +
+      (num(v.outer_vs_nominal_pct) && !unreliable(v) ? `, outer ${v.outer_vs_nominal_pct > 0 ? "+" : ""}${fixed(v.outer_vs_nominal_pct, 1)} %` : "") +
       (num(v.eye_open) ? `, open ${fixed(v.eye_open, 2)}` : "")
     : null;
   if (eye) lines.push(eye);
