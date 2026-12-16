@@ -1,6 +1,6 @@
 // The P25 card's words, as plain data (no DOM): the call line, the frames line, the eye line, the BER line and the
 // voice line when the voice was not handed to a decoder. `values` is the p25 result's values.
-import { fixed } from "./eye-model.js";
+import { fixed, unreliable } from "./eye-model.js";
 
 const num = (value) => typeof value === "number" && Number.isFinite(value);
 
@@ -35,9 +35,10 @@ export function p25Lines(values) {
   if (Array.isArray(v.p25_tsbk_opcodes) && v.p25_tsbk_opcodes.length) {
     lines.push(`Trunking blocks: opcode ${v.p25_tsbk_opcodes.map((op) => hex(op, 2)).join(", ")}`);
   }
+  const closed = unreliable(v) ? " (levels unreliable, closed eye)" : "";
   const eye = num(v.outer_hz)
-    ? `C4FM eye: outer ±${fixed(v.outer_hz)} Hz, inner ±${fixed(v.inner_hz)} Hz (1800 / 600 nominal)` +
-      (num(v.outer_vs_nominal_pct) ? `, outer ${v.outer_vs_nominal_pct > 0 ? "+" : ""}${fixed(v.outer_vs_nominal_pct, 1)} %` : "") +
+    ? `C4FM eye${closed}: outer ±${fixed(v.outer_hz)} Hz, inner ±${fixed(v.inner_hz)} Hz (1800 / 600 nominal)` +
+      (num(v.outer_vs_nominal_pct) && !unreliable(v) ? `, outer ${v.outer_vs_nominal_pct > 0 ? "+" : ""}${fixed(v.outer_vs_nominal_pct, 1)} %` : "") +
       (num(v.eye_open) ? `, open ${fixed(v.eye_open, 2)}` : "")
     : null;
   if (eye) lines.push(eye);
@@ -49,3 +50,22 @@ export function p25Lines(values) {
   return { lines, ber, voice: voiced && v.voice_decoded === undefined ? P25_VOICE : null };
 }
 
+
+// The P25 card's two eyes: the raw discriminator, and the view through the C4FM receive filter (the headline one).
+export const P25_VIEWS = [
+  { name: "raw", title: "Raw", short: "Raw" },
+  { name: "c4fm", title: "C4FM filter (matched)", short: "C4FM filter" },
+];
+
+// What the shared mode card (views/mode-card.js) needs from P25 besides its lines.
+export const P25_MODE = {
+  id: "p25",
+  name: "P25",
+  views: P25_VIEWS,
+  matched: "c4fm",
+  matchedTitle: "C4FM receive filter",
+  valuesLabel: "p25 values",
+  voiceAnalyser: undefined,
+  berTitle: P25_BER_TITLE,
+  histogramLabel: "Symbol histogram, matched view, four clusters",
+};

@@ -144,8 +144,14 @@ export function fittedLevels(result, name) {
   return row ? [row.level_m3_hz, row.level_m1_hz, row.level_p1_hz, row.level_p3_hz].filter(num) : [];
 }
 
-// The per-view figures table: `{views, rows: [{key, label, unit, cells}]}`; a cell is text.
-export function figureRows(result) {
+// A symbol-histogram axis label: kHz, one decimal unless whole, a real minus sign.
+export function kiloLabel(hz) {
+  const k = hz / 1000;
+  return (Number.isInteger(k) ? k.toFixed(0) : k.toFixed(1)).replace("-", "−");
+}
+
+// The per-view figures table for any list of views: `{views, rows: [{key, label, unit, cells}]}`; a cell is text.
+export function viewFigureRows(result, views) {
   const rows = [
     { key: "outer_hz", label: "Outer", unit: "Hz", digits: 0 },
     { key: "inner_hz", label: "Inner", unit: "Hz", digits: 0 },
@@ -154,14 +160,16 @@ export function figureRows(result) {
     { key: "eye_open", label: "Opening", unit: "", digits: 2 },
   ];
   return {
-    views: VIEWS,
+    views,
     rows: rows.map(({ key, label, unit, digits }) => ({
-      key,
-      label,
-      unit,
-      cells: VIEWS.map(({ name }) => fixed(viewRow(result, name)?.[key], digits)),
+      key, label, unit, cells: views.map(({ name }) => fixed(viewRow(result, name)?.[key], digits)),
     })),
   };
+}
+
+// The Eye card's per-view figures table.
+export function figureRows(result) {
+  return viewFigureRows(result, VIEWS);
 }
 
 // The caption under one eye: "open 0.34 · 8.9 dB".
