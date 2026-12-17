@@ -44,6 +44,13 @@ def figure(page, key):
     return float(text.replace(",", "").replace("−", "-"))
 
 
+def figure_for(page, key, view):
+    """One row of the figures table in the column of the view named `view` (rrc0.2 is the third), as a number."""
+    column = {"raw": 1, "rrc0.5": 2, "rrc0.2": 3}[view]
+    text = card(page, "Eye diagram").locator(f"tr[data-figure={key}] td:nth-of-type({column})").inner_text()
+    return float(text.replace(",", "").replace("−", "-"))
+
+
 def open_row(page, server, index, *, seconds=5.2):
     results = record_and_show(page, server, seconds, cap=TAKE3_RECORD_CAP)
     rows = results.locator("tbody tr")
@@ -392,3 +399,31 @@ def test_a_closed_eye_is_flagged_with_its_reason_and_h_of_f_is_not_a_measurement
         assert errors == []
     finally:
         page.close()
+
+
+@pytest.mark.parametrize("scene", ["eye-2400", "eye-nxdn48"])
+def test_a_2400_bd_key_up_gets_an_eye_card_in_nxdn48_dpmr_terms(browser, tmp_path, scene):
+    """A clean 2400 Bd key-up gets the card on its own; the owner's weak NXDN48 key-up gets it from Analyse as NXDN.
+    Either way: 2400 Bd, the alpha 0.2 headline, nominal 1050 / 350, and an H(f) axis that stops at 1.4 kHz."""
+    from scripts import demo_shot
+
+    with start_server(demo_iq=demo_shot._scene_iq(scene, tmp_path)) as server:
+        page = browser.new_page(viewport=DESKTOP)
+        try:
+            errors = watch_errors(page)
+            open_shell(page, server)
+            demo_shot.EYE_SCENES[scene](page, server)
+            eye = card(page, "Eye diagram")
+            expect(eye.locator(".eye-mode")).to_have_text("4FSK 2400 Bd · NXDN48/dPMR")
+            expect(eye.locator('figure[data-view="rrc0.2"]')).to_contain_text("(matched)")
+            expect(eye.locator(".eye-vs")).to_contain_text("vs NXDN48/dPMR nominal ±1050 / ±350")
+            expect(eye.locator(".eye-carrier")).to_contain_text(re.compile(r"\bBd\b|carrier"))
+            expect(eye.locator(".eye-help").first).to_contain_text("±1050 / ±350 Hz")
+            expect(eye.locator(".eye-response")).not_to_contain_text("3 kHz")
+            expect(eye.locator(".eye-help").filter(has_text="H(f) is measured")).to_contain_text("NXDN48/dPMR RRC")
+            if scene == "eye-2400":
+                assert abs(figure_for(page, "outer_hz", "rrc0.2") - 1050) <= 30
+                expect(eye.locator(".eye-carrier")).to_contain_text("2400.0 Bd")
+            assert errors == []
+        finally:
+            page.close()

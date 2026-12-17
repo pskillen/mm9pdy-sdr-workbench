@@ -15,6 +15,8 @@ from scipy import signal
 BAUD = 4800
 F4 = 192_000
 SPS = F4 // BAUD  # 40
+BAUD_2400 = 2400  # NXDN48 and dPMR: the 6.25 kHz channel's 4FSK rate
+SPS_2400 = F4 // BAUD_2400  # 80
 IN_RATE = 48_000
 FRONT_END_TAPS = 255
 # Discarded FIR prefix minus its group delay. Discriminator and even receive taps offset by half a sample each.
@@ -83,6 +85,28 @@ def sym_rate(f: np.ndarray, fs: float) -> tuple[float, float]:
             k = k + 0.5 * (a - c) / denominator
     median = float(np.median(spec[band]))
     return float(k * fs / n), float(spec[int(k)] / median) if median > 0 else 0.0
+
+
+def clock_reading(f: np.ndarray, fs: float, baud: float, tolerance_hz: float) -> tuple[float, float]:
+    """The clock line within `tolerance_hz` of `baud` in the spectrum of the squared derivative: (its refined
+    frequency in Hz, its prominence over the 1.5 to 12 kHz median, as in `sym_rate`)."""
+    d = np.diff(f) ** 2
+    d -= d.mean()
+    n = 1 << int(np.ceil(np.log2(max(len(d), 2))))
+    spec = np.abs(np.fft.rfft(d * np.hanning(len(d)), n))
+    fr = np.fft.rfftfreq(n, 1 / fs)
+    median = float(np.median(spec[(fr > 1500) & (fr < 12000)]))
+    near = np.flatnonzero(np.abs(fr - baud) <= tolerance_hz)
+    if not len(near) or median <= 0:
+        return float(baud), 0.0
+    k = int(near[np.argmax(spec[near])])
+    peak = float(spec[k])
+    if 0 < k < len(spec) - 1:
+        a, b, c = spec[k - 1 : k + 2]
+        denominator = a - 2 * b + c
+        if denominator != 0:
+            k = k + 0.5 * (a - c) / denominator
+    return float(k * fs / n), peak / median
 
 
 def front_end(bb: np.ndarray) -> tuple[float, np.ndarray]:
@@ -273,9 +297,10 @@ def histogram(symbols: np.ndarray, radius: float) -> tuple[list[float], list[int
     return [round(float(c), 1) for c in centres], [int(c) for c in counts]
 
 
-def view_radius(raw_levels: np.ndarray) -> float:
-    """Histogram and density half-range: at least 3600 Hz, 1.5 times the raw view's outer level, rounded up to 100."""
-    wanted = max(3600.0, 1.5 * float(np.max(np.abs(raw_levels))))
+def view_radius(raw_levels: np.ndarray, floor_hz: float = 3600.0) -> float:
+    """Histogram and density half-range: at least `floor_hz` (3600 Hz; 1800 Hz at 2400 Bd), 1.5 times the raw view's
+    outer level, rounded up to 100."""
+    wanted = max(floor_hz, 1.5 * float(np.max(np.abs(raw_levels))))
     return float(np.ceil(wanted / 100.0) * 100.0)
 
 
@@ -299,17 +324,18 @@ def preamble_levels(core: np.ndarray) -> dict:
     }
 
 
-def dd_response(f: np.ndarray, alpha: float = 0.5) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
+def dd_response(f: np.ndarray, alpha: float = 0.5, sps: int = SPS) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
     """Decision-directed H(f) of the FM path, reference-free: decide the symbols from the matched view, rebuild the
-    ideal signal (M17's alpha 0.5, or DMR's 0.2) from them, and compare. `f` is the untrimmed 192 kS/s discriminator,
-    median removed.
+    ideal signal (M17's alpha 0.5, DMR's or NXDN48's 0.2) from them, and compare. `f` is the untrimmed 192 kS/s
+    discriminator, median removed. `sps` is the samples per symbol (40 at 4800 Bd, 80 at 2400).
 
     Returns (frequencies, |H| relative to 1 kHz, coherence, Hz of deviation per outer symbol at 1 kHz)."""
-    tx = rrc_taps(alpha) * SPS
-    mf = signal.fftconvolve(f, rrc_taps(alpha), "same")
-    core = mf[640:-640]
+    tx = rrc_taps(alpha, sps) * sps
+    mf = signal.fftconvolve(f, rrc_taps(alpha, sps), "same")
+    margin = 16 * sps
+    core = mf[margin:-margin]
     lv = fit_levels(core, _FIT_STRIDE)
-    idx = symbol_instants(core, lv, clock_drift(core, lv)) + 640
+    idx = symbol_instants(core, lv, clock_drift(core, lv, sps), sps) + margin
     dec = np.array([-3, -1, 1, 3])[np.argmin(np.abs(mf[idx][:, None] - lv[None, :]), 1)] / 3.0
     imp = np.zeros(len(f))
     imp[idx] = dec

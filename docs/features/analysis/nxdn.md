@@ -12,8 +12,10 @@ NXDN96 calls and hands them to your own NXDN voice decoder when you set one. The
 In Detect it runs on every key-up beside the other analysers. Its gate needs a 2400 or 4800 Bd symbol clock line, then two NXDN
 frame sync words a whole number of frames apart and a frame whose LICH passes, so voice, M17, DMR, P25, a carrier
 and noise get no result. They are listed with the reason under `skipped` in the revision's `nxdn.json`: "no 2400 or
-4800 Bd symbol clock" or "no NXDN frame sync". An NXDN96 key-up also gets an `fsk4` result: `fsk4` measures any
-4800 Bd 4-level signal.
+4800 Bd symbol clock" or "no NXDN frame sync". A key-up that passes the generic `fsk4` gate also gets an `fsk4` result: `fsk4` measures any 4-level
+signal at 4800 Bd or 2400 Bd (NXDN48 at 2400, with the α 0.2 receive filter and the nominal ±1050 / ±350 Hz). A weak
+NXDN48 key-up does not pass that gate on its own, so choosing **Analyse as: NXDN** on a key-up also measures `fsk4`
+in Expect, giving the Eye card at 2400 Bd next to the NXDN card.
 
 In Detect this gate requires its own frame sync. Expect can return a diagnostic without sync, marked
 `values.sync: false`; Off excludes the mode.

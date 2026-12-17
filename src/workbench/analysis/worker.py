@@ -167,11 +167,19 @@ DECODE_VALUES = (
     "length",
     "text_stripped",
 )
+# Analysers that also run in expect mode when the key-up's "Analyze as" choice is the key: NXDN48's eye card is
+# the generic 4FSK eye at 2400 Bd, so forcing NXDN measures it as well.
+ALSO_EXPECTED = {"nxdn": ("fsk4",)}
 _DETECT_SHARE = 0.6  # the rest of the progress bar belongs to the per-key-up analysers
 
 
 def emit(phase: str, frac: float, **extra) -> None:
     print(json.dumps({"phase": phase, "frac": round(frac, 3), **extra}), flush=True)
+
+
+def _expected_with(analyser: str) -> set[str]:
+    """The analyser a key-up is analysed as, and the ones that go with it."""
+    return {analyser, *ALSO_EXPECTED.get(analyser, ())}
 
 
 def _failure(module, error: BaseException) -> dict:
@@ -655,6 +663,8 @@ def _measure_keyup(
             options.update(
                 expect=name in expect, n=keyup.n, voice_dir=staging.path / name, **more_options.get(name, {})
             )
+        if name == "fsk4":
+            options["expect"] = name in expect
         if name == "dmr":
             options.update(frames_dir=staging.path / name, decoder=voice_decoders.get(name))
         attempt(
@@ -843,7 +853,7 @@ def analyse_run(
             width = bind.bandwidth_hz(bound[keyup.n]["tags"])
             options = {**levels_options, "bandwidth_hz": width} if width else levels_options
             choice = choices.get(keyup.n)
-            keyup_expect = expect | ({choice.analyser} if choice else set())
+            keyup_expect = expect | (_expected_with(choice.analyser) if choice else set())
             made = _measure_keyup(
                 det,
                 keyup,
@@ -1010,11 +1020,11 @@ def _finalize_analysis(
         computed = tests["run"]["computed"]
     visible = set(_skip_visibility(files, settings, carried, previous))
     visible.update(
-        row["analyse_as"]["analyser"]
+        name
         for row in keyups
         if "analyse_as" in row
-        and row["analyse_as"]["analyser"] in GATED
-        and f"{row['analyse_as']['analyser']}.json" in files
+        for name in _expected_with(row["analyse_as"]["analyser"])
+        if name in GATED and f"{name}.json" in files
     )
     files["summary.json"] = {
         "rev": rev,
@@ -1182,7 +1192,14 @@ def analyse_keyup(
     settings = snapshot_analyser_settings(record)
     profiles, project_dir, levels_options = _project_settings(record)
     custom = _custom_names(project_dir)
-    names = list(dict.fromkeys(name for name in (former.analyser if former else None, analyser) if name is not None))
+    names = list(
+        dict.fromkeys(
+            name
+            for chosen_analyser in (former.analyser if former else None, analyser)
+            if chosen_analyser is not None
+            for name in (chosen_analyser, *ALSO_EXPECTED.get(chosen_analyser, ()))
+        )
+    )
     off = {name for name in MODES if intent(name, settings, named=name == analyser) == "off"}
     blocks = {name: _choice_plugin(project_dir, custom, settings, name) for name in names if name not in PER_KEYUP}
     if analyser is not None and (analyser in off or analyser not in PER_KEYUP and blocks.get(analyser) is None):
@@ -1235,6 +1252,7 @@ def analyse_keyup(
             width = bind.bandwidth_hz(row.get("tags", {}))
             options = {**levels_options, "bandwidth_hz": width} if width else levels_options
             expect = {name for name in MODES if intent(name, settings, named=name == analyser) == "expect"}
+            expect |= _expected_with(analyser) if analyser is not None else set()
             made = _measure_keyup(
                 det,
                 keyup,

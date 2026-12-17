@@ -1329,6 +1329,60 @@ def eye_preamble_scene(page: Page, server: DemoServer) -> None:
     expect(page.get_by_role("region", name="Eye diagram")).to_contain_text("RMS or Matched")
 
 
+def nxdn48_iq(path: Path, *, weak: bool = True) -> Path:
+    """A 2400 Bd 4FSK capture as a u8 IQ file at `path`: the owner's weak NXDN48 key-up (`weak`, a real capture of a
+    D890) or a clean synthetic one (alpha 0.2, nominal +-1050 / +-350 Hz)."""
+    from workbench.sdk import synthetic
+
+    if weak:
+        import gzip
+
+        fixture = _ROOT / "tests" / "fixtures" / "iq" / "nxdn48-d890-short.u8.gz"
+        data = np.frombuffer(gzip.decompress(fixture.read_bytes()), np.uint8)
+        data = np.concatenate(
+            [data, data[: 2 * 120_000]]
+        )  # the cut ends inside the over: 0.5 s of its quiet start closes it
+        # The capture was tuned 60 kHz off, the demo recorder 50 kHz: move it down 10 kHz.
+        iq = data[0::2].astype(np.float32) - 127.5 + 1j * (data[1::2].astype(np.float32) - 127.5)
+        iq *= np.exp(-2j * np.pi * 10_000 / 240_000 * np.arange(len(iq))).astype(np.complex64)
+        synthetic.to_u8(iq).tofile(path)
+        return path
+    synthetic.fsk4_burst(2.0, 0.5, baud=2400.0, alpha=0.2, outer_hz=1050.0, seed=11).tofile(path)
+    return path
+
+
+def eye_2400_scene(page: Page, server: DemoServer) -> None:
+    """A clean synthetic 2400 Bd key-up gets the generic Eye card on its own: NXDN48/dPMR, alpha 0.2 matched."""
+    results = record_and_show(page, server, max_s=3)
+    inspect_keyup(page, results, results.locator("tbody tr").first)
+    card = page.locator(".inspector .eye-panel[data-analyser=fsk4]")
+    expect(card).to_be_visible(timeout=10_000)
+    wait_for_eyes(page, 5 if page.viewport_size["width"] > 700 else 3, "fsk4")
+    expect(card).to_contain_text("2400 Bd")
+    expect(card).to_contain_text("NXDN48/dPMR")
+    card.evaluate("element => element.scrollIntoView({ block: 'start' })")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+def eye_nxdn48_scene(page: Page, server: DemoServer) -> None:
+    """The owner's weak NXDN48 key-up: Analyse as NXDN gives the Eye card at 2400 Bd, next to the NXDN card."""
+    results = record_and_show(page, server, max_s=5)
+    inspect_keyup(page, results, results.locator("tbody tr").first)
+    page.get_by_label("Analyse as", exact=True).select_option("nxdn")
+    toast = page.get_by_role("status").filter(has_text="Results updated")
+    expect(toast).to_be_visible(timeout=60_000)
+    toast.get_by_role("button", name="Show").click()
+    card = page.locator(".inspector .eye-panel[data-analyser=fsk4]")
+    expect(card).to_be_visible(timeout=10_000)
+    wait_for_eyes(page, 5 if page.viewport_size["width"] > 700 else 3, "fsk4")
+    expect(card).to_contain_text("4FSK 2400 Bd")
+    expect(card).to_contain_text("vs NXDN48/dPMR nominal")
+    card.evaluate("element => element.scrollIntoView({ block: 'start' })")
+    page.evaluate("document.fonts.ready.then(() => true)")
+    page.wait_for_timeout(300)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 def eye_real_scene(page: Page, server: DemoServer) -> None:
     """The real M17 ECHO burst (an M17 radio): the raw eye opens wider than the matched one, and the card says so."""
     open_eye_keyup(page, server, 0, canvases=5 if page.viewport_size["width"] > 700 else 3)
@@ -2099,6 +2153,8 @@ EYE_SCENES = {
     "eye-take3": eye_take3_scene,
     "eye-preamble": eye_preamble_scene,
     "eye-real": eye_real_scene,
+    "eye-2400": eye_2400_scene,
+    "eye-nxdn48": eye_nxdn48_scene,
     "eye-closed": eye_closed_scene,
     "eye-voice": eye_voice_scene,
     "eye-voice-fault": eye_voice_fault_scene,
@@ -2357,6 +2413,8 @@ def _scene_iq(scene: str, scratch: Path) -> Path | None:
         return p25_iq(scratch / "p25.u8")
     if scene == "inspector-nxdn":
         return nxdn_iq(scratch / "nxdn.u8", rate=96)
+    if scene in ("eye-2400", "eye-nxdn48"):
+        return nxdn48_iq(scratch / "nxdn48.u8", weak=scene == "eye-nxdn48")
     if scene in ("eye-real", "eye-voice", "inspector-m17"):
         return _ECHO_IQ
     if scene == "eye-voice-fault":

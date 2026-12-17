@@ -1,27 +1,58 @@
 # fsk4 four-level FSK measurements
 
 The built-in `fsk4` analyser measures the eye, deviation, preamble and FM path response of a generic
-four-level FSK key-up at 4800 symbols/s. It provides the shared measurements used by [DMR](dmr.md),
-[M17](m17.md), [P25](p25.md) and [NXDN](nxdn.md), which each have their own gates and result files.
+four-level FSK key-up at **4800 symbols/s** (M17's rate) or **2400 symbols/s** (the 6.25 kHz rate of NXDN48 and
+dPMR). It provides the shared measurements used by [DMR](dmr.md), [M17](m17.md), [P25](p25.md) and
+[NXDN](nxdn.md), which each have their own gates and result files (they keep their own 4800 Bd or NXDN gates; only
+the generic analyser takes 2400 Bd). The workbench has no dPMR analyser, so this is its only measurement of dPMR.
 See [revision compatibility](mode-migration.md) for past combined results.
 
 ## Pipeline
 
-1. **Gate.** The first 10 s of the key-up's 48 kHz discriminator need a clock line within 48 Hz of 4800 Hz.
-   The line must stand at least 10 times above the spectrum median and the key-up must be about 0.3 s or
-   longer. `fsk4.json` records the reason for any skipped key-up.
+1. **Gate.** The first 10 s of the key-up's 48 kHz discriminator need their strongest clock line within 48 Hz of
+   **2400 or 4800 Hz**. The line must stand at least 10 times above the spectrum median and the key-up must be
+   about 0.3 s or longer. A 2400 Hz line with a 1200 Hz line over half its height is the harmonic of a 1200 Bd
+   two-level clock (the 5RM, K5 and other 2FSK text), not 4FSK, and is skipped. `fsk4.json` records the reason for
+   any skipped key-up, such as "no 2400 or 4800 Bd symbol clock (strongest line 5658 Hz)". The M17 preamble (a 2400 Hz
+   tone at 4800 Bd) has its strongest line at 4800 Hz and so still reads as a preamble, never as 2400 Bd symbols.
 2. **Front end.** The analyser centres the carrier, resamples to 192 kS/s and measures the discriminator after
    a 9 kHz low-pass filter. It removes the median and trims 50 ms from each end for the eye.
 3. **Three views.** The raw discriminator and two root-raised-cosine filters (α 0.5 and α 0.2) each supply
-   four fitted levels, the deviation ratio, the eye SNR and the eye opening. The headline view is α 0.5.
-   The fit follows clock drift through the key-up and adds a note when the reading is over 0.1 Hz off 4800.
+   four fitted levels, the deviation ratio, the eye SNR and the eye opening. The headline view is α 0.5 at
+   4800 Bd and **α 0.2** at 2400 Bd (`matched_view`); the three views stay the same at both rates, because α 0.5
+   is still a useful comparison with a wider filter. At 2400 Bd a symbol is 80 samples, not 40, and the result says
+   `baud: 2400`, `protocol: "nxdn48"` (shown as "NXDN48/dPMR") and the nominal ±1050 / ±350 Hz with the percentages
+   against them. The fit follows clock drift through the key-up and adds a note when the reading is over 0.1 Hz off
+   the rate. `symbol_rate_hz` is the measured rate ("reads 2399.80 Hz, not 2400"); it is left out when the clock line
+   is under the gate (see Analyze as NXDN below), since a line that weak is not a reading of the rate.
 4. **Mode.** A steady 2400 Hz tone goes through the preamble path. Other signals with fewer than 10% inner
    symbols are skipped. The remaining signals are measured as four-level data.
-5. **H(f).** At 0.4 s or longer, the analyser rebuilds the ideal α 0.5 signal from its symbol decisions,
-   estimates the transfer function at 48 kHz and normalises at 1 kHz. The response includes any difference in
-   transmit pulse shaping. The result includes a 60-bin histogram of the matched symbol samples.
+5. **H(f).** At 0.4 s or longer, the analyser rebuilds the ideal α 0.5 signal (α 0.2 at 2400 Bd) from its symbol
+   decisions, estimates the transfer function at 48 kHz and normalises at 1 kHz. The response includes any
+   difference in transmit pulse shaping. At 4800 Bd it spans 5 Hz to 4 kHz; at 2400 Bd only **5 Hz to 1.4 kHz**,
+   the band the signal fills (2400 × 1.2 / 2 = 1440 Hz), so `h_db_2400hz` and `h_db_3000hz` are left out and the
+   caveat says "measured against ideal NXDN48/dPMR RRC". The result includes a 60-bin histogram of the matched
+   symbol samples.
 6. **Density.** Each view has 80 time bins over two symbols and 96 level bins. The level range is at least
-   ±3600 Hz and extends to 1.5 times the raw outer level, rounded up to 100 Hz. The page draws the counts on a log scale.
+   ±3600 Hz (±1800 Hz at 2400 Bd) and extends to 1.5 times the raw outer level, rounded up to 100 Hz. The page draws
+   the counts on a log scale.
+
+## Analyze as NXDN
+
+A weak NXDN48 key-up has too faint a 2400 Bd clock line to pass the gate (see the known gap below). Choosing
+**Analyse as: NXDN** on a key-up measures `fsk4` in Expect as well as `nxdn`, in both the full run and the one
+key-up revision (the Analyse as list does not offer fsk4 itself). In Expect the gate does not stop the measurement: the
+stronger of the 2400 Bd and 4800 Bd lines, relative to the spectrum median, sets the rate, a note says what the
+clock check reported, and a signal that is not four-level still gets a result carrying only its clock and eye SNR.
+Clearing the choice returns `fsk4` to its gate.
+
+## The 2400 Bd headline and the NXDN card
+
+The 2400 Bd headline reads through a plain root-raised-cosine filter with α 0.2. The [NXDN card](nxdn.md) reads
+through the NXDN receive filter, so the two can disagree on one key-up. A transmitter that follows NXDN's spec
+shaping reads about 13 % low on the headline (870 Hz against 1006 Hz through the NXDN filter on one D890 key-up),
+with a smaller eye; a transmitter that uses a plain RRC pulse reads at its true level. For a spec-shaped NXDN48
+transmitter the NXDN card is the reference and this headline is a measurement through one fixed filter.
 
 ## Reliability on a closed eye
 
@@ -99,7 +130,10 @@ inside the lane's three-minute stall limit.
 
 ## Known gaps
 
-- The analyser measures the 4800 Bd clock. The dedicated [NXDN analyser](nxdn.md) measures NXDN48 and NXDN96.
+- The analyser measures the 2400 and 4800 Bd clocks. The dedicated [NXDN analyser](nxdn.md) measures NXDN48 and
+  NXDN96. Automatic detection of a *weak* NXDN48 key-up is still a known gap: its 2400 Bd clock line drowns early,
+  so such a key-up is skipped unless you choose Analyse as NXDN.
+- Other symbol rates (for example 1200 Bd or 3200 Bd) are not measured.
 - The plots can show differences in pulse shaping. They provide no transmit-shaping classification or occupied bandwidth.
 - The 6 dB reliability rule uses the decisions the analyser made. A highly unbalanced symbol distribution can
   pass the rule with substantial symbol errors. Compare and the results list flag results under the threshold.

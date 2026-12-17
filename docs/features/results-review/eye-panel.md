@@ -29,6 +29,13 @@ renderer is in `web/views/eye-panel.js`.
   observation, not a class.
 - **Symbol rate and carrier**: "4800.0 Bd · carrier −114 Hz · 9735 symbols · 2.0 s analysed". A note appears when the
   rate reads more than 0.1 Hz off 4800 (the clock is tracked through the key-up).
+- **2400 Bd (NXDN48 and dPMR).** A generic eye at 2400 symbols/s reads "4FSK 2400 Bd · NXDN48/dPMR" in the card header
+  and "2400.0 Bd · carrier …" in the carrier line (a clock line under the gate leaves the rate out). The headline view
+  is **RRC α 0.2** (marked "(matched)", and the phone's first tab), the nominal levels are ±1050 / ±350 Hz ("vs
+  NXDN48/dPMR nominal ±1050 / ±350: …"), the units help says an ideal NXDN48 or dPMR signal reads ±1050 / ±350 Hz, the
+  eyes and histogram use a ±1.8 kHz range, and H(f) is drawn only up to 1.4 kHz (no 2.4 kHz or 3 kHz figures), against
+  "ideal NXDN48/dPMR RRC". The closed-eye rules are unchanged. Choosing Analyse as NXDN on a key-up gives it this card
+  next to the NXDN card.
 - **A closed eye is flagged.** When the analyser says the symbol decisions cannot be trusted (`decisions_reliable`
   false: the matched eye SNR is under 6 dB), an **Unreliable** line under the headline gives its reason in plain words
   ("The eye is too closed to trust the symbol decisions: its SNR is 3.0 dB, under 6 dB … H(f), the fitted outer and
@@ -37,7 +44,7 @@ renderer is in `web/views/eye-panel.js`.
   ticks are left out, and H(f) is greyed and hatched, titled "not a measurement", with no figures under it. Eyes, the
   histogram, opening, SNR and the M17 block are still drawn: they do not depend on the decisions.
 - **Symbol histogram** (matched view): the distribution of the symbol values in kHz, four clusters, with the nominal levels dashed.
-- **H(f)**: the FM path's frequency response against ideal M17 RRC, 10 Hz to 3.6 kHz on a log axis (the estimate's last points at the 4 kHz edge are not drawn), −20 to +6 dB, 0 dB
+- **H(f)**: the FM path's frequency response against ideal M17 RRC, 10 Hz to 3.6 kHz (1.4 kHz at 2400 Bd) on a log axis (the estimate's last points at the 4 kHz edge are not drawn), −20 to +6 dB, 0 dB
   dashed. Points where the coherence is under 0.5 are drawn faintly. Under it the gain at 1 kHz and the response at
   35 Hz, 300 Hz, 2.4 kHz and 3 kHz, and the caveat from the analyser: H(f) is measured against ideal M17 RRC, so a
   transmitter that shapes its symbols differently shows that shaping as response. A flat line from about 300 Hz to

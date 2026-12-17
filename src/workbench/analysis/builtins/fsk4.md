@@ -1,19 +1,20 @@
-# fsk4 2.0.0
+# fsk4 2.1.0
 
 Key-up scope. Measures the eye, deviation, preamble and FM path response H(f) of a generic four-level FSK signal
-at 4800 symbols/s. There are no project options. [DMR](dmr.md) and [M17](m17.md) have their own decode, nominal
+at 4800 symbols/s, or at 2400 symbols/s (NXDN48 and dPMR). There are no project options. [DMR](dmr.md) and [M17](m17.md) have their own decode, nominal
 deviation and voice results. Historical revisions keep the original combined fsk4 results.
 
 ## Gate and views
 
-The gate needs about 0.3 s of signal and a clock line within 48 Hz of 4800 Hz at least 10 times above the
-spectrum median. The first 10 s of a long key-up are analysed. A skipped key-up is listed with its reason in
+The gate needs about 0.3 s of signal and a strongest clock line within 48 Hz of 4800 or 2400 Hz at least 10 times
+above the spectrum median. A 2400 Hz line that is the harmonic of a 1200 Bd clock (two-level text) is skipped. The first 10 s of a long key-up are analysed. A skipped key-up is listed with its reason in
 `fsk4.json`.
 
 The carrier is centred and brought to 192 kS/s. The analyser fits four levels and an eye on the raw discriminator
-and on alpha 0.5 and alpha 0.2 root-raised-cosine views. Alpha 0.5 supplies the headline eye and level readings.
-The fit follows symbol clock drift through the key-up. A note appears when the measured clock is more than 0.1 Hz
-off 4800. The table holds all three views. Each density covers two symbol periods with 80 time bins and 96 level bins.
+and on alpha 0.5 and alpha 0.2 root-raised-cosine views. Alpha 0.5 supplies the headline eye and level readings
+at 4800 Bd; alpha 0.2 at 2400 Bd, where the result also carries `protocol` `nxdn48` and the nominal ±1050 / ±350 Hz.
+`baud` says which rate was measured. The fit follows symbol clock drift through the key-up. A note appears when the
+measured clock is more than 0.1 Hz off the rate. The table holds all three views. Each density covers two symbol periods with 80 time bins and 96 level bins.
 
 When at least 80% of discriminator power falls within 150 Hz of 2400 Hz the result is a preamble. A signal with
 under 10% inner symbols and without that steady tone is skipped as a two-level or unknown signal. Preamble results
@@ -24,9 +25,15 @@ on the raw discriminator and reads near 2400 Hz in the RMS and matched measureme
 
 When the matched-eye SNR is under 6 dB, fitted deviation and ratio are flagged as unreliable. The response
 curve also carries that flag and the scalar H(f) readings are omitted. With at least 0.4 s of four-level symbols
-the analyser estimates H(f) against an ideal alpha 0.5 pulse shape. The response and coherence span 5 Hz to
-4 kHz and the response is normalised at 1 kHz. Different transmitter pulse shaping contributes to this reading.
+the analyser estimates H(f) against an ideal alpha 0.5 pulse shape (alpha 0.2 at 2400 Bd). The response and
+coherence span 5 Hz to 4 kHz (5 Hz to 1.4 kHz at 2400 Bd, which leaves out `h_db_2400hz` and `h_db_3000hz`) and the
+response is normalised at 1 kHz. Different transmitter pulse shaping contributes to this reading.
 The histogram contains 60 bins of matched samples at the symbol instants.
+
+## Analyze as NXDN
+
+Choosing Analyse as NXDN on a key-up runs this analyser in Expect: the stronger of the 2400 and 4800 Bd
+clock lines is measured even when it is under the gate, so a weak NXDN48 key-up still gets its 2400 Bd eye.
 
 ## Digital diagnostics
 

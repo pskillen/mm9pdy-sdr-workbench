@@ -213,6 +213,36 @@ console.log(JSON.stringify({
     assert result["caveat"].startswith("H(f) is measured against ideal M17 RRC")
 
 
+def test_a_2400_bd_result_reads_as_nxdn48_dpmr_with_its_own_units_and_an_h_of_f_that_stops_at_1_5_khz():
+    result = run_module("""
+const v = {
+  mode: "4fsk", baud: 2400, symbol_rate_hz: 2399.8, carrier_offset_hz: 12.0, symbols: 5000, analysed_s: 2.1,
+  outer_hz: 1046.0, inner_hz: 349.2, ratio: 0.3338, eye_snr_db: 21.0, eye_open: 0.8, matched_view: "rrc0.2",
+  protocol: "nxdn48", nominal_outer_hz: 1050.0, nominal_inner_hz: 350.0, outer_vs_nominal_pct: -0.4,
+  inner_vs_nominal_pct: -0.2, decisions_reliable: true, h_gain_hz_per_outer_1k: 1051.0, h_db_35hz: -0.1,
+  h_db_300hz: 0.2,
+};
+const quiet = { ...v, symbol_rate_hz: undefined, baud: 4800, protocol: undefined };
+console.log(JSON.stringify({
+  mode: model.modeText(v), protocol: model.protocolText(v), carrier: model.carrierText(v), vs: model.vsNominalText(v),
+  matched: model.matchedView(v), title: model.viewTitle("rrc0.2", v), response: model.responseText(v),
+  units: model.NXDN48_UNITS_HELP, noNominal: model.noNominalText({ ...v, decisions_reliable: false }),
+  legacy: model.modeText({ symbol_rate_hz: 4799.9 }), at4800: model.modeText(quiet), response4800: model.responseText(quiet),
+}));
+""")
+    assert result["mode"] == "4FSK 2400 Bd" and result["protocol"] == "NXDN48/dPMR"
+    assert result["carrier"] == "2399.8 Bd · carrier 12 Hz · 5000 symbols · 2.1 s analysed"
+    assert result["vs"] == "vs NXDN48/dPMR nominal ±1050 / ±350: −0.4 % / −0.2 %"
+    assert result["matched"] == "rrc0.2" and result["title"] == "RRC α 0.2 (matched)"
+    assert result["response"] == "Gain at 1 kHz: 1051 Hz per outer symbol · 35 Hz -0.1 dB · 300 Hz 0.2 dB".replace(
+        "-0.1", "−0.1"
+    )
+    assert "±1050 / ±350 Hz" in result["units"]
+    assert result["noNominal"].startswith("Levels unreliable (closed eye), so not compared with NXDN48/dPMR nominal")
+    assert result["legacy"] == "4FSK 4800 Bd" and result["at4800"] == "4FSK 4800 Bd"
+    assert "2.4 kHz" in result["response4800"] and "3 kHz" in result["response4800"]
+
+
 def test_no_sync_reads_plainly():
     result = run_module("""
 console.log(JSON.stringify(model.m17Lines({ m17_sync_found: false })));

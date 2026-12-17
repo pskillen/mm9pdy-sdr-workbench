@@ -119,12 +119,14 @@ export function eyeDecodeMode(result) {
 // The mode chip's protocol part: "DMR bursts" for a bursty DMR key-up, else the protocol in capitals.
 export function protocolText(values) {
   if (!values.protocol) return "";
+  if (values.protocol === "nxdn48") return NXDN48_NAME;
   if (values.protocol === "dmr" && isDmr(values) && values.dmr_continuous !== true) return "DMR bursts";
   return String(values.protocol).toUpperCase();
 }
 
 export function modeText(values) {
-  const rate = values.symbol_rate_hz && Math.abs(values.symbol_rate_hz - 4800) < 50 ? "4800 Bd" : null;
+  const baud = [2400, 4800].includes(values.baud) ? values.baud : values.symbol_rate_hz && Math.abs(values.symbol_rate_hz - 4800) < 50 ? 4800 : null;
+  const rate = baud ? `${baud} Bd` : null;
   return ["4FSK", rate].filter(Boolean).join(" ");
 }
 
@@ -186,10 +188,17 @@ export function t5Text() {
   return T5_RULE;
 }
 
+// The nominal levels' protocol in words: "M17", "DMR", "NXDN48/dPMR".
+const protocolName = (values) => {
+  if (values.protocol === "m17") return "M17";
+  if (values.protocol === "nxdn48") return NXDN48_NAME;
+  return String(values.protocol ?? "").toUpperCase();
+};
+
 export function vsNominalText(values) {
   const nominal = nominalLevels(values);
   if (!nominal || values.mode === "preamble" || unreliable(values)) return null;
-  const name = values.protocol === "m17" ? "M17" : String(values.protocol ?? "").toUpperCase();
+  const name = protocolName(values);
   return `vs ${name} nominal ±${fixed(nominal[0])} / ±${fixed(nominal[1])}: ${signedPct(values.outer_vs_nominal_pct)} / ${signedPct(values.inner_vs_nominal_pct)}`;
 }
 
@@ -197,7 +206,7 @@ export function vsNominalText(values) {
 export function noNominalText(values) {
   const nominal = nominalLevels(values);
   if (nominal && unreliable(values)) {
-    const name = values.protocol === "m17" ? "M17" : String(values.protocol ?? "").toUpperCase();
+    const name = protocolName(values);
     return `Levels unreliable (closed eye), so not compared with ${name} nominal ±${fixed(nominal[0])} / ±${fixed(nominal[1])} Hz.`;
   }
   return "No protocol, so no nominal levels to compare with.";
@@ -219,10 +228,13 @@ export function carrierText(values) {
   return parts.join(" · ");
 }
 
+// H(f)'s figures. A 2400 Bd result stops at 1.4 kHz, so it has no 2.4 kHz and 3 kHz readings and the line leaves them out.
 export function responseText(values) {
   if (unreliable(values)) return "H(f) is not a measurement here: the eye is too closed, so no figures are given from it.";
   const db = (v) => (num(v) ? `${fixed(v, 1)} dB` : "—");
-  return `Gain at 1 kHz: ${fixed(values.h_gain_hz_per_outer_1k)} Hz per outer symbol · 35 Hz ${db(values.h_db_35hz)} · 300 Hz ${db(values.h_db_300hz)} · 2.4 kHz ${db(values.h_db_2400hz)} · 3 kHz ${db(values.h_db_3000hz)}`;
+  const parts = [`Gain at 1 kHz: ${fixed(values.h_gain_hz_per_outer_1k)} Hz per outer symbol`, `35 Hz ${db(values.h_db_35hz)}`, `300 Hz ${db(values.h_db_300hz)}`];
+  if (values.baud !== 2400) parts.push(`2.4 kHz ${db(values.h_db_2400hz)}`, `3 kHz ${db(values.h_db_3000hz)}`);
+  return parts.join(" · ");
 }
 
 // The M17 block's lines: `{found, lines, ber, berTitle}`. Plain words, no markup.
@@ -307,6 +319,8 @@ export function dmrLines(values) {
   return { found: true, lines, ber, voice: voiced && v.voice_decoded === undefined ? DMR_VOICE : null };
 }
 
+export const NXDN48_NAME = "NXDN48/dPMR";
+export const NXDN48_UNITS_HELP = "Outer and inner are read through a root-raised-cosine filter with α 0.2: an ideal NXDN48 or dPMR signal (2400 Bd) reads ±1050 / ±350 Hz. The raw view reads higher because the RRC pulse overshoots between symbols.";
 export const UNITS_HELP = "Outer and inner are read through the M17 receive filter (α 0.5): an ideal M17 signal reads ±2400 / ±800 Hz. The raw view reads higher because the RRC pulse overshoots between symbols.";
 export const RAW_WIDER = "The raw eye opens wider than the matched one: this transmitter may shape its symbols for a plain discriminator rather than M17's RRC.";
 

@@ -1,0 +1,9 @@
+{
+  "source": "uv5r-text/20261216-175234-free/iq.u8",
+  "what": "key-up 2, weak NXDN48 (2400 Bd 4FSK)",
+  "trim_start_s": 21.92,
+  "trim_end_s": 25.92,
+  "sample_rate": 240000,
+  "offset_hz": 60000,
+  "frequency_hz": 433400000.0
+}

@@ -30,7 +30,7 @@ NO_SYNC = "no DMR burst sync"
 _DMR = "a DMR sync was found"
 VALUES = {
     "sync": SYNC_VALUE,
-    **fsk4.VALUES,
+    **fsk4.SHARED_VALUES,
     "analysed_s": digital_options.ANALYSED_S,
     **fsk4.NOMINAL_VALUES,
     "dmr_sync_found": value(None, "True when the DMR decoder found two or more SYNC patterns on one 30 ms slot grid."),
