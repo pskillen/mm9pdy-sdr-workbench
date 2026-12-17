@@ -14,7 +14,7 @@ from workbench.dsp import fm as dsp
 from workbench.dsp import fsk4
 
 NAME = "fm"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 
@@ -82,8 +82,9 @@ VALUES = {
     "max_dev_hz": value("Hz", "The channel's nominal maximum deviation: 2500 or 5000."),
     "peak_vs_max_pct": value("%", "Peak deviation as a percentage of the nominal maximum."),
     "over_deviation": value(
-        None, "True when the peak deviation is more than 2 % above the nominal maximum. A warning, not a verdict."
+        None, "True when the peak clears the 2 % margin after allowing for noise or fitting a steady test tone."
     ),
+    "sine_peak_hz": value("Hz", "Peak deviation of a fitted steady sine, when present."),
     "tone_share": value("fraction", "Share of 30 Hz to 6 kHz power within 30 Hz of the strongest line."),
     "voice_present": value(None, "False when the voice band holds under 30 Hz RMS: only a tone is modulating."),
     "analysed_s": value("s", "How much of the key-up was analysed (at most 60 s)."),
@@ -196,6 +197,12 @@ def run(
     voice_rms = float(np.sqrt(np.mean(voice**2)))
     max_dev = CHANNELS.get(channel, CHANNELS["12.5k"])
     notes: list[str] = []
+    # Integrate f² noise up to the peak filter cutoff. A high percentile
+    # routinely includes excursions of more than two standard deviations.
+    noise = math.sqrt(dsp.band_powers(x, rate)["guard"] / 7)
+    share = dsp.tone_share(x, rate)
+    sine = dsp.sine_peak(low, noise) if share >= TONE_SHARE else None
+    warning_peak = sine if sine is not None else peak - 2.5 * noise
     if len(audio.core_freq) > MAX_ANALYSED_S * rate or audio.truncated_s is not None:
         notes.append(f"Only the first {MAX_ANALYSED_S:g} s of the key-up was analysed.")
     if near_gap:
@@ -206,11 +213,15 @@ def run(
         "voice_rms_hz": _clean(voice_rms, 1),
         "max_dev_hz": max_dev,
         "peak_vs_max_pct": _clean(100 * peak / max_dev, 1),
-        "over_deviation": bool(peak > OVER_MARGIN * max_dev),
+        "over_deviation": bool(warning_peak > OVER_MARGIN * max_dev),
         "voice_present": bool(voice_rms >= NO_VOICE_RMS_HZ),
-        "tone_share": _clean(dsp.tone_share(x, rate), 4),
+        "tone_share": _clean(share, 4),
         "analysed_s": _clean(len(x) / rate + 2 * EDGE_S, 3),
     }
+    if sine is not None:
+        values["sine_peak_hz"] = _clean(sine, 1)
+    if peak > OVER_MARGIN * max_dev and not values["over_deviation"]:
+        notes.append(f"Noise may explain the high peak. Estimated noise is {noise:.0f} Hz RMS.")
     if values["over_deviation"]:
         notes.append(
             f"Over-deviation: the peak is {peak:.0f} Hz, above the {max_dev:.0f} Hz maximum of a {channel} channel."

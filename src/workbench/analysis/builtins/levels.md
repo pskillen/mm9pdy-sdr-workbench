@@ -1,4 +1,4 @@
-# levels 1.2.0
+# levels 1.3.0
 
 Key-up scope. Measures one key-up found by `detector`. It reports values and flags; it never casts a verdict (a
 project's threshold test does that).
@@ -21,14 +21,14 @@ project's threshold test does that).
   15-25 kHz side bins).
 - `offset_demod_hz`: median of the demodulated frequency over the key-up (the prototype's `offset`).
 - `offset_hz`: power centroid of the key-up's spectrum within +/- half the channel width (default 12.5 kHz, so
-  +/-6.25 kHz) of its strongest peak. TDMA bursts make the median badly wrong; the centroid is not.
+  +/-6.25 kHz) around the tuned channel, re-centred on the measured centroid up to four times.
 - `peak_dev_hz`: 99th percentile of |demodulated frequency - `offset_demod_hz`| over the key-up. No band-pass, no trim
   (the prototype's definition).
 - `rms_dev_audio_hz`: RMS of (demodulated frequency - `offset_demod_hz`) band-passed 300 Hz - 3 kHz (4th-order
   Butterworth, zero phase), over the key-up trimmed 200 ms at each end (PA ramp, mic click). For a short key-up the
   trim is the smaller of 200 ms and 20 % of its length. The band-pass keeps a CTCSS tone below 300 Hz from hiding a
   silent carrier.
-- `silent`: `rms_dev_audio_hz` below 10 Hz (default `silent_rms_hz`). Not meaningful on a 4FSK key-up (DMR, M17):
+- `silent`: `rms_dev_audio_hz` below 10 Hz (default `silent_rms_hz`) or indistinguishable from noise. Not meaningful on a 4FSK key-up (DMR, M17):
   the data itself is the deviation, so it never fires.
 - `clip_frac`: share of raw u8 values at 0 or 255 over the key-up. Above 1 % a note says to lower the gain.
 - Series: `deviation` (Hz, signed, block-averaged to at most 20 000 points, with a "dead carrier" zone of +/-100 Hz)
@@ -38,3 +38,8 @@ project's threshold test does that).
   grow with the key-up.
   The median and the 99th percentile come from 0.1 Hz histograms (accurate to about 0.1 Hz); the band-pass runs
   causally with its state carried across chunks, and the 200 ms of context lets it settle before the key-up.
+
+The raw peak includes discriminator noise and any joined dropouts. Use the filtered FM peak for steady FM.
+With at least 10 dB median SNR on continuous signals, the silence check also compares audio RMS with
+1.4 times the noise predicted from 4–8 kHz assuming discriminator noise power rises with frequency squared.
+A note flags this case. Audio RMS itself stays unchanged. Energy in the guard band can bias this estimate.

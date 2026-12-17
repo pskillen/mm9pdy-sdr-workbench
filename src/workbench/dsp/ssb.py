@@ -183,7 +183,12 @@ def gate(iq: np.ndarray, rate: int, upper_hz: float, *, explicit: bool, sideband
     if not (fixed and pure_tone):
         if _constant_envelope(windows, rate, noise):
             return "The signal level stays too steady for SSB, as in FM or FSK."
-        if _symbol_clock(windows, rate):
+        # In a fixed-sideband test, several continuous tones can beat at
+        # the symbol rate. They keep their power in the same few bins.
+        band = density[:, wanted]
+        strongest = np.argsort(band.mean(axis=0))[-12:]
+        stationary = np.all(band[:, strongest].sum(axis=1) > 0.98 * band.sum(axis=1))
+        if not (fixed and stationary) and _symbol_clock(windows, rate):
             return "A symbol clock was found in the key-up."
 
     return Selection(("usb", "lsb")[selected], _persistent_carrier(f, density, noise))

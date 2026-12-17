@@ -1,4 +1,4 @@
-# ssb 1.0.0
+# ssb 1.0.1
 
 This key-up analyser measures upper and lower single sideband. It uses the marked frequency as the
 suppressed-carrier dial reference. USB occupies positive baseband frequencies and LSB occupies negative
@@ -42,3 +42,7 @@ The 16 kHz mono WAV is peak-normalized after measurement.
   how much receiver noise and interference limit leakage readings.
 - Suppressed-carrier speech alone leaves dial error ambiguous. Crest factor describes received power variation.
   Identifying transmitter clipping or ALC behaviour needs additional measurements.
+
+In Expect with USB or LSB selected, a steady group of test tones can beat at a symbol rate. The clock veto
+allows these when the same twelve frequency bins contain over 98% of wanted power in every active window.
+The steady-envelope and AM checks still apply.

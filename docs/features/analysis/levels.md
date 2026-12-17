@@ -13,10 +13,10 @@ clipped at the capture start and at a recorder gap.
 | `on_air_share` | Share of the key-up with the carrier on: 1.0 for a continuous key-up (FM, M17), about 0.48 for DMR bursts (27.5 ms on, 32.5 ms off, plus their ramps) |
 | `snr_db` | Median of the 20 ms SNR trace over the key-up: mean power within ±6.25 kHz of the channel against the 15–25 kHz side bins |
 | `offset_demod_hz` | Median of the demodulated frequency over the key-up (the bursts only on a TDMA key-up) |
-| `offset_hz` | Power centroid of the key-up's averaged spectrum within ± half the channel width (default 12.5 kHz) of its strongest peak. TDMA bursts make the median badly wrong (one profiled capture was 31 kHz out); the centroid is not |
+| `offset_hz` | Power centroid of the key-up's averaged spectrum within ± half the channel width (default 12.5 kHz) around the tuned frequency, re-centred on the measured centroid up to four times. TDMA bursts make the median badly wrong (one profiled capture was 31 kHz out); the centroid is not |
 | `peak_dev_hz` | 99th percentile of the absolute demodulated frequency minus `offset_demod_hz` over the key-up (the bursts only on a TDMA key-up). No band-pass, no trim |
 | `rms_dev_audio_hz` | RMS of the demodulated frequency minus `offset_demod_hz`, band-passed 300 Hz – 3 kHz, over the key-up trimmed 200 ms at each end (the bursts only on a TDMA key-up) |
-| `silent` | `rms_dev_audio_hz` below 10 Hz. Not meaningful on a 4FSK key-up (DMR, M17): the data itself is the deviation, so it never fires |
+| `silent` | `rms_dev_audio_hz` below 10 Hz or indistinguishable from noise. Not meaningful on a 4FSK key-up (DMR, M17): the data itself is the deviation, so it never fires |
 | `clip_frac` | Share of raw u8 values at 0 or 255 over the key-up; above 1 % a note advises lowering the gain, and the list, the Inspector, Compare and the run verdict card flag the key-up ("clip 5.2 %", "3 key-ups clipped"). Set the gain on the Live clip readout; a project's `gain_db` is only a starting point. The export's `clip_frac` column carries the same figure |
 
 Choices behind the numbers:
@@ -55,3 +55,8 @@ low, 20 dB gain) into `uv5r-131941.u8` (a UV-5R Mini: quiet voice, then a dead k
 settings and the bench prototype's key-up values, shifted by the trim. `tests/test_analysis_regression.py` asserts
 the prototype's timings, peak deviation and offset within stated tolerances, pins the RMS values (quiet voice about
 32 Hz, dead carrier about 2 Hz, GD77 about 70 Hz) and checks the ordering dead < 10 Hz < quiet voice < GD77.
+
+The raw peak includes discriminator noise and any joined dropouts. Use the filtered FM peak for steady FM.
+With at least 10 dB median SNR on continuous signals, the silence check also compares audio RMS with
+1.4 times the noise predicted from 4–8 kHz assuming discriminator noise power rises with frequency squared.
+A note flags this case. Audio RMS itself stays unchanged. Energy in the guard band can bias this estimate.

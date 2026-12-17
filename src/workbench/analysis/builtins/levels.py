@@ -28,10 +28,10 @@ from workbench.analysis.stream import (
     to_audio,
     window_raw,
 )
-from workbench.dsp import core
+from workbench.dsp import core, fm
 
 NAME = "levels"
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 
@@ -97,7 +97,7 @@ VALUES = {
     ),
     "silent": value(
         None,
-        "True when the RMS deviation is under silent_rms_hz: a carrier with no audio. Not meaningful on a 4FSK key-up (DMR, M17).",
+        "True when audio is below the RMS limit or indistinguishable from receiver noise on a steady carrier.",
     ),
     "clip_frac": value("fraction", "Share of raw samples at full scale during the key-up (over 0.01 raises a note)."),
     "length_s": value("s", "Duration of the key-up."),
@@ -208,11 +208,19 @@ class _Psd:
         if not self.blocks:
             return None
         freqs = np.fft.fftfreq(self.nfft, 1 / AUDIO_RATE)
-        smooth = np.convolve(np.concatenate([self.psd[-10:], self.psd, self.psd[:10]]), np.ones(21) / 21, mode="valid")
-        peak = freqs[int(np.argmax(smooth))]
-        near = (np.abs(freqs - peak) <= bandwidth_hz / 2) & (np.abs(freqs) <= 20_000.0)
-        weights = self.psd[near]
-        return float((freqs[near] * weights).sum() / weights.sum())
+        # A strong FM sideband is a poor centre. Start at the tuned frequency
+        # and re-centre the same bandwidth on its power centroid.
+        centre = 0.0
+        for _ in range(4):
+            near = (np.abs(freqs - centre) <= bandwidth_hz / 2) & (np.abs(freqs) <= 20_000.0)
+            weights = self.psd[near]
+            if not weights.sum():
+                return None
+            previous = centre
+            centre = float((freqs[near] * weights).sum() / weights.sum())
+            if abs(centre - previous) < 1:
+                break
+        return centre
 
 
 def _chunks(det: Detection, keyup: KeyUp, mm: np.ndarray, lo_w: int, hi_w: int):
@@ -293,6 +301,7 @@ def run(
         zi = np.zeros((sos.shape[0], 2))
         dev_counts = np.zeros(_HIST_RANGE * 2 * _HIST_SCALE + 1, np.int64)
         squares, measured = 0.0, 0
+        guard_energy = 0.0
         block = 48 * max(1, math.ceil(pairs / SERIES_POINTS / 48))
         leftover = np.zeros(0)
         series: list[float] = []
@@ -320,6 +329,8 @@ def run(
                 kept = band[r0:r1] if mask is None else band[r0:r1][_sample_mask(mask, g0 + r0, r1 - r0)]
                 squares += float(np.sum(kept**2))
                 measured += len(kept)
+                if mask is None and r1 - r0 >= 256:
+                    guard_energy += (r1 - r0) * fm.band_powers(dev[r0:r1])["guard"]
     finally:
         del mm
     peak = _quantile(dev_counts, 0.99, 0.0)
@@ -335,6 +346,13 @@ def run(
     snr_t0, snr_y = det.snr_between(keyup.segment, t_start, t_end)
     clip = float(det.clip[keyup.segment][w0:w1].mean())
     silent = None if rms is None else bool(rms < silent_rms_hz)
+    if not silent and rms is not None and mask is None and snr_y and np.median(snr_y) >= 10:
+        noise = math.sqrt(guard_energy / measured * fm.GUARD_TO_VOICE)
+        if rms < 1.4 * noise:
+            silent = True
+            notes.append(f"Audio is indistinguishable from receiver noise (about {noise:.0f} Hz RMS).")
+    if peak > bandwidth_hz / 2 or (snr_y and np.median(snr_y) < 25):
+        notes.append("The raw deviation peak includes noise and gaps. Check the filtered FM peak for a steady carrier.")
     if rms is None:
         notes.append("Key-up too short to measure RMS deviation.")
     if mask is not None:

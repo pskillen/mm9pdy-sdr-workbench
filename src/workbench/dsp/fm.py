@@ -15,6 +15,8 @@ SUB_RATE = 2400  # the sub-audible tone and DCS are measured here
 VOICE_BAND = (300.0, 3000.0)
 SUB_BAND = (30.0, 300.0)
 GUARD_BAND = (4000.0, 8000.0)  # above the voice: only discriminator noise lives here on a clean signal
+# Discriminator noise rises as f². Integrate across the audio and guard bands.
+GUARD_TO_VOICE = (3000**3 - 300**3) / (8000**3 - 4000**3)
 PEAK_CUT_HZ = 4000.0  # the deviation is read under this, so discriminator noise does not set the peak
 BLOCK_S = 0.02
 
@@ -126,6 +128,24 @@ def tone_share(freq: np.ndarray, rate: int = RATE) -> float:
     return float(spectrum[band & (np.abs(f - peak) <= 30)].sum() / total)
 
 
+def sine_peak(low: np.ndarray, noise: float) -> float | None:
+    """Fit a steady sine under 4 kHz. Reject extra modulation above the noise."""
+    window = np.hanning(len(low))
+    spectrum = np.abs(np.fft.rfft(low * window))
+    k = int(np.argmax(spectrum))
+    if k <= 1 or k >= len(spectrum) - 1:
+        return None
+    a, b, c = spectrum[k - 1 : k + 2]
+    # Three-bin Hann frequency interpolation.
+    frequency = k + 2 * (c - a) / (a + 2 * b + c)
+    reference = np.exp(2j * np.pi * frequency * np.arange(len(low)) / len(low))
+    amplitude = 2 * np.mean(low * reference.conj())
+    residual = np.sqrt(np.mean((low - (amplitude * reference).real) ** 2))
+    if residual > max(0.01 * abs(amplitude), 1.25 * noise):
+        return None
+    return float(abs(amplitude))
+
+
 def split(freq: np.ndarray, rate: int = RATE) -> tuple[float, np.ndarray, np.ndarray, np.ndarray]:
     """The discriminator as (carrier offset, deviation under 4 kHz at 16 kHz, voice band 300-3000 Hz at 16 kHz,
     sub-audible band under 300 Hz at 2400 Hz), the offset (the mean) removed from all three."""
@@ -152,7 +172,10 @@ def find_ctcss(sub: np.ndarray, rate: int = SUB_RATE) -> dict | None:
     a, b, c = spectrum[k - 1 : k + 2]
     bend = a - 2 * b + c
     measured = float((k + (0.5 * (a - c) / bend if bend else 0.0)) * rate / n)
-    dev = float(2 * b / window.sum())
+    # split applies the low pass twice, once in each direction.
+    sos = signal.butter(6, SUB_BAND[1], fs=rate, output="sos")
+    _, gain = signal.sosfreqz(sos, worN=[measured], fs=rate)
+    dev = float(2 * b / window.sum() / abs(gain[0]) ** 2)
     power = spectrum**2
     wide = (f >= SUB_BAND[0]) & (f <= SUB_BAND[1])
     width = 2.0 * rate / len(sub) + 0.5  # the Hann main lobe
