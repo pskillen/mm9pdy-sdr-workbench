@@ -89,3 +89,25 @@ def test_the_voice_row_names_imbe_for_7200_bits_a_second():
     assert run("[7200, 2450, 3200].map(eye.codecName)") == ["IMBE", "AMBE+2", "Codec 2 3200"]
     values = {"voice_decoded": True, "voice_codec": 7200, "voice_rms_dbfs": -20.0, "voice_low_share": 0.1}
     assert run(f"eye.voiceRow({json.dumps(values)}, []).line").startswith("IMBE · ")
+
+
+def test_a_p25_or_nxdn_summary_eye_renders_in_the_list_and_compare():
+    eye = {
+        "mode": "4fsk",
+        "eye_mode": "p25",
+        "outer_hz": 1801.7,
+        "inner_hz": 600.8,
+        "eye_open": 0.919,
+        "eye_snr_db": 21.5,
+    }
+    script = f"""
+import * as model from {json.dumps((WEB / "eye-model.js").as_uri())};
+const eye = {json.dumps(eye)};
+const rows = model.eyeMetrics(eye, {{ ...eye, eye_mode: "nxdn", outer_hz: 1050 }});
+console.log(JSON.stringify([model.eyeFiguresText(eye), model.eyeClosedNote(eye), rows.map((r) => [r.key, r.a, r.b])]));
+"""
+    out = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True)
+    text, note, rows = json.loads(out.stdout)
+    assert text == "±1802 / ±601 · 0.92"
+    assert note == ""
+    assert ["eye_outer_hz", 1801.7, 1050] in rows and any(r[0] == "eye_snr_db" for r in rows)

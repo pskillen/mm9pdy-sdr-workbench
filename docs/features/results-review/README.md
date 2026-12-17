@@ -59,7 +59,8 @@ number and a row renders again only when its object or its selected state change
 
 The **Eye** column reads "±2402 / ±803 · 0.98" for a 4-level FSK key-up, "pre 2412" for a preamble-only one and "—"
 otherwise. When the M17 decode found sync and the FSK decoder found none, the Decode cell reads "M17 MM9PDY → @ALL ·
-LSF ok" instead of "no sync". See [eye-panel.md](eye-panel.md).
+LSF ok" instead of "no sync". A sync-confirmed P25 or NXDN key-up shows its own matched-filter figures here
+(precedence M17, DMR, P25/NXDN, generic eye). See [eye-panel.md](eye-panel.md).
 
 Above the Results tabs the **capture overview** draws the whole run: SNR as teal bars, clipped share as orange ticks along
 the top, and every key-up's span shaded. Each span is a button (**Key-up 2**) that selects that key-up. The strip

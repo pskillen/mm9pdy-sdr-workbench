@@ -9,10 +9,12 @@ from plugin_helpers import make_project, with_project
 
 from tests.decoder_helpers import fake_decoder, setting
 from tests.fsk4_helpers import build_run, lab_capture, load, rev_dir
-from workbench.analysis import worker
+from workbench.analysis import keyup_audio, worker
 from workbench.analysis.builtins import m17
+from workbench.analysis.builtins import nxdn as nxdn_analyser
+from workbench.analysis.builtins import p25 as p25_analyser
 from workbench.analysis.keyup_edits import CaptureGrid, EditError, KeyupEdits
-from workbench.analysis.stream import window_keyup
+from workbench.analysis.stream import detect, window_keyup
 from workbench.sdk import synthetic
 
 
@@ -321,3 +323,51 @@ def test_changed_pin_after_measurement_discards_staging_and_leaves_exports_untou
     assert not (scene / "analysis/.rev-3.tmp").exists() and not rev_dir(scene, 3).exists()
     assert _read_record(scene)["analysis"]["current_rev"] == 2
     assert "keyup_edits" not in _read_record(scene) and _bytes(scene / "export") == exports
+
+
+def _real_result(tmp_path, analyser, iq):
+    """What the P25 or NXDN analyser itself emits for the first key-up in `iq` (no hand-built `sync`)."""
+    path = tmp_path / "iq.u8"
+    np.asarray(iq, np.uint8).tofile(path)
+    det = detect(path, 240_000, 50_000.0, threshold_db=10.0)
+    return analyser.run(keyup_audio.load(det, det.keyups[0], path))
+
+
+def test_preferred_eye_precedence_is_m17_dmr_p25_nxdn_then_fsk4(tmp_path):
+    def result(**values):
+        return {"1": {"status": "ok", "values": values}}
+
+    p25_result = _real_result(tmp_path, p25_analyser, synthetic.p25_voice(2))
+    nxdn_result = _real_result(tmp_path, nxdn_analyser, synthetic.nxdn_voice(2))
+    # The analysers leave `sync` unset on success: the shape the worker must cope with.
+    assert "sync" not in p25_result["values"] and p25_result["values"]["p25_frames"] > 0
+    assert "sync" not in nxdn_result["values"] and nxdn_result["values"]["nxdn_frames"] > 0
+    figures = {"outer_hz": 1800.0, "inner_hz": 600.0, "ratio": 0.333, "eye_open": 0.9, "eye_snr_db": 20.0}
+    results = {name: {} for name in worker.PER_KEYUP}
+    results["fsk4"] = result(mode="4fsk", **{**figures, "outer_hz": 1.0})
+    assert worker._preferred_eye(results, "1")["outer_hz"] == 1.0
+    results["nxdn"] = {"1": nxdn_result}
+    eye = worker._preferred_eye(results, "1")
+    assert (eye["outer_hz"], eye["mode"], eye["eye_mode"]) == (nxdn_result["values"]["outer_hz"], "4fsk", "nxdn")
+    results["p25"] = {"1": p25_result}
+    eye = worker._preferred_eye(results, "1")
+    assert (eye["outer_hz"], eye["eye_mode"]) == (p25_result["values"]["outer_hz"], "p25")
+    results["dmr"] = result(dmr_sync_found=True, mode="4fsk", **{**figures, "outer_hz": 1944.0})
+    assert worker._preferred_eye(results, "1")["outer_hz"] == 1944.0
+    results["m17"] = result(m17_sync_found=True, mode="4fsk", **{**figures, "outer_hz": 2400.0})
+    assert worker._preferred_eye(results, "1")["outer_hz"] == 2400.0
+
+
+def test_preferred_eye_ignores_unsynced_or_figureless_p25_and_nxdn(tmp_path):
+    def result(**values):
+        return {"1": {"status": "ok", "values": values}}
+
+    results = {name: {} for name in worker.PER_KEYUP}
+    results["fsk4"] = result(mode="4fsk", outer_hz=1.0)
+    real = _real_result(tmp_path, p25_analyser, synthetic.p25_voice(2))
+    # No frames and an explicit `sync=False`, as the analyser reports a signal with no P25 frame sync.
+    results["p25"] = {"1": {**real, "values": {**real["values"], "sync": False, "p25_frames": 0}}}
+    results["nxdn"] = result(nxdn_frames=3)  # frames but no eye figures
+    assert worker._preferred_eye(results, "1")["outer_hz"] == 1.0
+    results["nxdn"] = result(outer_hz=1050.0, nxdn_frames=0)  # figures but no frames
+    assert worker._preferred_eye(results, "1")["outer_hz"] == 1.0
