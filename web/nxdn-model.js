@@ -1,6 +1,6 @@
 // The NXDN card's words, as plain data (no DOM): the call line, the frames line, the eye line, the BER line and the
 // voice line when the voice was not handed to a decoder. `values` is the nxdn result's values.
-import { fixed } from "./eye-model.js";
+import { fixed, unreliable, viewRow } from "./eye-model.js";
 
 const num = (value) => typeof value === "number" && Number.isFinite(value);
 
@@ -34,9 +34,10 @@ export function nxdnLines(values, notes = []) {
   ];
   if ((v.nxdn_rans_seen ?? 1) > 1) lines.push(`${v.nxdn_rans_seen} different RANs were read in this key-up.`);
   const nominal = num(v.nominal_outer_hz) ? ` (${fixed(v.nominal_outer_hz)} / ${fixed(v.nominal_inner_hz)} nominal)` : "";
+  const closed = unreliable(v) ? " (levels unreliable, closed eye)" : "";
   const eye = num(v.outer_hz)
-    ? `Eye: outer ±${fixed(v.outer_hz)} Hz, inner ±${fixed(v.inner_hz)} Hz${nominal}` +
-      (num(v.outer_vs_nominal_pct) ? `, outer ${v.outer_vs_nominal_pct > 0 ? "+" : ""}${fixed(v.outer_vs_nominal_pct, 1)} %` : "") +
+    ? `Eye${closed}: outer ±${fixed(v.outer_hz)} Hz, inner ±${fixed(v.inner_hz)} Hz${nominal}` +
+      (num(v.outer_vs_nominal_pct) && !unreliable(v) ? `, outer ${v.outer_vs_nominal_pct > 0 ? "+" : ""}${fixed(v.outer_vs_nominal_pct, 1)} %` : "") +
       (num(v.eye_open) ? `, open ${fixed(v.eye_open, 2)}` : "")
     : null;
   if (eye) lines.push(eye);
@@ -52,4 +53,47 @@ export function nxdnLines(values, notes = []) {
       note.startsWith("NXDN96 voice is not handled:")) ?? null;
   }
   return { lines, ber, voice };
+}
+
+// The NXDN card's two eyes: the raw discriminator, and the view through the NXDN receive filter (the headline one).
+export const NXDN_VIEWS = [
+  { name: "raw", title: "Raw", short: "Raw" },
+  { name: "nxdn", title: "NXDN filter (matched)", short: "NXDN filter" },
+];
+
+// The figures table for the two views, in the Eye card's rows: `{views, rows: [{key, label, unit, cells}]}`.
+export function nxdnFigureRows(result) {
+  const rows = [
+    { key: "outer_hz", label: "Outer", unit: "Hz", digits: 0 },
+    { key: "inner_hz", label: "Inner", unit: "Hz", digits: 0 },
+    { key: "ratio", label: "Ratio", unit: "", digits: 3 },
+    { key: "eye_snr_db", label: "Eye SNR", unit: "dB", digits: 1 },
+    { key: "eye_open", label: "Opening", unit: "", digits: 2 },
+  ];
+  return {
+    views: NXDN_VIEWS,
+    rows: rows.map(({ key, label, unit, digits }) => ({
+      key, label, unit, cells: NXDN_VIEWS.map(({ name }) => fixed(viewRow(result, name)?.[key], digits)),
+    })),
+  };
+}
+
+// The words a screen reader gets for one NXDN eye canvas.
+export function nxdnEyeLabel(result, name) {
+  const row = viewRow(result, name);
+  const title = name === "raw" ? "Raw eye" : "Matched eye, NXDN receive filter";
+  if (!row) return `${title}: no figures`;
+  const open = num(row.eye_open) ? row.eye_open.toFixed(2) : "unknown";
+  if (unreliable(result.values)) return `${title}: open ${open}, levels not trusted (closed eye)`;
+  return `${title}: open ${open}, levels ±${fixed(row.outer_hz)} and ±${fixed(row.inner_hz)} Hz`;
+}
+
+// The histogram's x tick marks (Hz): every 500 Hz at NXDN48, every 1000 Hz at NXDN96, inside the drawn range.
+export function nxdnHistogramTicks(histogram, values) {
+  const step = (values?.nominal_outer_hz ?? 0) > 1500 ? 1000 : 500;
+  const lo = histogram.x[0];
+  const hi = histogram.x.at(-1);
+  const ticks = [];
+  for (let t = -Math.floor(hi / step) * step; t <= hi; t += step) if (t >= lo) ticks.push(t);
+  return ticks;
 }

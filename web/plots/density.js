@@ -30,9 +30,9 @@ function number(value) {
   return String(Number(value.toPrecision(3))).replace("-", "−");
 }
 
-function kilo(hz) {
+export function kilo(hz) {
   const k = hz / 1000;
-  const text = Math.abs(k) < 0.05 ? "0" : Math.abs(k) >= 10 || Number.isInteger(k) ? k.toFixed(0) : k.toFixed(1);
+  const text = Math.abs(k) < 0.05 ? "0" : Math.abs(k) >= 10 || Number.isInteger(k) ? k.toFixed(0) : String(Number(k.toFixed(2)));
   return text.replace("-", "−");
 }
 
