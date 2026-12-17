@@ -371,3 +371,30 @@ def test_preferred_eye_ignores_unsynced_or_figureless_p25_and_nxdn(tmp_path):
     assert worker._preferred_eye(results, "1")["outer_hz"] == 1.0
     results["nxdn"] = result(outer_hz=1050.0, nxdn_frames=0)  # figures but no frames
     assert worker._preferred_eye(results, "1")["outer_hz"] == 1.0
+
+
+def test_batch_switches_and_clears_together_or_leaves_the_base_intact(scene):
+    def batch(first, second):
+        edit = worker.KeyupChoiceJob(
+            base_rev=2,
+            changes=(
+                worker.KeyupChange(number=1, analyser=first),
+                worker.KeyupChange(number=2, analyser=second),
+            ),
+        )
+        worker.analyse_keyups(scene, 3, edit=edit)
+
+    _edit(scene, 1, 2, "p25")
+    before = _bytes(rev_dir(scene, 2))
+    record = _read_record(scene)
+    with pytest.raises(EditError, match="unavailable"):
+        batch("fm", "missing")
+    assert not rev_dir(scene, 3).exists() and record == _read_record(scene)
+    assert _bytes(rev_dir(scene, 2)) == before
+    batch("fm", None)
+    assert _row(scene, 3, 1)["analyse_as"]["analyser"] == "fm"
+    assert "analyse_as" not in _row(scene, 3, 2)
+    assert "1" in load(scene, "fm.json", 3)["keyups"]
+    assert "2" in load(scene, "p25.json", 3)["skipped"]
+    assert _bytes(rev_dir(scene, 2)) == before
+    assert len(KeyupEdits.from_record(_read_record(scene)).choices) == 1

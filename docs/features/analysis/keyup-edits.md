@@ -7,11 +7,11 @@ saved edits and current revision in effect. See the [run folder format](../../re
 
 ## Analyse as
 
-The worker copies the pinned revision to staging and reconstructs the selected key-up from the stored
-capture geometry and IQ. It runs the chosen analyser for that key-up. Built-in modes that support
+The worker copies the pinned revision to staging once and reconstructs each changed key-up from the stored
+capture geometry and IQ. It runs the chosen analyser for each of those key-ups. Built-in modes that support
 Expect use it for the chosen analyser. When switching or clearing a choice, the former analyser runs
 for that key-up using the project's mode setting. The worker carries other key-ups' results and artifacts
-forward and rebuilds the summary, tests, table and exports. If an older revision's capture bounds cannot
+forward and rebuilds the summary, tests, table and exports once for the whole batch. If an older revision's capture bounds cannot
 be recovered, run a full **Re-analyse** first.
 
 On full re-analysis, a manual choice follows the manual ID. A detected choice first looks for the exact
@@ -42,6 +42,7 @@ on the capture clock.
 | Method | Path | JSON body | Accepted response | Route errors |
 | --- | --- | --- | --- | --- |
 | GET | `/api/runs/{project}/{run}/revs/{rev}/keyups/{n}/analysers` | | 200 `{"analysers":["fm",…]}` | 404 unknown run or key-up, 409 stale or unfinished revision, 422 invalid path input |
+| PUT | `/api/runs/{project}/{run}/keyups/analyse-as` | `{"base_rev":1,"changes":[{"number":1,"analyser":"fm"},{"number":3,"analyser":null}]}`. Send at least one change and at most one per key-up. | 202 for one job and one revision, as below | Same as the single-choice route. Invalid changes reject the whole batch. |
 | PUT | `/api/runs/{project}/{run}/keyups/{n}/analyse-as` | `{"base_rev":1,"analyser":"fm"}`. Use `null` for `analyser` to clear. | 202 `{"queued":true,"provisional":false}` | 404 unknown run or key-up, 409 busy, stale or unfinished, 422 invalid input or unavailable analyser, 503 lane unavailable |
 | POST | `/api/runs/{project}/{run}/manual-keyups` | `{"base_rev":1,"t0":0.1,"t1":0.3}` | 202 `{"queued":true,"provisional":false,"manual":"<id>","t0":0.1,"t1":0.3}` with the snapped times | 404 unknown run, 409 busy, stale or unfinished, 422 invalid input or span, 503 lane unavailable |
 | PUT | `/api/runs/{project}/{run}/manual-keyups/{manual_id}` | `{"base_rev":1,"t0":0.1,"t1":0.3}` | Same as POST | Same as POST, with 404 also for an unknown manual ID |
