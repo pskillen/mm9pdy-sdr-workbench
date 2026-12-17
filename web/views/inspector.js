@@ -215,7 +215,7 @@ function ManualSpanControls({ row, revision, disabled, request, onSubmit, onCanc
 // One key-up of one analysis revision: lanes on a single time axis, the audio clip with a playhead across all
 // of them, the numbers and the decode. Takes the revision summary, the key-up number and the run ("project/id")
 // as props and reads no live signal, so a new revision elsewhere cannot change what is on screen.
-export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect, editDisabled, pending, onChoose,
+export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect, editDisabled, pendingChoices, pending, onChoose,
   manualDisabled, manualRequest, onManualSubmit, onManualCancel }) {
   const row = revision.keyups.find((keyup) => keyup.n === n);
   const rev = revision.rev;
@@ -295,7 +295,7 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
   const laneNames = (result) => revision.plugins?.[result.name]?.lanes ?? result.lanes ?? [];
   const extraLanes = own.flatMap((result) => laneNames(result).map((name) => ({ key: `${result.name}/${name}`, analyser: result.name, series: series(result, name) }))
     .filter((lane) => lane.series && typeof lane.series.t0 === "number" && lane.series.y));
-  const rerun = (name) => rerunAnalyser(run, name);
+  const rerun = pendingChoices ? null : (name) => rerunAnalyser(run, name);
 
   // Lanes: draw once the data is here, redraw on axis changes only.
   useEffect(() => {

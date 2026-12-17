@@ -158,7 +158,10 @@ def test_batch_validates_every_change_before_reserving_the_lane(scene):
     clear = {"number": 3, "analyser": None}
     body = {"base_rev": 1, "changes": [first, clear]}
     assert client.put(url, json=body).status_code == 401
+    assert client.get(url).status_code == 401
     authorize(client)
+    status = client.get(url)
+    assert status.json() == {"rev": 1, "busy": False} and status.headers["cache-control"] == "no-store"
     lane = client.app.state.wb.analysis
     lane.submit_keyup_choices = Mock(return_value=SimpleNamespace(provisional=False))
     for changes, status in [

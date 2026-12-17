@@ -14,12 +14,16 @@ key-ups across the whole revision, including rows outside the current filter. A 
 pending choice. Picking the saved value again removes the change. **Discard** restores all saved values
 without submitting a job. **Re-analyse** in the bar sends one request for all changes. The results,
 audio and applied badges stay on the displayed revision until **Show**. While choices are pending,
-the bar replaces the full-run Re-analyse action and manual span edits are disabled.
+the bar replaces the full-run Re-analyse action. Manual span edits, **Test again**, **Restore** and
+individual analyser re-runs are unavailable. If another device publishes new results first, discard the
+old draft before pressing **Show** and make any needed choices on the new revision.
 
 On a phone the bar follows you between the Inspector and list. The browser keeps the draft in session
 storage for this tab, run and revision. Reloading and reopening that revision restores it. If storage
 is unavailable the bar warns that leaving will lose changes. An unsuccessful submission leaves choices
-available for correction or discard. A different revision never inherits the draft.
+available for correction or discard. If a job notification is missed, the bar checks the run's analysis
+status and the choices in the published revision. An interrupted job leaves the draft available for retry.
+A different revision never inherits the draft.
 
 **Show** opens the selected key-up in the new revision. A manual key-up's choice follows its saved ID
 even if its span moves. An automatic key-up's choice follows its capture bounds when they can be matched.

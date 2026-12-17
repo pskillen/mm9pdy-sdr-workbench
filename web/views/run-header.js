@@ -76,6 +76,7 @@ export function RunHeader({ run, mode, row: given, newer, onShowNewer }) {
   const busy = Boolean(job && job.run === run && ["queued", "running"].includes(job.status));
   const foreign = mode === "viewer" && row.project !== selected;
   const analysed = row.current_rev != null;
+  const draft = pendingChoiceRun.value?.run === run ? pendingChoiceRun.value : null;
   const reanalyse = () => send("POST", `api/runs/${run}/analyse`, {});
   const label = !analysed ? "Analyse" : foreign ? "Re-analyse this run" : "Re-analyse";
   return html`<section class=${"run-header" + (foreign ? " foreign" : "")} aria-label="This run" role="region">
@@ -92,8 +93,9 @@ export function RunHeader({ run, mode, row: given, newer, onShowNewer }) {
     </div>
     <div class="run-header-actions">
       ${newer && html`<span class="viewer-newer">Newer results (rev ${newer}) are ready.
-        <button type="button" class="primary" onClick=${onShowNewer}>Show</button></span>`}
-      ${pendingChoiceRun.value !== run && html`<button type="button" disabled=${!connected || thisRecords || busy || !(row.bytes > 0)}
+        <button type="button" class="primary" disabled=${Boolean(draft)} onClick=${onShowNewer}>Show</button>
+        ${draft && !draft.submitting && "Discard pending choices before showing newer results."}</span>`}
+      ${!draft && html`<button type="button" disabled=${!connected || thisRecords || busy || !(row.bytes > 0)}
         onClick=${reanalyse}>${label}</button>`}
       ${row.bytes > 0 && html`<a class="button-link" href=${`#/waterfall?run=${run}${analysed ? `&rev=${row.current_rev}` : ""}`}
         title="The whole capture as a waterfall">Waterfall</a>`}

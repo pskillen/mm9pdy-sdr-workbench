@@ -216,7 +216,8 @@ export function ReviewPanels({ wanted, phone, idle }) {
   const failed = wanted && loaded?.key === wanted.run && loaded.error;
   const recordingActive = ["starting", "recording", "stopping"].includes(recording?.state);
   const draft = useChoices(wanted?.run, summary?.rev, job, selected, pinEdit);
-  const manualDisabled = draft.count > 0 || Boolean(draft.status) || editDisabled || recordingActive || Boolean(summary?.provisional);
+  const pendingChoices = draft.count > 0 || Boolean(draft.status);
+  const manualDisabled = pendingChoices || editDisabled || recordingActive || Boolean(summary?.provisional);
   const { request, submit, clearError } = useManualRequest(wanted?.run, summary?.rev, job, manualDisabled, pinEdit, clearEdit);
   const choiceDisabled = editDisabled || Boolean(summary?.provisional || request?.pending);
   const bar = html`<${ChoiceBar} draft=${draft} disabled=${choiceDisabled} />`;
@@ -235,8 +236,8 @@ export function ReviewPanels({ wanted, phone, idle }) {
       ${!inspecting && bar}
       <div class="results-body">
         ${ready && summary.keyup_notices?.length > 0 && html`<div class="revision-notes" role="status"><ul>${summary.keyup_notices.map((note) => html`<li key=${note}>${note}</li>`)}</ul></div>`}
-        ${ready && tests && html`<${RunVerdict} summary=${summary} run=${wanted.run} tests=${tests} onSelect=${select} />`}
-        ${ready && html`<${RunCards} summary=${summary} run=${wanted.run} />`}
+        ${ready && tests && html`<${RunVerdict} pendingChoices=${pendingChoices} summary=${summary} run=${wanted.run} tests=${tests} onSelect=${select} />`}
+        ${ready && html`<${RunCards} pendingChoices=${pendingChoices} summary=${summary} run=${wanted.run} />`}
         ${ready && html`<div class="capture-mark">
           <div class="capture-mark-bar"><button type="button" aria-pressed=${mark.active} disabled=${spanDisabled} onClick=${() => {
             clearError();
@@ -257,7 +258,7 @@ export function ReviewPanels({ wanted, phone, idle }) {
         ${ready && table && tabId === "tag" && html`<${TagTable} table=${table} selected=${row ? rowId(table, row) : null} onRow=${chooseRow} colours=${tableColours} />`}
         ${ready && table && tabId === "tag" && row && html`<${RowTiles} choices=${draft.choices} table=${table} row=${row} summary=${summary} tests=${tests || null} selected=${selected?.n ?? null} onSelect=${select} colours=${colours} />`}
         ${ready && table && tabId === "steps" && html`<${StepsTable} loadSteps=${loadSteps} rev=${summary.rev} />`}
-        ${ready && tabId === "all" && html`<${ResultsList} choices=${draft.choices} summary=${summary} run=${wanted.run} selected=${selected?.n ?? null} onSelect=${select} colours=${colours} showExport=${tests === false}
+        ${ready && tabId === "all" && html`<${ResultsList} pendingChoices=${pendingChoices} choices=${draft.choices} summary=${summary} run=${wanted.run} selected=${selected?.n ?? null} onSelect=${select} colours=${colours} showExport=${tests === false}
           only=${row ? row.keyups : null} filter=${row ? filterText(table, row) : null} onClear=${() => setRowChoice({ run: wanted.run, id: null })} />`}
         ${phone && ready && !inspecting && (mark.active || summary.keyups.length === 0) && captureView}
         ${failed && html`<p class="live-muted" role="alert">Could not load these results. Use Re-analyse in the run header above.</p>`}
@@ -274,7 +275,7 @@ export function ReviewPanels({ wanted, phone, idle }) {
         ${ready && !phone && (mark.active || (!selected && summary.keyups.length === 0))
           ? captureView
           : selected
-          ? html`<${Inspector} revision=${summary} run=${wanted.run} n=${selected.n} onBack=${phone ? back : null} onStep=${step} canStep=${canStep} onSelect=${select} editDisabled=${choiceDisabled || Boolean(draft.status)} pending=${draft.choices[selected.n]} onChoose=${draft.choose}
+          ? html`<${Inspector} pendingChoices=${pendingChoices} revision=${summary} run=${wanted.run} n=${selected.n} onBack=${phone ? back : null} onStep=${step} canStep=${canStep} onSelect=${select} editDisabled=${choiceDisabled || Boolean(draft.status)} pending=${draft.choices[selected.n]} onChoose=${draft.choose}
             manualDisabled=${spanDisabled} manualRequest=${request} onManualSubmit=${submit} onManualCancel=${clearError} />`
           : html`<p class="live-muted">${ready ? "Choose a key-up in the list to inspect it." : "Results appear here once they are shown."}</p>`}
       </div>

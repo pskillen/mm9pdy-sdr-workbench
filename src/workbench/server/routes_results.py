@@ -175,6 +175,19 @@ def choose_keyup(
     return choose_keyups(request, edit, project, run)
 
 
+@router.get("/api/runs/current/keyups/analyse-as")
+@router.get("/api/runs/{project}/{run}/keyups/analyse-as")
+def choice_status(request: Request, project: str = "current", run: str | None = None):
+    """Reconcile a submitted draft after a reload or a missed job notification."""
+    ref = _resolve(request, project, run)
+    if isinstance(ref, JSONResponse):
+        return ref
+    wb = request.app.state.wb
+    busy = wb.analysis.is_busy(ref)
+    record = wb.recording.store.read(ref)
+    return JSONResponse({"busy": busy, "rev": (record.get("analysis") or {}).get("current_rev")}, headers=_NO_STORE)
+
+
 @router.put("/api/runs/current/keyups/analyse-as", status_code=202)
 @router.put("/api/runs/{project}/{run}/keyups/analyse-as", status_code=202)
 def choose_keyups(request: Request, body: KeyupChoiceJob, project: str = "current", run: str | None = None):

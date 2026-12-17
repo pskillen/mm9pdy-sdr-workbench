@@ -108,7 +108,7 @@ function step(keyups, selected, delta) {
 // `only` (a list of key-up numbers) and `filter` (the chip's text) show one results-table row's key-ups; `onClear`
 // shows them all again. A superseded key-up has a Restore button: the run's tests and table are then made again, and
 // the new revision is offered with Show, as ever.
-export function ResultsList({ summary, run, choices = {}, selected = null, onSelect = () => {}, colours = null, showExport = true, only = null, filter = null, onClear = null }) {
+export function ResultsList({ summary, run, pendingChoices, choices = {}, selected = null, onSelect = () => {}, colours = null, showExport = true, only = null, filter = null, onClear = null }) {
   const { rev, provisional } = summary;
   const keyups = visibleKeyups(summary.keyups, only);
   const scroller = useRef(null);
@@ -152,7 +152,7 @@ ${" "}· ${keyups.length} ${keyups.length === 1 ? "key-up" : "key-ups"}</p>
           <th scope="col">Decode</th><th scope="col" class="minor">Level dB</th><th scope="col" class="minor">SNR dB</th>
           <th scope="col" class="minor">Offset Hz</th><th scope="col" class="minor">Peak Hz</th>
           <th scope="col" class="minor">RMS Hz</th><th scope="col" class="minor">Eye</th><th scope="col">Flags</th></tr></thead>
-        <tbody>${keyups.map((row) => html`<${ResultRow} key=${row.n} row=${row} pending=${choices[row.n]} selected=${row.n === selected} colour=${colours?.get(row.n) ?? null} onSelect=${onSelect} onRestore=${run ? restore : null} />`)}</tbody>
+        <tbody>${keyups.map((row) => html`<${ResultRow} key=${row.n} row=${row} pending=${choices[row.n]} selected=${row.n === selected} colour=${colours?.get(row.n) ?? null} onSelect=${onSelect} onRestore=${run && !pendingChoices ? restore : null} />`)}</tbody>
       </table>
     </div>
   </div>`;

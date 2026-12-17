@@ -42,6 +42,7 @@ on the capture clock.
 | Method | Path | JSON body | Accepted response | Route errors |
 | --- | --- | --- | --- | --- |
 | GET | `/api/runs/{project}/{run}/revs/{rev}/keyups/{n}/analysers` | | 200 `{"analysers":["fm",…]}` | 404 unknown run or key-up, 409 stale or unfinished revision, 422 invalid path input |
+| GET | `/api/runs/{project}/{run}/keyups/analyse-as` | | 200 `{"busy":false,"rev":2}` for the run's analysis lane reservation and published revision. | 404 unknown run |
 | PUT | `/api/runs/{project}/{run}/keyups/analyse-as` | `{"base_rev":1,"changes":[{"number":1,"analyser":"fm"},{"number":3,"analyser":null}]}`. Send at least one change and at most one per key-up. | 202 for one job and one revision, as below | Same as the single-choice route. Invalid changes reject the whole batch. |
 | PUT | `/api/runs/{project}/{run}/keyups/{n}/analyse-as` | `{"base_rev":1,"analyser":"fm"}`. Use `null` for `analyser` to clear. | 202 `{"queued":true,"provisional":false}` | 404 unknown run or key-up, 409 busy, stale or unfinished, 422 invalid input or unavailable analyser, 503 lane unavailable |
 | POST | `/api/runs/{project}/{run}/manual-keyups` | `{"base_rev":1,"t0":0.1,"t1":0.3}` | 202 `{"queued":true,"provisional":false,"manual":"<id>","t0":0.1,"t1":0.3}` with the snapped times | 404 unknown run, 409 busy, stale or unfinished, 422 invalid input or span, 503 lane unavailable |

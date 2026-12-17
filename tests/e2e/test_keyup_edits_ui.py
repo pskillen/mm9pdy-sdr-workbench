@@ -146,7 +146,12 @@ def test_queue_correct_apply_once_and_discard(browser, tmp_path, width):
     ):
         errors = demo_shot.watch_errors(page)
         requests = []
-        page.on("request", lambda r: requests.append(r.post_data_json) if r.url.endswith("/analyse-as") else None)
+        page.on(
+            "request",
+            lambda r: (
+                requests.append(r.post_data_json) if r.method == "PUT" and r.url.endswith("/analyse-as") else None
+            ),
+        )
         demo_shot.open_shell(page, server)
         demo_shot.pending_choices_scene(page, server)
         assert not requests and _current(server)["rev"] == 1
@@ -154,6 +159,8 @@ def test_queue_correct_apply_once_and_discard(browser, tmp_path, width):
             page.locator(".inspector .back").click()
         bar = page.get_by_role("group", name="Pending analyser choices")
         expect(bar).to_be_visible()
+        retest = page.locator(".rv-actions").get_by_text("Test again", exact=True)
+        expect(retest).to_be_disabled()
         expect(page.locator("tr[data-keyup] .badge-pending")).to_have_count(3)
         expect(page.locator("tr[data-keyup='3'] .badge-pending")).to_contain_text("p25")
         bar.get_by_role("button", name="Re-analyse").click()
@@ -178,9 +185,49 @@ def test_queue_correct_apply_once_and_discard(browser, tmp_path, width):
         row.click()
         expect(selector).to_be_enabled()
         expect(selector).to_have_value("")
+        expect(retest).to_be_disabled()
         bar.get_by_role("button", name="Discard").click()
         expect(selector).to_have_value("fm")
         expect(bar).to_have_count(0)
         expect(page.locator("tr[data-keyup] .badge-pending")).to_have_count(0)
+        expect(retest).to_be_enabled()
         assert len(requests) == 1 and _current(server) == saved
+        assert not errors, errors
+
+
+def test_reload_during_interrupted_choice_job_restores_retry(browser, tmp_path):
+    iq = demo_shot._scene_iq("pending-choices", tmp_path)
+    with demo_shot.start_server(demo_iq=iq) as server, browser.new_page() as page:
+        errors = demo_shot.watch_errors(page)
+        demo_shot.open_shell(page, server)
+        demo_shot.record_and_show(page, server, max_s=5)
+        run = server.runs()[0]
+        page.goto(f"{server.base_url}/#/runs?open={run['project']}/{run['id']}")
+        page.locator("tr[data-keyup='1']").click()
+        page.get_by_label("Analyse as", exact=True).select_option("fm")
+        bar = page.locator(".choice-bar")
+        # Simulate losing the worker after acceptance, with no terminal notification. The server
+        # still has the original revision when the reloaded viewer checks the run's status.
+        page.route("**/keyups/analyse-as", lambda route: route.fulfill(status=202, json={"queued": True}), times=1)
+        bar.get_by_role("button", name="Re-analyse").click()
+        expect(bar).to_contain_text("Analysis queued")
+        page.reload()
+        expect(bar).to_contain_text("Analysis failed. Try again.", timeout=10_000)
+        expect(page.locator("tr[data-keyup='1'] .badge-pending")).to_contain_text("fm")
+        bar.get_by_role("button", name="Re-analyse").click()
+        expect(bar).to_contain_text("Analysis finished", timeout=60_000)
+        page.locator(".viewer-newer").get_by_role("button", name="Show").click()
+        expect(bar).to_have_count(0)
+        assert _current(server)["keyups"][0]["analyse_as"]["analyser"] == "fm"
+
+        # A different browser can still publish a revision. Show must warn before leaving the draft.
+        page.locator("tr[data-keyup='1']").click()
+        page.get_by_label("Analyse as", exact=True).select_option("am")
+        expect(bar).to_contain_text("1 change")
+        server.api("POST", "/api/runs/current/retest")
+        newer = page.locator(".viewer-newer")
+        expect(newer).to_contain_text("Discard pending choices", timeout=30_000)
+        expect(newer.get_by_role("button", name="Show")).to_be_disabled()
+        bar.get_by_role("button", name="Discard").click()
+        expect(newer.get_by_role("button", name="Show")).to_be_enabled()
         assert not errors, errors
