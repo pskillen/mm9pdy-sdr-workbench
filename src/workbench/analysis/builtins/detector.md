@@ -20,7 +20,7 @@ Capture scope. Finds the key-ups (transmissions) in a recording and reports the 
 - With LoRa or either mesh analyser enabled, each supported search bandwidth adds a check for swept signals.
   In each 10 ms window it compares the upper quartile of bin power outside ±15 kHz within the channel with
   its fifth percentile over time. Five windows above threshold with at most one intervening cold window
-  contribute hot windows. The narrow floor excludes these sweeps when at least ten other windows remain.
+  contribute hot windows when the median excess above eight times the adjacent band median is positive. The narrow floor excludes these sweeps when at least ten other windows remain.
   The displayed power and SNR traces still cover the narrow channel.
 - Hot runs less than 6 windows (60 ms) apart are joined first; a joined span is a key-up when it holds at least 5 hot
   windows (50 ms of hot time) in total. A train of DMR TDMA bursts (27.5 ms on, 32.5 ms off) is therefore one key-up.

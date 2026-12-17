@@ -249,10 +249,13 @@ def _wide_traces(chunk: Chunk, rate: int, offset: float, bws: Sequence[int], win
     samples = core._complex_from(raw, chunk.start, rate, offset).reshape(count, win)
     spectrum = fft(samples * np.hanning(win).astype(np.float32), axis=1)
     freq = np.abs(np.fft.fftfreq(win, 1 / rate))
-    return {
-        bw: np.percentile(np.abs(spectrum[:, (freq > BASEBAND_HALF_HZ) & (freq <= bw / 2)]) ** 2, 75, axis=1)
-        for bw in bws
-    }
+    traces = {}
+    for bw in bws:
+        wings = np.abs(spectrum[:, (freq > BASEBAND_HALF_HZ) & (freq <= bw / 2)]) ** 2
+        outside = np.abs(spectrum[:, (freq > 0.6 * bw) & (freq < 0.9 * bw)]) ** 2
+        # A gain change or broadband noise lifts the adjacent band as well.
+        traces[bw] = np.column_stack((np.percentile(wings, 75, axis=1), np.median(outside, axis=1)))
+    return traces
 
 
 def detect(
@@ -308,12 +311,16 @@ def detect(
     swept_windows = [np.zeros(len(p), dtype=bool) for p in power_arrays]
     for traces in wide.values():
         # Side bins are part of the swept signal. Use quiet times instead.
-        arrays = [np.concatenate(t) if t else empty for t in traces]
-        baseline = max(float(np.percentile(np.concatenate(arrays), 5)), 1e-12)
+        arrays = [np.concatenate(t) if t else np.empty((0, 2)) for t in traces]
+        baseline = max(float(np.percentile(np.concatenate(arrays)[:, 0], 5)), 1e-12)
         for hot, trace in zip(swept_windows, arrays, strict=True):
-            swept = trace > baseline * 10 ** (threshold_db / 10)
+            wings, outside = trace.T
+            swept = wings > baseline * 10 ** (threshold_db / 10)
+            # In white noise the upper quartile is twice the median. Require
+            # another 6 dB of separation for most of a candidate sweep.
             for start, stop in _runs_with_gap_join(swept, gap=2):
-                hot[start:stop] |= swept[start:stop]
+                if np.median((wings - 8 * outside)[start:stop]) > 0:
+                    hot[start:stop] |= swept[start:stop]
     # Sweeps also contaminate the narrow detector's noise-reference bins.
     usable = ~np.concatenate(swept_windows)
     if usable.sum() < MIN_QUIET:
