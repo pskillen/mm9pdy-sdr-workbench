@@ -218,6 +218,26 @@ class _Channel:
         signal = float(np.sum(peaks.power)) - noise
         return float(10 * np.log10(max(signal, 1e-20) / max(self.bins * noise, 1e-20)))
 
+    def preamble_snr(self, starts: np.ndarray, bins: np.ndarray) -> float:
+        # A fractional chip delay and carrier offset both leave a fractional tone
+        # after dechirping. Fit that tone away from the chirp wraps, then measure
+        # the residual in the original channel, not on the dechirped FFT grid.
+        edge = self.size // 16
+        index = self.indices[edge:-edge]
+        taper = np.hanning(len(index))
+        signal = noise = 0.0
+        for i in range(0, len(starts), _FFT_BATCH):
+            samples = self.windows(starts[i : i + _FFT_BATCH])[:, edge:-edge]
+            freq = _wrap(bins[i : i + _FFT_BATCH], self.bins)
+            ref = self.up[index] * np.exp(2j * np.pi * freq[:, None] * index / self.size)
+            amplitude = np.mean(samples * ref.conj(), axis=1)
+            residual = samples - amplitude[:, None] * ref
+            spectrum = fft(residual * taper, axis=1)
+            band = np.abs(np.fft.fftfreq(len(index))) < 0.25
+            noise += np.sum(np.abs(spectrum[:, band]) ** 2) / (len(index) * np.sum(taper**2))
+            signal += np.sum(np.abs(amplitude) ** 2)
+        return float(10 * np.log10(max(signal - 2 * noise / len(index), 1e-20) / max(noise, 1e-20)))
+
     def sfd(self, peaks: _Peaks, first: int, stop: int) -> int | None:
         # A capture-grid window can split a down-chirp. Of the two repeated chirps, at least
         # one window falls wholly inside the SFD, where the down-chirp peak is strongest.
@@ -272,7 +292,7 @@ class _Channel:
         if count < _MIN_PREAMBLE:
             return None
         preamble = self.peaks(starts[:count])
-        snr = self.snr(preamble)
+        snr = self.preamble_snr(starts[:count], preamble.bins)
         down_bins = self.peaks(sfd + self.size * np.arange(2), down=True).bins
         # Keep up peaks near their first value before fitting across the circular FFT axis.
         preamble_bins = preamble.bins[0] + _wrap(preamble.bins - preamble.bins[0], self.bins)
