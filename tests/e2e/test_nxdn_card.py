@@ -111,6 +111,7 @@ def test_the_results_list_eye_cell_shows_the_nxdn_figures(browser, tmp_path):
         try:
             open_shell(page, server)
             results = record_and_show(page, server, 3)
+            expect(results.locator("thead th", has_text="Eye")).to_be_visible(timeout=10_000)
             column = results.locator("thead th").all_inner_texts().index("Eye")
             cell = results.locator("tbody tr").first.locator("td").nth(column)
             # The NXDN48 matched-filter figures (about +-1050 / +-350 Hz), not the generic 4FSK eye's.
