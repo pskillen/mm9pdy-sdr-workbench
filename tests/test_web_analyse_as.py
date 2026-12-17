@@ -12,7 +12,7 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is no
 
 
 def run_module(source):
-    script = f'import {{ analyseAsError, analyseAsRequest, editBlocked, matchEditedKeyup }} from "{WEB / "analyse-as-model.js"}";\n{source}'
+    script = f'import {{ analyseAsError, analyseAsRequest, changeChoice, choiceBatch, editBlocked, matchEditedKeyup }} from "{WEB / "analyse-as-model.js"}";\n{source}'
     result = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
@@ -71,3 +71,21 @@ console.log(JSON.stringify([
 ]));
 """)
     assert result == [True, False, True, True, False, False]
+
+
+def test_pending_changes_distinguish_automatic_from_undo_and_keep_the_last_pick():
+    result = run_module("""
+const first = {n: 1, analyse_as: {analyser: "nxdn"}};
+const other = {n: 3};
+const clear = changeChoice({}, first, null);
+const both = changeChoice(clear, other, "dmr");
+const corrected = changeChoice(both, other, "p25");
+const undo = changeChoice(corrected, first, "nxdn");
+console.log(JSON.stringify([choiceBatch(7, corrected), undo, changeChoice(undo, other, null), clear]));
+""")
+    assert result == [
+        {"base_rev": 7, "changes": [{"number": 1, "analyser": None}, {"number": 3, "analyser": "p25"}]},
+        {"3": "p25"},
+        {},
+        {"1": None},
+    ]

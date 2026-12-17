@@ -171,11 +171,9 @@ function AnalogCard({ result, run, rev, n, onRerun }) {
     spectrograms=${false} label=${`${name.toUpperCase()} analyser`} onRerun=${onRerun} beforeValues=${audio} />`;
 }
 
-function AnalyseAs({ row, run, rev, disabled, job, onEditQueued, onEditFailed }) {
+function AnalyseAs({ row, run, rev, disabled, pending, onChoose }) {
   const [options, setOptions] = useState(null);
   const [message, setMessage] = useState("");
-  const [queued, setQueued] = useState("");
-  const jobBefore = useRef(null);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -186,39 +184,17 @@ function AnalyseAs({ row, run, rev, disabled, job, onEditQueued, onEditFailed })
     });
     return () => { alive.current = false; };
   }, [run, rev, row.n]);
-  useEffect(() => {
-    if (queued !== "queued" || job === jobBefore.current) return;
-    if (job?.run === run && job.status === "error") {
-      setQueued("");
-      setMessage("Analysis failed. Try again.");
-      onEditFailed?.();
-    } else if (job?.run === run && job.status === "done") {
-      setQueued("");
-    }
-  }, [job, queued, run]);
-  async function change(event) {
-    const analyser = event.currentTarget.value || null;
-    event.currentTarget.value = row.analyse_as?.analyser ?? "";
-    jobBefore.current = job;
-    setQueued("submitting");
-    setMessage("");
-    const result = await analyseAsRequest(fetch, `api/runs/${run}/keyups/${row.n}/analyse-as`, { base_rev: rev, analyser });
-    if (!result.error) onEditQueued?.(row, rev, run);
-    if (!alive.current) return;
-    if (result.error) {
-      setQueued("");
-      setMessage(result.error);
-    } else {
-      setQueued("queued");
-      setMessage("Analysis queued. Press Show when results are ready.");
-    }
-  }
+  const saved = row.analyse_as?.analyser;
+  const value = pending === undefined ? saved : pending;
   return html`<div class="analyse-as">
-    <label>Analyse as <select aria-label="Analyse as" value=${row.analyse_as?.analyser ?? ""} disabled=${disabled || queued || !options} onChange=${change}>
+    <label>Analyse as <select aria-label="Analyse as" value=${value ?? ""} disabled=${disabled || !options}
+      onChange=${(event) => onChoose(row, event.currentTarget.value || null)}>
       <option value="">Automatic</option>
-      ${row.analyse_as?.analyser && options && !options.includes(row.analyse_as.analyser) && html`<option value=${row.analyse_as.analyser}>${row.analyse_as.analyser}</option>`}
+      ${saved && !options?.includes(saved) && html`<option value=${saved}>${saved}</option>`}
+      ${pending && pending !== saved && !options?.includes(pending) && html`<option value=${pending}>${pending}</option>`}
       ${(options ?? []).map((name) => html`<option key=${name} value=${name}>${name}</option>`)}
     </select></label>
+    ${pending !== undefined && html`<span class="badge badge-pending">Pending</span>`}
     ${message && html`<span class="live-muted" role="status">${message}</span>`}
   </div>`;
 }
@@ -239,7 +215,7 @@ function ManualSpanControls({ row, revision, disabled, request, onSubmit, onCanc
 // One key-up of one analysis revision: lanes on a single time axis, the audio clip with a playhead across all
 // of them, the numbers and the decode. Takes the revision summary, the key-up number and the run ("project/id")
 // as props and reads no live signal, so a new revision elsewhere cannot change what is on screen.
-export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect, editDisabled, job, onEditQueued, onEditFailed,
+export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect, editDisabled, pending, onChoose,
   manualDisabled, manualRequest, onManualSubmit, onManualCancel }) {
   const row = revision.keyups.find((keyup) => keyup.n === n);
   const rev = revision.rev;
@@ -405,7 +381,7 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
         <button type="button" aria-label="Next key-up" disabled=${!canStep(1)} onClick=${() => onStep(1)}>▶</button>
       </span>`}
     </header>
-    <${AnalyseAs} key=${key} row=${row} run=${run} rev=${rev} disabled=${editDisabled} job=${job} onEditQueued=${onEditQueued} onEditFailed=${onEditFailed} />
+    <${AnalyseAs} key=${key} row=${row} run=${run} rev=${rev} disabled=${editDisabled} pending=${pending} onChoose=${onChoose} />
     ${row.manual && onManualSubmit && html`<${ManualSpanControls} key=${key} row=${row} revision=${revision} disabled=${manualDisabled}
       request=${manualRequest} onSubmit=${onManualSubmit} onCancel=${onManualCancel} />`}
     <${KeyupVerdict} run=${run} rev=${rev} n=${n} onSelect=${onSelect} />

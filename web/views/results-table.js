@@ -57,7 +57,7 @@ export function TagTable({ table, selected, onRow, colours = null }) {
 }
 
 // The key-ups of the chosen row as tiles: the number, the verdict and what the owner typed. A tile opens its key-up.
-export function RowTiles({ table, row, summary, tests, selected, onSelect, colours = null }) {
+export function RowTiles({ table, choices = {}, row, summary, tests, selected, onSelect, colours = null }) {
   const byN = new Map(summary.keyups.map((keyup) => [keyup.n, keyup]));
   const grid = useRef(null);
   useEffect(() => {
@@ -73,6 +73,7 @@ export function RowTiles({ table, row, summary, tests, selected, onSelect, colou
       return html`<button type="button" key=${n} data-tile=${n} class=${`row-tile row-tile-${status ?? "none"}${selected === n ? " is-selected" : ""}`}
         aria-pressed=${selected === n} title=${`Key-up ${n}: ${status ?? "no verdict"}${typed ? `, typed ${typed}` : ""}`} onClick=${() => onSelect(n)}>
         <strong>${colours?.get(n) && html`<${KeySwatch} colour=${colours.get(n)} />`}#${n}</strong><span>${typed || "—"}</span>
+        ${choices[n] !== undefined && html`<span class="badge badge-pending">Pending</span>`}
       </button>`;
     })}</div>
   </section>`;

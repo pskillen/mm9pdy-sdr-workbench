@@ -4,7 +4,7 @@ import { useEffect, useState } from "preact/hooks";
 import { clearBench } from "../bench.js";
 import { fetchRuns, send } from "../library.js";
 import { nameParts } from "../run-name.js";
-import { analysisJob, conn, libraryNotice, resultsNotice, serverState } from "../state.js";
+import { analysisJob, conn, libraryNotice, pendingChoiceRun, resultsNotice, serverState } from "../state.js";
 import { switchProject } from "./project-chip.js";
 import { useCapture } from "./freerun.js";
 import { Progress } from "./runs.js";
@@ -93,8 +93,8 @@ export function RunHeader({ run, mode, row: given, newer, onShowNewer }) {
     <div class="run-header-actions">
       ${newer && html`<span class="viewer-newer">Newer results (rev ${newer}) are ready.
         <button type="button" class="primary" onClick=${onShowNewer}>Show</button></span>`}
-      <button type="button" disabled=${!connected || thisRecords || busy || !(row.bytes > 0)}
-        onClick=${reanalyse}>${label}</button>
+      ${pendingChoiceRun.value !== run && html`<button type="button" disabled=${!connected || thisRecords || busy || !(row.bytes > 0)}
+        onClick=${reanalyse}>${label}</button>`}
       ${row.bytes > 0 && html`<a class="button-link" href=${`#/waterfall?run=${run}${analysed ? `&rev=${row.current_rev}` : ""}`}
         title="The whole capture as a waterfall">Waterfall</a>`}
       ${mode === "bench" && html`<button type="button" class="primary" onClick=${clearBench}>New run</button>`}

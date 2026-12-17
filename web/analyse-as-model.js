@@ -35,3 +35,15 @@ export function editBlocked(recording, job, run) {
     && active && `${active.project}/${active.id}` === run;
   return Boolean(recordingThis || (job && ["queued", "running"].includes(job.status)));
 }
+
+// Missing means unchanged. A present null explicitly restores Automatic.
+export function changeChoice(choices, row, analyser) {
+  const next = { ...choices };
+  if (analyser === (row.analyse_as?.analyser ?? null)) delete next[row.n];
+  else next[row.n] = analyser;
+  return next;
+}
+
+export function choiceBatch(rev, choices) {
+  return { base_rev: rev, changes: Object.entries(choices).map(([n, analyser]) => ({ number: Number(n), analyser })) };
+}

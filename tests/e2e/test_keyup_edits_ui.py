@@ -134,3 +134,53 @@ def test_mark_zero_detections_with_keyboard(browser, tmp_path, width):
         expect(inspector.locator(".inspector-head").get_by_text("manual", exact=True)).to_be_visible()
         assert [(row["t0"], row["t1"]) for row in _current(server)["keyups"]] == [(0, 1)]
         assert not errors, errors
+
+
+@pytest.mark.parametrize("width", [1440, 390], ids=["desktop", "phone"])
+def test_queue_correct_apply_once_and_discard(browser, tmp_path, width):
+    phone = width == 390
+    iq = demo_shot._scene_iq("pending-choices", tmp_path)
+    with (
+        demo_shot.start_server(demo_iq=iq) as server,
+        browser.new_page(viewport={"width": width, "height": 900}, is_mobile=phone, has_touch=phone) as page,
+    ):
+        errors = demo_shot.watch_errors(page)
+        requests = []
+        page.on("request", lambda r: requests.append(r.post_data_json) if r.url.endswith("/analyse-as") else None)
+        demo_shot.open_shell(page, server)
+        demo_shot.pending_choices_scene(page, server)
+        assert not requests and _current(server)["rev"] == 1
+        if phone:
+            page.locator(".inspector .back").click()
+        bar = page.get_by_role("group", name="Pending analyser choices")
+        expect(bar).to_be_visible()
+        expect(page.locator("tr[data-keyup] .badge-pending")).to_have_count(3)
+        expect(page.locator("tr[data-keyup='3'] .badge-pending")).to_contain_text("p25")
+        bar.get_by_role("button", name="Re-analyse").click()
+        _show(page, 2)
+        saved = _current(server)
+        assert len(requests) == 1 and saved["rev"] == 2
+        assert [row["analyse_as"]["analyser"] for row in saved["keyups"]] == ["fm", "am", "p25"]
+        expect(bar).to_have_count(0)
+        row = page.locator("tr[data-keyup='1']")
+        row.click()
+        selector = page.get_by_label("Analyse as", exact=True)
+        expect(selector).to_have_value("fm")
+        selector.select_option("")
+        expect(bar).to_contain_text("1 change")
+        selector.select_option("fm")
+        expect(bar).to_have_count(0)
+        selector.select_option("")
+        run = server.runs()[0]
+        page.goto(f"{server.base_url}/#/runs?open={run['project']}/{run['id']}")
+        page.reload()
+        expect(row.locator(".badge-pending")).to_contain_text("Automatic")
+        row.click()
+        expect(selector).to_be_enabled()
+        expect(selector).to_have_value("")
+        bar.get_by_role("button", name="Discard").click()
+        expect(selector).to_have_value("fm")
+        expect(bar).to_have_count(0)
+        expect(page.locator("tr[data-keyup] .badge-pending")).to_have_count(0)
+        assert len(requests) == 1 and _current(server) == saved
+        assert not errors, errors

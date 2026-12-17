@@ -209,6 +209,7 @@ def test_listen_stays_on_the_shown_revision_until_show(browser, joined_server):
         choice = page.get_by_role("combobox", name="Analyse as")
         expect(choice).to_be_enabled()
         choice.select_option("fm")
+        page.locator(".choice-bar").get_by_role("button", name="Re-analyse").click()
         toast = page.get_by_role("status").filter(has_text="Results updated (rev 2)")
         expect(toast).to_be_visible(timeout=40_000)
         expect(inspector).to_have_attribute("data-rev", "1")
