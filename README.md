@@ -102,6 +102,7 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   undecoded ([P25 frames file](docs/reference/p25-frames.md)) and hand to your own decoder when you set one
   ([voice decoder](docs/guide/voice-decoder.md)); the Inspector's P25 card plays what it wrote. See
   [p25](docs/features/analysis/p25.md).
+- Compare [four-level pulse shapes](docs/features/analysis/pulse-checks.md) and export P25 and NXDN eye readings in `keyups.csv`.
 - Measure NXDN: each NXDN48 or NXDN96 key-up gets its eye and levels against the rate's nominal (±1050 / ±350 Hz or
   ±2400 / ±800 Hz), the RAN, frame counts, the call's type and unit or group IDs, the cipher type and a BER estimate.
   NXDN48 and half-rate NXDN96 voice frames go to an [AMBE+2 frames file](docs/reference/nxdn-frames.md).

@@ -18,6 +18,12 @@ def test_mesh_card(browser, tmp_path, mode, viewport):
             open_shell(page, server)
             DEMO_SCENES[f"inspector-{mode}"](page, server)
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            card = page.locator(f'.packet-card[data-analyser="{mode}"]')
+            if phone:
+                assert card.locator(".acard-table").evaluate("""el =>
+                    el.offsetWidth > 0 && el.scrollWidth <= el.clientWidth &&
+                    [...el.querySelectorAll("tbody td")].every(td =>
+                        td.dataset.label && getComputedStyle(td, "::before").content !== "none")""")
             assert not errors, errors
         finally:
             page.close()

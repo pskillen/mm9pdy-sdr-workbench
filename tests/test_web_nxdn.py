@@ -62,7 +62,7 @@ def test_a_clean_group_call_reads_its_ran_ids_frames_and_ber():
     assert out["lines"][0] == "NXDN48 · RAN 1 · group call to group 100 from 1234 · clear"
     assert out["lines"][1] == "Frames 18 · RDCH inbound (TX_REL 2, VCALL 2)"
     assert out["lines"][2].startswith("Eye: outer ±1051 Hz, inner ±351 Hz (1050 / 350 nominal), outer +0.1 %")
-    assert out["ber"].startswith("FEC BER ≈ 0.00 % (0 of 2,160 bits, 18 frames: sync, LICH, SACCH, FACCH1")
+    assert out["ber"].startswith("FEC BER ≈ 0.00 % (0 of 2,160 bits, 18 frames). Signalling only")
     assert out["voice"] == run("nxdn.NXDN_VOICE")  # voice frames and no decoder set: point at the guide
 
 
@@ -75,12 +75,10 @@ def test_the_shaping_line_names_the_transmit_shape_the_decoding_view_and_the_pla
     }
     out = run(with_changes({**spec, "plain_rrc_eye_snr_db": 10.2}))
     assert out["lines"][3] == (
-        "Transmit shaping: spec shaping · decoded through spec view · plain RRC view: ±871 / ±281 Hz, 10.2 dB"
+        "Closer pulse match · spec · decoded through spec view · plain RRC view ±871 / ±281 Hz, 10.2 dB"
     )
     plain = {"nxdn_shaping": "plain_rrc", "nxdn_decode_view": "plain_rrc"}
-    assert run(with_changes(plain))["lines"][3] == (
-        "Transmit shaping: plain RRC (off spec) · decoded through plain RRC view"
-    )
+    assert run(with_changes(plain))["lines"][3] == ("Closer pulse match · plain RRC · decoded through plain RRC view")
     assert len(run("nxdn.nxdnLines(CLEAN)")["lines"]) == 3  # older results have no shaping line
 
 
@@ -192,3 +190,31 @@ def test_the_histogram_ticks_follow_the_rate():
         2000,
         3000,
     ]
+
+
+def test_d890_card_separates_crc_exclusions_from_disagreements():
+    values = {
+        "nxdn_rate": 96,
+        "nxdn_frames": 123,
+        "nxdn_frames_expected": 123,
+        "nxdn_sacch_ok": 93,
+        "nxdn_sacch_excluded": 30,
+        "nxdn_zero_sacch": 30,
+        "nxdn_facch1_ok": 126,
+        "nxdn_facch1_first_excluded": 0,
+        "nxdn_facch1_second_excluded": 0,
+        "nxdn_sync_errors": 0,
+        "nxdn_lich_filler_errors": 0,
+        "nxdn_sacch_errors": 0,
+        "nxdn_facch1_first_errors": 280,
+        "nxdn_facch1_second_errors": 0,
+        "ber_errors": 280,
+        "ber_bits": 27168,
+        "ber_frames": 123,
+        "ber_est": 280 / 27168,
+    }
+    out = run(with_changes(values))
+    assert "SACCH 93/123 passed · 30 excluded · 30 all zero" in out["lines"]
+    assert "FACCH1 126/126 passed · 0 excluded" in out["lines"]
+    assert "FACCH1 first 280, second 0" in out["lines"][-1]
+    assert "280 of 27,168 bits" in out["ber"] and "cannot isolate RF errors" in out["ber"]

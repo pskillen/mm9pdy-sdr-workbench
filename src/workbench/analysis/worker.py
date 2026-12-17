@@ -813,6 +813,7 @@ def analyse_run(
             rate,
             offset_hz,
             threshold_db=threshold_db,
+            wide_bws=more_options["lora"]["bws"] if any(name not in off for name in LORA_MODES) else (),
             **detector_options.normalize(_options(settings, "detector")),
             upto_bytes=upto_bytes,
             gaps=gaps,

@@ -568,3 +568,20 @@ def test_lora_export_and_keyup_details(tmp_path):
     assert {"lora_symbols", "lora_table"}.isdisjoint(row)
     exported = _results(ref.dir)["keyups"][1]["values"]["lora"]
     assert exported["values"]["lora_payload_hex"] == b"export".hex()
+
+
+def test_protocol_eye_exports_skip_diagnostics_and_keep_older_plugin_data_separate():
+    from workbench.store.export import keyups_csv
+
+    for mode in ("p25", "nxdn"):
+        entries = [
+            {"verdict": None, "values": {"outer_hz": 42}},
+            {"status": "ok", "values": {"sync": False, "outer_hz": 500}},
+            {"status": "stale", "values": {"outer_hz": 800}},
+            {"status": "ok", "values": {"outer_hz": 1800, "decisions_reliable": False}},
+        ]
+        rows = [_keyup_row(i, {mode: entry}) for i, entry in enumerate(entries, start=1)]
+        data = list(csv.DictReader(io.StringIO(keyups_csv({"keyups": rows}))))
+        assert [row[f"{mode}_outer_hz"] for row in data] == ["", "", "", "1800"]
+        assert [row[f"{mode}_outer_hz_2"] for row in data] == ["42", "", "", ""]
+        assert data[-1][f"{mode}_decisions_reliable"] == "false"

@@ -1,4 +1,4 @@
-"""levels 1.2.0: a TDMA key-up (DMR: 27.5 ms on, 32.5 ms off) is measured over its bursts, not its gaps."""
+"""levels 1.3.0: a TDMA key-up (DMR: 27.5 ms on, 32.5 ms off) is measured over its bursts, not its gaps."""
 
 import gzip
 import json
@@ -35,7 +35,7 @@ def test_bursts_read_their_own_deviation_not_the_gaps(make_run, analyse):
     assert values["rms_dev_audio_hz"] == pytest.approx(DEVIATION_HZ / np.sqrt(2), rel=0.02)
     assert abs(values["offset_demod_hz"]) < 20
     assert values["on_air_share"] == pytest.approx(27.5 / 60, abs=0.03)
-    assert levels.VERSION == "1.2.0" and "on_air_share" in levels.VALUES
+    assert levels.VERSION == "1.3.0" and "on_air_share" in levels.VALUES
 
 
 def test_a_noisy_gap_cannot_set_the_peak(make_run, analyse):
@@ -55,12 +55,12 @@ def test_a_continuous_keyup_is_unchanged(make_run, analyse):
     voice = synthetic.tone_burst(1.0, 0.5, 300.0, 2500.0, 1000.0, amp=50, fs=FS, seed=3)
     dead = synthetic.dead_carrier(1.0, 0.5, 300.0, amp=50, fs=FS, seed=4)
     values = analyse(make_run(np.concatenate([voice, dead])))[1]
-    # The values levels 1.1.0 gave this scene, to their rounding.
+    # The original readings with the re-centred offset (300.3 Hz instead of 300.5).
     assert {**values["1"]["values"], "on_air_share": None} == {
         "level_db": 39.9,
         "on_air_share": None,
         "snr_db": 43.5,
-        "offset_hz": 300.5,
+        "offset_hz": 300.3,
         "offset_demod_hz": 301.1,
         "peak_dev_hz": 2560.7,
         "rms_dev_audio_hz": 1766.76,

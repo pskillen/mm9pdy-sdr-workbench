@@ -28,6 +28,11 @@ def test_lora_card(browser, tmp_path, viewport):
             assert card.locator(".acard-table").evaluate(
                 "el => [...el.querySelectorAll('th, td')].every(cell => cell.scrollWidth <= cell.clientWidth)"
             )
+            if phone:
+                assert card.locator(".acard-table").evaluate("""el =>
+                    el.offsetWidth > 0 && el.scrollWidth <= el.clientWidth &&
+                    [...el.querySelectorAll("tbody td")].every(td =>
+                        td.dataset.label && getComputedStyle(td, "::before").content !== "none")""")
             assert not errors, errors
         finally:
             page.close()

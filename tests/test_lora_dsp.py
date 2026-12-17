@@ -352,3 +352,14 @@ def test_optional_local_capture(name):
     assert frame.sync_word == word
     assert frame.length == meta["expect"]["length"]
     assert frame.crc_ok is True
+
+
+@pytest.mark.parametrize("delay", range(4))
+@pytest.mark.parametrize("snr,cfo", [(25, 0), (15, 122.0703125), (25, 122.0703125), (40, 122.0703125)])
+def test_fractional_preamble_snr(delay, snr, cfo):
+    bw, rate = 125_000, 500_000
+    iq = lora.frame_iq(bytes(range(24)), sf=8, bw=bw, cr=4, rate=rate, cfo_hz=cfo)
+    samples, _ = _capture(iq, rate=rate, bw=bw, snr_db=snr, start_s=0.25 + delay / rate)
+    (frame,) = lora.scan(samples, rate, bws=(bw,), sfs=(8,)).frames
+    assert frame.crc_ok
+    assert frame.snr_db == pytest.approx(snr, abs=1)

@@ -13,7 +13,7 @@ from workbench.dsp.lora import BANDWIDTHS, SEARCH_BANDWIDTHS, LoraFrame, _resamp
 from workbench.dsp.lora_codec import symbol_count
 
 NAME = "lora"
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 SUMMARY = "Measures LoRa chirps and decodes frames with a valid header."
@@ -189,6 +189,7 @@ def run(key: KeyIQ, *, expect: bool = False) -> dict | Skipped:
     else:
         notes.append(f"{reason[0].upper()}{reason[1:]}.")
         if best:
+            notes.append("Without a checked header the preamble SNR is only a rough estimate.")
             values.update(
                 lora_sf=best["sf"],
                 lora_bw_hz=best["bw_hz"],

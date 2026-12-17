@@ -1,4 +1,4 @@
-# fm 1.0.0
+# fm 1.1.0
 
 Key-up scope. Measures a key-up that looks like **analog FM voice**: the carrier offset, the deviation, the CTCSS
 tone or DCS code under the voice, and the audio's bandwidth, hum and signal-to-noise ratio. It casts no verdict: the
@@ -10,7 +10,7 @@ flags are warnings, and a pass or fail is a project's threshold test.
   test tone (tone share at least 0.8) bypasses the clock check. The skip reason identifies the rule. Expect bypasses
   sync and clock classification while retaining the duration, burst, modulation and noise checks.
 - **Method.** On the first 60 s, with 50 ms dropped from each end: the carrier offset is the mean of the
-  discriminator. The deviation is read under 4 kHz, so discriminator noise does not set the peak. The voice band is
+  discriminator. The deviation is read under 4 kHz and still includes some discriminator noise. The voice band is
   300 to 3000 Hz; the sub-audible band is under 300 Hz.
 - **CTCSS.** The strongest line between 60 and 260 Hz is a tone when it deviates at least 40 Hz, holds at least half
   of the power under 300 Hz and stands 30 times above the band's median. `ctcss_hz` is the standard tone (the 50
@@ -24,7 +24,7 @@ flags are warnings, and a pass or fail is a project's threshold test.
 ## Values
 
 Always: `carrier_offset_hz`, `peak_dev_hz` (99.5th percentile, tone included), `voice_rms_hz`, `max_dev_hz` (2500
-for the `12.5k` channel option, 5000 for `25k`), `peak_vs_max_pct`, `over_deviation` (the peak is more than 2 % over the maximum), `voice_present`,
+for the `12.5k` channel option, 5000 for `25k`), `peak_vs_max_pct`, `over_deviation` (a noise-qualified warning above the 2 % margin), `voice_present`,
 `analysed_s`, `tone_share` (fraction of 30 Hz to 6 kHz power within 30 Hz of the strongest line), `ctcss_found`, `dcs_found`, `audio_bw_hz`, `audio_above_3k_share`, `audio_snr_db`, `hum_share`.
 
 With a tone: `ctcss_hz`, `ctcss_measured_hz`, `ctcss_dev_hz`. With a code: `dcs_code`, `dcs_inverted`, `dcs_alias`,
@@ -47,3 +47,8 @@ Series: `deviation` (the peak in blocks of at least 20 ms, against capture time)
 - The voice boundary has been checked on a small number of real voice captures; more recordings are needed.
 - Unconfirmed digital signals may pass the clock and tone checks and be measured as voice.
 - The key-up's audio is the `audio` analyser's clip; fm writes no de-emphasised copy.
+
+The observed peak and percent of the limit include noise. The warning uses `sine_peak_hz` when a single
+steady tone fits within the noise. Otherwise it allows 2.5 times the estimated RMS noise below 4 kHz.
+The estimate assumes discriminator noise power rises with frequency squared, using 4–8 kHz as the reference.
+Other energy there can mask excess deviation. CTCSS amplitude includes compensation for both passes of the low-pass filter.

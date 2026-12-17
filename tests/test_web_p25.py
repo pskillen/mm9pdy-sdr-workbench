@@ -111,3 +111,17 @@ console.log(JSON.stringify([model.eyeFiguresText(eye), model.eyeClosedNote(eye),
     assert text == "±1802 / ±601 · 0.92"
     assert note == ""
     assert ["eye_outer_hz", 1801.7, 1050] in rows and any(r[0] == "eye_snr_db" for r in rows)
+
+
+@pytest.mark.parametrize(
+    "opening,plain,label",
+    [
+        (0.92, 0.6, "C4FM fits better"),
+        (0.6, 0.92, "Plain RRC fits better"),
+        (0.19, 0.1, "uncertain"),
+        (0.75, 0.76, "uncertain"),
+    ],
+)
+def test_pulse_comparison(opening, plain, label):
+    out = run(f"p25.p25Lines({{ ...CLEAN, eye_open: {opening}, plain_rrc_eye_open: {plain} }})")
+    assert label in out["lines"][-1]

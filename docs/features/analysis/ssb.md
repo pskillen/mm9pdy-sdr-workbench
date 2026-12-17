@@ -62,3 +62,7 @@ measurement. The revision holds the result map in `ssb.json`, plots in `ssb/kNN.
   speech and how much receiver noise, gain and interference affect leakage readings.
 - Dial error is ambiguous with suppressed-carrier speech alone. Identifying transmitter clipping or ALC
   behaviour requires measurements beyond the received envelope.
+
+In Expect with USB or LSB selected, a steady group of test tones can beat at a symbol rate. The clock veto
+allows these when the same twelve frequency bins contain over 98% of wanted power in every active window.
+The steady-envelope and AM checks still apply.

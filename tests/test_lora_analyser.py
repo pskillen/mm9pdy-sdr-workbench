@@ -155,3 +155,23 @@ def test_each_lora_packet_has_its_own_airtime():
     for row, frame in zip(table["rows"], (first, second), strict=True):
         assert row[start] == pytest.approx(key.t0 + frame.t0_s)
         assert row[airtime] == pytest.approx(1000 * frame.time_on_air_s)
+
+
+@pytest.mark.parametrize("db", [15, 25])
+@pytest.mark.parametrize("sf,bw", [(11, 125_000), (12, 500_000)])
+def test_wide_sweep_stays_one_keyup_with_short_quiet_pads(tmp_path, db, sf, bw):
+    rate = 4 * bw
+    payload = bytes(range(24))
+    wave = frame_iq(payload, sf=sf, bw=bw, cr=4, rate=rate, cfo_hz=375)
+    iq = np.pad(wave, rate // 4)
+    rng = np.random.default_rng(954)
+    iq += (rng.normal(size=len(iq)) + 1j * rng.normal(size=len(iq))) * np.sqrt(rate / (2 * bw) * 10 ** (-db / 10))
+    path = tmp_path / "iq.u8"
+    synthetic.to_u8(32 * iq).tofile(path)
+    options = lora.scan_options(bw_hz=bw if sf == 12 else "auto")
+    det = detect(path, rate, 0, wide_bws=options["bws"])
+    (key,) = det.keyups
+    assert key.t0 == pytest.approx(0.25, abs=0.01)
+    assert key.length_s == pytest.approx(len(wave) / rate, abs=0.02)
+    result = lora.run(keyup_iq.load(det, key, path, scan_options=options))
+    assert result["values"]["lora_crc_ok"] and result["values"]["lora_payload_hex"] == payload.hex()

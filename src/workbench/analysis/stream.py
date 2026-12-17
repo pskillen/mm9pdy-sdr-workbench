@@ -21,6 +21,7 @@ from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
+from scipy.fft import fft
 from scipy.signal import resample_poly
 
 from workbench.dsp import core
@@ -236,6 +237,27 @@ class Detection:
         return self.hot[keyup.segment][first : first + min(windows, keyup.w1 - keyup.w0)]
 
 
+def _wide_traces(chunk: Chunk, rate: int, offset: float, bws: Sequence[int], win: int) -> dict[int, np.ndarray]:
+    """Upper quartile of the spectrum outside the narrow channel, per 10 ms.
+
+    A swept chirp lights many bins in one window. A narrow carrier or a DC
+    spike barely moves this statistic even if it dominates total power.
+    """
+    count = (chunk.stop - chunk.start) // win
+    start = 2 * (chunk.start - chunk.read_start)
+    raw = chunk.raw[start : start + 2 * count * win]
+    samples = core._complex_from(raw, chunk.start, rate, offset).reshape(count, win)
+    spectrum = fft(samples * np.hanning(win).astype(np.float32), axis=1)
+    freq = np.abs(np.fft.fftfreq(win, 1 / rate))
+    traces = {}
+    for bw in bws:
+        wings = np.abs(spectrum[:, (freq > BASEBAND_HALF_HZ) & (freq <= bw / 2)]) ** 2
+        outside = np.abs(spectrum[:, (freq > 0.6 * bw) & (freq < 0.9 * bw)]) ** 2
+        # A gain change or broadband noise lifts the adjacent band as well.
+        traces[bw] = np.column_stack((np.percentile(wings, 75, axis=1), np.median(outside, axis=1)))
+    return traces
+
+
 def detect(
     iq_path: Path,
     sample_rate: int,
@@ -244,6 +266,7 @@ def detect(
     threshold_db: float = 10.0,
     hang_s: float = 0.06,
     whole_capture: bool = False,
+    wide_bws: Sequence[int] = (),
     upto_bytes: int | None = None,
     gaps: Sequence[dict] = (),
     seconds: float = 5.0,
@@ -262,10 +285,14 @@ def detect(
     clip: list[list[np.ndarray]] = [[] for _ in segments]
     snr: list[list[np.ndarray]] = [[] for _ in segments]
     chan: list[list[np.ndarray]] = [[] for _ in segments]
+    wide = {bw: [[] for _ in segments] for bw in wide_bws if 2 * bw <= sample_rate and not whole_capture}
     win = window_raw(sample_rate)
     hop = round(0.02 * sample_rate)
     for chunk in iter_chunks(iq_path, sample_rate, seconds=seconds, upto_bytes=upto_bytes, gaps=gaps):
         p, clipped, trace_snr, trace_power = _chunk_traces(chunk, sample_rate, offset_hz, win, hop)
+        if wide:
+            for bw, values in _wide_traces(chunk, sample_rate, offset_hz, tuple(wide), win).items():
+                wide[bw][chunk.segment].append(values)
         power[chunk.segment].append(p)
         clip[chunk.segment].append(clipped)
         snr[chunk.segment].append(trace_snr)
@@ -281,10 +308,27 @@ def detect(
     snr_t0 = SNR_NFFT / 2 / sample_rate
     snr_dt = hop / sample_rate
     window_snr = [_snr_per_window(len(p), s, snr_t0, snr_dt) for p, s in zip(power_arrays, snr_arrays, strict=True)]
-    floor, floor_from, quiet_base = _floor(pooled, np.concatenate(window_snr))
+    swept_windows = [np.zeros(len(p), dtype=bool) for p in power_arrays]
+    for traces in wide.values():
+        # Side bins are part of the swept signal. Use quiet times instead.
+        arrays = [np.concatenate(t) if t else np.empty((0, 2)) for t in traces]
+        baseline = max(float(np.percentile(np.concatenate(arrays)[:, 0], 5)), 1e-12)
+        for hot, trace in zip(swept_windows, arrays, strict=True):
+            wings, outside = trace.T
+            swept = wings > baseline * 10 ** (threshold_db / 10)
+            # In white noise the upper quartile is twice the median. Require
+            # another 6 dB of separation for most of a candidate sweep.
+            for start, stop in _runs_with_gap_join(swept, gap=2):
+                if np.median((wings - 8 * outside)[start:stop]) > 0:
+                    hot[start:stop] |= swept[start:stop]
+    # Sweeps also contaminate the narrow detector's noise-reference bins.
+    usable = ~np.concatenate(swept_windows)
+    if usable.sum() < MIN_QUIET:
+        usable[:] = True
+    floor, floor_from, quiet_base = _floor(pooled[usable], np.concatenate(window_snr)[usable])
     hot_windows = [
-        _hot_windows(p, s, floor, floor_from, quiet_base, threshold_db)
-        for p, s in zip(power_arrays, window_snr, strict=True)
+        swept | _hot_windows(p, s, floor, floor_from, quiet_base, threshold_db)
+        for swept, p, s in zip(swept_windows, power_arrays, window_snr, strict=True)
     ]
     keyups: list[KeyUp] = []
     for index, hot in enumerate(hot_windows):

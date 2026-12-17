@@ -6,7 +6,7 @@ import { histogramTicks, modeEyeLabel, modeFigureRows } from "./mode-card-model.
 const num = (value) => typeof value === "number" && Number.isFinite(value);
 
 export const NXDN_VOICE = "Voice not decoded: NXDN voice is AMBE+2, which the workbench does not decode. Set up a decoder: see Voice decoder in the guide.";
-export const NXDN_BER_TITLE = "Counted from the bits the codes corrected in the parts the NXDN spec protects: the frame sync word, the LICH and the SACCH and FACCH1 blocks whose CRC passed. The voice bits are not counted, and frames that were not found are left out, so a poor link reads low: compare the frame count with the expected.";
+export const NXDN_BER_TITLE = "Signalling disagreements include sync, LICH filler and CRC-passing SACCH and FACCH1 blocks. Voice, lost frames and failed checks are excluded. The transmitted bits can cause disagreements even with perfect reception.";
 
 function callText(v) {
   if (!v.nxdn_call) return (v.nxdn_voice_frames ?? 0) > 0 ? "no call ID read" : "no call message read";
@@ -27,13 +27,14 @@ const VIEW_WORDS = { spec: "spec", plain_rrc: "plain RRC" };
 // headline eye above stays the spec view's, so an off-spec radio shows its off-spec numbers.
 function shapingLine(v) {
   if (!v.nxdn_shaping && !v.nxdn_decode_view) return null;
-  const shape = v.nxdn_shaping === "plain_rrc" ? "plain RRC (off spec)" : v.nxdn_shaping === "spec" ? "spec shaping" : null;
   const parts = [];
-  if (shape) parts.push(`Transmit shaping: ${shape}`);
+  if (v.nxdn_shaping) parts.push(`Closer pulse match · ${VIEW_WORDS[v.nxdn_shaping] ?? v.nxdn_shaping}`);
+  else parts.push("Pulse shape uncertain");
+  if (num(v.nxdn_eye_margin)) parts.push(`opening difference ${fixed(v.nxdn_eye_margin, 3)}`);
   if (v.nxdn_decode_view) parts.push(`decoded through ${VIEW_WORDS[v.nxdn_decode_view] ?? v.nxdn_decode_view} view`);
   if (num(v.plain_rrc_outer_hz)) {
     const snr = num(v.plain_rrc_eye_snr_db) ? `, ${fixed(v.plain_rrc_eye_snr_db, 1)} dB` : "";
-    parts.push(`plain RRC view: ±${fixed(v.plain_rrc_outer_hz)} / ±${fixed(v.plain_rrc_inner_hz)} Hz${snr}`);
+    parts.push(`plain RRC view ±${fixed(v.plain_rrc_outer_hz)} / ±${fixed(v.plain_rrc_inner_hz)} Hz${snr}`);
   }
   return parts.join(" · ");
 }
@@ -61,9 +62,16 @@ export function nxdnLines(values, notes = []) {
   if (eye) lines.push(eye);
   const shaping = shapingLine(v);
   if (shaping) lines.push(shaping);
+  if (num(v.nxdn_sacch_excluded)) {
+    const checked = v.nxdn_sacch_ok + v.nxdn_sacch_excluded;
+    const excluded = v.nxdn_facch1_first_excluded + v.nxdn_facch1_second_excluded;
+    lines.push(`SACCH ${v.nxdn_sacch_ok}/${checked} passed · ${v.nxdn_sacch_excluded} excluded · ${v.nxdn_zero_sacch} all zero`);
+    lines.push(`FACCH1 ${v.nxdn_facch1_ok}/${v.nxdn_facch1_ok + excluded} passed · ${excluded} excluded`);
+    if (v.ber_errors) lines.push(`Disagreements · sync ${v.nxdn_sync_errors} · LICH filler ${v.nxdn_lich_filler_errors} · SACCH ${v.nxdn_sacch_errors} · FACCH1 first ${v.nxdn_facch1_first_errors}, second ${v.nxdn_facch1_second_errors}`);
+  }
   let ber = null;
   if (num(v.ber_est) && v.ber_bits > 0) {
-    ber = `FEC BER ≈ ${fixed(v.ber_est * 100, 2)} % (${fixed(Math.round(v.ber_est * v.ber_bits), 0, true)} of ${fixed(v.ber_bits, 0, true)} bits, ${v.ber_frames} frames: sync, LICH, SACCH, FACCH1; the voice bits are not counted; a lower bound)`;
+    ber = `FEC BER ≈ ${fixed(v.ber_est * 100, 2)} % (${fixed(v.ber_errors ?? Math.round(v.ber_est * v.ber_bits), 0, true)} of ${fixed(v.ber_bits, 0, true)} bits, ${v.ber_frames} frames). Signalling only. This cannot isolate RF errors.`;
   }
   let voice = null;
   if ((v.nxdn_voice_frames ?? 0) > 0 && v.voice_decoded === undefined) voice = NXDN_VOICE;

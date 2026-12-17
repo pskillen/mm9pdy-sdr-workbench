@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,7 +22,7 @@ from workbench.dsp import fsk4 as dsp
 from workbench.dsp import voice as voice_levels
 
 NAME = "m17"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 SUMMARY = "Measures an M17 key-up: eye, levels, frames, callsigns, BER and decoded voice."
@@ -41,7 +42,10 @@ VALUES = {
     "m17_stream_frames": value(None, "Stream frames among them."),
     "m17_packet_frames": value(None, "Packet frames among them."),
     "m17_eot": value(None, "True when an end-of-transmission frame was seen."),
-    "m17_frames_expected": value("frames", "Frames a 40 ms frame cadence would give over the analysed time."),
+    "m17_frames_expected": value("slots", "Elapsed 40 ms slots including any preamble."),
+    "m17_stream_missing": value(
+        "frames", "Missing stream numbers confirmed by the elapsed slots between decoded frames."
+    ),
     "m17_src": value(None, "Source callsign from the link setup frame, or null."),
     "m17_dst": value(None, "Destination callsign from the link setup frame, or null."),
     "m17_lsf_crc_ok": value(None, "True when the link setup frame's CRC passed, or null with no such frame."),
@@ -123,6 +127,12 @@ def _frame_values(result: dict, duration: float) -> dict:
     first = next((frame for frame in frames if frame["kind"] == "LSF"), None)
     lich = (result.get("lich_lsf") or [None])[0]
     ber, bits, counted = dsp.ber_estimate(frames)
+    stream = [frame for frame in frames if frame["kind"] == "stream"]
+    missing = sum(
+        round((b["time_s"] - a["time_s"]) / m17.FRAME_S) - 1
+        for a, b in itertools.pairwise(stream)
+        if m17.same_stream(a, b)
+    )
     values = {
         "m17_sync_found": bool(result["sync_found"]),
         "m17_frames": len(frames),
@@ -131,6 +141,7 @@ def _frame_values(result: dict, duration: float) -> dict:
         "m17_packet_frames": kinds.count("packet"),
         "m17_eot": "EOT" in kinds,
         "m17_frames_expected": int(duration / m17.FRAME_S),
+        "m17_stream_missing": missing,
         "m17_src": first.get("source") if first else None,
         "m17_dst": first.get("destination") if first else None,
         "m17_lsf_crc_ok": bool(first.get("crc_ok")) if first else None,
@@ -379,7 +390,7 @@ class M17Analyser(Fsk4Analyser):
             values["m17_frames"] < 0.8 * values["m17_frames_expected"] or values["ber_bits"] < 2000
         ):
             notes.append(
-                f"BER covers {values['ber_frames']} of {values['m17_frames_expected']} frames; the true rate is higher."
+                f"BER covers {values['ber_frames']} decoded frames in about {values['m17_frames_expected']} elapsed slots."
             )
         values["protocol"] = NAME
         self.add_nominal(values, NOMINAL)

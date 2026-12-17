@@ -20,3 +20,10 @@ The key-up detector misses frames shorter than 50 ms. Detection needs about +10 
 analyser takes the first 20 s of a long key-up and includes up to 200 ms of context at either end, clipped at
 recording boundaries and gaps. Carrier offset readings can be wrong near a quarter of the channel bandwidth.
 A frame cut off after its header keeps its header measurements and has no CRC reading.
+
+## Reading SNR
+
+For a decoded frame the receiver fits each preamble chirp at its fractional frequency and measures
+the remaining power in the LoRa bandwidth. This includes receiver distortion and quantisation noise.
+An unconfirmed preamble can give a misleading reading. Leave quiet time around isolated packets so
+the detector can measure the wideband background. Select 500 kHz explicitly if the project lacks that hint.

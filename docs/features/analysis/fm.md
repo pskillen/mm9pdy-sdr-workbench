@@ -27,7 +27,7 @@ A key-up turned away is listed with its reason under `skipped` in the revision's
 
 - **Deviation.** `peak_dev_hz` is the 99.5th percentile of the deviation under 4 kHz, the sub-audible tone
   included, and `voice_rms_hz` the RMS of the 300 to 3000 Hz band. `peak_vs_max_pct` compares the peak with the
-  channel's nominal maximum (2.5 kHz for `12.5k`, 5 kHz for `25k`) and `over_deviation` flags a peak more than 2 % above it.
+  channel's nominal maximum (2.5 kHz for `12.5k`, 5 kHz for `25k`) and `over_deviation` checks for excess beyond a 2 % margin after allowing for noise.
 - **CTCSS and DCS.** See the analyser's page for the tests. A tone is named by the standard tone within 1 Hz; a DCS
   code is given with the code it would be at the other polarity, because the two are the same signal.
 - **Tone share.** `tone_share` is the fraction of power from 30 Hz to 6 kHz within 30 Hz of the strongest line.
@@ -57,3 +57,8 @@ spectrum. `results.json` holds the values under `keyups[].values.fm`, and expres
   `ctcss_hz` is null, with a note; a DCS code missing from it is not found at all.
 - No audio is written: the `audio` analyser's clip is the key-up's sound, without de-emphasis.
 - The results list has no FM column and the CSV no FM columns.
+
+The observed peak and percent of the limit include noise. The warning uses `sine_peak_hz` when a single
+steady tone fits within the noise. Otherwise it allows 2.5 times the estimated RMS noise below 4 kHz.
+The estimate assumes discriminator noise power rises with frequency squared, using 4–8 kHz as the reference.
+Other energy there can mask excess deviation. CTCSS amplitude includes compensation for both passes of the low-pass filter.

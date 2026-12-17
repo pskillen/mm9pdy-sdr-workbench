@@ -189,6 +189,12 @@ and **Pair phone** then shows a link to that address. Pair each device at the pu
 year). Behind Cloudflare Access you can set `auth` to `cloudflare` instead, and the public address needs no pairing
 at all. See [public address](../features/public-url/README.md).
 
+On phones, message and packet tables put each field name beside its value. Open the selected
+card for the full text, digit measurements or packet bytes. For a 2400 Bd signal compare
+the plain eye with the corrected NXDN48/dPMR line. For P25 use C4FM. On NXDN the card
+separates signalling differences from blocks that failed CRC. These differences can be
+present in the transmitted signal even on a clear recording. See [pulse checks](../features/analysis/pulse-checks.md).
+
 For FM DTMF, choose **Analyse as → dtmf** on a key-up and press **Re-analyse**, or enable `dtmf` in the project. The Inspector lists the digits and their measurements; DTMF has no checksum. See [DTMF analysis](../features/analysis/dtmf.md).
 
 ## Projects

@@ -28,6 +28,11 @@ def test_dtmf_card_and_decode(browser, tmp_path, viewport):
             expect(card).to_contain_text("Twist (dB)")
             expect(card.get_by_role("link", name="Listen to FM audio above")).to_be_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            if phone:
+                assert card.locator(".acard-table").evaluate("""el =>
+                    el.offsetWidth > 0 && el.scrollWidth <= el.clientWidth &&
+                    [...el.querySelectorAll("tbody td")].every(td =>
+                        td.dataset.label && getComputedStyle(td, "::before").content !== "none")""")
             assert not errors, errors
         finally:
             page.close()
@@ -40,13 +45,13 @@ def test_dtmf_empty_and_error_cards(browser):
             open_shell(page, server)
             page.evaluate("""async () => {
               const { h, render } = await import('preact');
-              const { DtmfCard } = await import('./static/views/dtmf-card.js');
+              const { MessageCard } = await import('./static/views/message-card.js');
               for (const [id, result] of [
                 ['empty', {name: 'dtmf', status: 'ok', values: {dtmf_digits: '', dtmf_count: 0}, notes: []}],
                 ['failed', {name: 'dtmf', status: 'error', error: 'DTMF analysis failed', notes: []}],
               ]) {
                 const mount = document.createElement('div'); mount.id = id; document.body.appendChild(mount);
-                render(h(DtmfCard, {result}), mount);
+                render(h(MessageCard, {mode: "dtmf", result}), mount);
               }
             }""")
             expect(page.locator("#empty")).to_contain_text("No DTMF found")

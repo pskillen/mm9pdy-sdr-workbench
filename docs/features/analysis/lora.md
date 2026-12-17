@@ -21,3 +21,10 @@ the marked frequency. The LoRa card's chirp plot shows a wider frequency span.
 - Carrier offset readings can be wrong near a quarter of the channel bandwidth. A real-radio check is pending.
 - No real Meshtastic recording is committed, because the frames seen so far come from other people's nodes. The SX126x sync word (0x2B), SF11, 250 kHz, CR 4/5 and LDRO were checked only against local captures; committed tests cover them with synthetic frames.
 - When no frame has a valid header, the skip reason and the Expect values name the strongest preamble across every spreading factor and bandwidth tried, which can differ from the real settings.
+
+## Reading SNR
+
+For a decoded frame the receiver fits each preamble chirp at its fractional frequency and measures
+the remaining power in the LoRa bandwidth. This includes receiver distortion and quantisation noise.
+An unconfirmed preamble can give a misleading reading. Leave quiet time around isolated packets so
+the detector can measure the wideband background. Select 500 kHz explicitly if the project lacks that hint.

@@ -1,4 +1,4 @@
-# fsk4 2.1.0
+# fsk4 2.1.1
 
 Key-up scope. Measures the eye, deviation, preamble and FM path response H(f) of a generic four-level FSK signal
 at 4800 symbols/s, or at 2400 symbols/s (NXDN48 and dPMR). There are no project options. [DMR](dmr.md) and [M17](m17.md) have their own decode, nominal
@@ -21,6 +21,10 @@ When at least 80% of discriminator power falls within 150 Hz of 2400 Hz the resu
 under 10% inner symbols and without that steady tone is skipped as a two-level or unknown signal. Preamble results
 give raw peak, raw RMS and matched deviation. An ideal M17 preamble at 2400 Hz outer deviation peaks near 3.4 kHz
 on the raw discriminator and reads near 2400 Hz in the RMS and matched measurements.
+
+If the raw clock fails, a 5 kHz low-pass check needs a line within 2 Hz at least 20 times
+above the median. At 2400 Bd, `shaped_outer_hz`, `shaped_inner_hz`, `shaped_eye_open` and
+`shaped_eye_snr_db` compare the headline with RRC divided by sinc for stepped dPMR and NXDN48.
 
 ## Reliability and H(f)
 

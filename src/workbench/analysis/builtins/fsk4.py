@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.signal import butter, sosfilt
 
 from workbench.analysis.declare import units, value
 from workbench.analysis.keyup_audio import KeyAudio
@@ -14,9 +15,10 @@ from workbench.analysis.result import make_result, source_sha256
 from workbench.analysis.transmissions import TransmissionCandidate
 from workbench.dsp import fsk4 as dsp
 from workbench.dsp.fm import clock_line
+from workbench.dsp.nxdn import rx_taps as shaped_taps
 
 NAME = "fsk4"
-VERSION = "2.1.0"
+VERSION = "2.1.1"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 
@@ -99,7 +101,15 @@ NOMINAL_VALUES = {
 }
 
 BAUD_VALUE = {"baud": value("Bd", "The symbol rate measured: 4800, or 2400 (NXDN48 and dPMR).")}
-VALUES = {**SHARED_VALUES, **BAUD_VALUE, **NOMINAL_VALUES}  # this analyser's own
+VALUES = {
+    **SHARED_VALUES,
+    **BAUD_VALUE,
+    **NOMINAL_VALUES,
+    "shaped_outer_hz": value("Hz", "Outer deviation through the dPMR and NXDN48 receive filter at 2400 Bd."),
+    "shaped_inner_hz": value("Hz", "Inner deviation through the dPMR and NXDN48 receive filter at 2400 Bd."),
+    "shaped_eye_open": value("fraction", "Eye opening after correcting the symbol hold at 2400 Bd."),
+    "shaped_eye_snr_db": value("dB", "Eye SNR through the dPMR and NXDN48 receive filter."),
+}
 UNITS = units(VALUES)
 
 UNRELIABLE_PLAIN = (
@@ -112,7 +122,7 @@ HF_NOTE = (
     "shaping here as response."
 )
 HF_NOTE_2400 = (
-    "H(f) is measured against ideal NXDN48/dPMR RRC: a transmitter that shapes its symbols differently shows that "
+    "H(f) is measured against plain NXDN48/dPMR RRC: a transmitter that shapes its symbols differently shows that "
     "shaping here as response. It is drawn only up to 1.4 kHz, the band a 2400 Bd signal fills."
 )
 PREAMBLE_NOTE = (
@@ -126,8 +136,8 @@ TWO_LEVEL = "two-level or unknown 4800 Bd signal (not a 2400 Hz preamble tone)"
 TWO_LEVEL_2400 = "two-level or unknown 2400 Bd signal (the symbols do not fall into four levels)"
 FOUR_LEVEL_SHARE = (0.25, 0.75)  # four equally likely levels put about half the symbols near zero
 FILTER_NOTE_2400 = (
-    "The levels here are read through a plain RRC alpha 0.2 filter. A transmitter that follows NXDN's spec shaping "
-    "reads about 13 % low and with a smaller eye here; the NXDN card reads through the NXDN receive filter."
+    "The levels here are read through a plain RRC alpha 0.2 filter. A standard dPMR or NXDN48 signal "
+    "reads about 14 % low here. Use the corrected levels for a standard pulse."
 )
 TONE_BAND_HZ = (2250.0, 2550.0)
 TONE_SHARE = 0.8
@@ -610,6 +620,13 @@ class GenericFsk4Analyser(Fsk4Analyser):
         the second harmonic of a 1200 Bd two-level clock, not 4FSK. With `expect` a key-up that fails still gets the
         stronger of the 2400 and 4800 Bd lines, even if weak (the owner forced a mode that reads it)."""
         rate, line = dsp.sym_rate(x, sample_rate)
+        # Differentiation can bury the clock under high-frequency noise.
+        # Only accept a strong, near-nominal fallback and keep the harmonic veto.
+        if line < MIN_LINE or min(abs(rate - b) for b in RATES) > RATE_TOLERANCE_HZ:
+            filtered = sosfilt(butter(5, 5000, fs=sample_rate, output="sos"), x)
+            candidate, strength = dsp.sym_rate(filtered, sample_rate)
+            if strength >= 2 * MIN_LINE and min(abs(candidate - b) for b in RATES) <= 2:
+                rate, line, x = candidate, strength, filtered
         baud = next((b for b in RATES if abs(rate - b) <= RATE_TOLERANCE_HZ), None)
         skipped = None
         if baud is None:
@@ -655,6 +672,12 @@ class GenericFsk4Analyser(Fsk4Analyser):
             eye.notes.append(PREAMBLE_NO_PROTOCOL_NOTE)
         elif baud == dsp.BAUD_2400 and eye.values.get("mode") == "4fsk":
             eye.values["protocol"] = NXDN48_PROTOCOL
+            # Both ETSI TS 102 490 figure 12b and NXDN TS 1-A specify the
+            # same inverse-sinc receive correction for the symbol hold.
+            shaped = self.fit_matched_eye(core, shaped_taps(sps), sps=sps)
+            if shaped is not None:
+                for key in ("outer_hz", "inner_hz", "eye_open", "eye_snr_db"):
+                    eye.values["shaped_" + key] = _clean(shaped[0][key], 3 if key == "eye_open" else 1)
             self.add_nominal(eye.values, NXDN48_NOMINAL)
             self.compare_nominal(eye.values, eye.values)
         say(0.7)

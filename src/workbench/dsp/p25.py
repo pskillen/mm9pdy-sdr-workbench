@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections import Counter
 
 import numpy as np
+from scipy.signal import firwin
 
 SYNC = 0x5575F5FF77FF  # 48 bits, 24 symbols, all outer
 SYNC_BITS = np.array([(SYNC >> (47 - i)) & 1 for i in range(48)], np.uint8)
@@ -460,6 +461,11 @@ def rx_taps(sps: int = 40) -> np.ndarray:
     """The C4FM receive filter: integrate over one symbol. It undoes the transmitter's x/sin(x) shaping, so what is
     left is a raised cosine with no inter-symbol interference: an ideal outer symbol reads 1800 Hz."""
     return np.ones(sps) / sps
+
+
+def matched_taps(sps: int = 40) -> np.ndarray:
+    """Reject discriminator noise beyond the 0.6-symbol-rate edge of the C4FM pulse."""
+    return np.convolve(rx_taps(sps), firwin(40 * sps + 1, 0.6, fs=sps))
 
 
 def tx_taps(sps: int = 40, span: int = 8, alpha: float = 0.2) -> np.ndarray:

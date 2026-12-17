@@ -1,4 +1,4 @@
-# dmr 1.0.0
+# dmr 1.0.1
 
 Key-up scope. Measures DMR burst eyes, deviation, slot timing, signalling and estimated BER. The nominal deviation
 is 1944 Hz outer and 648 Hz inner. The headline eye uses the alpha 0.2 root-raised-cosine view. The [shared four-level
@@ -20,6 +20,8 @@ bits. It excludes the 216 vocoder bits in each voice burst. A burst can be missi
 code check fails. The card calls out coverage below 80% of expected bursts or a sample below 2000 bits.
 
 TDMA voice records and their format description are written to `dmr/{n}.frames` and `dmr/{n}.json`.
+Discriminator phase jumps across zero-amplitude gaps are suppressed before clock acquisition.
+
 The [frames format](../../../../docs/reference/dmr-frames.md) gives the record layout. A continuous key-up can
 interleave two logical channels, so voice frame files are only written for separable streams. With `decoders.dmr`
 configured in the workbench, the frames can produce an 8 kHz mono WAV and an MP3 in the same revision folder.

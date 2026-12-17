@@ -182,6 +182,23 @@ def _bit_period(freq: np.ndarray, mid: float, sample_rate: float) -> float | Non
     return refined
 
 
+def _transition_period(freq: np.ndarray, mid: float, period: float) -> float:
+    """Fit the slope of a coherent run of bit boundaries, ignoring edge chatter."""
+    idx = np.flatnonzero(np.diff(freq > mid))
+    crossings = idx + (mid - freq[idx]) / (freq[idx + 1] - freq[idx])
+    gaps = np.diff(crossings) / period
+    steps = np.rint(gaps)
+    breaks = (steps < 1) | (np.abs(gaps - steps) > 0.2)
+    edges = np.r_[0, np.flatnonzero(breaks) + 1, len(crossings)]
+    best = np.argmax(np.diff(edges))
+    first, end = edges[best : best + 2]
+    if end - first < 8:
+        return period
+    grid = np.r_[0, np.cumsum(steps[first : end - 1])]
+    slope, _ = np.polyfit(grid, crossings[first:end], 1)
+    return float(slope) if abs(slope / period - 1) < 0.03 else period
+
+
 def _pack(bits: np.ndarray, msb_first: bool) -> bytes:
     n = len(bits) // 8
     out = bytearray(n)
@@ -332,7 +349,7 @@ def inspect(freq_hz: np.ndarray, sample_rate: float, profile: Profile | None = N
     period = _bit_period(freq, 0.5 * (low + high), sample_rate)
     if period is None:
         return _empty(profile, "no bit clock", looks_like_fsk=True, **base)
-    bitrate = sample_rate / period
+    bitrate = sample_rate / _transition_period(freq, 0.5 * (low + high), period)
     found = _search(freq, low, high, period, sample_rate, profile)
     result = {
         "inferred": profile.inferred,
@@ -393,7 +410,7 @@ def _search_scales(
                     if at < 0:
                         continue
                     parsed = parse_body(_pack(bits[at + len(pattern) :], order == "msb"), profile)
-                    cand = {"bit_order": order, "polarity": name, "bit_rate": rate, **parsed}
+                    cand = {"bit_order": order, "polarity": name, "decode_bit_rate": rate, **parsed}
                     score = (1 if parsed["crc_ok"] else 0, 1 if parsed["length"] else 0)
                     if best is None or score > best[0]:
                         best = (score, cand)

@@ -20,7 +20,7 @@ from workbench.dsp import dmr
 from workbench.dsp import fsk4 as dsp
 
 NAME = "dmr"
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 SUMMARY = "Measures a DMR key-up: burst eyes, levels, signalling, BER and AMBE+2 voice frames."

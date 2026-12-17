@@ -12,7 +12,7 @@ from workbench.dsp import eye2, fsk
 from workbench.profiles import Profile
 
 NAME = "fsk2"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 
@@ -25,6 +25,7 @@ VALUES = {
     "crc_ok": value(None, "True when a frame's CRC checked out."),
     "crc": value(None, "Which CRC variant matched; -le when its two bytes were little-endian."),
     "bit_rate": value("bit/s", "Measured bit rate."),
+    "decode_bit_rate": value("bit/s", "Clock trial used to read the frame, independent of the measured bit rate."),
     "bit_rate_nominal": value("bit/s", "The profile's nominal bit rate nearest the measured one."),
     "tone_low_hz": value("Hz", "Frequency of the lower tone, relative to the carrier."),
     "tone_high_hz": value("Hz", "Frequency of the upper tone, relative to the carrier."),

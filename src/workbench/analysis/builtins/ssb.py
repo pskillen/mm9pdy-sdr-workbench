@@ -17,7 +17,7 @@ from workbench.dsp.fm import block_peaks
 from workbench.store import wav
 
 NAME = "ssb"
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 SUMMARY = "Measures sideband, leakage, occupied bandwidth and demodulated audio of an SSB key-up."

@@ -207,7 +207,7 @@ def test_a_closed_eye_says_its_decisions_are_not_trusted(tmp_path):
     assert v["nxdn_rate"] == 48 and v["decisions_reliable"] is False and "too closed" in v["decisions_reason"]
     assert "outer_vs_nominal_pct" not in v and v["decisions_reason"] in result["notes"]
     assert 0 < v["nxdn_frames"] < v["nxdn_frames_expected"] and v["ber_est"] > 0.005
-    assert any("the true rate is higher" in note for note in result["notes"])
+    assert any("Missing frames are outside the estimate" in note for note in result["notes"])
 
 
 @pytest.mark.parametrize(
