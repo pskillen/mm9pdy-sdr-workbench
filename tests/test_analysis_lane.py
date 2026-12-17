@@ -9,6 +9,7 @@ import pytest
 from workbench.analysis import revs, worker
 from workbench.analysis.keyup_edits import (
     EDIT_JOB,
+    KeyupChange,
     KeyupChoiceJob,
     KeyupEdits,
     ManualEditsJob,
@@ -58,7 +59,9 @@ def lane(run, monkeypatch):
 
 
 def choice(lane, ref, base_rev=1):
-    return lane.submit_keyup_choice(ref, base_rev=base_rev, number=1, analyser="fm")
+    return lane.submit_keyup_choices(
+        ref, KeyupChoiceJob(base_rev=base_rev, changes=(KeyupChange(number=1, analyser="fm"),))
+    )
 
 
 def test_rejects_a_stale_or_unfinished_base(run, lane):
@@ -107,7 +110,7 @@ def test_enqueue_failure_releases_the_reservation(run, lane):
     assert not lane.is_busy(ref)
     assert store.path(ref, "run.json").read_bytes() == before
     lane.hub.publish_state.side_effect = None
-    assert choice(lane, ref).edit == KeyupChoiceJob(base_rev=1, number=1, analyser="fm")
+    assert choice(lane, ref).edit == KeyupChoiceJob(base_rev=1, changes=(KeyupChange(number=1, analyser="fm"),))
 
 
 class FakeProcess:
@@ -267,18 +270,16 @@ def test_worker_cli_dispatches_typed_edits_without_pointing(tmp_path, monkeypatc
     targeted = Mock()
     full = Mock()
     monkeypatch.setattr(worker.os, "nice", Mock())
-    monkeypatch.setattr(worker, "analyse_keyup", targeted)
+    monkeypatch.setattr(worker, "analyse_keyups", targeted)
     monkeypatch.setattr(worker, "analyse_run", full)
     block = {"meshcore": [{"name": "home", "key_env": "TEST_MESH_KEY"}], "meshcore_hashtags": ["#scotland"]}
     args = [str(tmp_path), "--rev", "4", "--no-point", "--threshold-db", "17", "--mesh-keys", json.dumps(block)]
-    edit = KeyupChoiceJob(base_rev=3, number=2, analyser=None)
+    edit = KeyupChoiceJob(base_rev=3, changes=(KeyupChange(number=2, analyser=None),))
     assert worker.main([*args, "--keyup-edit", edit.model_dump_json()]) == 0
     targeted.assert_called_once_with(
         tmp_path,
         4,
-        base_rev=3,
-        number=2,
-        analyser=None,
+        edit=edit,
         data_dir=None,
         point=False,
         export=False,

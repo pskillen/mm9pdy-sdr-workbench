@@ -43,17 +43,19 @@ export function KeySwatch({ colour }) {
     title=${label} aria-label=${`Colour: ${label}`}></span>`;
 }
 
-// A revision is immutable, so a row renders again only for a different row object or a change of selection.
+// Pending choices are separate from the immutable measurements in the shown revision.
 class ResultRow extends Component {
   shouldComponentUpdate(next) {
     return next.row !== this.props.row || next.selected !== this.props.selected || next.onRestore !== this.props.onRestore ||
-      next.colour !== this.props.colour;
+      next.colour !== this.props.colour || next.pending !== this.props.pending;
   }
 
-  render({ row: { n, t0, length_s, after_gap, near_gap, values, decode, eye, decode_mode, verdict, superseded, step, manual, analyse_as }, selected, colour, onSelect, onRestore }) {
+  render({ row: { n, t0, length_s, after_gap, near_gap, values, decode, eye, decode_mode, verdict, superseded, step, manual, analyse_as }, pending, selected, colour, onSelect, onRestore }) {
     return html`<tr data-keyup=${n} class=${(values.silent ? "is-silent" : "") + (selected ? " is-selected" : "") + (superseded ? " is-superseded" : "")}
       data-selected=${selected} data-superseded=${superseded ? "true" : undefined} onClick=${() => onSelect(n)}>
-      <td class="n-cell">${colour && html`<${KeySwatch} colour=${colour} />`}${n}${voiceBadges(eye).length > 0 && html`<div class="n-badges">${voiceBadges(eye).map((badge) => html`<span key=${badge.key} class="badge badge-warn" data-badge=${badge.key} title=${badge.title}>${badge.text}</span>`)}</div>`}</td><td class="minor">${captureTime(t0)}</td><td>${length_s.toFixed(2)}</td>
+      <td class="n-cell">${colour && html`<${KeySwatch} colour=${colour} />`}${n}
+        ${pending !== undefined && html`<div class="n-badges"><span class="badge badge-pending">Pending · ${pending ?? "Automatic"}</span></div>`}
+        ${voiceBadges(eye).length > 0 && html`<div class="n-badges">${voiceBadges(eye).map((badge) => html`<span key=${badge.key} class="badge badge-warn" data-badge=${badge.key} title=${badge.title}>${badge.text}</span>`)}</div>`}</td><td class="minor">${captureTime(t0)}</td><td>${length_s.toFixed(2)}</td>
       <td class="verdict-cell">${superseded
         ? html`<div class="superseded-cell">
           <span class="badge badge-superseded" title="A redo set this key-up aside: it is left out of the tests and the table">${supersededText(step)}</span>
@@ -106,7 +108,7 @@ function step(keyups, selected, delta) {
 // `only` (a list of key-up numbers) and `filter` (the chip's text) show one results-table row's key-ups; `onClear`
 // shows them all again. A superseded key-up has a Restore button: the run's tests and table are then made again, and
 // the new revision is offered with Show, as ever.
-export function ResultsList({ summary, run, selected = null, onSelect = () => {}, colours = null, showExport = true, only = null, filter = null, onClear = null }) {
+export function ResultsList({ summary, run, pendingChoices, choices = {}, selected = null, onSelect = () => {}, colours = null, showExport = true, only = null, filter = null, onClear = null }) {
   const { rev, provisional } = summary;
   const keyups = visibleKeyups(summary.keyups, only);
   const scroller = useRef(null);
@@ -150,7 +152,7 @@ ${" "}· ${keyups.length} ${keyups.length === 1 ? "key-up" : "key-ups"}</p>
           <th scope="col">Decode</th><th scope="col" class="minor">Level dB</th><th scope="col" class="minor">SNR dB</th>
           <th scope="col" class="minor">Offset Hz</th><th scope="col" class="minor">Peak Hz</th>
           <th scope="col" class="minor">RMS Hz</th><th scope="col" class="minor">Eye</th><th scope="col">Flags</th></tr></thead>
-        <tbody>${keyups.map((row) => html`<${ResultRow} key=${row.n} row=${row} selected=${row.n === selected} colour=${colours?.get(row.n) ?? null} onSelect=${onSelect} onRestore=${run ? restore : null} />`)}</tbody>
+        <tbody>${keyups.map((row) => html`<${ResultRow} key=${row.n} row=${row} pending=${choices[row.n]} selected=${row.n === selected} colour=${colours?.get(row.n) ?? null} onSelect=${onSelect} onRestore=${run && !pendingChoices ? restore : null} />`)}</tbody>
       </table>
     </div>
   </div>`;

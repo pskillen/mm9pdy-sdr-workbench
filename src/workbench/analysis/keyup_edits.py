@@ -142,11 +142,21 @@ class KeyupEdits(_Stored):
         return KeyupEdits(manual=manual, choices=choices)
 
 
+class KeyupChange(_Stored):
+    number: StrictInt = Field(ge=1)
+    analyser: Annotated[StrictStr, Field(min_length=1, max_length=64)] | None
+
+
 class KeyupChoiceJob(_Stored):
     kind: Literal["choice"] = "choice"
     base_rev: StrictInt = Field(ge=1)
-    number: StrictInt = Field(ge=1)
-    analyser: StrictStr | None
+    changes: tuple[KeyupChange, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def unique_numbers(self) -> KeyupChoiceJob:
+        if len({change.number for change in self.changes}) != len(self.changes):
+            raise ValueError("Send one choice per key-up.")
+        return self
 
 
 class ManualEditsJob(_Stored):

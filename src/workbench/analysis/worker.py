@@ -70,6 +70,7 @@ from workbench.analysis.keyup_edits import (
     Choice,
     DetectedIdentity,
     EditError,
+    KeyupChange,
     KeyupChoiceJob,
     KeyupEdits,
     ManualIdentity,
@@ -1165,6 +1166,18 @@ def analyse_keyup(
     base_rev: int,
     number: int,
     analyser: str | None,
+    **options,
+) -> dict:
+    """Apply one choice through the same targeted pass as a batch."""
+    edit = KeyupChoiceJob(base_rev=base_rev, changes=(KeyupChange(number=number, analyser=analyser),))
+    return analyse_keyups(run_dir, rev, edit=edit, **options)
+
+
+def analyse_keyups(
+    run_dir: Path,
+    rev: int,
+    *,
+    edit: KeyupChoiceJob,
     data_dir: Path | None = None,
     point: bool = True,
     export: bool = True,
@@ -1172,63 +1185,28 @@ def analyse_keyup(
     voice_decoders: dict | None = None,
     mesh_key_block: dict | None = None,
 ) -> dict:
-    """Stage one Analyse as edit against the current finished revision.
+    """Stage all Analyse as changes against the current finished revision.
 
     For lane publication use point=False, then persist the returned analysis block and the emitted edit together.
     """
+    base_rev = edit.base_rev
     source, previous = _pinned_summary(run_dir, base_rev)
     owner_keys, key_notes = mesh_keys.load(mesh_key_block or {})
     record = json.loads(inside(run_dir, Path("run.json")).read_text(encoding="utf-8"))
     edits = KeyupEdits.from_record(record)
     rows = previous.get("keyups", [])
-    row = next((row for row in rows if row["n"] == number), None)
-    if row is None:
+    by_number = {row["n"]: row for row in rows}
+    if any(change.number not in by_number for change in edit.changes):
         raise EditError("This key-up is missing from the current results.")
     iq, rate, offset_hz, gaps = _capture(run_dir, record)
     total = iq.stat().st_size // 2
     grid = CaptureGrid(rate, tuple(gap_free_segments(total, rate, gaps)))
     geometry = _saved_geometry(record, base_rev)
-    keyup = _restore_keyup(grid, geometry, row)
     detector_body = _read_json(inside(source, Path("detector.json"))) or {}
     detector_values = detector_body.get("values", {})
-    if (
-        not _same_gap_flags(row, keyup)
-        or geometry is not None
-        and geometry.get("offset_hz") != offset_hz
-        or "seconds" in detector_values
-        and detector_values["seconds"] != round(total / rate, 3)
-        or "gaps" in detector_values
-        and detector_values["gaps"] != len(grid.segments) - 1
-    ):
-        raise EditError("Re-analyse this run to recover the key-up's original bounds.")
-    identity = ManualIdentity(id=row["manual"]) if row.get("manual") else DetectedIdentity(span=grid.span(keyup))
-    former = Choice.model_validate(row["analyse_as"]) if "analyse_as" in row else None
-    if former is None:
-        former = next((choice for choice in edits.choices if choice.identity == identity), None)
-    if former is not None and former not in edits.choices:
-        raise EditError("The saved choice changed. Open the latest results and try again.")
-    anchor = former.identity if former else identity
-    edits = edits.choose(anchor, analyser)
-    choice = Choice(identity=anchor, analyser=analyser) if analyser is not None else None
     settings = snapshot_analyser_settings(record)
     profiles, project_dir, levels_options = _project_settings(record)
     custom = _custom_names(project_dir)
-    names = list(
-        dict.fromkeys(
-            name
-            for chosen_analyser in (former.analyser if former else None, analyser)
-            if chosen_analyser is not None
-            for name in (chosen_analyser, *ALSO_EXPECTED.get(chosen_analyser, ()))
-        )
-    )
-    off = {name for name in MODES if intent(name, settings, named=name == analyser) == "off"}
-    blocks = {name: _choice_plugin(project_dir, custom, settings, name) for name in names if name not in PER_KEYUP}
-    if analyser is not None and (analyser in off or analyser not in PER_KEYUP and blocks.get(analyser) is None):
-        raise EditError(f"The {analyser} analyser is unavailable for this key-up.")
-    if analyser in blocks:
-        prior_plugin = _read_json(inside(source, Path("plugins") / f"{analyser}.json")) or {}
-        if "capture" in prior_plugin:
-            raise EditError(f"Re-analyse this run before editing the {analyser} result. Its scope changed.")
     threshold = float(detector_values.get("threshold_db", (record.get("analysis") or {}).get("threshold_db", 10.0)))
     staging = revs.Staging(run_dir, rev)
     try:
@@ -1238,83 +1216,128 @@ def analyse_keyup(
             for name in ANALYSERS
             if isinstance(body := _read_json(inside(staging.path, Path(f"{name}.json"))), dict)
         }
-        chosen = [name for name in names if name in PER_KEYUP and name not in off]
-        by_name = _by_name(files)
-        n = str(number)
-        retained = {name: found[n] for name, found in by_name.items() if name not in names and n in found}
-        for name in names:
-            if name in PER_KEYUP:
-                _remove_artifacts(staging.path, name, number)
-        if geometry is None:
-            floor_db = detector_values.get("floor_db")
-            floor = 10 ** (floor_db / 10) if floor_db is not None else None
-            geometry = _legacy_geometry(grid, rows, floor, offset_hz)
-        floor = geometry["floor"]
-        if floor is None and "levels" in chosen:
-            raise EditError("Re-analyse this run to recover the key-up's noise floor.")
-        more_options = _more_options(settings, levels_options, mesh_key_block)
-        det = keyup_detection(
-            iq,
-            rate,
-            offset_hz,
-            gaps,
-            keyup,
-            floor,
-            threshold,
-            measure_levels="levels" in chosen,
-            candidate_windows=_candidate_windows(chosen, more_options),
-            floor_from=geometry.get("floor_from", detector_values.get("floor_from")),
-            quiet_base_db=geometry.get("quiet_base_db"),
-        )
-        if chosen:
-            profile_list, profile_error = (
-                _load_profiles(profiles, project_dir, data_dir) if "fsk2" in chosen else ([], None)
-            )
-            width = bind.bandwidth_hz(row.get("tags", {}))
-            options = {**levels_options, "bandwidth_hz": width} if width else levels_options
-            expect = {name for name in MODES if intent(name, settings, named=name == analyser) == "expect"}
-            expect |= _expected_with(analyser) if analyser is not None else set()
-            made = _measure_keyup(
-                det,
-                keyup,
-                iq,
-                chosen,
-                staging,
-                profile_list,
-                profile_error,
-                emit,
-                options,
-                expect,
-                voice_decoders,
-                more_options,
-                owner_keys=owner_keys,
-                key_notes=key_notes,
-                retained=retained,
-            )
-        else:
-            made = {}
-        for name in names:
-            if name in PER_KEYUP and (name in made or f"{name}.json" in files):
-                _replace_builtin(files, staging, name, keyup, made.get(name))
         plugin_rows = dict(previous.get("plugins", {}))
-        _replace_plugins(
-            blocks,
-            plugin_rows,
-            det,
-            _by_name(files),
-            record,
-            iq,
-            staging,
-            project_dir,
-            profiles,
-            rows,
-            row,
-            plugins.Limits(**({"memory_bytes": plugin_memory_bytes} if plugin_memory_bytes else {})),
-        )
-        for key in ("identity", "analyse_as"):
-            row.pop(key, None)
-        row.update(_row_measurements(_by_name(files), n, choice))
-        row.update(_edit_fields(identity, choice))
+        carried = set(ANALYSERS)
+        for change in edit.changes:
+            number, analyser = change.number, change.analyser
+            row = by_number[number]
+            keyup = _restore_keyup(grid, geometry, row)
+            if (
+                not _same_gap_flags(row, keyup)
+                or geometry is not None
+                and geometry.get("offset_hz") != offset_hz
+                or "seconds" in detector_values
+                and detector_values["seconds"] != round(total / rate, 3)
+                or "gaps" in detector_values
+                and detector_values["gaps"] != len(grid.segments) - 1
+            ):
+                raise EditError("Re-analyse this run to recover the key-up's original bounds.")
+            identity = (
+                ManualIdentity(id=row["manual"]) if row.get("manual") else DetectedIdentity(span=grid.span(keyup))
+            )
+            former = Choice.model_validate(row["analyse_as"]) if "analyse_as" in row else None
+            if former is None:
+                former = next((choice for choice in edits.choices if choice.identity == identity), None)
+            if former is not None and former not in edits.choices:
+                raise EditError("The saved choice changed. Open the latest results and try again.")
+            anchor = former.identity if former else identity
+            edits = edits.choose(anchor, analyser)
+            choice = Choice(identity=anchor, analyser=analyser) if analyser is not None else None
+            names = list(
+                dict.fromkeys(
+                    name
+                    for chosen_analyser in (former.analyser if former else None, analyser)
+                    if chosen_analyser is not None
+                    for name in (chosen_analyser, *ALSO_EXPECTED.get(chosen_analyser, ()))
+                )
+            )
+            off = {name for name in MODES if intent(name, settings, named=name == analyser) == "off"}
+            blocks = {
+                name: _choice_plugin(project_dir, custom, settings, name) for name in names if name not in PER_KEYUP
+            }
+            if analyser is not None and (analyser in off or analyser not in PER_KEYUP and blocks.get(analyser) is None):
+                raise EditError(f"The {analyser} analyser is unavailable for this key-up.")
+            if analyser in blocks:
+                prior_plugin = _read_json(inside(source, Path("plugins") / f"{analyser}.json")) or {}
+                if "capture" in prior_plugin:
+                    raise EditError(f"Re-analyse this run before editing the {analyser} result. Its scope changed.")
+            carried.difference_update(names)
+            chosen = [name for name in names if name in PER_KEYUP and name not in off]
+            by_name = _by_name(files)
+            n = str(number)
+            retained = {name: found[n] for name, found in by_name.items() if name not in names and n in found}
+            for name in names:
+                if name in PER_KEYUP:
+                    _remove_artifacts(staging.path, name, number)
+            if geometry is None:
+                floor_db = detector_values.get("floor_db")
+                floor = 10 ** (floor_db / 10) if floor_db is not None else None
+                geometry = _legacy_geometry(grid, rows, floor, offset_hz)
+            floor = geometry["floor"]
+            if floor is None and "levels" in chosen:
+                raise EditError("Re-analyse this run to recover the key-up's noise floor.")
+            more_options = _more_options(settings, levels_options, mesh_key_block)
+            det = keyup_detection(
+                iq,
+                rate,
+                offset_hz,
+                gaps,
+                keyup,
+                floor,
+                threshold,
+                measure_levels="levels" in chosen,
+                candidate_windows=_candidate_windows(chosen, more_options),
+                floor_from=geometry.get("floor_from", detector_values.get("floor_from")),
+                quiet_base_db=geometry.get("quiet_base_db"),
+            )
+            if chosen:
+                profile_list, profile_error = (
+                    _load_profiles(profiles, project_dir, data_dir) if "fsk2" in chosen else ([], None)
+                )
+                width = bind.bandwidth_hz(row.get("tags", {}))
+                options = {**levels_options, "bandwidth_hz": width} if width else levels_options
+                expect = {name for name in MODES if intent(name, settings, named=name == analyser) == "expect"}
+                expect |= _expected_with(analyser) if analyser is not None else set()
+                made = _measure_keyup(
+                    det,
+                    keyup,
+                    iq,
+                    chosen,
+                    staging,
+                    profile_list,
+                    profile_error,
+                    emit,
+                    options,
+                    expect,
+                    voice_decoders,
+                    more_options,
+                    owner_keys=owner_keys,
+                    key_notes=key_notes,
+                    retained=retained,
+                )
+            else:
+                made = {}
+            for name in names:
+                if name in PER_KEYUP and (name in made or f"{name}.json" in files):
+                    _replace_builtin(files, staging, name, keyup, made.get(name))
+            _replace_plugins(
+                blocks,
+                plugin_rows,
+                det,
+                _by_name(files),
+                record,
+                iq,
+                staging,
+                project_dir,
+                profiles,
+                rows,
+                row,
+                plugins.Limits(**({"memory_bytes": plugin_memory_bytes} if plugin_memory_bytes else {})),
+            )
+            for key in ("identity", "analyse_as"):
+                row.pop(key, None)
+            row.update(_row_measurements(_by_name(files), n, choice))
+            row.update(_edit_fields(identity, choice))
         return _finalize_analysis(
             record,
             files,
@@ -1322,7 +1345,7 @@ def analyse_keyup(
             plugin_rows,
             _target_errors(files, plugin_rows),
             settings,
-            set(ANALYSERS) - set(names),
+            carried,
             previous,
             source,
             staging,
@@ -1912,12 +1935,10 @@ def main(argv: list[str] | None = None) -> int:
         if edit is not None and (not args.no_point or args.tests_only or args.only or args.upto_bytes is not None):
             parser.error("A key-up edit needs --no-point and a finished analysis.")
         if isinstance(edit, KeyupChoiceJob):
-            analyse_keyup(
+            analyse_keyups(
                 args.run_dir.resolve(),
                 args.rev,
-                base_rev=edit.base_rev,
-                number=edit.number,
-                analyser=edit.analyser,
+                edit=edit,
                 data_dir=args.data_dir,
                 point=False,
                 export=False,

@@ -22,7 +22,14 @@ from workbench.analysis.builtins import (
     snapshot_analyser_settings,
 )
 from workbench.analysis.framed_voice import TIMELINE_MODES, listen_name
-from workbench.analysis.keyup_edits import CaptureGrid, EditError, KeyupEdits, ManualIdentity
+from workbench.analysis.keyup_edits import (
+    CaptureGrid,
+    EditError,
+    KeyupChange,
+    KeyupChoiceJob,
+    KeyupEdits,
+    ManualIdentity,
+)
 from workbench.analysis.stream import gap_free_segments
 from workbench.analysis.verdicts import run_verdict_view
 from workbench.server.analysis_lane import EditSubmissionError, _check_base
@@ -164,19 +171,37 @@ def choose_keyup(
     project: str = "current",
     run: str | None = None,
 ):
+    edit = KeyupChoiceJob(base_rev=body.base_rev, changes=(KeyupChange(number=n, analyser=body.analyser),))
+    return choose_keyups(request, edit, project, run)
+
+
+@router.get("/api/runs/current/keyups/analyse-as")
+@router.get("/api/runs/{project}/{run}/keyups/analyse-as")
+def choice_status(request: Request, project: str = "current", run: str | None = None):
+    """Reconcile a submitted draft after a reload or a missed job notification."""
+    ref = _resolve(request, project, run)
+    if isinstance(ref, JSONResponse):
+        return ref
+    wb = request.app.state.wb
+    busy = wb.analysis.is_busy(ref)
+    record = wb.recording.store.read(ref)
+    return JSONResponse({"busy": busy, "rev": (record.get("analysis") or {}).get("current_rev")}, headers=_NO_STORE)
+
+
+@router.put("/api/runs/current/keyups/analyse-as", status_code=202)
+@router.put("/api/runs/{project}/{run}/keyups/analyse-as", status_code=202)
+def choose_keyups(request: Request, body: KeyupChoiceJob, project: str = "current", run: str | None = None):
     context = _edit_context(request, project, run, body.base_rev)
     if isinstance(context, JSONResponse):
         return context
     ref, record, summary = context
-    if not any(row.get("n") == n for row in summary.get("keyups", [])):
+    numbers = {row["n"] for row in summary.get("keyups", [])}
+    if any(change.number not in numbers for change in body.changes):
         return _error("That key-up does not exist", 404)
-    if body.analyser is not None and body.analyser not in _available(record):
+    requested = {change.analyser for change in body.changes if change.analyser is not None}
+    if requested and requested.difference(_available(record)):
         return _error("That analyser is not available for this key-up.", 422)
-    return _submitted(
-        lambda: request.app.state.wb.analysis.submit_keyup_choice(
-            ref, base_rev=body.base_rev, number=n, analyser=body.analyser
-        )
-    )
+    return _submitted(lambda: request.app.state.wb.analysis.submit_keyup_choices(ref, body))
 
 
 def _manual(request: Request, body: EditBase, project: str, run: str | None, manual_id: str | None, remove: bool):

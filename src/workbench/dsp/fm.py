@@ -97,15 +97,17 @@ def band_powers(freq: np.ndarray, rate: int = RATE) -> dict:
     return {"sub": inside(SUB_BAND), "voice": inside(VOICE_BAND), "guard": inside(GUARD_BAND)}
 
 
-def clock_line(freq: np.ndarray, rate: int, baud: float, tolerance_hz: float = 48.0) -> float:
-    """How far a symbol clock line at `baud` stands above the median of the squared derivative's spectrum (1.5 to
-    12 kHz). Voice reads 3 to 8; 4-level FSK at that rate reads tens to hundreds."""
+def clock_line(
+    freq: np.ndarray, rate: int, baud: float, tolerance_hz: float = 48.0, *, band: tuple[float, float] = (1500, 12000)
+) -> float:
+    """How far a symbol clock line at `baud` stands above the median of the squared derivative's spectrum (by default
+    1.5 to 12 kHz). Voice reads 3 to 8; 4-level FSK at that rate reads tens to hundreds."""
     d = np.diff(freq) ** 2
     d -= d.mean()
     n = 1 << int(np.ceil(np.log2(max(len(d), 2))))
     spectrum = np.abs(np.fft.rfft(d * np.hanning(len(d)), n))
     f = np.fft.rfftfreq(n, 1 / rate)
-    median = float(np.median(spectrum[(f > 1500) & (f < 12000)]))
+    median = float(np.median(spectrum[(f > band[0]) & (f < band[1])]))
     near = spectrum[np.abs(f - baud) <= tolerance_hz]
     return float(near.max() / median) if median > 0 and len(near) else 0.0
 

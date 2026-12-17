@@ -51,7 +51,7 @@ function Override({ initial, onSave, onCancel }) {
 // vote, with its source), your own override beside it when you set one ("set by you"), the counts behind it, and
 // Override, Clear, Compare and Export. Takes the revision summary and the run ("project/id"); the override is kept
 // on the server and shown from the response, so nothing here follows a live signal. `onSelect(n)` picks a key-up.
-export function RunVerdict({ summary, run, tests, onSelect }) {
+export function RunVerdict({ summary, run, tests, onSelect, pendingChoices }) {
   const rev = summary.rev;
   const [state, setState] = useState(null);
   const [editing, setEditing] = useState(false);
@@ -118,7 +118,7 @@ export function RunVerdict({ summary, run, tests, onSelect }) {
     <div class="rv-actions">
       ${!editing && html`<button type="button" onClick=${() => setEditing(true)}>${override ? "Change verdict…" : "Override…"}</button>`}
       ${override && !editing && html`<button type="button" onClick=${clear}>Clear override</button>`}
-      <button type="button" onClick=${retest} title="Run the tests again on these results (after editing a test)">Test again</button>
+      <button type="button" disabled=${pendingChoices} onClick=${retest} title="Run the tests again on these results (after editing a test)">Test again</button>
       ${worst != null && html`<a class="button-link" href=${compareHash({ run, rev, n: worst }, null)} title="Put a key-up in A, then pick another to compare it with">Compare…</a>`}
       <${ExportMenu} run=${run} provisional=${summary.provisional} />
     </div>

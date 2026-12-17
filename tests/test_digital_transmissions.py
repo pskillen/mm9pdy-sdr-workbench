@@ -33,8 +33,7 @@ def _call(mode, repeats, pad, *, seed=1, level=1, late=False, **call):
             control = synthetic.nxdn_frames(0, mode=2, src=1000 + seed)[0]
             # Half-rate voice alternates with a signalling frame at the 4800 Bd rate.
             frames = [slot for frame in frames for slot in ((frame, control) if frame[0] == "V" else (frame,))]
-        # Plain RRC: a short spec-shaped NXDN48 over can have too weak a 2400 Bd line for the clock gate (gap, see the
-        # nxdn feature doc); these tests are about timing and joined overs, not the gate.
+        # Use plain RRC to exercise timing and joined overs through the alternate receive view.
         iq = synthetic.nxdn_voice(rate=rate, frames=frames, pad=pad, seed=seed, plain_rrc=True)
         baud, voice_label, records = rate * 50, "V", repeats * 16
     first = next(i for i, (kind, _) in enumerate(frames) if kind == voice_label)

@@ -20,7 +20,7 @@ class KeyupDetector:
         self.min_s = min_s
         self.join_s = join_s
         self._start: float | None = None
-        self._pending: tuple[float, float] | None = None
+        self._pending: tuple[float, float, float] | None = None  # first on, last off, total time on air
         self._live_id = 0
 
     @property
@@ -38,17 +38,13 @@ class KeyupDetector:
         events: list[Event] = []
         if not self.on_air:
             if self._pending is not None and t - self._pending[1] >= self.join_s - _TIME_EPSILON:
-                events.append(self._emit())
+                self._flush(events)
             if power_db >= floor_db + self.threshold_db:
                 self._start = t
                 events.append(("on", t))
         elif power_db < floor_db + self.threshold_db - self.hysteresis_db:
             events.append(("off", t))
-            start, self._start = self._start, None
-            if t - start >= self.min_s - _TIME_EPSILON:
-                self._pending = (self._pending[0] if self._pending else start, t)
-            elif self._pending is not None and t - self._pending[1] >= self.join_s - _TIME_EPSILON:
-                events.append(self._emit())
+            self._release(t)
         return events
 
     def finalize(self, t: float) -> list[Event]:
@@ -56,15 +52,21 @@ class KeyupDetector:
         events: list[Event] = []
         if self.on_air:
             events.append(("off", t))
-            start, self._start = self._start, None
-            if t - start >= self.min_s - _TIME_EPSILON:
-                self._pending = (self._pending[0] if self._pending else start, t)
+            self._release(t)
         if self._pending is not None:
-            events.append(self._emit())
+            self._flush(events)
         return events
 
-    def _emit(self) -> Event:
-        t0, t1 = self._pending
+    def _release(self, t: float) -> None:
+        # Direct DMR slots are individually shorter than the minimum. Join before filtering,
+        # excluding the quiet gaps from the minimum just as the saved-capture detector does.
+        start, self._start = self._start, None
+        first, _, hot_s = self._pending or (start, t, 0.0)
+        self._pending = (first, t, hot_s + (t - start))
+
+    def _flush(self, events: list[Event]) -> None:
+        t0, t1, hot_s = self._pending
         self._pending = None
-        self._live_id += 1
-        return ("keyup", {"live_id": self._live_id, "t0": t0, "t1": t1})
+        if hot_s >= self.min_s - _TIME_EPSILON:
+            self._live_id += 1
+            events.append(("keyup", {"live_id": self._live_id, "t0": t0, "t1": t1}))

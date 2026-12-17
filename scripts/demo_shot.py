@@ -332,6 +332,24 @@ def analysed_scene(page: Page, server: DemoServer) -> None:
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
+def pending_choices_scene(page: Page, server: DemoServer) -> None:
+    """Make three choices, correcting the last one before applying."""
+    results = record_and_show(page, server, max_s=5)
+    rows = results.locator("tr[data-keyup]")
+    expect(rows).to_have_count(3)
+    inspect_keyup(page, results, rows.first)
+    selector = page.get_by_label("Analyse as", exact=True)
+    for n, mode in enumerate(("fm", "am", "dmr"), 1):
+        if n > 1:
+            page.get_by_role("button", name="Next key-up", exact=True).click()
+        expect(page.locator(".inspector")).to_have_attribute("data-keyup", str(n))
+        selector.select_option(mode)
+    selector.select_option("p25")
+    expect(page.locator(".choice-bar")).to_contain_text("3 changes")
+    expect(selector).to_have_value("p25")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 def analyse_as_scene(page: Page, server: DemoServer) -> None:
     """Apply an analyser choice through the Inspector and show the resulting revision."""
     results = record_and_show(page, server, max_s=13)
@@ -339,6 +357,7 @@ def analyse_as_scene(page: Page, server: DemoServer) -> None:
     selector = page.get_by_label("Analyse as", exact=True)
     expect(selector).to_be_enabled(timeout=10_000)
     selector.select_option("fm")
+    page.locator(".choice-bar").get_by_role("button", name="Re-analyse").click()
     toast = page.get_by_role("status").filter(has_text="Results updated")
     expect(toast).to_be_visible(timeout=60_000)
     toast.get_by_role("button", name="Show").click()
@@ -1060,6 +1079,7 @@ def inspector_text_scene(page: Page, server: DemoServer) -> None:
     results = record_and_show(page, server, max_s=3)
     inspect_keyup(page, results, results.locator("tbody tr").first)
     page.get_by_label("Analyse as", exact=True).select_option("text5rm")
+    page.locator(".choice-bar").get_by_role("button", name="Re-analyse").click()
     toast = page.get_by_role("status").filter(has_text="Results updated")
     expect(toast).to_be_visible(timeout=60_000)
     toast.get_by_role("button", name="Show").click()
@@ -1075,6 +1095,7 @@ def inspector_dtmf_scene(page: Page, server: DemoServer) -> None:
     results = record_and_show(page, server, max_s=3)
     inspect_keyup(page, results, results.locator("tbody tr").first)
     page.get_by_label("Analyse as", exact=True).select_option("dtmf")
+    page.locator(".choice-bar").get_by_role("button", name="Re-analyse").click()
     toast = page.get_by_role("status").filter(has_text="Results updated")
     expect(toast).to_be_visible(timeout=60_000)
     toast.get_by_role("button", name="Show").click()
@@ -1369,6 +1390,7 @@ def eye_nxdn48_scene(page: Page, server: DemoServer) -> None:
     results = record_and_show(page, server, max_s=5)
     inspect_keyup(page, results, results.locator("tbody tr").first)
     page.get_by_label("Analyse as", exact=True).select_option("nxdn")
+    page.locator(".choice-bar").get_by_role("button", name="Re-analyse").click()
     toast = page.get_by_role("status").filter(has_text="Results updated")
     expect(toast).to_be_visible(timeout=60_000)
     toast.get_by_role("button", name="Show").click()
@@ -2125,6 +2147,7 @@ LIVE_SCENES = {
 FIXTURE_SCENES = {
     "analysed": analysed_scene,
     "analyse-as": analyse_as_scene,
+    "pending-choices": pending_choices_scene,
     "manual-cover": manual_cover_scene,
     "manual-keyup": manual_keyup_scene,
     "results-no-keyups": no_keyups_scene,
@@ -2368,6 +2391,12 @@ _DECODER_SCENES = {
 
 
 def _scene_iq(scene: str, scratch: Path) -> Path | None:
+    if scene == "pending-choices":
+        from workbench.sdk import synthetic
+
+        path = scratch / "choices.u8"
+        np.concatenate([synthetic.fm_voice(0.8, pad=0.45, seed=seed) for seed in range(3)]).tofile(path)
+        return path
     if scene == "inspector-expect":
         from workbench.sdk import synthetic
 

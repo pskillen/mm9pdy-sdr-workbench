@@ -11,7 +11,7 @@ const html = htm.bind(h);
 // Takes the revision summary (its `plugins` rows say which analysers are of capture scope, its `external` rows which
 // actions wrote results) and the run ("project/id"); shows nothing when there are none. An action that did not run
 // gets one line, because the tests that read it are not rated.
-export function RunCards({ summary, run }) {
+export function RunCards({ summary, run, pendingChoices }) {
   const names = Object.entries(summary.plugins ?? {}).filter(([, row]) => row.scope === "capture").map(([name]) => name).sort();
   const actions = Object.entries(summary.external ?? {}).sort(([a], [b]) => a.localeCompare(b));
   const wanted = actions.filter(([, row]) => row.status !== "did_not_run").map(([name]) => name);
@@ -36,7 +36,7 @@ export function RunCards({ summary, run }) {
   return html`<section class="analysers run-cards" aria-label="Run analysers">
     <h3 class="run-cards-title">Run</h3>
     ${loaded.results.map((result) => html`<${AnalyserCard} key=${result.name} result=${result} run=${run} rev=${summary.rev}
-      lanes=${summary.plugins[result.name]?.lanes ?? []} onRerun=${(name) => rerunAnalyser(run, name)} />`)}
+      lanes=${summary.plugins[result.name]?.lanes ?? []} onRerun=${pendingChoices ? null : (name) => rerunAnalyser(run, name)} />`)}
     ${loaded.actions.map((result) => html`<${AnalyserCard} key=${"action:" + result.name} result=${result} run=${run} rev=${summary.rev} />`)}
     ${notRun.map((name) => html`<p key=${"idle:" + name} class="acard-idle muted" data-analyser=${name} data-status="did_not_run">
       <b>${name}</b> did not run, so the tests that read it are not rated.</p>`)}

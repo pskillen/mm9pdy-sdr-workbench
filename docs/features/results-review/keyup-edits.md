@@ -7,7 +7,23 @@ The displayed results stay in place until you press **Show** on the “Results u
 
 Choose an analyser in the Inspector's **Analyse as** selector. The list comes from the run's saved mode
 settings and the currently installed, enabled key-up plug-ins. Modes set to Off are excluded. Choosing
-**Automatic** clears the saved choice. The **analysed as** badge gives the applied analyser name.
+**Automatic** queues the removal of a saved choice. The **analysed as** badge gives the applied analyser name.
+
+A **Pending** badge marks each changed key-up in the Inspector and list. The bar counts distinct changed
+key-ups across the whole revision, including rows outside the current filter. A correction replaces the
+pending choice. Picking the saved value again removes the change. **Discard** restores all saved values
+without submitting a job. **Re-analyse** in the bar sends one request for all changes. The results,
+audio and applied badges stay on the displayed revision until **Show**. While choices are pending,
+the bar replaces the full-run Re-analyse action. Manual span edits, **Test again**, **Restore** and
+individual analyser re-runs are unavailable. If another device publishes new results first, discard the
+old draft before pressing **Show** and make any needed choices on the new revision.
+
+On a phone the bar follows you between the Inspector and list. The browser keeps the draft in session
+storage for this tab, run and revision. Reloading and reopening that revision restores it. If storage
+is unavailable the bar warns that leaving will lose changes. An unsuccessful submission leaves choices
+available for correction or discard. If a job notification is missed, the bar checks the run's analysis
+status and the choices in the published revision. An interrupted job leaves the draft available for retry.
+A different revision never inherits the draft.
 
 **Show** opens the selected key-up in the new revision. A manual key-up's choice follows its saved ID
 even if its span moves. An automatic key-up's choice follows its capture bounds when they can be matched.
@@ -60,9 +76,9 @@ The manual editor shows the server's span error for a 422 response with an `erro
 `The marked span must cover whole 10 ms windows within the recorder segment.`,
 `The marked span crosses a recorder gap.` and `The marked span overlaps a manual key-up.`
 The route uses `Could not read the capture.` if it catches an exception with an empty message.
-The Analyse as selector shows `That analyser is not available for this key-up.` for a 422.
+The pending bar shows `That analyser is not available for this key-up.` for a 422.
 A network failure while listing analysers shows `Could not load analysers. Try again.`
 
 The review panel in `web/views/results.js` owns the marking and the selection after **Show**.
-`web/views/span-editor.js` supplies the shared fields. `web/views/inspector.js` owns the selector and manual
+`web/views/analyse-as.js` manages the pending choices and bar. `web/views/span-editor.js` supplies the shared fields. `web/views/inspector.js` owns the selector and manual
 edit controls. See the [results guide](../../guide/review-results.md#mark-a-missed-key-up) for the walkthrough.

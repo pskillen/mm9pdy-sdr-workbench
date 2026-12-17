@@ -26,6 +26,8 @@ the test source they run with no radio.
    results. If the step says "Moves on 2 s after the key-up", you need not press anything: once the key-ups are
    heard it counts down ("Moving on in 1.6 s") and moves on; press **Hold** (or **H**) to stay. If it hears more
    key-ups than it expects it stops and says so: check, then **Next** or **Redo**.
+   One direct-mode DMR press counts as one key-up. A press in the wrong mode also counts.
+   Use **Redo** to repeat that step if you keyed up in the wrong mode.
 
    ![A prompt step with its key-up heard](img/run-prompt.png)
 

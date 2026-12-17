@@ -42,6 +42,8 @@ export function noteActionJob(message) {
 export const selectedKeyup = signal(null);
 // The key-up whose accepted edit should be reselected when its new revision is shown.
 export const editSelection = signal(null);
+// While the pending bar owns Re-analyse, hide the separate full-run action in the header.
+export const pendingChoiceRun = signal(null);
 // The current timeline run's step instances and typed answers (`GET /api/runs/current/steps`), kept by the run
 // column and read by the key-up list's "typed" column. `inputs` is `[{step_uid, bind, t, values}]`.
 export const runSteps = signal({ run: null, steps: [], inputs: [] });

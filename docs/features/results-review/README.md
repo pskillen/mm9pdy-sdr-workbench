@@ -109,8 +109,8 @@ the built-ins as one line each, then the project's own analysers alphabetically;
 series in `LANES` adds a lane under the built-in lanes. Analysers of capture scope show on a **Run** card above the
 key-up list.
 
-The header also shows the **manual** and **analysed as** badges when applicable. **Analyse as** changes the
-analyser choice for the open key-up. The applied built-in mode drives the Inspector, with the stored preferred
+The header also shows the **manual** and **analysed as** badges when applicable. **Analyse as** queues a
+change for the open key-up. The [pending bar](keyup-edits.md#analyse-as) applies all changes together or discards them. The applied built-in mode drives the Inspector, with the stored preferred
 mode used in automatic mode. Older analogue results with no automatic-match field can still select their
 AM or SSB WAV when the summary says FM or lacks a mode. Manual key-ups also offer **Edit span** and
 **Remove key-up**.

@@ -71,8 +71,14 @@ See [Spur hunting](spur-hunting.md) for what to look for.
 ## Choose an analyser for one key-up
 
 Open the key-up in the Inspector and choose a mode from **Analyse as**. Choose **Automatic** to clear the
-choice and restore the project's mode setting. The analysis updates only that key-up and publishes a new
-revision. When you see “Results updated (rev N):”, press **Show** to reopen the key-up. A saved choice shows
+choice and restore the project's mode setting. Pick other key-ups or correct a pick before applying.
+The **Pending** badges mark the changes. The bar counts changed key-ups, so picking twice for one
+key-up counts once. Returning to the saved setting removes that change.
+
+Press **Re-analyse** in the bar to measure the changed key-ups in one new revision, or **Discard** to
+drop all pending choices. On a phone the same bar appears in the Inspector and above the list.
+A reload in the same tab keeps the choices for that run and revision. Closing the tab loses them.
+When the new results are ready, press **Show** to open them. A saved choice shows
 an **analysed as** badge with the analyser name and follows the transmission through later re-analysis
 when the workbench can match it.
 

@@ -117,8 +117,9 @@ The inspector stays as it is when a newer revision arrives: you get the **Result
 that is playing keeps playing. **Show** swaps to the new revision and keeps the same transmission open.
 See [results review](../features/results-review/README.md) for the details.
 
-In a finished run, **Analyse as** in the Inspector changes the analyser for that key-up. **Automatic**
-clears the choice. **Mark key-up** above the capture overview lets you drag, tap twice or enter capture
+In a finished run, **Analyse as** in the Inspector queues a choice. **Automatic** queues a return to
+the project's settings. Choose **Re-analyse** in the changes bar to apply all choices in one revision
+or **Discard** to drop them. **Mark key-up** above the capture overview lets you drag, tap twice or enter capture
 times to add a missed key-up. Use **Edit span** or **Remove key-up** on a **manual** row in the Inspector.
 Press **Show** when the edited results are ready. See [how to edit key-ups](review-results.md#choose-an-analyser-for-one-key-up).
 
@@ -188,7 +189,7 @@ and **Pair phone** then shows a link to that address. Pair each device at the pu
 year). Behind Cloudflare Access you can set `auth` to `cloudflare` instead, and the public address needs no pairing
 at all. See [public address](../features/public-url/README.md).
 
-For FM DTMF, choose **Analyse as → dtmf** on a key-up or enable `dtmf` in the project. The Inspector lists the digits and their measurements; DTMF has no checksum. See [DTMF analysis](../features/analysis/dtmf.md).
+For FM DTMF, choose **Analyse as → dtmf** on a key-up and press **Re-analyse**, or enable `dtmf` in the project. The Inspector lists the digits and their measurements; DTMF has no checksum. See [DTMF analysis](../features/analysis/dtmf.md).
 
 ## Projects
 

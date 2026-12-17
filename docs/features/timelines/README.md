@@ -84,7 +84,8 @@ Every step also has **Skip**, **Redo** and **Abort** (a running action greys Ski
   a fresh attempt, armed again. **Next**, **Skip** and **Abort** work as before.
 - **Auto-advance on a key-up prompt.** The count is the live key-ups whose `step` is this attempt's uid, the same
   count the page shows as "1 of 2", so a Redo starts from zero. A key-up is counted when it ends (after the detector's
-  join time).
+  join time). The [live detector](../live-view/README.md) groups direct-mode DMR slots into one key-up.
+  A prompt counts any mode, even if the prompt text asks for a particular one.
   - When the count reaches exactly `expect.keyups`, the step stores `advance_at` (server wall time), `advance_after_s`
     from then. It moves on at that time.
   - While the live detector has a key-up open (the radio is keyed, or a key-up has ended but is not published yet),

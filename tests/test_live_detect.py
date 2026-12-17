@@ -2,6 +2,7 @@ from unittest.mock import Mock
 
 import numpy as np
 import pytest
+from run_helpers import make_engine, prompt
 
 from workbench.live import LiveTail
 from workbench.live_detect import KeyupDetector
@@ -39,6 +40,51 @@ def test_bursts_with_40_ms_gap_join_into_one_keyup(tmp_path):
     assert [kind for kind, _ in events] == ["onair", "onair", "onair", "onair", "keyup"]
     assert events[-1][1]["t0"] == pytest.approx(0.2, abs=0.08)
     assert events[-1][1]["t1"] == pytest.approx(0.64, abs=0.08)
+
+
+def test_direct_dmr_slots_count_as_one_press_and_arm_auto_advance(tmp_path):
+    steps = [prompt("dmr", expect={"keyups": 1}, auto_advance=True), prompt("next")]
+    engine, recorder, clock, hub, _ = make_engine(tmp_path, steps)
+    ref = engine.start(None, "t")
+    path = tmp_path / "iq.u8"
+    raw = synthetic.dmr_voice(2, period="direct", pad=0.5)
+    path.write_bytes(raw.tobytes())
+    tail = LiveTail(
+        path, _RATE, _OFFSET, Mock(), KeyupDetector(), list, context_provider=lambda t: engine.keyup_context(ref, t)
+    )
+    tail.start()
+    tail.stop()
+    recorder.keyups.extend(tail.keyups())
+    (press,) = recorder.keyups
+    assert press["t0"] == pytest.approx(0.5, abs=0.04)
+    assert press["t1"] == pytest.approx(raw.size / (2 * _RATE) - 0.53, abs=0.04)
+    engine.tick()
+    assert hub.parts["run"]["current"]["advance_at"] == clock.now + 2
+    clock.advance(2)
+    engine.tick()
+    assert hub.parts["run"]["current"]["step_id"] == "next"
+
+
+@pytest.mark.parametrize("stop", [False, True])
+def test_joined_slots_count_only_time_on_air_and_reset_at_the_join_boundary(stop):
+    detector = KeyupDetector()
+    for t in (0, 0.06):
+        detector.feed(t, 10, -60)
+        detector.feed(t + 0.02, 0, -60)
+        assert detector.open and not detector.on_air
+    # 80 ms elapsed but only 40 ms on air. A gap of exactly 60 ms starts a new press.
+    assert detector.feed(0.14, 10, -60) == [("on", 0.14)]
+    detector.feed(0.16, 0, -60)
+    detector.feed(0.2, 10, -60)
+    detector.feed(0.22, 0, -60)
+    detector.feed(0.26, 10, -60)
+    press = ("keyup", {"live_id": 1, "t0": 0.14, "t1": 0.28})
+    if stop:
+        assert detector.finalize(0.28) == [("off", 0.28), press]
+    else:
+        assert detector.feed(0.28, 0, -60) == [("off", 0.28)]
+        assert detector.feed(0.34, 0, -60) == [press]
+    assert not detector.open
 
 
 @pytest.mark.parametrize("shift_ms", [0, 8, 16, 18])

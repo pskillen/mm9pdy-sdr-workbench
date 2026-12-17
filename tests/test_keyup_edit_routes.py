@@ -54,16 +54,16 @@ def test_choice_and_lane_errors(scene, reason, status):
     path.write_text(json.dumps({"keyups": [{"n": 1}]}))
     base = f"/api/runs/{ref.project}/{ref.id}"
     lane = client.app.state.wb.analysis
-    lane.submit_keyup_choice = Mock(return_value=SimpleNamespace(provisional=False))
+    lane.submit_keyup_choices = Mock(return_value=SimpleNamespace(provisional=False))
     options = client.get(base + "/revs/1/keyups/1/analysers").json()["analysers"]
     assert options
     url = base + "/keyups/1/analyse-as"
     for analyser in (options[0], options[-1], None):
         assert client.put(url, json={"base_rev": 1, "analyser": analyser}).status_code == 202
-        assert lane.submit_keyup_choice.call_args.kwargs["analyser"] == analyser
+        assert lane.submit_keyup_choices.call_args.args[1].changes[0].analyser == analyser
     assert client.put(url, json={"base_rev": 1, "analyser": "unknown"}).status_code == 422
     assert client.put(base + "/keyups/99/analyse-as", json={"base_rev": 1, "analyser": None}).status_code == 404
-    lane.submit_keyup_choice.side_effect = EditSubmissionError(reason, "Problem")
+    lane.submit_keyup_choices.side_effect = EditSubmissionError(reason, "Problem")
     response = client.put(url, json={"base_rev": 1, "analyser": None})
     assert (response.status_code, response.json()["reason"]) == (status, reason)
 
@@ -147,3 +147,33 @@ def test_manual_route_accepts_covering_five_detections(scene):
     assert all("restore automatic detection" in notice for notice in merged.notices)
     client.app.state.wb.recording.store.update(ref, keyup_edits=edits.model_dump(mode="json"))
     assert client.post(url, json={"base_rev": 1, "t0": 0.2, "t1": 0.3}).status_code == 422
+
+
+def test_batch_validates_every_change_before_reserving_the_lane(scene):
+    client, ref = scene
+    path = ref.dir / "analysis" / "rev-1" / "summary.json"
+    path.write_text(json.dumps({"keyups": [{"n": 1}, {"n": 3}]}))
+    url = f"/api/runs/{ref.project}/{ref.id}/keyups/analyse-as"
+    first = {"number": 1, "analyser": "fm"}
+    clear = {"number": 3, "analyser": None}
+    body = {"base_rev": 1, "changes": [first, clear]}
+    assert client.put(url, json=body).status_code == 401
+    assert client.get(url).status_code == 401
+    authorize(client)
+    status = client.get(url)
+    assert status.json() == {"rev": 1, "busy": False} and status.headers["cache-control"] == "no-store"
+    lane = client.app.state.wb.analysis
+    lane.submit_keyup_choices = Mock(return_value=SimpleNamespace(provisional=False))
+    for changes, status in [
+        ([], 422),
+        ([first, first], 422),
+        ([first, {"number": 3}], 422),
+        ([first, {"number": 3, "analyser": "missing"}], 422),
+        ([first, {"number": 2, "analyser": None}], 404),
+    ]:
+        assert client.put(url, json={**body, "changes": changes}).status_code == status
+    assert client.put(url, json={**body, "base_rev": 2}).status_code == 409
+    lane.submit_keyup_choices.assert_not_called()
+    assert client.put(url, json=body).status_code == 202
+    lane.submit_keyup_choices.assert_called_once()
+    assert lane.submit_keyup_choices.call_args.args[1].model_dump(mode="json")["changes"] == body["changes"]

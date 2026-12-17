@@ -144,9 +144,9 @@ class AnalysisLane:
         self._publish("queued", job)
         return job
 
-    def submit_keyup_choice(self, ref: RunRef, *, base_rev: int, number: int, analyser: str | None) -> Job:
-        """Reserve one key-up for a choice, or clear it with analyser=None."""
-        return self._submit_edit(ref, KeyupChoiceJob(base_rev=base_rev, number=number, analyser=analyser))
+    def submit_keyup_choices(self, ref: RunRef, edit: KeyupChoiceJob) -> Job:
+        """Reserve one revision for all changes to the run's analyser choices."""
+        return self._submit_edit(ref, edit)
 
     def submit_manual_edits(self, ref: RunRef, *, base_rev: int, edits: KeyupEdits) -> Job:
         """Reserve a full analysis with the proposed, validated manual edit state."""
