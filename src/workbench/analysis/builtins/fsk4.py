@@ -165,13 +165,14 @@ def _is_tone(core: np.ndarray) -> bool:
     return total > 0 and float(spectrum[near].sum()) / total >= TONE_SHARE
 
 
-def reliability(eye_snr_db: float | None) -> tuple[bool, str | None]:
+def reliability(eye_snr_db: float | None, consequence: str | None = None) -> tuple[bool, str | None]:
     """Can the symbol decisions be trusted? H(f), the fitted levels and the ratio are decision-directed: they rebuild
     the ideal signal from the symbols the matched view decided, so on a closed eye they describe the wrong symbols.
 
     The test is the matched eye's SNR (the closest level gap over twice the RMS error): under `MIN_DECISION_SNR_DB`
     (6 dB, about one symbol in thirty wrong if the error were Gaussian, and in practice far worse) it fails. The
     eye opening (a 1st to 99th percentile measure) is stricter than the decisions need, so it is not the test.
+    `consequence` replaces the sentence on what is then unreliable (the 2-FSK eye names its own levels).
     Returns (reliable, a plain reason or None)."""
     if eye_snr_db is not None and not math.isnan(eye_snr_db) and eye_snr_db >= MIN_DECISION_SNR_DB:
         return True, None  # includes inf: zero error
@@ -182,7 +183,7 @@ def reliability(eye_snr_db: float | None) -> tuple[bool, str | None]:
     )
     return False, (
         f"The eye is too closed to trust the symbol decisions: its SNR is {reading}, under {MIN_DECISION_SNR_DB:g} dB, "
-        f"so many symbols are decided wrongly. {UNRELIABLE_PLAIN}"
+        f"so many symbols are decided wrongly. {consequence or UNRELIABLE_PLAIN}"
     )
 
 

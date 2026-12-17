@@ -1,6 +1,9 @@
 import htm from "htm";
 import { h } from "preact";
+import { hasEyes } from "../mode-card-model.js";
+import { FSK2_MODE, twoLevelEyeLine } from "../two-level-model.js";
 import { AnalyserCard } from "./analyser-card.js";
+import { ModeEyes } from "./mode-card.js";
 
 const html = htm.bind(h);
 
@@ -51,6 +54,8 @@ export function DecodePanel({ result, run, rev, onRerun }) {
       <tbody>${fields.map(([name, value]) => html`<tr key=${name}><th scope="row">${name}</th><td>${shown(value)}</td></tr>`)}</tbody>
     </table>`}
     </div>
+    ${hasEyes(result, FSK2_MODE) && html`<p class="decode-eye">${twoLevelEyeLine(v)}</p>
+    <${ModeEyes} result=${result} spec=${FSK2_MODE} />`}
     ${v.payload_hex && html`<div class="decode-block"><h4>Payload</h4><pre>${wrapHex(v.payload_hex)}</pre></div>`}
     ${v.text_stripped && html`<div class="decode-block"><h4>Text</h4><pre>${v.text_stripped}</pre></div>`}
     ${notes.length > 0 && html`<ul class="decode-notes">${notes.map((note) => html`<li key=${note}>${note}</li>`)}</ul>`}

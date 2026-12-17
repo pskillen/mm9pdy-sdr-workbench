@@ -12,6 +12,10 @@ The radios send D 6 6 1 D as a DTMF wake-up before messages, unless the sender's
 
 In synthetic white-noise sweeps, using 40 seeds at each noise level, no wrong OK was left unflagged as weak. At frequency-noise standard deviations of 1800 Hz and 3000 Hz, 5RM decoded correctly with OK in 40/40 and 40/40 cases; K5 did so in 40/40 and 24/40 cases. These measurements use synthetic white noise only, not real near-squelch noise.
 
+## Eyes
+
+Both cards draw the first packet's two eyes (the raw discriminator and the decoder's half-bit mean), a figures table (low and high tone, separation, eye SNR, opening) and the symbol histogram up front, through the shared mode card. The tones are the fitted cluster means, so a wrong deviation or a smeared (ISI) eye shows where a failed message went wrong. Under 6 dB eye SNR the card says the levels are unreliable and strikes them through. There is no nominal tone mark: the profiles do not fix tone positions. The helper is shared with `fsk2` (`workbench.dsp.eye2`).
+
 ## Known gaps
 
 - Parts are joined only within one key-up. Real two-part and 1200 Bd 5RM messages have not yet been seen.

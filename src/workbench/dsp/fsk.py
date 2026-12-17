@@ -114,6 +114,11 @@ def _median_filter(x: np.ndarray, width: int = 5) -> np.ndarray:
     return np.median(view, axis=1)
 
 
+def decoder_view(freq: np.ndarray) -> np.ndarray:
+    """The signal the decoder slices on: the 5-point median filter of the discriminator."""
+    return _median_filter(np.asarray(freq, np.float64), 5)
+
+
 def _two_tones(freq: np.ndarray) -> tuple[float, float] | None:
     lo, hi = np.percentile(freq, [2, 98])
     if hi - lo < 400:
@@ -310,7 +315,7 @@ def inspect(freq_hz: np.ndarray, sample_rate: float, profile: Profile | None = N
     freq = np.asarray(freq_hz, np.float64)
     if len(freq) < 256:
         return _empty(profile, "too short")
-    freq = _median_filter(freq, 5)
+    freq = decoder_view(freq)
     tones = _two_tones(freq)
     if tones is None:
         return _empty(profile, "no two-tone histogram")

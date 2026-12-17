@@ -117,14 +117,14 @@ is never cut off; `--only` copies the previous clips over when it keeps the prev
 | `levels` | key-up | 1.2.0 | level, SNR, offset (centroid and median), peak and RMS deviation (over the bursts only on a TDMA key-up), on-air share, `silent`, clip share, deviation and SNR series |
 | `spectra` | key-up | 1.0.0 | packed RF and audio spectrograms (series kind `spectrogram`) |
 | `audio` | key-up | 1.0.0 | a 48 kHz FM WAV clip with its start time, duration and playback spectrogram |
-| `fsk2` | key-up | 1.0.0 | a generic 2-FSK decode under a [decode profile](../../reference/decode-profile.md): sync, CRC, bit rate, tones, `fields` |
+| `fsk2` | key-up | 1.1.0 | a generic 2-FSK decode under a [decode profile](../../reference/decode-profile.md): sync, CRC, bit rate, tones, `fields`, and the two-level eye: [details](fsk2.md) |
 | `fsk4` | key-up | 2.0.0 | Generic 4800 Bd eyes, deviation, preamble, histogram and H(f). [Details](fsk4.md) |
 | `dmr` | key-up | 1.0.0 | Burst eyes, signalling, BER and voice frames. [Details](dmr.md) |
 | `m17` | key-up | 1.0.0 | Eyes, callsigns, frames, BER and decoded voice. [Details](m17.md) |
 | `p25` | key-up | 1.0.0 | P25 Phase 1 C4FM: eye and levels against ±1800 / ±600 Hz, NAC, frame counts, call IDs, encryption, BER estimate, the IMBE frames file and, with your own decoder set, the decoded voice; [details](p25.md) |
 | `dtmf` | key-up | 1.0.0 | Opt-in DTMF digits from FM discriminator audio; [details](dtmf.md) |
-| `text5rm` | key-up | 1.0.0 | 5RM messages and AES TEXT headers; [details](text.md) |
-| `textk5` | key-up | 1.0.0 | K5 messages and CRC; [details](text.md) |
+| `text5rm` | key-up | 1.1.0 | 5RM messages and AES TEXT headers; [details](text.md) |
+| `textk5` | key-up | 1.1.0 | K5 messages and CRC; [details](text.md) |
 | `lora` | key-up | 1.1.0 | LoRa frame measurements, CRC and payload previews; [details](lora.md) |
 | `meshtastic` | key-up | 1.0.0 | Meshtastic headers and public-channel contents. [Details](meshtastic.md) |
 | `meshcore` | key-up | 1.0.0 | MeshCore routes, paths, adverts and Public channel contents. [Details](meshcore.md) |

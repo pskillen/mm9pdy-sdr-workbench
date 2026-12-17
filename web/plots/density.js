@@ -36,7 +36,7 @@ export function kilo(hz) {
   return text.replace("-", "−");
 }
 
-// `levels`: the view's four fitted levels (Hz); `nominal`: `[outer, inner]` (Hz) or null; `label`: the aria text.
+// `levels`: the view's fitted levels (Hz; four, or two for a 2-FSK eye); `nominal`: `[outer, inner]` (Hz) or null; `label`: the aria text.
 // `plain`: an analyser's own density in whatever units it chose: no symbol-instant line, no Hz scaling, numbers as given.
 export function drawDensity(canvas, density, { levels = [], nominal = null, label = "", plain = false, font = 10 } = {}) {
   const scale = font / 10;
@@ -94,7 +94,7 @@ export function drawDensity(canvas, density, { levels = [], nominal = null, labe
     ctx.restore();
 
     // Nominal levels, dashed, with their labels on the y axis; otherwise label the fitted levels.
-    const marks = nominal ? [nominal[0], nominal[1], -nominal[1], -nominal[0]] : levels.length === 4 ? [...levels].reverse() : [];
+    const marks = nominal ? [nominal[0], nominal[1], -nominal[1], -nominal[0]] : levels.length >= 2 ? [...levels].reverse() : [];
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
     ctx.save();

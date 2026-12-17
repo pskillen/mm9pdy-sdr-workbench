@@ -921,6 +921,7 @@ dialog form { margin: 0; }
 .decode-panel { padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-alt); }
 .decode-panel h3 { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 6px; font: 750 13px var(--mono); }
 .decode-profile { color: var(--muted); font-weight: 500; }
+.decode-eye { margin: 8px 0 4px; font: 12px var(--mono); }
 .decode-reason, .decode-verdict { margin: 0 0 6px; font-weight: 650; }
 .decode-verdict.decode-ok { color: var(--connected); }
 .decode-verdict.decode-bad { color: var(--danger); }
