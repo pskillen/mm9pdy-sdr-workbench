@@ -114,12 +114,15 @@ def test_analyse_as_nxdn_also_measures_fsk4_at_2400_bd(weak):
     assert v["protocol"] == "nxdn48" and 600 < v["outer_hz"] < 1300 and v["eye_snr_db"] > 3
     response = next(s for s in fsk4_results["1"]["series"] if s["name"] == "response")
     assert response["x"][-1] <= 1400 and "h_db_3000hz" not in v
-    assert load(weak, "nxdn/k01.json", 2)["values"]["nxdn_rate"] == 48
+    nxdn = load(weak, "nxdn/k01.json", 2)["values"]
+    assert nxdn["nxdn_rate"] == 48
     row = next(row for row in load(weak, "summary.json", 2)["keyups"] if row["n"] == 1)
+    # A synced NXDN result's own matched-filter eye is the summary eye (it outranks the generic fsk4 eye).
     assert (
         row["analyse_as"]["analyser"] == "nxdn"
         and row["eye"]["mode"] == "4fsk"
-        and row["eye"]["outer_hz"] == v["outer_hz"]
+        and row["eye"]["eye_mode"] == "nxdn"
+        and row["eye"]["outer_hz"] == nxdn["outer_hz"]
     )
     assert "1" not in load(weak, "fsk4.json", 2).get("skipped", {})
 
