@@ -18,7 +18,7 @@ from workbench.dsp import fsk4 as dsp
 from workbench.dsp import p25
 
 NAME = "p25"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 
@@ -52,6 +52,7 @@ VALUES = {
     "nominal_inner_hz": value("Hz", "P25's nominal inner deviation: 600."),
     "outer_vs_nominal_pct": value("%", "Outer deviation against the nominal, in percent.", _TRUSTED),
     "inner_vs_nominal_pct": value("%", "Inner deviation against the nominal, in percent.", _TRUSTED),
+    "plain_rrc_eye_open": value("fraction", "Eye opening through plain RRC with roll-off 0.2 for comparison."),
     "p25_nac": value(None, "The network access code (12 bits) most frames carry, as an integer (0x293 is 659)."),
     "p25_nacs_seen": value(None, "How many different NACs were read: 1 on a healthy over."),
     "p25_frames": value("frames", "Frames found: a frame sync whose NID passed its BCH check."),
@@ -98,7 +99,7 @@ FRAMES_LAYOUT = (
 )
 ERASURE = b"\x01" + bytes(18)
 VIEW_NOTE = (
-    "The headline view is the C4FM receive filter (integrate over one symbol): an ideal transmitter reads +-1800 Hz "
+    "The headline view is the C4FM receive filter (2880 Hz low pass and one-symbol integration): an ideal transmitter reads +-1800 Hz "
     "outer and +-600 Hz inner there."
 )
 ENCRYPTED_REASON = "The call is encrypted: its voice is not handed to the decoder."
@@ -205,7 +206,7 @@ class P25Analyser(FramedFskAnalyser):
     voice_count_key = "p25_imbe_frames"
 
     def sync_eye(self, full, core, clocks, *, fit):
-        rx = p25.rx_taps(dsp.SPS)
+        rx = p25.matched_taps(dsp.SPS)
         matched_view = self.fit_matched_eye(core, rx)
         if matched_view is None:
             return None
@@ -301,6 +302,9 @@ class P25Analyser(FramedFskAnalyser):
         self.add_nominal(values, (nominal_outer, nominal_inner))
         self.compare_nominal(values, matched)
         if found:
+            plain = self.fit_matched_eye(core, dsp.rrc_taps(0.2))
+            if plain is not None:
+                values["plain_rrc_eye_open"] = _clean(plain[0]["eye_open"], 3)
             if skipped is not None:
                 notes.extend(self.diagnostic_notes(skipped, "P25 frame sync with a valid NID was found."))
             self.protocol_results(found, over.sync.symbols, values, notes, say)

@@ -1,4 +1,4 @@
-# nxdn 1.3.0
+# nxdn 1.4.0
 
 Key-up scope. Measures a key-up that is **NXDN**, at either rate: NXDN48 (2400 symbols/s in a 6.25 kHz channel,
 nominal +-1050 and +-350 Hz) or NXDN96 (4800 symbols/s, +-2400 and +-800 Hz). It reports the eye and the four levels
@@ -20,7 +20,7 @@ decoder when one is set. It casts no verdict.
   the sin(x)/x NXDN puts on transmit; the reverse of P25). The `nxdn` view is the headline: a transmitter that follows
   the spec reads the rate's nominal deviation there. A **plain RRC** view (root-raised cosine alone) is measured beside
   it for radios that send plain RRC, off spec (the DM-32UV does): frames are sliced and decoded through whichever view
-  has the more open eye (`nxdn_decode_view`), `nxdn_shaping` says which shape the transmitter matches, and the plain
+  has the more open eye (`nxdn_decode_view`), `nxdn_shaping` records a closer match when the better eye reaches 6 dB and .2 opening with `nxdn_eye_margin` over .03, and the plain
   view's figures are `plain_rrc_*`. The headline deviation and eye stay the spec view's.
 - **Decode** (`dsp/nxdn.py`, from the NXDN common air interface). Every symbol is decided, the frame grid is found
   from the FSWs and each frame is descrambled (a 9-bit sequence, x^9 + x^4 + 1, inverts the sign of the symbols it
@@ -46,10 +46,14 @@ Frames: `nxdn_frames`, `nxdn_frames_expected` (the frame slots from the first fr
 Call (from a VCALL or TX_REL): `nxdn_call` (`group`, `individual`, `broadcast` or another type), `nxdn_src`,
 `nxdn_dst`, `nxdn_call_from` (`facch1` or `sacch`), `nxdn_cipher` (`none`, `scramble`, `des`, `aes`), `nxdn_key_id`.
 
-`ber_est` is a **lower bound**: it counts the bits that differ in the FSW and the LICH and the bits the Viterbi
+`ber_est` measures signalling disagreements, including any transmitted coding differences. It counts the bits that differ in the FSW and the LICH and the bits the Viterbi
 decoder changed in the SACCH and FACCH1 blocks whose CRC passed, over the frames that were found. A lost frame and a
 block whose CRC failed leave no trace, and the voice bits are never counted. `ber_bits` and `ber_frames` say what it
 covers.
+
+`ber_errors` is the numerator. The `nxdn_` groups `sync`, `lich_filler`, `sacch`, `facch1_first`
+and `facch1_second` give `_errors` and `_bits`. The CRC-protected groups also give `_excluded`
+in blocks. `nxdn_zero_sacch` counts all-zero SACCH blocks after descrambling.
 
 ## Voice
 

@@ -178,6 +178,12 @@ export function EyePanel({ result, run, rev, n, onRerun }) {
     ${result.status && result.status !== "ok" && html`<p class="live-muted" role="alert">This analyser reported: ${result.status}.</p>`}
     ${v.sync === false && html`<${ValuesTable} values=${v} units=${result.units} />`}
     ${!preamble && html`<p class=${"eye-headline" + (closed ? " is-unreliable" : "")}>${headline(v)}</p>`}
+    ${v.shaped_eye_open != null && html`<p class="eye-shaping">NXDN48/dPMR corrected view ·
+      ${v.shaped_eye_snr_db >= 6 ? `±${fixed(v.shaped_outer_hz)} / ±${fixed(v.shaped_inner_hz)} Hz` : "levels unreliable"}
+      · opening ${fixed(v.shaped_eye_open, 3)} · ${fixed(v.shaped_eye_snr_db, 1)} dB ·
+      ${Math.max(v.shaped_eye_open, v.eye_open) < 0.2 || Math.abs(v.shaped_eye_open - v.eye_open) <= 0.03 ?
+        "pulse uncertain" : v.shaped_eye_open > v.eye_open ? "standard pulse fits better" : "plain RRC fits better"}
+    </p>`}
     ${dmr && !preamble && html`<p class="eye-help eye-dmr-eyes">${dmrEyesLine(v)}</p>`}
     ${closed && html`<p class="eye-unreliable" role="note"><strong>Unreliable.</strong> ${unreliableReason(result)}</p>`}
     ${preamble && html`<div class="eye-preamble">

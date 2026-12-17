@@ -41,7 +41,7 @@ See [revision compatibility](mode-migration.md) for past combined results.
 
 ## Analyze as NXDN
 
-A weak NXDN48 key-up has too faint a 2400 Bd clock line to pass the gate (see the known gap below). Choosing
+A weak NXDN48 key-up can still miss the clock gate after a second check through a 5 kHz low-pass filter. Choosing
 **Analyse as: NXDN** on a key-up measures `fsk4` in Expect as well as `nxdn`, in both the full run and the one
 key-up revision (the Analyse as list does not offer fsk4 itself). In Expect the gate does not stop the measurement: the
 stronger of the 2400 Bd and 4800 Bd lines, relative to the spectrum median, sets the rate, a note says what the
@@ -55,6 +55,9 @@ through the NXDN receive filter, so the two can disagree on one key-up. A transm
 shaping reads about 13 % low on the headline (870 Hz against 1006 Hz through the NXDN filter on one D890 key-up),
 with a smaller eye; a transmitter that uses a plain RRC pulse reads at its true level. For a spec-shaped NXDN48
 transmitter the NXDN card is the reference and this headline is a measurement through one fixed filter.
+
+The generic card also shows [corrected levels and opening](pulse-checks.md) beside the plain
+headline. This comparison alone cannot establish the transmitter’s pulse shape.
 
 ## Reliability on a closed eye
 

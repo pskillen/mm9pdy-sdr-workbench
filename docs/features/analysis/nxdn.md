@@ -109,9 +109,11 @@ copy `p25.py`'s pair. The analyser reads each key-up through two receive views a
 
 Frames are sliced and decoded through whichever view has the more open eye (a difference under 0.03 of eye opening is a
 tie: the one with more frames, then the spec view); a view that finds frame sync beats one that does not.
-`nxdn_decode_view` says which one. `nxdn_shaping` says which shape the transmitter matches, from the more open eye:
-`spec`, or `plain_rrc` (off spec, with a note); it is absent when neither eye is open enough (6 dB) to tell. The card
-shows it as "Transmit shaping: spec shaping" or "plain RRC (off spec)", the decoding view and the plain view's figures.
+`nxdn_decode_view` says which one. The closer pulse match is recorded in
+`nxdn_shaping` only when the better eye reaches 6 dB and .2 opening and the margin
+(`nxdn_eye_margin`) exceeds .03. Otherwise the card reports uncertainty.
+The [D890 case study](d890-signalling.md) explains the per-channel disagreement counts and
+CRC exclusions. The [CSV export](../../reference/export.md) includes the rate and NXDN eye.
 
 | Radio | Rate | Shape | Spec view | Plain RRC view |
 | --- | --- | --- | --- | --- |
@@ -128,5 +130,4 @@ analyser reads it through the NXDN receive filter.
 - Trunking control channels (RCCH), UDCH and FACCH2 data and the call-type and cipher code points beyond those named
   above are not decoded.
 - Analysis covers the first 10 s of a key-up by default. The project can set a different cap.
-- `keyups.csv` has no NXDN columns, and the Inspector header's voice badges come from `fsk4`
-  only; `results.json` and project tests have every value.
+- The Inspector header’s voice badges come from `fsk4` only.

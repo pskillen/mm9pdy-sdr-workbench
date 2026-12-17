@@ -257,8 +257,9 @@ export function m17Lines(values) {
   if (values.m17_stream_frames) kinds.push(`stream ${values.m17_stream_frames}`);
   if (values.m17_packet_frames) kinds.push(`packet ${values.m17_packet_frames}`);
   if (values.m17_eot) kinds.push("EOT");
-  const expected = num(values.m17_frames_expected) ? ` of ~${values.m17_frames_expected}` : "";
+  const expected = num(values.m17_frames_expected) ? ` · ~${values.m17_frames_expected} elapsed slots including any preamble` : "";
   lines.push(`Frames ${values.m17_frames ?? 0}${expected}${kinds.length ? ` (${kinds.join(", ")})` : ""}`);
+  if (num(values.m17_stream_missing)) lines.push(`Missing stream frames confirmed by sequence and timing · ${values.m17_stream_missing}`);
   if (values.m17_lich_src || values.m17_lich_dst) lines.push(`LICH: ${values.m17_lich_src ?? "?"} → ${values.m17_lich_dst ?? "?"}`);
   let ber = null;
   if (num(values.ber_est) && values.ber_bits > 0) {
@@ -328,7 +329,7 @@ export function dmrLines(values) {
 }
 
 export const NXDN48_NAME = "NXDN48/dPMR";
-export const NXDN48_UNITS_HELP = "Outer and inner are read through a root-raised-cosine filter with α 0.2: an ideal NXDN48 or dPMR signal (2400 Bd) reads ±1050 / ±350 Hz. The raw view reads higher because the RRC pulse overshoots between symbols.";
+export const NXDN48_UNITS_HELP = "The headline uses plain RRC α 0.2. Standard NXDN48 and dPMR need the corrected view for ±1050 / ±350 Hz.";
 export const UNITS_HELP = "Outer and inner are read through the M17 receive filter (α 0.5): an ideal M17 signal reads ±2400 / ±800 Hz. The raw view reads higher because the RRC pulse overshoots between symbols.";
 export const RAW_WIDER = "The raw eye opens wider than the matched one: this transmitter may shape its symbols for a plain discriminator rather than M17's RRC.";
 

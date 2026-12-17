@@ -122,7 +122,14 @@ def front_end(bb: np.ndarray) -> tuple[float, np.ndarray]:
     x = signal.resample_poly(mixed, 4, 1)
     x = signal.lfilter(signal.firwin(FRONT_END_TAPS, 9000, fs=F4), 1, x)[FRONT_END_TAPS:]
     full = discriminate(x, F4)
-    full -= np.median(full)
+    # Near-zero envelope has no useful phase. Constant ADC bytes in
+    # TDMA gaps can otherwise set the median to a residual mixer spur.
+    magnitude = np.abs(x)
+    valid = magnitude > 1e-3 * magnitude.max()
+    active = valid[1:] & valid[:-1]
+    if active.any():
+        full -= np.median(full[active])
+    full[~active] = 0
     return f0, full
 
 

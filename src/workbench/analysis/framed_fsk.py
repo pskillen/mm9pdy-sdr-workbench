@@ -110,7 +110,8 @@ class FramedFskAnalyser(Fsk4Analyser):
         else:
             # A candidate covering the prefix already performed this same fit.
             covers_prefix = len(candidates) == 1 and (candidates[0].start, candidates[0].stop) == (0, count)
-            if not covers_prefix:
+            # A rejected P25 clock returned before the NID could be checked.
+            if not covers_prefix or (self.name == "p25" and acquired[0].clock_skip and not expect):
                 fallback = self.recover(audio, n_cap, expect=expect)
                 if fallback.found or not acquired:
                     acquired.append(fallback)

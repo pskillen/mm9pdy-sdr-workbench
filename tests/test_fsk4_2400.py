@@ -34,7 +34,7 @@ def test_a_clean_2400_bd_key_up_reads_at_2400_with_the_alpha_02_headline(clean):
     assert skipped == {} and sorted(results) == ["1"]
     result = results["1"]
     v = result["values"]
-    assert result["name"] == "fsk4" and result["version"] == "2.1.0"
+    assert result["name"] == "fsk4" and result["version"] == "2.1.1"
     assert v["mode"] == "4fsk" and v["baud"] == 2400 and v["matched_view"] == "rrc0.2"
     assert v["symbol_rate_hz"] == pytest.approx(2400, abs=1.0)
     assert v["outer_hz"] == pytest.approx(1050, rel=0.03) and v["inner_hz"] == pytest.approx(350, rel=0.03)
@@ -58,7 +58,7 @@ def test_h_of_f_stops_at_1_4_khz_and_leaves_the_out_of_band_readings_out(clean):
     assert "h_db_2400hz" not in v and "h_db_3000hz" not in v
     assert {"h_db_35hz", "h_db_300hz", "h_gain_hz_per_outer_1k"} <= set(v)
     assert abs(v["h_db_300hz"]) < 1.5  # a clean synthetic signal has a flat response
-    assert any(note.startswith("H(f) is measured against ideal NXDN48/dPMR RRC") for note in result["notes"])
+    assert any(note.startswith("H(f) is measured against plain NXDN48/dPMR RRC") for note in result["notes"])
 
 
 def test_the_clock_note_names_the_measured_rate_against_2400(tmp_path_factory):
@@ -101,9 +101,10 @@ def weak(tmp_path_factory):
     return folder
 
 
-def test_a_weak_nxdn48_key_up_has_no_fsk4_result_until_the_owner_forces_nxdn(weak):
+def test_a_weak_nxdn48_key_up_recovers_a_filtered_clock_without_forcing(weak):
     results, skipped = whole(weak)
-    assert results == {} and "clock" in skipped["1"]  # automatic detection of a weak key-up stays a known gap
+    assert not skipped and results["1"]["values"]["baud"] == 2400
+    assert results["1"]["values"]["shaped_outer_hz"] == pytest.approx(1006, abs=5)
 
 
 def test_analyse_as_nxdn_also_measures_fsk4_at_2400_bd(weak):
@@ -127,13 +128,14 @@ def test_analyse_as_nxdn_also_measures_fsk4_at_2400_bd(weak):
     assert "1" not in load(weak, "fsk4.json", 2).get("skipped", {})
 
 
-def test_a_full_reanalysis_keeps_the_forced_nxdn_fsk4_result_and_clearing_the_choice_clears_it(weak):
+def test_clearing_the_choice_restores_the_automatically_recovered_eye(weak):
+    automatic = whole(weak, 1)[0]["1"]["values"]
     worker.analyse_keyup(weak, 2, base_rev=1, number=1, analyser="nxdn")
     worker.analyse_run(weak, 3, base_rev=2)
     assert whole(weak, 3)[0]["1"]["values"]["baud"] == 2400
     worker.analyse_keyup(weak, 4, base_rev=3, number=1, analyser=None)
     results, skipped = whole(weak, 4)
-    assert results == {} and "1" in skipped
+    assert not skipped and results["1"]["values"] == automatic
 
 
 def test_analyse_as_fsk4_picks_the_stronger_clock_line_as_well(weak):

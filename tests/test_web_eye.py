@@ -202,7 +202,7 @@ console.log(JSON.stringify({
     assert result["carrier"] == "4800.0 Bd · carrier −114 Hz · 9735 symbols · 2.0 s analysed"
     assert result["response"].startswith("Gain at 1 kHz: 2403 Hz per outer symbol · 35 Hz 0.0 dB")
     assert result["m17"]["lines"][0] == "M17 · MM9PDY → @ALL · LSF CRC ok · type 0005"
-    assert result["m17"]["lines"][1] == "Frames 50 of ~51 (LSF 1, stream 48, EOT)"
+    assert result["m17"]["lines"][1] == "Frames 50 · ~51 elapsed slots including any preamble (LSF 1, stream 48, EOT)"
     assert result["m17"]["lines"][2] == "LICH: MM9PDY → @ALL"
     assert result["m17"]["ber"].startswith("Pre-FEC BER ≈ 0.00 % (0 of 13,424 bits, 49 frames")
     assert result["nominal"] == [2400.0, 800.0]

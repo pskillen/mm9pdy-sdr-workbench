@@ -231,10 +231,12 @@ def _read_frame(dibits: np.ndarray) -> dict:
         "outbound": bool(octet & 2),
     }
     out: dict = {"lich": lich, "errors": filler, "coded_bits": 8, "sacch": None, "facch1": [], "voice": [None] * 4}
+    out["lich_filler_errors"] = filler
     if not lich["ok"] or lich["function"] == 1:  # a UDCH frame has no SACCH; nothing more is read from it
         return out
     info, ok, errors = _decode(bits[SACCH_AT : SACCH_AT + 60], 6, SACCH_PATTERN, SACCH_INTERLEAVE)
     out["sacch"] = {"ok": ok, "structure": _int(info[:2]), "ran": _int(info[2:8]), "data": info[8:26]}
+    out["sacch"].update(errors=int(errors), zero=not bits[SACCH_AT : SACCH_AT + 60].any())
     if ok:
         out["errors"] += errors
         out["coded_bits"] += 60
@@ -246,7 +248,7 @@ def _read_frame(dibits: np.ndarray) -> dict:
             out["voice"][2 * half + 1] = np.packbits(chunk[VOICE_BITS:]).tobytes()
         elif lich["rf"] != "RCCH":
             info, ok, errors = _decode(chunk, 12, FACCH1_PATTERN, FACCH1_INTERLEAVE)
-            out["facch1"].append({"ok": ok, **(read_message(info) if ok else {})})
+            out["facch1"].append({"ok": ok, "half": half, "errors": int(errors), **(read_message(info) if ok else {})})
             if ok:
                 out["errors"] += errors
                 out["coded_bits"] += SLOT_BITS
@@ -260,7 +262,7 @@ def inspect(dibits: np.ndarray) -> dict | None:
     number of 192-symbol frame slots from the first frame to the last one found; each frame is `{"start", "index"
     (its slot), "fsw_errors", "lich", "sacch", "facch1", "voice"}`. `call` is the VCALL (or TX_REL) read from a
     FACCH1 or put together from four SACCHs of a superframe, with `from` saying which. `ber` counts the FSW, the
-    LICH and the SACCH and FACCH1 blocks whose CRC passed: a lower bound."""
+    LICH filler and the SACCH and FACCH1 blocks whose CRC passed."""
     dibits = np.asarray(dibits, np.int64)
     grid = find_grid(dibits)
     if grid is None:
@@ -298,8 +300,20 @@ def inspect(dibits: np.ndarray) -> dict | None:
         key = Counter((c[0]["src"], c[0]["dst"], c[0]["call"]) for c in vcalls).most_common(1)[0][0]
         chosen = next(c for c in vcalls if (c[0]["src"], c[0]["dst"], c[0]["call"]) == key)
         call = {**chosen[0], "from": chosen[1]}
-    errors = sum(f["fsw_errors"] + f["errors"] for f in frames)
-    bits = sum(20 + f["coded_bits"] for f in frames)
+    # Keep physical half numbers even on a mixed voice/signalling frame.
+    parts = {
+        "sync": (sum(f["fsw_errors"] for f in frames), 20 * len(frames), 0),
+        "lich_filler": (sum(f["lich_filler_errors"] for f in frames), 8 * len(frames), 0),
+    }
+    blocks = {"sacch": [f["sacch"] for f in frames if f["sacch"]]}
+    for half, name in enumerate(("facch1_first", "facch1_second")):
+        blocks[name] = [b for f in frames for b in f["facch1"] if b["half"] == half]
+    for name, all_blocks in blocks.items():
+        good = [b for b in all_blocks if b["ok"]]
+        width = 60 if name == "sacch" else SLOT_BITS
+        parts[name] = (sum(b["errors"] for b in good), width * len(good), len(all_blocks) - len(good))
+    errors = sum(part[0] for part in parts.values())
+    bits = sum(part[1] for part in parts.values())
     return {
         "frames": frames,
         "slots": frames[-1]["index"] + 1,
@@ -309,6 +323,8 @@ def inspect(dibits: np.ndarray) -> dict | None:
         "call": call,
         "messages": Counter(m["name"] for f in frames for m in f["facch1"] if m["ok"]),
         "ber": (errors, bits, len(frames)),
+        "ber_parts": parts,
+        "zero_sacch": sum(b["zero"] for b in blocks["sacch"]),
     }
 
 

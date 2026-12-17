@@ -28,7 +28,7 @@ from workbench.dsp import nxdn
 from workbench.dsp.fm import clock_line
 
 NAME = "nxdn"
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 
@@ -58,11 +58,20 @@ VALUES = {
     "eye_snr_db": value("dB", "Closest level gap over twice the RMS error, from the NXDN eye."),
     "eye_open": value("fraction", "NXDN eye opening: 1 is fully open, 0 or below is closed."),
     "eye_open_raw": value("fraction", "Eye opening of the raw discriminator view."),
-    "nxdn_shaping": value(
-        None,
-        "Which transmit shape the eye matches: spec (the spec's root-raised cosine times sin(x)/x) or plain_rrc (a "
-        "plain root-raised cosine, off spec); absent when neither eye is open enough to tell.",
-    ),
+    "nxdn_shaping": value(None, "Better-supported pulse hypothesis (spec or plain_rrc), absent on weak or tied eyes."),
+    "nxdn_eye_margin": value("fraction", "Absolute difference between the standard and plain RRC eye openings."),
+    "nxdn_zero_sacch": value("blocks", "SACCH blocks with all 60 bits zero after descrambling."),
+    "ber_errors": value("bits", "Total signalling disagreements counted."),
+    **{
+        f"nxdn_{part}_{field}": value(unit, f"{part.replace('_', ' ')} {meaning}")
+        for part in ("sync", "lich_filler", "sacch", "facch1_first", "facch1_second")
+        for field, unit, meaning in (
+            ("errors", "bits", "disagreements counted."),
+            ("bits", "bits", "bits checked."),
+            ("excluded", "blocks", "blocks excluded after a failed CRC."),
+        )
+        if field != "excluded" or part not in ("sync", "lich_filler")
+    },
     "nxdn_decode_view": value(None, "The receive view the frames were sliced and decoded through: spec or plain_rrc."),
     "plain_rrc_outer_hz": value("Hz", "Outer deviation through the plain root-raised cosine (alpha 0.2) view."),
     "plain_rrc_inner_hz": value("Hz", "Inner deviation through the plain root-raised cosine (alpha 0.2) view."),
@@ -98,7 +107,7 @@ VALUES = {
     ),
     "ber_est": value(
         "fraction",
-        "Lower-bound bit error rate over the bits the spec's codes protect: the frame sync word, the LICH and the "
+        "Signalling disagreement rate over the frame sync word, LICH filler and the "
         "SACCH and FACCH1 blocks whose CRC passed. Never the voice bits.",
     ),
     "ber_bits": value("bits", "Coded bits the BER estimate covers."),
@@ -122,8 +131,8 @@ VIEW_NOTE = (
     "a transmitter that follows the spec reads +-{outer:.0f} Hz outer and +-{inner:.0f} Hz inner there."
 )
 PLAIN_NOTE = (
-    "The eye is more open through a plain root-raised cosine (alpha 0.2) than through the spec's receive filter: the "
-    "transmitter sends plain RRC, off spec. The headline stays the spec view's, so its deviation reads high."
+    "Plain RRC gives the more open eye. The standard view can overstate deviation for that pulse. "
+    "Two receive filters cannot identify the transmitter shape conclusively."
 )
 VIEWS = ("spec", "plain_rrc")
 TIE_OPEN = 0.03  # eye-open difference under which two views count as equally open (the spec wins)
@@ -274,12 +283,14 @@ class NxdnAnalyser(FramedFskAnalyser):
             if "spec" not in tried:
                 continue
             spec, plain = tried["spec"], tried.get("plain_rrc")
-            decode = shape = "spec"
+            decode, shape = "spec", None
             if plain is not None:
                 shape = self.eye_pick(spec, plain)
                 heard = [name for name in VIEWS if tried[name]["found"] is not None]
                 decode = heard[0] if len(heard) == 1 else self.eye_pick(spec, plain, frames=len(heard) == 2)
-                if tried[shape]["view"][0]["eye_snr_db"] < MIN_SHAPING_SNR_DB:
+                best = tried[shape]["view"][0]
+                margin = abs(spec["view"][0]["eye_open"] - plain["view"][0]["eye_open"])
+                if best["eye_snr_db"] < MIN_SHAPING_SNR_DB or best["eye_open"] < 0.2 or margin <= TIE_OPEN:
                     shape = None
             chosen = tried[decode]
             shaping = {"shape": shape, "decoded": decode, **{name: tried[name]["view"][0] for name in tried}}
@@ -345,11 +356,14 @@ class NxdnAnalyser(FramedFskAnalyser):
         plain = shaping.get("plain_rrc")
         if plain is not None:
             values.update(
+                nxdn_eye_margin=_clean(abs(plain["eye_open"] - shaping["spec"]["eye_open"]), 3),
                 plain_rrc_outer_hz=_clean(plain["outer_hz"], 1),
                 plain_rrc_inner_hz=_clean(plain["inner_hz"], 1),
                 plain_rrc_eye_snr_db=_clean(plain["eye_snr_db"], 1),
                 plain_rrc_eye_open=_clean(plain["eye_open"], 3),
             )
+        if shaping["shape"] is None:
+            notes.append("The two eye measurements give too little evidence to identify the pulse shape.")
         if shaping["shape"] == "plain_rrc":
             notes.append(PLAIN_NOTE)
 
@@ -368,8 +382,16 @@ class NxdnAnalyser(FramedFskAnalyser):
             )
         errors, bits, counted = found["ber"]
         values.update(ber_est=_clean(errors / bits, 5) if bits else None, ber_bits=bits, ber_frames=counted)
+        values.update(ber_errors=errors, nxdn_zero_sacch=found["zero_sacch"])
+        for name, (wrong, total, excluded) in found["ber_parts"].items():
+            values[f"nxdn_{name}_errors"] = wrong
+            values[f"nxdn_{name}_bits"] = total
+            if name not in ("sync", "lich_filler"):
+                values[f"nxdn_{name}_excluded"] = excluded
+        if errors or any(part[2] for part in found["ber_parts"].values()):
+            notes.append("BER measures signalling code disagreements. The transmitted bits alone can cause them.")
         if values["nxdn_frame_share"] < 0.8:
-            notes.append(f"BER covers {counted} of {found['slots']} frames; the true rate is higher.")
+            notes.append(f"BER covers {counted} of {found['slots']} frames. Missing frames are outside the estimate.")
         elif bits < 2000:
             notes.append(f"BER covers only {bits} bits, so the rate is coarse.")
         say(0.7)

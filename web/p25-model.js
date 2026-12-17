@@ -42,6 +42,12 @@ export function p25Lines(values) {
       (num(v.eye_open) ? `, open ${fixed(v.eye_open, 2)}` : "")
     : null;
   if (eye) lines.push(eye);
+  if (num(v.plain_rrc_eye_open) && num(v.eye_open)) {
+    const gap = v.eye_open - v.plain_rrc_eye_open;
+    const match = Math.max(v.eye_open, v.plain_rrc_eye_open) < 0.2 || Math.abs(gap) <= 0.03
+      ? "Pulse shape uncertain" : gap > 0 ? "C4FM fits better" : "Plain RRC fits better than C4FM";
+    lines.push(`${match} · plain RRC opening ${fixed(v.plain_rrc_eye_open, 3)} · difference ${fixed(Math.abs(gap), 3)}`);
+  }
   let ber = null;
   if (num(v.ber_est) && v.ber_bits > 0) {
     ber = `FEC BER ≈ ${fixed(v.ber_est * 100, 2)} % (${fixed(Math.round(v.ber_est * v.ber_bits), 0, true)} of ${fixed(v.ber_bits, 0, true)} bits, ${v.ber_frames} frames: sync, NID, Hamming, Golay, TSBK; the voice bits are not counted; a lower bound)`;
