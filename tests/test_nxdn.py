@@ -151,6 +151,14 @@ def test_a_clean_call_at_each_rate(tmp_path, rate, baud, outer):
     assert described["rate"] == rate
 
 
+@pytest.mark.parametrize("rate", [48, 96])
+def test_receive_filter_recovers_a_weak_clock_at_both_rates(tmp_path, rate):
+    result = measure(tmp_path, synthetic.nxdn_voice(5, rate=rate, snr_db=18))
+    v = result["values"]
+    assert v["symbol_line"] < 10 and v["nxdn_rate"] == rate
+    assert v["nxdn_frames"] == v["nxdn_frames_expected"] == v["nxdn_sacch_ok"] == 22
+
+
 def test_the_frames_file_holds_the_descrambled_voice_bits(tmp_path):
     rng = np.random.default_rng(11)
     voice = rng.integers(0, 2, (2, 144), dtype=np.uint8)
@@ -400,7 +408,9 @@ def test_the_d890_nxdn48_capture_decodes_through_the_spec_filter(tmp_path):
     filter this read 772 Hz outer and lost frames; through the spec's it is 1006 Hz outer (-4 %), every frame at
     BER 0, and the eye matches spec shaping."""
     iq, spec = load_fixture("nxdn48-d890-short")
-    run = analyse_to(tmp_path, iq, sample_rate=spec["sample_rate"], offset_hz=spec["offset_hz"], only="nxdn")
+    run = analyse_to(tmp_path, iq, sample_rate=spec["sample_rate"], offset_hz=spec["offset_hz"])
+    row = load(run, "summary.json")["keyups"][0]
+    assert "analyse_as" not in row and row["decode_mode"]["mode"] == row["eye"]["eye_mode"] == "nxdn"
     v = load(run, "nxdn/k01.json")["values"]
     assert v["nxdn_rate"] == 48 and v["nxdn_frames"] == v["nxdn_frames_expected"] == 38 and v["ber_est"] == 0
     assert v["nxdn_sacch_ok"] == 38

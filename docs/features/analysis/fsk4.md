@@ -133,8 +133,8 @@ inside the lane's three-minute stall limit.
 ## Known gaps
 
 - The analyser measures the 2400 and 4800 Bd clocks. The dedicated [NXDN analyser](nxdn.md) measures NXDN48 and
-  NXDN96. Automatic detection of a *weak* NXDN48 key-up is still a known gap: its 2400 Bd clock line drowns early,
-  so such a key-up is skipped unless you choose Analyse as NXDN.
+  NXDN96. Its receive filter can recover a weak clock when the generic gate skips the signal. Choose
+  **Analyse as → NXDN** to request the generic eye as well.
 - Other symbol rates (for example 1200 Bd or 3200 Bd) are not measured.
 - The plots can show differences in pulse shaping. They provide no transmit-shaping classification or occupied bandwidth.
 - The 6 dB reliability rule uses the decisions the analyser made. A highly unbalanced symbol distribution can

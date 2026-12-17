@@ -8,6 +8,7 @@ from collections import Counter
 from pathlib import Path
 
 import numpy as np
+from scipy import signal
 
 from workbench.analysis import digital_options, framed_voice, voice_hook
 from workbench.analysis.builtins.fsk4 import (
@@ -27,7 +28,7 @@ from workbench.dsp import nxdn
 from workbench.dsp.fm import clock_line
 
 NAME = "nxdn"
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 
@@ -203,6 +204,18 @@ class NxdnAnalyser(FramedFskAnalyser):
             key=lambda item: -item[1],
         )
         found = [item for item in lines if item[1] >= MIN_LINE]
+        if not found and not expect:
+            # A spec-shaped pulse can bury the clock on the raw discriminator. Look again through each
+            # receive filter. Use a local median since most of the usual band is now in the stopband.
+            # Keep the raw line for reporting and still require the usual frame grid and valid LICH.
+            for rate, line in lines:
+                baud = nxdn.SYMBOL_RATE[rate]
+                filtered = signal.fftconvolve(x, nxdn.rx_taps(sample_rate // baud), mode="same")
+                if (
+                    clock_line(filtered, sample_rate, baud, RATE_TOLERANCE_HZ, band=(0.9 * baud, 1.1 * baud))
+                    >= MIN_LINE
+                ):
+                    found.append((rate, line))
         return (None if found else Skipped(NO_CLOCK)), (lines if expect else found)
 
     @staticmethod
@@ -417,8 +430,8 @@ class NxdnAnalyser(FramedFskAnalyser):
 
 
 def gate(audio: KeyAudio) -> tuple[Skipped | None, list[tuple[int, float]], int]:
-    """The cheap check on the key-up's 48 kHz discriminator. Returns (a reason to skip or None, the rates whose
-    clock line stands 10 times above the median as `(rate, line)`, strongest first, the samples inside the cap)."""
+    """The cheap check on the key-up's 48 kHz discriminator. Returns (a reason to skip or None, the candidate rates
+    as `(rate, raw line)`, strongest raw line first, the samples inside the cap)."""
     return NxdnAnalyser(digital_options.DEFAULT_MAX_ANALYSED_S).select_clocks(audio)
 
 

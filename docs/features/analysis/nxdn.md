@@ -17,6 +17,12 @@ signal at 4800 Bd or 2400 Bd (NXDN48 at 2400, with the α 0.2 receive filter and
 NXDN48 key-up does not pass that gate on its own, so choosing **Analyse as: NXDN** on a key-up also measures `fsk4`
 in Expect, giving the Eye card at 2400 Bd next to the NXDN card.
 
+If neither raw clock line reaches 10 times the spectrum median in Detect, the analyser repeats the clock
+test through the NXDN receive filter for each rate. The filtered test takes its median within 10% of the
+symbol rate because the filter removes most of the original reference band. It uses the same 10× threshold
+and ±48 Hz search window. This recovers spec-shaped AT-D890UV calls at both rates. `symbol_line` still
+reports the raw clock strength, which can be below 10 even on a clean decode.
+
 In Detect this gate requires its own frame sync. Expect can return a diagnostic without sync, marked
 `values.sync: false`; Off excludes the mode.
 
@@ -117,12 +123,6 @@ analyser reads it through the NXDN receive filter.
 
 ## Known gaps
 
-- Automatic detection of NXDN48 is unreliable. The gate's 2400 Bd clock line is weak on spec-shaped NXDN48: a clean
-  synthetic 3-superframe spec call reads a line of 6 at 30 dB carrier SNR (gate: 10) and is skipped as "no clock", 16
-  at 35 dB; the same call sent as plain RRC reads 16 at 30 dB, and a short (two-superframe) spec call fails at several
-  SNRs. The 4 s cut of a real D890 key-up in the test fixtures is not detected either: it lands as FM voice until
-  Analyse as is set to NXDN. Measure NXDN48 with Analyse as NXDN (Expect). NXDN96 keeps its line down to a far weaker
-  signal. The gate is not redesigned here.
 - Full-rate NXDN96 voice is unsupported. Calls with an unread NXDN96 voice option retain their measurements
   and signalling results.
 - Trunking control channels (RCCH), UDCH and FACCH2 data and the call-type and cipher code points beyond those named
