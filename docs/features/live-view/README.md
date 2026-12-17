@@ -14,8 +14,10 @@ for a 4K screen or a phone. There is no level readout while idle (there is no Mo
 plots holds its highest reading for the run. **Automatic gain** shows the recorder's gain mode.
 
 The detector checks each 20 ms hop against an estimate of the noise floor from the adjacent band.
-**ON AIR** starts at 10 dB above the floor and clears at 7 dB. Bursts under 50 ms are dropped and gaps
-under 60 ms are joined. The band follows the on-air transitions. The strip waits for the join window,
+**ON AIR** starts at 10 dB above the floor and clears at 7 dB. The detector joins bursts across gaps
+under 60 ms, then requires at least 50 ms on air in total. Quiet gaps do not count towards that minimum.
+This lets the short slots of a direct-mode DMR transmission count as one key-up.
+The band follows the on-air transitions. The strip waits for the join window,
 then appends each completed key-up with its number, start time, duration, nearest preceding marker and
 **live** status.
 
