@@ -2,25 +2,16 @@ import htm from "htm";
 import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
-  BER_TITLE, DMR_BER_TITLE, DMR_UNITS_HELP, NXDN48_UNITS_HELP, RAW_WIDER, UNITS_HELP, VIEWS, dmrEyesLine, dmrLines, eyeDecodeMode, isDmr, legacyEye, matchedView, noNominalText, viewTitle, protocolText, carrierText, caveat, eyeCaption, eyeLabel, figureRows, fittedLevels,
-  REPLACED, fixed, headline, m17Lines, modeText, skipText, nominalLevels, otherNotes, responseText, t5Text, unreliable, unreliableReason, voiceBadges, voiceRow, vsNominalText,
+  BER_TITLE, DMR_BER_TITLE, DMR_UNITS_HELP, NXDN48_UNITS_HELP, RAW_WIDER, UNITS_HELP, VIEWS, dmrEyesLine, dmrLines, eyeDecodeMode, isDmr, legacyEye, matchedView, noNominalText, viewTitle, protocolText, carrierText, caveat, eyeCaption, eyeLabel, figureRows,
+  REPLACED, fixed, headline, m17Lines, modeText, skipText, otherNotes, responseText, t5Text, unreliable, unreliableReason, voiceBadges, voiceRow, vsNominalText,
 } from "../eye-model.js";
-import { drawDensity } from "../plots/density.js";
 import { drawXY } from "../plots/xy.js";
 import { voiceUrl } from "../results-cache.js";
 import { AnalyserCard, ValuesTable } from "./analyser-card.js";
+import { densityDraws, histogramDraw, named } from "./eye-draws.js";
 import { EnlargeButton, enlargeable } from "./figure-modal.js";
 
 const html = htm.bind(h);
-
-const kilo = (hz) => {
-  const k = hz / 1000;
-  return (Number.isInteger(k) ? k.toFixed(0) : k.toFixed(1)).replace("-", "−");
-};
-
-function named(list, name) {
-  return list?.find((item) => item.name === name);
-}
 
 // A note with `code` spans: the backtick-quoted parts are set in the mono face.
 function Note({ text }) {
@@ -109,22 +100,12 @@ export function EyeSkipped({ name, reason }) {
 // H(f), each only where the result holds its data.
 function figureDraws(result, closed, preamble) {
   const v = result.values ?? {};
-  const nominal = nominalLevels(v);
-  const draws = {};
-  for (const { name } of VIEWS) {
-    const density = named(result.density, name);
-    if (density) {
-      draws[name] = (canvas, extra = {}) => drawDensity(canvas, density, { levels: closed ? [] : fittedLevels(result, name), nominal, label: eyeLabel(result, name), ...extra });
-    }
-  }
-  const histogram = named(result.series, "histogram");
-  if (histogram) {
-    const refLines = nominal ? [nominal[0], nominal[1], -nominal[1], -nominal[0]].map((value) => ({ axis: "x", value })) : [];
-    draws.histogram = (canvas, extra = {}) => drawXY(canvas, histogram, {
-      kind: "bars", refLines, xFormat: (x) => kilo(x), xTicks: (v.baud === 2400 ? [-1500, -1000, -500, 0, 500, 1000, 1500] : [-3000, -2000, -1000, 0, 1000, 2000, 3000]).filter((t) => t >= histogram.x[0] && t <= histogram.x.at(-1)),
-      xLabel: "symbol level, kHz", yLabel: "symbols", label: `Symbol histogram, matched view, ${preamble ? "two clusters" : "four clusters"}`, ...extra,
-    });
-  }
+  const draws = densityDraws(result, VIEWS, closed, (name) => eyeLabel(result, name));
+  const histogram = histogramDraw(result, {
+    xTicks: (h) => (v.baud === 2400 ? [-1500, -1000, -500, 0, 500, 1000, 1500] : [-3000, -2000, -1000, 0, 1000, 2000, 3000]).filter((t) => t >= h.x[0] && t <= h.x.at(-1)),
+    label: `Symbol histogram, matched view, ${preamble ? "two clusters" : "four clusters"}`,
+  });
+  if (histogram) draws.histogram = histogram;
   const response = named(result.series, "response");
   const coherence = named(result.series, "coherence");
   if (response) {

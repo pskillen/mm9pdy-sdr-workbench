@@ -111,7 +111,7 @@ The key-up response includes relevant skip reasons according to the revision’s
 
 ## Canvases
 
-The NXDN card draws its two eyes (raw and the NXDN receive filter) and its symbol histogram with the same renderer and closed-eye rules; see [NXDN](../analysis/nxdn.md).
+The NXDN and P25 cards draw their two eyes (raw and the mode's receive filter), figures table and symbol histogram with the same renderer, helpers and closed-eye rules, through one shared **mode card** (`web/views/mode-card.js`, with the drawing in `web/views/eye-draws.js` that this card uses too); see [NXDN](../analysis/nxdn.md) and [P25](../analysis/p25.md).
 
 Each canvas is sized in device pixels, redrawn when it is resized or the colour scheme flips, and has an `aria-label`
 that states its content ("Matched eye, RRC alpha 0.5: open 0.98, levels ±2402 and ±803 Hz").

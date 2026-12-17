@@ -52,7 +52,8 @@ DMR cards: nominal levels dashed (±1050 / ±350 Hz at NXDN48, ±2400 / ±800 Hz
 fitted levels, a caption per eye, click to enlarge. On a closed eye (`decisions_reliable` false) an **Unreliable** line
 gives the analyser's reason, the fitted ticks are left out and the Outer, Inner and Ratio rows are struck through; the
 eyes, histogram, opening and SNR are still drawn. Every value, the table and the notes open under it ("nxdn values");
-the plots are not drawn twice. A key-up with no frame sync stays the plain analyser card.
+the plots are not drawn twice. The card is the shared digital mode card, the same component the P25 card uses; each mode
+supplies only its lines, matched view and nominal levels. A key-up with no frame sync stays the plain analyser card.
 
 ## Voice
 

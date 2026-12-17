@@ -1,6 +1,7 @@
 // The NXDN card's words, as plain data (no DOM): the call line, the frames line, the eye line, the BER line and the
 // voice line when the voice was not handed to a decoder. `values` is the nxdn result's values.
-import { fixed, unreliable, viewRow } from "./eye-model.js";
+import { fixed, unreliable } from "./eye-model.js";
+import { histogramTicks, modeEyeLabel, modeFigureRows } from "./mode-card-model.js";
 
 const num = (value) => typeof value === "number" && Number.isFinite(value);
 
@@ -61,39 +62,24 @@ export const NXDN_VIEWS = [
   { name: "nxdn", title: "NXDN filter (matched)", short: "NXDN filter" },
 ];
 
+// What the shared mode card (views/mode-card.js) needs from NXDN besides its lines.
+export const NXDN_MODE = {
+  id: "nxdn",
+  name: "NXDN",
+  views: NXDN_VIEWS,
+  matched: "nxdn",
+  matchedTitle: "NXDN receive filter",
+  valuesLabel: "nxdn values",
+  voiceAnalyser: "nxdn",
+  berTitle: NXDN_BER_TITLE,
+  histogramLabel: "Symbol histogram, matched view, four clusters",
+};
+
 // The figures table for the two views, in the Eye card's rows: `{views, rows: [{key, label, unit, cells}]}`.
-export function nxdnFigureRows(result) {
-  const rows = [
-    { key: "outer_hz", label: "Outer", unit: "Hz", digits: 0 },
-    { key: "inner_hz", label: "Inner", unit: "Hz", digits: 0 },
-    { key: "ratio", label: "Ratio", unit: "", digits: 3 },
-    { key: "eye_snr_db", label: "Eye SNR", unit: "dB", digits: 1 },
-    { key: "eye_open", label: "Opening", unit: "", digits: 2 },
-  ];
-  return {
-    views: NXDN_VIEWS,
-    rows: rows.map(({ key, label, unit, digits }) => ({
-      key, label, unit, cells: NXDN_VIEWS.map(({ name }) => fixed(viewRow(result, name)?.[key], digits)),
-    })),
-  };
-}
+export const nxdnFigureRows = (result) => modeFigureRows(result, NXDN_MODE);
 
 // The words a screen reader gets for one NXDN eye canvas.
-export function nxdnEyeLabel(result, name) {
-  const row = viewRow(result, name);
-  const title = name === "raw" ? "Raw eye" : "Matched eye, NXDN receive filter";
-  if (!row) return `${title}: no figures`;
-  const open = num(row.eye_open) ? row.eye_open.toFixed(2) : "unknown";
-  if (unreliable(result.values)) return `${title}: open ${open}, levels not trusted (closed eye)`;
-  return `${title}: open ${open}, levels ±${fixed(row.outer_hz)} and ±${fixed(row.inner_hz)} Hz`;
-}
+export const nxdnEyeLabel = (result, name) => modeEyeLabel(result, NXDN_MODE, name);
 
 // The histogram's x tick marks (Hz): every 500 Hz at NXDN48, every 1000 Hz at NXDN96, inside the drawn range.
-export function nxdnHistogramTicks(histogram, values) {
-  const step = (values?.nominal_outer_hz ?? 0) > 1500 ? 1000 : 500;
-  const lo = histogram.x[0];
-  const hi = histogram.x.at(-1);
-  const ticks = [];
-  for (let t = -Math.floor(hi / step) * step; t <= hi; t += step) if (t >= lo) ticks.push(t);
-  return ticks;
-}
+export const nxdnHistogramTicks = histogramTicks;
