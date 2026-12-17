@@ -109,6 +109,7 @@ _MODE_QUALITY_VALUES = (
     "voice_quiet",
     "voice_bass_heavy",
 )
+_FRAMED_EYE = ("outer_hz", "inner_hz", "ratio", "eye_open", "eye_snr_db", "decisions_reliable")
 _MODE_COLUMN_VALUES = {
     "dmr": (
         *_MODE_EYE_VALUES,
@@ -160,6 +161,8 @@ _MODE_COLUMN_VALUES = {
         "c2_energy_median",
         "c2_lsp1_min_share",
     ),
+    "p25": _FRAMED_EYE,
+    "nxdn": ("nxdn_rate", *_FRAMED_EYE),
     "am": (
         "carrier_dbfs",
         "carrier_offset_hz",
@@ -356,7 +359,11 @@ def build_results(run_dir: Path, rev: int) -> dict:
 
 
 def _measured_mode(entry: dict, mode: str) -> bool:
-    return bool(entry) and "verdict" not in entry and (mode not in ANALOG_MODES or entry.get("status", "ok") == "ok")
+    if not entry or "verdict" in entry:
+        return False
+    if mode in ("p25", "nxdn"):
+        return entry.get("status", "ok") == "ok" and entry.get("values", {}).get("sync") is not False
+    return mode not in ANALOG_MODES or entry.get("status", "ok") == "ok"
 
 
 def _builtin_columns(results: dict) -> list[tuple[str, str, str]]:
@@ -451,7 +458,7 @@ def keyups_csv(results: dict) -> str:
         for is_builtin, columns in ((True, builtin), (False, plugins)):
             for _, name, value in columns:
                 entry = keyup["values"].get(name, {})
-                if name in ANALOG_MODES:
+                if name in (*ANALOG_MODES, "p25", "nxdn"):
                     applies = _measured_mode(entry, name) if is_builtin else "verdict" in entry
                     if not applies:
                         entry = {}

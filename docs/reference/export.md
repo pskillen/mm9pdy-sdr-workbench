@@ -151,6 +151,8 @@ a tag's column. The renaming depends only on the data, so the same run exports t
 | `fsk_text` | The frame's text with trailing spaces removed, when a sync word was found |
 | `verdict`, `verdict_reason` | The key-up's verdict (`pass`, `warn`, `fail`, `unrated`) and the worst vote's `source: reason`'s reason; empty for a superseded key-up |
 | `fsk4_mode` | `4fsk` (random 4-level data) or `preamble` (a steady 2400 Hz tone: the M17 preamble, or any such tone) |
+| `p25_outer_hz`, `p25_inner_hz`, `p25_ratio`, `p25_eye_open`, `p25_eye_snr_db`, `p25_decisions_reliable` | P25 C4FM headline levels in Hz, ratio, opening, SNR and decision reliability |
+| `nxdn_rate`, `nxdn_outer_hz`, `nxdn_inner_hz`, `nxdn_ratio`, `nxdn_eye_open`, `nxdn_eye_snr_db`, `nxdn_decisions_reliable` | NXDN rate (48 or 96) and the standard receive view. Each group appears when measured. Other modes and unsynchronised diagnostics leave the cells blank |
 | `fsk4_outer_hz`, `fsk4_inner_hz`, `fsk4_ratio` | Outer and inner deviation read through the matched RRC filter, and inner over outer (0.333 for an ideal M17 signal). In `preamble` mode `fsk4_outer_hz` is the matched level and the other two are empty |
 | `fsk4_eye_open`, `fsk4_eye_snr_db` | How open the matched eye is (1 is fully open, 0 or below closed) and its SNR |
 | `fsk4_m17_src`, `fsk4_m17_dst` | Callsigns from the M17 link setup frame, when the decoder found one |
