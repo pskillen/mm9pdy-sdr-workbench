@@ -1,7 +1,7 @@
 import htm from "htm";
 import { h } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { analyseAsRequest, changeChoice, choiceBatch } from "../analyse-as-model.js";
+import { analyseAsRequest, changeChoice, choiceBatch, choicesPublished } from "../analyse-as-model.js";
 import { loadSummary } from "../results-cache.js";
 import { pendingChoiceRun } from "../state.js";
 
@@ -26,7 +26,8 @@ function save(key, choices, queued = false) {
 }
 
 // The draft belongs to a shown revision, independently of the open key-up and phone navigation.
-export function useChoices(run, rev, job, selected, pinEdit) {
+export function useChoices(run, base, job, selected, pinEdit) {
+  const rev = base?.rev;
   const key = rev ? `workbench.analyse-as/${run}/${rev}` : null;
   const path = `api/runs/${run}/keyups/analyse-as`;
   const [draft, setDraft] = useState(null);
@@ -66,8 +67,7 @@ export function useChoices(run, rev, job, selected, pinEdit) {
         const [project, id] = run.split("/");
         const summary = await loadSummary(project, id, data.rev).catch(() => null);
         if (cancelled) return;
-        const saved = new Map(summary?.keyups.map((row) => [row.n, row.analyse_as?.analyser ?? null]));
-        if (Object.entries(choices).every(([n, mode]) => saved.get(Number(n)) === mode)) {
+        if (choicesPublished(base, summary, choices)) {
           save(key, {});
           setDraft({ key, choices: {}, status: "done" });
           return;

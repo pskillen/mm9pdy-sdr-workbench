@@ -215,7 +215,7 @@ export function ReviewPanels({ wanted, phone, idle }) {
   });
   const failed = wanted && loaded?.key === wanted.run && loaded.error;
   const recordingActive = ["starting", "recording", "stopping"].includes(recording?.state);
-  const draft = useChoices(wanted?.run, summary?.rev, job, selected, pinEdit);
+  const draft = useChoices(wanted?.run, summary, job, selected, pinEdit);
   const pendingChoices = draft.count > 0 || Boolean(draft.status);
   const manualDisabled = pendingChoices || editDisabled || recordingActive || Boolean(summary?.provisional);
   const { request, submit, clearError } = useManualRequest(wanted?.run, summary?.rev, job, manualDisabled, pinEdit, clearEdit);

@@ -47,3 +47,18 @@ export function changeChoice(choices, row, analyser) {
 export function choiceBatch(rev, choices) {
   return { base_rev: rev, changes: Object.entries(choices).map(([n, analyser]) => ({ number: Number(n), analyser })) };
 }
+
+// An unrelated revision can reuse a number for a different transmission. A targeted edit
+// preserves each number, manual ID and pair of capture bounds, including when clearing a choice.
+export function choicesPublished(base, latest, choices) {
+  if (!latest) return false;
+  const before = new Map(base.keyups.map((row) => [row.n, row]));
+  const after = new Map(latest.keyups.map((row) => [row.n, row]));
+  return Object.entries(choices).every(([n, mode]) => {
+    const original = before.get(Number(n));
+    const saved = after.get(Number(n));
+    return original && saved && original.manual === saved.manual
+      && original.t0 === saved.t0 && original.t1 === saved.t1
+      && (saved.analyse_as?.analyser ?? null) === mode;
+  });
+}
