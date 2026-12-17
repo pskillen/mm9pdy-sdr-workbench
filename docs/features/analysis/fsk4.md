@@ -26,7 +26,9 @@ See [revision compatibility](mode-migration.md) for past combined results.
    the rate. `symbol_rate_hz` is the measured rate ("reads 2399.80 Hz, not 2400"); it is left out when the clock line
    is under the gate (see Analyze as NXDN below), since a line that weak is not a reading of the rate.
 4. **Mode.** A steady 2400 Hz tone goes through the preamble path. Other signals with fewer than 10% inner
-   symbols are skipped. The remaining signals are measured as four-level data.
+   symbols are skipped. At 2400 Bd a key-up whose eye SNR is under 6 dB and whose inner share falls outside
+   25–75 % is skipped as "two-level or unknown 2400 Bd signal" (a 2FSK burst at 2400 Bd), unless Analyse as forces
+   the analyser. The remaining signals are measured as four-level data.
 5. **H(f).** At 0.4 s or longer, the analyser rebuilds the ideal α 0.5 signal (α 0.2 at 2400 Bd) from its symbol
    decisions, estimates the transfer function at 48 kHz and normalises at 1 kHz. The response includes any
    difference in transmit pulse shaping. At 4800 Bd it spans 5 Hz to 4 kHz; at 2400 Bd only **5 Hz to 1.4 kHz**,

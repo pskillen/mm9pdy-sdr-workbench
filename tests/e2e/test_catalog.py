@@ -79,7 +79,8 @@ def test_an_analyser_card_opens_to_options_values_and_its_description(browser, s
         card = page.locator("[data-analyser=fsk4]")
         expect(card).to_be_visible(timeout=10_000)
         card.locator("> details > summary").click()
-        expect(card).not_to_contain_text("protocol")
+        # fsk4 offers no options (the old protocol option is gone) but emits a protocol value at 2400 Bd
+        expect(card).to_contain_text("fsk4.protocol")
         expect(card).not_to_contain_text("fsk4.m17_src")
         expect(card).to_contain_text("No options.")
         expect(card).to_contain_text("fsk4.outer_hz")

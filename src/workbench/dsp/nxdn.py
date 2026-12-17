@@ -18,7 +18,6 @@ import numpy as np
 from scipy import signal
 
 from workbench.dsp import m17
-from workbench.dsp.fsk4 import rrc_taps
 
 FSW = 0xCDF59  # 20 bits, 10 symbols
 FSW_BITS = np.array([(FSW >> (19 - i)) & 1 for i in range(20)], np.uint8)
@@ -316,24 +315,47 @@ def inspect(dibits: np.ndarray) -> dict | None:
 # --- the modem ------------------------------------------------------------------------------------------------------
 
 
-def rx_taps(sps: int) -> np.ndarray:
-    """The NXDN receive filter: a root-raised cosine (alpha 0.2) and an integrate over one symbol, which undoes the
-    transmitter's x/sin(x) shaping. An ideal outer symbol reads its nominal deviation at the symbol instant."""
-    return signal.fftconvolve(rrc_taps(0.2, sps), np.ones(sps) / sps)
-
-
-def tx_taps(sps: int, span: int = 8, alpha: float = 0.2) -> np.ndarray:
-    """The NXDN transmit pulse: a root-raised cosine (alpha 0.2) times x/sin(x), x = pi f T. Scaled so a unit impulse
-    reads 1 at its symbol instant after `rx_taps`."""
+def _pulse(sps: int, response, span: int = 8) -> np.ndarray:
+    """The impulse response of a frequency response `response(f)`, f in units of the symbol rate, `span` symbols each
+    side, zero phase (so the pulse is symmetric: linear phase once centred)."""
     size = 64 * sps
-    f = np.abs(np.fft.fftfreq(size, 1 / sps))  # in units of the symbol rate
+    f = np.abs(np.fft.fftfreq(size, 1 / sps))
+    pulse = np.fft.fftshift(np.real(np.fft.ifft(response(f))))
+    return pulse[size // 2 - span * sps : size // 2 + span * sps + 1]
+
+
+def _rrc_response(f: np.ndarray, alpha: float) -> np.ndarray:
     low, high = (1 - alpha) / 2, (1 + alpha) / 2
     cosine = np.where(f <= low, 1.0, np.where(f <= high, 0.5 * (1 + np.cos(np.pi / alpha * (f - low))), 0.0))
-    x = np.pi * f
-    shaping = np.where(f > 0, x / np.sin(np.where((f > 0) & (f < 1), x, 1.0)), 1.0)
-    pulse = np.fft.fftshift(np.real(np.fft.ifft(np.sqrt(cosine) * np.where(f <= high, shaping, 0.0))))
-    pulse = pulse[size // 2 - span * sps : size // 2 + span * sps + 1]
-    return pulse / signal.fftconvolve(pulse, rx_taps(sps)).max()
+    return np.sqrt(cosine)
+
+
+def rx_taps(sps: int, *, plain: bool = False, alpha: float = 0.2) -> np.ndarray:
+    """The NXDN receive filter (TS 1-A section 3.5): a root-raised cosine (alpha 0.2) times pi f T / sin(pi f T), over
+    |f| <= (1 + alpha) / 2T, linear phase, DC gain 1, the same at both rates. The sinc term undoes the transmitter's
+    sin(x)/x (section 3.4), so a spec unit impulse reads 1 at its symbol instant.
+
+    `plain` gives the root-raised cosine alone (DC gain 1): the receive filter for a transmitter that sends a plain
+    root-raised cosine, which some radios do although the spec says otherwise."""
+    high = (1 + alpha) / 2
+
+    def spec(f):
+        x = np.pi * np.where((f > 0) & (f < 1), f, 0.5)  # x/sin(x), 1 at DC; outside the band it is not used
+        return _rrc_response(f, alpha) * np.where(f <= high, np.where(f > 0, x / np.sin(x), 1.0), 0.0)
+
+    pulse = _pulse(sps, (lambda f: _rrc_response(f, alpha)) if plain else spec)
+    return pulse / pulse.sum()
+
+
+def tx_taps(sps: int, span: int = 8, alpha: float = 0.2, *, plain: bool = False) -> np.ndarray:
+    """The NXDN transmit pulse (TS 1-A section 3.4): a root-raised cosine (alpha 0.2) times sin(x)/x, x = pi f T, over
+    |f| <= (1 + alpha) / 2T. NXDN puts the sinc on transmit, the reverse of P25 C4FM. Scaled so a unit impulse reads 1
+    at its symbol instant after `rx_taps`. `plain` is the root-raised cosine alone (an off-spec radio, read at 1
+    through `rx_taps(sps, plain=True)`)."""
+    high = (1 + alpha) / 2
+    shaping = (lambda f: 1.0) if plain else (lambda f: np.sinc(f))
+    pulse = _pulse(sps, lambda f: _rrc_response(f, alpha) * np.where(f <= high, shaping(f), 0.0), span)
+    return pulse / signal.fftconvolve(pulse, rx_taps(sps, plain=plain, alpha=alpha)).max()
 
 
 def to_dibits(levels: np.ndarray) -> np.ndarray:

@@ -14,9 +14,12 @@ decoder when one is set. It casts no verdict.
   result (its generic 4800 Bd eye).
 - **Method.** On the first 10 s: the carrier is found and removed as `fsk4` does, the channel is discriminated at
   192 kS/s (80 samples per symbol at NXDN48, 40 at NXDN96) and viewed two ways: the **raw** discriminator and
-  through the **NXDN receive filter** (`nxdn`: a root-raised cosine, alpha 0.2, and an integrate over one symbol,
-  which undoes the transmitter's x/sin(x) shaping). The `nxdn` view is the headline: an ideal transmitter reads the
-  rate's nominal deviation there.
+  through the **NXDN receive filter** (`nxdn`: the spec's root-raised cosine, alpha 0.2, times x/sin(x), which undoes
+  the sin(x)/x NXDN puts on transmit; the reverse of P25). The `nxdn` view is the headline: a transmitter that follows
+  the spec reads the rate's nominal deviation there. A **plain RRC** view (root-raised cosine alone) is measured beside
+  it for radios that send plain RRC, off spec (the DM-32UV does): frames are sliced and decoded through whichever view
+  has the more open eye (`nxdn_decode_view`), `nxdn_shaping` says which shape the transmitter matches, and the plain
+  view's figures are `plain_rrc_*`. The headline deviation and eye stay the spec view's.
 - **Decode** (`dsp/nxdn.py`, from the NXDN common air interface). Every symbol is decided, the frame grid is found
   from the FSWs and each frame is descrambled (a 9-bit sequence, x^9 + x^4 + 1, inverts the sign of the symbols it
   marks). Then: the **LICH** (RF channel type, functional channel, option, direction and a parity bit), the
@@ -61,15 +64,18 @@ the reason. Extractable frames from a call with an unread cipher are handed over
 
 ## Known gaps
 
+- Automatic detection of NXDN48 is unreliable. The gate's 2400 Bd clock line is weak on spec-shaped NXDN48: a clean
+  synthetic 3-superframe spec call reads a line of 6 at 30 dB carrier SNR (gate: 10) and is skipped as "no clock", 16
+  at 35 dB; the same call sent as plain RRC reads 16 at 30 dB, and a short (two-superframe) spec call fails at several
+  SNRs. The 4 s cut of a real D890 key-up in the test fixtures is not detected either: it lands as FM voice until
+  Analyse as is set to NXDN. Measure NXDN48 with Analyse as NXDN (Expect). NXDN96 keeps its line down to a far weaker
+  signal. The gate is not redesigned here.
 - A real half-rate NXDN96 capture from a DM-32UV matches the voice records from an independent extraction. The
   other checks use synthetic calls.
 - Full-rate NXDN96 voice is unsupported. NXDN96 needs a readable half-rate voice option to extract voice.
 - The nominal deviations are read at the receive filter's symbol instants.
 - Trunking control channels (RCCH), UDCH and FACCH2 data and the call-type and cipher code points beyond those
   named above are not decoded.
-- The gate's clock line drowns early at NXDN48: on synthetic calls an NXDN48 key-up loses it while its eye is still
-  wide open (about 29 dB of eye SNR), so a weak NXDN48 signal is skipped as "no clock" rather than measured. NXDN96
-  keeps its line down to a far weaker signal.
 - The first 10 s only.
 
 Set `analysers.nxdn.mode` to `expect` or request a named re-run to attempt an eye measurement even when neither clock

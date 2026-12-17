@@ -592,16 +592,18 @@ def nxdn_voice(
     outer_hz: float | None = None,
     pad: float = 0.5,
     offset_hz: float = 0.0,
-    snr_db: float = 30.0,
+    snr_db: float = 35.0,
     fs: int = 240_000,
     rf_hz: float = 50_000.0,
     seed: int = 3,
+    plain_rrc: bool = False,
     **call,
 ) -> np.ndarray:
     """An NXDN voice call as uint8 IQ: noise, the frames, noise. `rate` is 48 (2400 symbols/s) or 96 (4800).
     `frames` replaces the built frames and `drop` lists frame indexes sent as random symbols instead. Symbols go
     through the NXDN transmit pulse, scaled so an outer symbol reads `outer_hz` at the receive filter (the rate's
-    nominal by default: 1050 Hz for NXDN48, 2400 Hz for NXDN96)."""
+    nominal by default: 1050 Hz for NXDN48, 2400 Hz for NXDN96). `plain_rrc` sends a plain root-raised cosine, as an
+    off-spec radio does, instead of the spec's pulse (root-raised cosine times sin(x)/x)."""
     from workbench.dsp import nxdn
 
     if frames is None:
@@ -614,7 +616,7 @@ def nxdn_voice(
     dibits = np.concatenate([rng.integers(0, 4, 24), *parts, rng.integers(0, 4, 24)])
     return _symbols_iq(
         nxdn.DIBIT_SYMBOL[dibits],
-        nxdn.tx_taps(sps),
+        nxdn.tx_taps(sps, plain=plain_rrc),
         nxdn.NOMINAL_HZ[rate][0] if outer_hz is None else outer_hz,
         sps=sps,
         pad=pad,

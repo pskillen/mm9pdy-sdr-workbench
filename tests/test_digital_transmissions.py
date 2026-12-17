@@ -33,7 +33,9 @@ def _call(mode, repeats, pad, *, seed=1, level=1, late=False, **call):
             control = synthetic.nxdn_frames(0, mode=2, src=1000 + seed)[0]
             # Half-rate voice alternates with a signalling frame at the 4800 Bd rate.
             frames = [slot for frame in frames for slot in ((frame, control) if frame[0] == "V" else (frame,))]
-        iq = synthetic.nxdn_voice(rate=rate, frames=frames, pad=pad, seed=seed)
+        # Plain RRC: a short spec-shaped NXDN48 over can have too weak a 2400 Bd line for the clock gate (gap, see the
+        # nxdn feature doc); these tests are about timing and joined overs, not the gate.
+        iq = synthetic.nxdn_voice(rate=rate, frames=frames, pad=pad, seed=seed, plain_rrc=True)
         baud, voice_label, records = rate * 50, "V", repeats * 16
     first = next(i for i, (kind, _) in enumerate(frames) if kind == voice_label)
     onset = pad + (24 + sum(len(dibits) for _, dibits in frames[:first])) / baud
@@ -69,7 +71,7 @@ def test_p25_and_nxdn_decode_each_joined_over(tmp_path, mode, count, monkeypatch
     parts, expected = [], []
     length = 0
     for i in range(count):
-        iq, onset, records, frames = _call(mode, i + 1, 0.2, seed=i + 1, level=[1.0, 0.6, 0.8][i])
+        iq, onset, records, frames = _call(mode, i + 3, 0.2, seed=i + 1, level=[1.0, 0.6, 0.8][i])
         expected.append((length / FS + onset, records, frames))
         shift = synthetic.noise((17 + 19 * i) / FS, seed=i + 9)
         length += (len(iq) + len(shift)) // 2

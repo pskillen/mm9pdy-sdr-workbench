@@ -46,7 +46,7 @@ destination and source, clear, encrypted or cipher not read), the frame count wi
 messages, the eye line against the rate's nominal and the FEC BER, then the **Decoded voice** row when a decoder ran
 (Play, the level line naming AMBE+2, the WAV and MP3). When voice frames are available and no decoder is set, the card
 points to the voice decoder guide. Full-rate NXDN96 gets an unsupported voice note. Under the voice row the card draws
-the **two eyes** (raw, and the view through the NXDN receive filter as the headline "(matched)" eye), the figures table
+the **two eyes** (raw, and the view through the NXDN receive filter as the headline "(matched)" eye), a line for the transmit shaping, the figures table
 (outer, inner, ratio, eye SNR and opening for both views) and the **symbol histogram**, in the same look as the Eye and
 DMR cards: nominal levels dashed (±1050 / ±350 Hz at NXDN48, ±2400 / ±800 Hz at NXDN96), short yellow ticks at the
 fitted levels, a caption per eye, click to enlarge. On a closed eye (`decisions_reliable` false) an **Unreliable** line
@@ -89,15 +89,42 @@ The decoder is written from the NXDN common air interface's structure.
 | LICH: RF channel, functional channel, option, direction, even parity over the top four bits, each bit followed by a 1 | From the spec; not cross-checked |
 | SACCH and FACCH1: rate 1/2 K=5 convolutional code (the M17 polynomials), puncture patterns, CRC-6 and CRC-12 (register all ones), interleave tables | From the spec; the encode and decode round-trip in the tests, but no table was cross-checked |
 | VCALL and TX_REL layouts, call types, cipher types | From the spec; not cross-checked |
-| The NXDN transmit pulse (root-raised cosine alpha 0.2 times x/sin(x)) and receive filter | From the spec; an ideal symbol reads the nominal at the symbol instant (tested) |
+| The NXDN transmit pulse (TS 1-A section 3.4: root-raised cosine alpha 0.2 times sin(x)/x) and receive filter (section 3.5: the same root-raised cosine times x/sin(x)), the same at both rates | From the spec; transmit and receive are a Nyquist pair that reads the nominal at the symbol instant, the section 3.6 reference tone (+3 +3 -3 -3 peaks at 4/pi of the nominal outer, 1337 Hz at 1050) comes out within 1.2 % (1354 Hz), and a real AT-D890UV NXDN48 capture decodes through it (tested) |
+
+## Transmitters seen, and the two views
+
+NXDN puts the sinc on **transmit** (sin(x)/x) and its inverse on **receive** (x/sin(x)), the reverse of P25 C4FM: do not
+copy `p25.py`'s pair. The analyser reads each key-up through two receive views at the rate's symbol clock:
+
+- the **spec** view (root-raised cosine alpha 0.2 times x/sin(x)): the headline. `outer_hz`, `inner_hz`, `eye_snr_db`
+  and `eye_open`, and the deviation against the nominal, are always this view's, so an off-spec radio is never hidden.
+- a **plain RRC** view (root-raised cosine alpha 0.2 alone): `plain_rrc_outer_hz`, `plain_rrc_inner_hz`,
+  `plain_rrc_eye_snr_db`, `plain_rrc_eye_open`.
+
+Frames are sliced and decoded through whichever view has the more open eye (a difference under 0.03 of eye opening is a
+tie: the one with more frames, then the spec view); a view that finds frame sync beats one that does not.
+`nxdn_decode_view` says which one. `nxdn_shaping` says which shape the transmitter matches, from the more open eye:
+`spec`, or `plain_rrc` (off spec, with a note); it is absent when neither eye is open enough (6 dB) to tell. The card
+shows it as "Transmit shaping: spec shaping" or "plain RRC (off spec)", the decoding view and the plain view's figures.
+
+| Radio | Rate | Shape | Spec view | Plain RRC view |
+| --- | --- | --- | --- | --- |
+| AT-D890UV (key-up of the owner's capture, 4 s fixture `nxdn48-d890-short`) | NXDN48 | spec | 1006 / 332 Hz (-4 %), eye SNR 18.9 dB | 871 / 281 Hz, 10.2 dB |
+| DM-32UV (`nxdn96-dm32-short`) | NXDN96 | plain RRC (off spec) | 2969 / 1027 Hz (+24 %), 9.8 dB | 2562 / 861 Hz, 27.7 dB |
+
+A transmitter that follows the spec reads about 13 % low through the plain 2400 Bd view of the `fsk4` analyser; this
+analyser reads it through the NXDN receive filter.
 
 ## Known gaps
 
+- Automatic detection of NXDN48 is unreliable. The gate's 2400 Bd clock line is weak on spec-shaped NXDN48: a clean
+  synthetic 3-superframe spec call reads a line of 6 at 30 dB carrier SNR (gate: 10) and is skipped as "no clock", 16
+  at 35 dB; the same call sent as plain RRC reads 16 at 30 dB, and a short (two-superframe) spec call fails at several
+  SNRs. The 4 s cut of a real D890 key-up in the test fixtures is not detected either: it lands as FM voice until
+  Analyse as is set to NXDN. Measure NXDN48 with Analyse as NXDN (Expect). NXDN96 keeps its line down to a far weaker
+  signal. The gate is not redesigned here.
 - Full-rate NXDN96 voice is unsupported. Calls with an unread NXDN96 voice option retain their measurements
   and signalling results.
-- The gate's clock line drowns early at NXDN48: on synthetic calls an NXDN48 key-up loses it while its eye is still
-  wide open (about 29 dB of eye SNR), so a weak NXDN48 signal is skipped as "no clock" rather than measured. NXDN96
-  keeps its line down to a far weaker signal.
 - Trunking control channels (RCCH), UDCH and FACCH2 data and the call-type and cipher code points beyond those named
   above are not decoded.
 - Analysis covers the first 10 s of a key-up by default. The project can set a different cap.

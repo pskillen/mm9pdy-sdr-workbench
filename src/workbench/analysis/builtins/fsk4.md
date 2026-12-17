@@ -7,7 +7,8 @@ deviation and voice results. Historical revisions keep the original combined fsk
 ## Gate and views
 
 The gate needs about 0.3 s of signal and a strongest clock line within 48 Hz of 4800 or 2400 Hz at least 10 times
-above the spectrum median. A 2400 Hz line that is the harmonic of a 1200 Bd clock (two-level text) is skipped. The first 10 s of a long key-up are analysed. A skipped key-up is listed with its reason in
+above the spectrum median. A 2400 Hz line that is the harmonic of a 1200 Bd clock (two-level text) is skipped. At 2400 Bd, a key-up with eye SNR under 6 dB and an inner share outside 25–75 % is skipped as a two-level
+or unknown signal, unless it is forced. The first 10 s of a long key-up are analysed. A skipped key-up is listed with its reason in
 `fsk4.json`.
 
 The carrier is centred and brought to 192 kS/s. The analyser fits four levels and an eye on the raw discriminator
