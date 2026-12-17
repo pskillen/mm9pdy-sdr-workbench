@@ -29,24 +29,25 @@ def test_analyse_now_then_stop_writes_two_revisions(tmp_path):
     with make_client(tmp_path, demo_iq=FIXTURES / "uv5r-131941.u8") as client:
         authorize(client)
         assert client.post("/api/runs/current/analyse", json={}).status_code == 404
-        ref = client.post("/api/runs", json={"label": "Results"}).json()
+        # Stop by sample count between the two transmissions, even if the provisional worker is slow.
+        ref = client.post("/api/runs", json={"label": "Results", "max_s": 7}).json()
         wait_for_run(client, lambda run: run["rec"] and run["rec"]["samples"] >= 3 * 240_000)
         assert client.post("/api/runs/current/analyse", json={}).status_code == 409
 
         assert client.post("/api/runs/current/analyse", json={"now": True}).status_code == 202
-        run = _poll(client, lambda run: run["analysis"]["current_rev"] if "analysis" in run else False)
-        assert run["analysis"]["provisional"] is True
-        assert run["analysis"]["upto_bytes"] >= 3 * 240_000 * 2
+        run = _poll(client, lambda run: run.get("analysis", {}).get("current_rev") == 2)
+        assert run["samples"] == 7 * 240_000
+        first, final = run["analysis"]["revs"]
+        assert first["rev"] == 1 and first["provisional"] is True
+        assert 3 * 240_000 * 2 <= first["upto_bytes"] < run["bytes"]
+        assert final["rev"] == 2 and final["provisional"] is False
+        assert run["analysis"]["provisional"] is False
         provisional = client.get("/api/runs/current/revs/1/summary")
         assert provisional.status_code == 200
         assert provisional.headers["cache-control"] == "no-store"  # the `current` alias is never cacheable
         explicit = client.get(f"/api/runs/{ref['project']}/{ref['id']}/revs/1/summary")
         assert explicit.headers["cache-control"] == "private, max-age=31536000, immutable"
         assert provisional.json()["provisional"] is True
-
-        assert client.post("/api/runs/current/stop").status_code == 204
-        run = _poll(client, lambda run: run.get("analysis", {}).get("current_rev") == 2)
-        assert run["analysis"]["provisional"] is False
 
         base = f"/api/runs/{ref['project']}/{ref['id']}/revs/2"
         summary = client.get(f"{base}/summary").json()
