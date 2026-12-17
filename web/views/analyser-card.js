@@ -159,11 +159,12 @@ function Images({ images, run, rev }) {
   })}</div>`;
 }
 
-function Table({ table }) {
-  const rows = table.rows.slice(0, TABLE_ROWS);
+export function ResultTable({ table, limit = TABLE_ROWS }) {
+  const rows = table.rows.slice(0, limit);
+  const labels = table.columns.map((column) => typeof column === "string" ? column : column?.name ?? column?.label ?? "");
   return html`<div class="acard-table"><table class="decode-fields">
-    <thead><tr>${table.columns.map((column, i) => html`<th scope="col" key=${i}>${typeof column === "string" ? column : column?.name ?? column?.label ?? ""}</th>`)}</tr></thead>
-    <tbody>${rows.map((row, i) => html`<tr key=${i}>${(Array.isArray(row) ? row : table.columns.map((c) => row?.[c])).map((cell, j) => html`<td key=${j}>${cell == null ? "—" : typeof cell === "number" ? number(cell) : String(cell)}</td>`)}</tr>`)}</tbody>
+    <thead><tr>${labels.map((label, i) => html`<th scope="col" key=${i}>${label}</th>`)}</tr></thead>
+    <tbody>${rows.map((row, i) => html`<tr key=${i}>${(Array.isArray(row) ? row : table.columns.map((c) => row?.[c])).map((cell, j) => html`<td key=${j} data-label=${labels[j]}>${cell == null ? "—" : typeof cell === "number" ? number(cell) : String(cell)}</td>`)}</tr>`)}</tbody>
   </table>${table.rows.length > rows.length && html`<p class="muted">${table.rows.length - rows.length} more rows not shown.</p>`}</div>`;
 }
 
@@ -274,7 +275,7 @@ export function AnalyserCard({ result, builtin = false, run, rev, lanes = [], sp
       ${(result.density ?? []).length > 0 && html`<div class="acard-plots">${result.density.map((entry) => html`<${DensityPlot} key=${entry.name} entry=${entry} />`)}</div>`}
       ${images.length > 0 && html`<${Images} images=${images} run=${run} rev=${rev} />`}
       ${action && html`<${ActionFiles} files=${result.files} run=${run} rev=${rev} />`}
-      ${result.table && html`<${Table} table=${result.table} />`}
+      ${result.table && html`<${ResultTable} table=${result.table} />`}
       ${notes.length > 0 && html`<${Notes} notes=${notes} />`}
       ${inLanes.size > 0 && html`<p class="muted acard-lanes">Drawn in the lanes above: ${[...inLanes].join(", ")}.</p>`}
     `}`}

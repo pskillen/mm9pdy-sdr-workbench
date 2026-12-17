@@ -2228,3 +2228,29 @@ dialog.cap-sheet[open] { display: flex; flex-direction: column; }
 .projects-label { display: block; font-size: .75rem; opacity: .75; }
 .projects-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; }
 @media (max-width: 700px) { .projects-row { grid-template-columns: 1fr 1fr; } .projects-name, .projects-actions { grid-column: 1 / -1; } }
+
+/* Let long names and raw bytes share the width of the Inspector. */
+:is(.packet-card, .text5rm-card, .textk5-card) .acard-values tbody th { width: 46%; }
+@media (min-width: 701px) {
+  .dtmf-card .acard-table :is(td, th) { padding-inline: 3px; overflow-wrap: normal; }
+}
+
+/* Keep the header available to screen readers while labelling each cell on a phone. */
+@media (max-width: 700px) {
+  :is(.packet-card, .text5rm-card, .textk5-card, .dtmf-card) .acard-table {
+    & table.decode-fields { display: block; width: 100%; min-width: 0; }
+    & thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    & tbody, & tr { display: block; }
+    & tr { border-block: 1px solid var(--line); padding-block: 5px; margin-block: 8px; }
+    & table.decode-fields td {
+      display: grid;
+      grid-template-columns: minmax(0, 42%) minmax(0, 1fr);
+      gap: 8px;
+      padding: 3px 0;
+      border: 0;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    & td::before { content: attr(data-label); color: var(--muted); }
+  }
+}

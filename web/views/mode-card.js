@@ -56,13 +56,13 @@ export function ModeEyes({ result, spec }) {
 // eyes with the figures table and histogram, then the values, table and notes on demand (the disclosure does not draw
 // the plots again). `lines` is `{lines, ber, voice}` from the mode's model. Takes the stored result as props and reads
 // no live signal. A failed or stale result, or one with `sync === false`, is the plain analyser card.
-export function ModeCard({ spec, lines: words, result, run, rev, n, onRerun, open }) {
+export function ModeCard({ spec, lines: words, result, run, rev, n, onRerun, open, details }) {
   if ((result.status ?? "ok") !== "ok" || result.values?.sync === false) {
     return html`<${AnalyserCard} result=${result} builtin run=${run} rev=${rev} label=${spec.name} onRerun=${onRerun} />`;
   }
   const { lines, ber, voice } = words;
   const row = voiceRow(result.values ?? {}, result.notes);
-  return html`<section class=${`acard ${spec.id}-card mode-card`} data-card=${spec.id} aria-label=${spec.name}>
+  return html`<section class=${`acard ${spec.id}-card mode-card`} data-card=${spec.id} data-analyser=${details ? spec.id : undefined} aria-label=${spec.name}>
     <header class="acard-head">
       <h4 class="acard-name">${spec.name}</h4>
       <span class="badge badge-builtin" title="Built into the workbench">built-in</span>
@@ -75,8 +75,8 @@ export function ModeCard({ spec, lines: words, result, run, rev, n, onRerun, ope
         ${voice && html`<p class="eye-ber">${voice}</p>`}
       </div>
       ${row && html`<${VoiceRow} key=${`${rev}/${n}`} row=${row} run=${run} rev=${rev} n=${n} analyser=${spec.voiceAnalyser} />`}
-      <${ModeEyes} result=${modeEyeResult(result, spec)} spec=${spec} />
-      <${AnalyserCard} result=${disclosedResult(result)} builtin compact open=${open} run=${run} rev=${rev} label=${spec.valuesLabel} onRerun=${onRerun} />
+      ${spec.views && html`<${ModeEyes} result=${modeEyeResult(result, spec)} spec=${spec} />`}
+      ${details ?? html`<${AnalyserCard} result=${disclosedResult(result)} builtin compact open=${open} run=${run} rev=${rev} label=${spec.valuesLabel} onRerun=${onRerun} />`}
     </div>
   </section>`;
 }

@@ -13,6 +13,9 @@ key-up are written out as they are made, so the count of key-ups does not raise 
 [Key-up edits](keyup-edits.md) covers the targeted **Analyse as** pass, manual spans and the edit API.
 [Transmission candidates](transmission-candidates.md) covers RF intervals and decode context within a key-up.
 
+See [four-level pulse checks](pulse-checks.md), [D890 signalling](d890-signalling.md) and
+[message and packet cards](message-packet-cards.md).
+
 ## Pipeline
 
 1. **Stream.** `analysis/stream.py` splits the capture at the recorder's `rec.json` gaps into gap-free stretches and

@@ -27,6 +27,33 @@ def test_text_card(browser, tmp_path, viewport):
             expect(card.locator(".acard-table tbody tr")).to_have_count(1)
             expect(card).to_contain_text("BAR")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            if phone:
+                assert card.locator(".acard-table").evaluate("""el =>
+                    el.offsetWidth > 0 && el.scrollWidth <= el.clientWidth &&
+                    [...el.querySelectorAll("tbody td")].every(td =>
+                        td.dataset.label && getComputedStyle(td, "::before").content !== "none")""")
             assert not errors, errors
+        finally:
+            page.close()
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_k5_shared_message_card(browser, width):
+    with start_server() as server:
+        page = browser.new_page(viewport={"width": width, "height": 844})
+        try:
+            open_shell(page, server)
+            page.evaluate("""async () => {
+                const { h, render } = await import('preact');
+                const { MessageCard } = await import('./static/views/message-card.js');
+                const result = {name: "textk5", values: {textk5_text: "Radio", textk5_ok: true},
+                    table: {columns: ["Text", "Bytes"], rows: [["Radio", "af".repeat(65)]]}};
+                render(h(MessageCard, {mode: result.name, result, open: true}),
+                    document.body.appendChild(document.createElement("div")));
+            }""")
+            card = page.locator(".textk5-card")
+            expect(card.locator(".eye-m17-head")).to_contain_text('K5 · "Radio" · CRC ok')
+            expect(card.locator("td[data-label=Text]")).to_have_text("Radio")
+            assert card.locator(".acard-table").evaluate("el => el.scrollWidth <= el.clientWidth")
         finally:
             page.close()
