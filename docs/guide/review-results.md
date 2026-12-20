@@ -28,6 +28,8 @@ against the cap.
    list in view. **Colour by** colours the strip and the list by table row (the default for a timeline run), step,
    tag, verdict, mode or decoded source ID, so you can match key-ups up at a glance.
 
+   ![Key-up 1 open in the Inspector beside the results list: level, SNR, offset and deviation readouts above RF, FM audio, FM deviation, SNR and clip lanes on one time axis](img/results-inspector.png)
+
    ![A timeline run coloured by table row: the strip, the By tag rows and the chosen row's tiles share colours](img/results-colour-by.png)
 4. **Re-analyse** in the run header repeats the analysis; the list only changes when you press **Show** on the new
    revision. Re-analysis uses the run's saved project settings. Changes to the project settings apply to new runs.
