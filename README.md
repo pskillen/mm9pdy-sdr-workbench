@@ -10,8 +10,11 @@ scripts while keying a radio was impractical. The aim is a bench tool that stand
 narrowband analogue or simple-digital transmitter test: does it transmit, is it on frequency, is the deviation right,
 does the audio come through, does the data burst decode, and is the second key-up the same as the first.
 
-> **Status:** early, but complete enough for the bench. The CLI, authenticated browser, free-run recorder, live view,
-> analysis, inspector, runs library and compare are available. Start with the
+![The Bench after a free run: the results list on the left with two FM key-ups, the second flagged silent; the Inspector on the right open on key-up 1 with its level, SNR, offset and deviation readouts above RF, FM audio, FM deviation, SNR and clip lanes on one time axis](docs/guide/img/results-inspector.png)
+
+> **Status:** version 1.1, in daily use on the bench. Recording, the live view, analysis, the Inspector, the runs
+> library, Compare, projects and guided runs are all available, with measurements for FM, AM, SSB, 2-FSK data,
+> M17, DMR, P25, NXDN, LoRa and Meshtastic and MeshCore packets, and opt-in DTMF and text-message decoders. Start with the
 > [user guide](docs/guide/README.md), or the [bench quick start](docs/guide/bench-quick-start.md) for real hardware.
 
 ## Principles
@@ -68,7 +71,7 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
 - Read a data burst: each key-up is tried against a decode profile (the built-in `bk4819-2fsk@1`, a 2-FSK frame
   with sync word, length and CRC) and the list shows "FSK 1200 · CRC ok · seq 3" or "no sync", marked **inferred**
   until a profile is verified.
-- Inspect a key-up: click a row (or use the up and down arrows) and the **Inspector** opens beside the list with
+- Inspect a key-up: click a row (or use the up and down arrows, or **◀ ▶** beside **Mark key-up**) and the **Inspector** opens beside the list with
   RF, clipping and mode-specific plots on one time axis. The audio spectrogram follows the selected playback
   source, including **Play raw FM**. Play one digital transmission or listen across the span in **Real time**
   or **Skip gaps**. Read the cursor spectrum alongside the whole-voice average and seek from the pinned strip
@@ -76,14 +79,14 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   audio lane (FM, AM, SSB or decoded voice) opens a detailed spectrogram (11.7 Hz bins, Hz and dB scales, a readout under the pointer) to name a
   tone or a spur, and **Waterfall** opens the run's whole capture (full width, any time window, a lockable colour scale,
   dBFS and dBc readouts) to hunt for one. A strip above the
-  list shows the whole capture. Nothing on screen changes when a new analysis arrives until you press **Show**.
+  list shows the whole capture; **Colour by** colours it and the list by table row, step, tag, verdict, mode or decoded source ID. Nothing on screen changes when a new analysis arrives until you press **Show**.
 - Edit a finished run's key-ups. Queue **Analyse as** choices across key-ups and press **Re-analyse** once, or
   **Discard** the changes. Use **Mark key-up** to add a span on the capture plots. Use the Inspector to edit or remove a manual span. Press **Show** to open
   the new revision. See [Review results](docs/guide/review-results.md).
 - Keep and find your runs: **Runs** lists every run with its label, notes, length, key-ups and size, with a gauge
   against the disk cap. Search, rename, open a past run in Results and the Inspector, re-analyse it with progress,
   download its files, and delete one (asked first) or clear all (type `delete all`).
-- Measure 4-level FSK with the [generic Eye card](docs/features/analysis/fsk4.md) and dedicated
+- Measure 4-level FSK at 4800 or 2400 Bd (NXDN48 and dPMR) with the [generic Eye card](docs/features/analysis/fsk4.md) and dedicated
   [DMR](docs/features/analysis/dmr.md) and [M17](docs/features/analysis/m17.md) cards. The mode cards add
   signalling, nominal deviation and BER to the eye figures. M17 adds decoded voice and speech level readings.
   DMR writes [voice frames](docs/reference/dmr-frames.md) and can play the audio from
@@ -102,7 +105,8 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   undecoded ([P25 frames file](docs/reference/p25-frames.md)) and hand to your own decoder when you set one
   ([voice decoder](docs/guide/voice-decoder.md)); the Inspector's P25 card plays what it wrote. See
   [p25](docs/features/analysis/p25.md).
-- Compare [four-level pulse shapes](docs/features/analysis/pulse-checks.md) and export P25 and NXDN eye readings in `keyups.csv`.
+- Compare [four-level pulse shapes](docs/features/analysis/pulse-checks.md). P25 and NXDN eye readings show in the results
+  list and Compare and go into `keyups.csv`.
 - Measure NXDN: each NXDN48 or NXDN96 key-up gets its eye and levels against the rate's nominal (±1050 / ±350 Hz or
   ±2400 / ±800 Hz), the RAN, frame counts, the call's type and unit or group IDs, the cipher type and a BER estimate.
   NXDN48 and half-rate NXDN96 voice frames go to an [AMBE+2 frames file](docs/reference/nxdn-frames.md).
@@ -111,6 +115,9 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   DMR, M17, P25 and NXDN acquire and decode each over independently when a key-up contains several transmissions.
   The Inspector plays joined spans on the capture clock, with silence between overs. The mode card and its downloads
   describe the primary over, and analysis saves available records and timings for each over.
+- Choose which modes a project measures: each voice mode is Off, Detect or Expect. Detect checks for the mode; Expect
+  also gives no-frame-sync diagnostics where possible. Back up an existing project before changing these settings;
+  see [writing a project](docs/guide/writing-a-project.md#choose-which-modes-to-measure).
 - Decode opt-in [DTMF digits](docs/features/analysis/dtmf.md) from FM audio and inspect their times and tone levels.
 - Decode opt-in Open UV5R Mini 5RM and K5 text messages, and inspect AES TEXT headers. [Capture guide](docs/guide/text-capture.md)
 - Measure LoRa frames, check CRCs and preview payloads. Read Meshtastic and MeshCore packet headers and supported
@@ -150,7 +157,8 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
 - Run a project's timeline: press **Start guided run** on the Bench's Ready card and walk its steps (prompts, timers, typed
   answers, tags, analyse) from any paired browser. Recording follows the timeline's window, each key-up carries the
   tags in force when it started, and Skip, Redo and Abort (with a reason) work from any browser without
-  double-advancing. The Bench becomes a run column: the tags in force, the current step large with its
+  double-advancing. Timer and key-up steps can start and advance on their own, and a direct-mode DMR press counts as one key-up.
+  The Bench becomes a run column: the tags in force, the current step large with its
   buttons (and a countdown for a timer), up next and a step rail with groups, with Enter, S and R as keys, and on a phone
   a dock with Stop and Next above the tab bar. The built-in Demo project has a short timeline to try. See [timelines](docs/features/timelines/README.md).
 - Copy a radio's log from its own screen: a timeline `input` step with a `screen-log` field shows a panel instead of a
@@ -188,10 +196,6 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   at the selected sample rate. `--demo-scenario FILE` plays a repeatable scenario (noise, carriers, FM key-ups,
   capture playback) for profiling and screenshots. See [the test source](docs/guide/test-source.md).
 
-## Planned features
-
-- An action's results file read into the run (the next version).
-
 ## Hardware
 
 - An RTL-SDR dongle (developed against an RTL-SDR Blog V4) and librtlsdr (the `rtl-sdr` package); `rtl_sdr` is used as a
@@ -205,7 +209,3 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
 
 MIT: see [LICENSE](LICENSE). The bundled browser libraries in `web/vendor/` keep their own licences,
 next to each file.
-
-Projects can set each voice mode to Off, Detect or Expect. Detect checks for the mode; Expect also gives
-no-frame-sync diagnostics where possible. Back up an existing project before changing these settings; see
-[writing a project](docs/guide/writing-a-project.md#choose-which-modes-to-measure).
