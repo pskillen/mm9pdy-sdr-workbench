@@ -242,6 +242,15 @@ EYE_VALUES = (
     "voice_rms_dbfs",
     "voice_low_share",
     "c2_energy_median",
+    # The generic 2400 Bd eye through the standard dPMR and NXDN48 receive filter, and which pulse fits.
+    "baud",
+    "shaped_outer_hz",
+    "shaped_inner_hz",
+    "shaped_ratio",
+    "shaped_eye_open",
+    "shaped_eye_snr_db",
+    "shaped_decisions_reliable",
+    "pulse_fit",
 )
 
 

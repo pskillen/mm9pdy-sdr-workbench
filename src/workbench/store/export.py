@@ -91,6 +91,14 @@ FSK4_COLUMNS = (
     ("fsk4_voice_silent", "voice_silent"),
     ("fsk4_voice_quiet", "voice_quiet"),
     ("fsk4_voice_bass_heavy", "voice_bass_heavy"),
+    # The 2400 Bd eye through the standard dPMR and NXDN48 receive filter. Added after the original group, so the
+    # columns before them keep their places and their meaning (the plain RRC view at 2400 Bd).
+    ("fsk4_shaped_outer_hz", "shaped_outer_hz"),
+    ("fsk4_shaped_inner_hz", "shaped_inner_hz"),
+    ("fsk4_shaped_ratio", "shaped_ratio"),
+    ("fsk4_shaped_eye_open", "shaped_eye_open"),
+    ("fsk4_shaped_eye_snr_db", "shaped_eye_snr_db"),
+    ("fsk4_pulse_fit", "pulse_fit"),
 )
 _MODE_EYE_VALUES = ("mode", "outer_hz", "inner_hz", "ratio", "eye_open", "eye_snr_db")
 _MODE_QUALITY_VALUES = (
