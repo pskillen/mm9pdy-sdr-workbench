@@ -26,6 +26,7 @@ from workbench.analysis.builtins import (
     audio,
     detector,
     dmr,
+    dpmr,
     fm,
     fsk2,
     fsk4,
@@ -49,6 +50,8 @@ from workbench.sdk import synthetic
 
 FS = 240_000
 DIGITAL = [(m17, "m17_frames"), (dmr, "dmr_bursts"), (nxdn, "nxdn_frames"), (p25, "p25_frames")]
+# dPMR runs at 2400 Bd only, so the 4800 Bd unframed scene does not pass its clock test: it has its own.
+FRAMED = [*DIGITAL, (dpmr, "dpmr_frames")]
 MODULES = {
     "am": am,
     "audio": audio,
@@ -57,6 +60,7 @@ MODULES = {
     "fsk2": fsk2,
     "fsk4": fsk4,
     "dmr": dmr,
+    "dpmr": dpmr,
     "m17": m17,
     "levels": levels,
     "lora": lora,
@@ -114,6 +118,12 @@ def _scenes(tmp_path: Path) -> list[Path]:
             ),
         ),
         _write(tmp_path, "nxdn", np.concatenate([synthetic.nxdn_voice(2), synthetic.nxdn_voice(1, rate=96, cipher=3)])),
+        _write(
+            tmp_path,
+            "dpmr",
+            np.concatenate([synthetic.dpmr_voice(2), synthetic.dpmr_voice(2, plain_rrc=True, version=1, code=48)]),
+        ),
+        _write(tmp_path, "unframed2400", synthetic.fsk4_burst(2.0, 0.3, baud=2400.0, alpha=0.2, outer_hz=1050, seed=5)),
         _write(tmp_path, "lora", synthetic.lora_packet(b"catalogue")),
         _write(tmp_path, "am", synthetic.am_voice(1.25)),
         _write(tmp_path, "ssb", synthetic.ssb_voice(1.05, pauses=False, mirror_dbc=-17, residual_carrier_dbc=-19)),
@@ -163,6 +173,14 @@ def _emitted(tmp_path: Path) -> dict[str, set[str]]:
                 result = p25.run(heard, n=keyup.n, frames_dir=folder, voice_dir=folder, decoder=decoder)
                 if not isinstance(result, fsk4.Skipped):
                     seen["p25"] |= set(result["values"])
+            if path.stem == "unframed2400":
+                seen["dpmr"] |= set(dpmr.run(heard, expect=True)["values"])
+            if path.stem == "dpmr":  # with the owner's dPMR decoder (a fake one here): the voice values
+                decoder = decoders.validate("dpmr", setting(fake_decoder(tmp_path, name="fake-dpmr"), 30))
+                folder = tmp_path / "dpmr"
+                result = dpmr.run(heard, n=keyup.n, frames_dir=folder, voice_dir=folder, decoder=decoder)
+                if not isinstance(result, fsk4.Skipped):
+                    seen["dpmr"] |= set(result["values"])
             if path.stem == "nxdn":  # with the owner's NXDN decoder (a fake one here): the voice values
                 decoder = decoders.validate("nxdn", setting(fake_decoder(tmp_path, name="fake-nxdn"), 30))
                 folder = tmp_path / "nxdn"
@@ -230,6 +248,7 @@ def test_detect_needs_frame_sync_and_expect_reports_the_completed_search(tmp_pat
         pytest.param(m17, lab_capture, id="m17"),
         pytest.param(dmr, synthetic.dmr_voice, id="dmr"),
         pytest.param(nxdn, synthetic.nxdn_voice, id="nxdn"),
+        pytest.param(dpmr, synthetic.dpmr_voice, id="dpmr"),
         pytest.param(p25, synthetic.p25_voice, id="p25"),
     ],
 )
@@ -244,7 +263,7 @@ def test_expect_keeps_the_confirmed_detect_result(tmp_path, monkeypatch, analyse
     assert analyser.run(heard, expect=True) == confirmed
 
 
-@pytest.mark.parametrize(("analyser", "count"), DIGITAL, ids=[mode.NAME for mode, _ in DIGITAL])
+@pytest.mark.parametrize(("analyser", "count"), FRAMED, ids=[mode.NAME for mode, _ in FRAMED])
 def test_expect_reports_a_clock_reading_when_the_span_cannot_fit_an_eye(analyser, count):
     t = np.arange(480) / 48_000
     iq = np.exp(2j * np.pi * 1000 * t).astype(np.complex64)
@@ -325,7 +344,7 @@ def test_declared_options_are_arguments_of_run():
                 f"{name} declares option {option['name']} that {entrypoint.__name__}() does not take"
             )
     assert fsk4.OPTIONS == ()
-    for analyser in (dmr, m17, nxdn, p25):
+    for analyser in (dmr, dpmr, m17, nxdn, p25):
         assert [option["name"] for option in analyser.OPTIONS] == ["max_analysed_s"]
     for analyser in (fsk4, dmr, m17):
         assert "protocol" not in inspect.signature(analyser.run).parameters

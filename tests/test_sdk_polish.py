@@ -246,7 +246,7 @@ def test_project_limits_apply_to_digital_selftest_diagnostics(tmp_path, monkeypa
     from workbench.cli import _builtin_options
     from workbench.project.loader import read_project
 
-    names = ("m17", "dmr", "nxdn", "p25")
+    names = ("m17", "dmr", "nxdn", "dpmr", "p25")
     folder = copy_project(UV5R, tmp_path / "p")
     edit_manifest(
         folder,

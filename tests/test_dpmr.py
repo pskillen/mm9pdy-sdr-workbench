@@ -375,3 +375,24 @@ def test_a_weak_raw_clock_is_still_detected_as_dpmr(tmp_path):
     assert load(folder, "summary.json")["keyups"][0]["decode_mode"]["mode"] == "dpmr"
     for name in ("nxdn", "dmr", "m17", "p25"):
         assert load(folder, f"{name}.json")["keyups"] == {}
+
+
+def test_a_project_without_a_dpmr_entry_detects_and_one_can_turn_it_off_or_expect_it(tmp_path):
+    from tests.test_project_schema import MINIMAL
+    from workbench.analysis.builtins import MODES, intent
+    from workbench.project.schema import BUILTIN_ANALYSERS, Manifest
+
+    assert "dpmr" in MODES and "dpmr" in BUILTIN_ANALYSERS
+    assert intent("dpmr", {}) == "detect" and intent("dpmr", {"fm": {"mode": "off"}}) == "detect"
+    for mode in ("off", "detect", "expect"):
+        manifest = Manifest.model_validate({**MINIMAL, "analysers": {"dpmr": {"mode": mode}}})
+        assert manifest.analysers["dpmr"].mode == mode
+    iq = np.concatenate([synthetic.dpmr_voice(frames=reference_call(2)[0]), synthetic.nxdn_voice(2)])
+    off = analyse_to(tmp_path / "off", iq, manifest={"analysers": {"dpmr": {"mode": "off"}}}, export=False)
+    assert not (rev_dir(off) / "dpmr.json").exists()
+    assert load(off, "summary.json")["keyups"][0]["decode_mode"]["mode"] != "dpmr"
+    expected = analyse_to(tmp_path / "expect", iq, manifest={"analysers": {"dpmr": {"mode": "expect"}}}, export=False)
+    body = load(expected, "dpmr.json")
+    assert body["skipped"] == {} and body["keyups"]["1"]["values"]["dpmr_frames"] == 8
+    assert body["keyups"]["2"]["values"]["sync"] is False  # the NXDN key-up: a diagnostic, not a reading
+    assert [row["decode_mode"]["mode"] for row in load(expected, "summary.json")["keyups"]] == ["dpmr", "nxdn"]

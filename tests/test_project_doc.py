@@ -68,7 +68,7 @@ def test_detail_has_profiles_files_builtins_and_env_names_without_values(tmp_pat
         authorize(client)
         uv5r = client.get("/api/projects/uv5r-mini-messaging").json()
         assert [row["name"] for row in uv5r["builtin_analysers"]] == [
-            "am", "audio", "detector", "dmr", "dtmf", "fm", "fsk2", "fsk4", "levels", "lora", "m17", "meshcore", "meshtastic", "nxdn", "p25", "spectra", "ssb", "text5rm", "textk5"
+            "am", "audio", "detector", "dmr", "dpmr", "dtmf", "fm", "fsk2", "fsk4", "levels", "lora", "m17", "meshcore", "meshtastic", "nxdn", "p25", "spectra", "ssb", "text5rm", "textk5"
         ]  # fmt: skip
         assert next(row for row in uv5r["builtin_analysers"] if row["name"] == "levels")["version"] == "1.3.0"
         [profile] = uv5r["decode_profile_rows"]

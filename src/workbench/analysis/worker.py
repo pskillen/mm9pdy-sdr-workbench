@@ -330,7 +330,7 @@ def _preferred_decode(by_name: dict, n: str, choice: str | None = None) -> dict 
     }
 
     def result(mode):
-        item = by_name[mode].get(n)
+        item = by_name.get(mode, {}).get(n)
         return item.get("values", {}) if item and item.get("status") == "ok" else None
 
     def compact(mode, values):

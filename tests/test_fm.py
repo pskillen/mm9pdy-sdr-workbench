@@ -161,7 +161,7 @@ def test_sync_precedes_tone_and_expect_bypasses_classification(tmp_path, monkeyp
     assert isinstance(synced_dead, Skipped) and "DMR frame sync" in synced_dead.reason
 
 
-@pytest.mark.parametrize("mode", ["m17", "dmr", "nxdn", "p25"])
+@pytest.mark.parametrize("mode", ["m17", "dmr", "nxdn", "dpmr", "p25"])
 def test_worker_passes_only_confirmed_sync_to_fm(tmp_path, monkeypatch, mode):
     from types import SimpleNamespace
 
@@ -176,6 +176,7 @@ def test_worker_passes_only_confirmed_sync_to_fm(tmp_path, monkeypatch, mode):
         "m17": {"m17_sync_found": True},
         "dmr": {"dmr_sync_found": True},
         "nxdn": {"nxdn_frames": 1},
+        "dpmr": {"dpmr_frames": 1},
         "p25": {"p25_frames": 1},
     }
     for name in evidence:
@@ -190,7 +191,7 @@ def test_worker_passes_only_confirmed_sync_to_fm(tmp_path, monkeypatch, mode):
         None,
         keyup,
         None,
-        ("m17", "dmr", "nxdn", "p25", "fm"),
+        ("m17", "dmr", "nxdn", "dpmr", "p25", "fm"),
         SimpleNamespace(path=tmp_path),
         None,
         None,

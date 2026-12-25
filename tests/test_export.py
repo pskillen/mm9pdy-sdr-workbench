@@ -253,8 +253,8 @@ def test_download_and_clip_routes(tmp_path):
         assert voice.content[:4] == b"RIFF" and "content-disposition" not in voice.headers
         assert voice.headers["cache-control"] == "private, max-age=31536000, immutable"
         assert client.get("/api/runs/current/revs/1/voice/2.wav").headers["cache-control"] == "no-store"
-        # P25 and NXDN write their voice beside their own frames files: the same route finds it.
-        for mode, number in (("p25", 5), ("nxdn", 6)):
+        # P25, NXDN and dPMR write their voice beside their own frames files: the same route finds it.
+        for mode, number in (("p25", 5), ("nxdn", 6), ("dpmr", 8)):
             (folder.parent / mode).mkdir(exist_ok=True)
             write_wav(folder.parent / mode / f"k{number:02d}-voice.wav", np.zeros(800, "<i2"), 8000)
             found = client.get(f"{base}/revs/1/voice/{number}.wav")
@@ -573,7 +573,7 @@ def test_lora_export_and_keyup_details(tmp_path):
 def test_protocol_eye_exports_skip_diagnostics_and_keep_older_plugin_data_separate():
     from workbench.store.export import keyups_csv
 
-    for mode in ("p25", "nxdn"):
+    for mode in ("p25", "nxdn", "dpmr"):
         entries = [
             {"verdict": None, "values": {"outer_hz": 42}},
             {"status": "ok", "values": {"sync": False, "outer_hz": 500}},

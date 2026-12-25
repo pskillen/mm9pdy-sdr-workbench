@@ -567,12 +567,12 @@ def test_invalid_digital_analysis_limits(tmp_path, limit):
     edit_manifest(
         folder,
         lambda manifest: manifest["analysers"].update(
-            {name: {"options": {"max_analysed_s": limit}} for name in ("m17", "dmr", "nxdn", "p25")}
+            {name: {"options": {"max_analysed_s": limit}} for name in ("m17", "dmr", "nxdn", "dpmr", "p25")}
         ),
     )
     report = validate_project(folder)
     assert {error.where for error in report.errors} == {
-        f"project.json: analysers.{name}.options.max_analysed_s" for name in ("m17", "dmr", "nxdn", "p25")
+        f"project.json: analysers.{name}.options.max_analysed_s" for name in ("m17", "dmr", "nxdn", "dpmr", "p25")
     }
     assert {error.message for error in report.errors} == {"max_analysed_s must be a number from 1 to 120 seconds"}
 
