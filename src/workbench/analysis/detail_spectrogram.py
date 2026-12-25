@@ -38,7 +38,16 @@ from workbench.analysis.stream import WINDOW_S, Detection, gap_free_segments
 from workbench.store.paths import PathError, inside
 
 SOURCES = ("rf", "af")
-WAV_ANALYSERS = ("am", "ssb", "fsk4", "p25", "nxdn", "dpmr", "dmr", "m17")  # the modes whose lane plays the revision's WAV
+WAV_ANALYSERS = (
+    "am",
+    "ssb",
+    "fsk4",
+    "p25",
+    "nxdn",
+    "dpmr",
+    "dmr",
+    "m17",
+)  # the modes whose lane plays the revision's WAV
 NFFT_MIN, NFFT_MAX, NFFT_DEFAULT = 1024, 16384, 4096
 MAX_ROWS = 1000
 MAX_KEYUP_S = 60.0
