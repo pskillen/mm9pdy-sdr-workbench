@@ -34,7 +34,7 @@ def test_a_clean_2400_bd_key_up_reads_at_2400_with_the_alpha_02_headline(clean):
     assert skipped == {} and sorted(results) == ["1"]
     result = results["1"]
     v = result["values"]
-    assert result["name"] == "fsk4" and result["version"] == "2.1.1"
+    assert result["name"] == "fsk4" and result["version"] == "2.2.0"
     assert v["mode"] == "4fsk" and v["baud"] == 2400 and v["matched_view"] == "rrc0.2"
     assert v["symbol_rate_hz"] == pytest.approx(2400, abs=1.0)
     assert v["outer_hz"] == pytest.approx(1050, rel=0.03) and v["inner_hz"] == pytest.approx(350, rel=0.03)
@@ -46,7 +46,7 @@ def test_the_density_axes_stay_80_columns_wide_at_2400_bd(clean):
     result = clean[0]["1"]
     for density in result["density"]:
         assert len(density["counts"][0]) == 80 and density["dx"] == pytest.approx(1 / 40)
-    assert result["table"]["rows"][1][0] == "rrc0.5" and len(result["table"]["rows"]) == 3
+    assert result["table"]["rows"][1][0] == "rrc0.5" and len(result["table"]["rows"]) == 4  # the standard view too
 
 
 def test_h_of_f_stops_at_1_4_khz_and_leaves_the_out_of_band_readings_out(clean):
@@ -147,13 +147,14 @@ def test_analyse_as_fsk4_picks_the_stronger_clock_line_as_well(weak):
 # ---- the headline filter against NXDN's own, the H(f) band and two-level signals ------------------------------------
 
 
-def test_the_alpha_02_headline_reads_a_plain_rrc_nxdn48_true_and_carries_the_filter_note(tmp_path_factory):
-    """The headline is a plain RRC alpha 0.2: a plain-RRC transmitter reads at its true level. The note tells the
-    reader a spec-shaped one reads low (fsk4.md); no direction is pinned from our own NXDN transmit model."""
+def test_the_alpha_02_view_reads_a_plain_rrc_nxdn48_true_and_carries_the_filter_note(tmp_path_factory):
+    """The plain RRC alpha 0.2 view reads a plain-RRC transmitter at its true level. The note tells the reader a
+    standard one reads low there (fsk4.md)."""
     results = _run_2400(tmp_path_factory, "plain")[0]["1"]
     v = results["values"]
     assert v["outer_hz"] == pytest.approx(1050, rel=0.03) and v["eye_open"] > 0.8
-    assert any(note.startswith("The levels here are read through a plain RRC alpha 0.2") for note in results["notes"])
+    assert any(note.startswith("The standard view reads through the dPMR and NXDN48") for note in results["notes"])
+    assert v["pulse_fit"] == "plain_rrc"
 
 
 def test_a_2400_bd_2fsk_signal_is_not_an_nxdn48_result(tmp_path_factory):
