@@ -42,8 +42,8 @@ minus sign; a difference that rounds to zero shows no sign). The table sits betw
 row is on screen at once. B minus A of Level means little across runs recorded with different gain or sample rate; the
 screen does not show either, so check the runs' `run.json` (`dongle`) before reading a level difference. A value either
 side lacks gives `—` and no difference. The **Decode** row shows each side's decode summary and **Dead carrier** says
-whether the key-up was marked silent. When either side has an eye result (a 4-level FSK key-up, including a synced P25
-or NXDN one) the table adds Outer (matched), Inner (matched), Ratio, Eye opening, Eye SNR (for a generic 2400 Bd
+whether the key-up was marked silent. When either side has an eye result (a 4-level FSK key-up, including a synced P25,
+NXDN or dPMR one) the table adds Outer (matched), Inner (matched), Ratio, Eye opening, Eye SNR (for a generic 2400 Bd
 eye, the same five figures per filter, "(standard)" then "(plain RRC)", as described in
 [eye-panel.md](eye-panel.md)) and BER est. rows (Preamble
 RMS and Preamble matched for a preamble key-up), then Voice RMS, Under 300 Hz and C2 energy when either side has a

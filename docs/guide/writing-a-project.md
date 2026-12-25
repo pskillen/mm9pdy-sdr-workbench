@@ -379,6 +379,18 @@ any other key-up has none, so each test's `warn` line keeps it out of the verdic
 | The right group and radio | `nxdn.nxdn_dst == 100 and nxdn.nxdn_src == 1234` |
 | In the clear | `nxdn.nxdn_cipher == "none"` |
 
+<a id="grading-dpmr"></a>**Grading dPMR.** A dPMR key-up has `dpmr` values (see [dpmr](../features/analysis/dpmr.md));
+any other key-up has none, so each test's `warn` line keeps it out of the verdict.
+
+| Check | Expression |
+| --- | --- |
+| The right colour code | `dpmr.dpmr_colour_number == 1` |
+| Deviation within 10 % | `abs(dpmr.outer_vs_nominal_pct) <= 10` |
+| No frames lost | `dpmr.dpmr_frame_share >= 0.95` |
+| Clean link | `dpmr.ber_est <= 0.01` |
+| The right IDs | `dpmr.dpmr_called_id == "0x01FFFF" and dpmr.dpmr_own_id == "0x01FFFF"` |
+| A standard pulse | `dpmr.dpmr_shaping == "spec"` |
+
 <a id="grading-dmr"></a>**Grading DMR.** A DMR key-up has `dmr.dmr_*` signalling values (see [DMR analysis](../features/analysis/dmr.md))
 and the eye and BER values read DMR's own way: `dmr.eye_open` is the RRC α 0.2 view over the bursts only, and
 `dmr.ber_est` counts the corrections in the SYNC, slot type, BPTC payload, EMB and embedded LC (not the voice bits) and
@@ -451,7 +463,7 @@ verdicts.
 ## Choose which modes to measure
 
 Before changing an existing project, back up its `project.yaml`. Under `analysers`, set each of FM, AM, SSB,
-M17, DMR, NXDN, P25 and LoRa to `mode: off`, `mode: detect` or `mode: expect`. For example:
+M17, DMR, NXDN, dPMR, P25 and LoRa to `mode: off`, `mode: detect` or `mode: expect`. For example:
 
 ```yaml
 analysers:

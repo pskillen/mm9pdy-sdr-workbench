@@ -107,7 +107,7 @@ change the count. Saved spans and analyser choices survive **Re-analyse**. See
 ## Listen to the selected mode
 
 **Analyse as** selects the mode for the Inspector. In automatic mode the Inspector follows the mode saved
-in the revision. Use **Play** for FM, AM or SSB audio or for decoded DMR, M17, P25 or NXDN voice with capture
+in the revision. Use **Play** for FM, AM or SSB audio or for decoded DMR, M17, P25, NXDN or dPMR voice with capture
 timing. On a 2-FSK key-up, **Play** uses the FM-demodulated clip. Click or tap a lane to seek on the same
 capture clock. On a phone, tap or drag the strip in the player above the tabs, or focus it and use the arrow keys.
 

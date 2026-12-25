@@ -59,8 +59,8 @@ number and a row renders again only when its object or its selected state change
 
 The **Eye** column reads "±2402 / ±803 · 0.98" for a 4-level FSK key-up, "pre 2412" for a preamble-only one and "—"
 otherwise. When the M17 decode found sync and the FSK decoder found none, the Decode cell reads "M17 MM9PDY → @ALL ·
-LSF ok" instead of "no sync". A sync-confirmed P25 or NXDN key-up shows its own matched-filter figures here
-(precedence M17, DMR, P25/NXDN, generic eye). See [eye-panel.md](eye-panel.md).
+LSF ok" instead of "no sync". A sync-confirmed P25, NXDN or dPMR key-up shows its own matched-filter figures here
+(precedence M17, DMR, P25/NXDN/dPMR, generic eye). See [eye-panel.md](eye-panel.md).
 
 Above the Results tabs the **capture overview** draws the whole run: SNR as teal bars, clipped share as orange ticks along
 the top, and every key-up's span shaded. Each span is a button (**Key-up 2**) that selects that key-up. The strip
@@ -147,7 +147,7 @@ therefore sits inside the shaded zone.
   scheme change, never on playhead movement.
 - **Playhead** follows the selected WAV across all lanes. Click or tap a lane to seek. AM and SSB WAVs start
   after a 20 ms trim. WAV sample zero sets the capture origin for the audio lane and cursor. Older AM and SSB
-  results use the historical 20 ms offset. Joined DMR, M17, P25 and NXDN key-ups use the listen WAV, which begins
+  results use the historical 20 ms offset. Joined DMR, M17, P25, NXDN and dPMR key-ups use the listen WAV, which begins
   at the analysed span edge and runs through silence. Single overs use the primary WAV at its stored `voice_t0_s`.
 - **Playback** starts at the key-up edge or at WAV sample zero if voice starts later. On a 2-FSK key-up,
   the player uses the FM-demodulated clip. When the selected voice
@@ -170,7 +170,7 @@ shows:
 - **FM audio** (FM, the 2-FSK profile, and **Play raw FM** on any mode): the FM discriminator output from 0 to 8 kHz,
   in dB re 1 Hz deviation (a 1 kHz-deviation tone reads 60 dB).
 - **AM and SSB demodulated audio**: the mode's 16 kHz WAV, 0 to 8 kHz.
-- **DMR, M17, NXDN, P25 and 4-FSK decoded voice**: the 8 kHz WAV the lane plays (the capture-timed listen WAV when the
+- **DMR, M17, NXDN, dPMR, P25 and 4-FSK decoded voice**: the 8 kHz WAV the lane plays (the capture-timed listen WAV when the
   span has more than one over), 0 to 4 kHz.
 
 The WAV views are in dBFS of the 16-bit samples and are placed on the capture clock where the player starts that WAV.

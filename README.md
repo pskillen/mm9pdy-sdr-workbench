@@ -14,7 +14,7 @@ does the audio come through, does the data burst decode, and is the second key-u
 
 > **Status:** version 1.1, in daily use on the bench. Recording, the live view, analysis, the Inspector, the runs
 > library, Compare, projects and guided runs are all available, with measurements for FM, AM, SSB, 2-FSK data,
-> M17, DMR, P25, NXDN, LoRa and Meshtastic and MeshCore packets, and opt-in DTMF and text-message decoders. Start with the
+> M17, DMR, P25, NXDN, dPMR, LoRa and Meshtastic and MeshCore packets, and opt-in DTMF and text-message decoders. Start with the
 > [user guide](docs/guide/README.md), or the [bench quick start](docs/guide/bench-quick-start.md) for real hardware.
 
 ## Principles
@@ -112,7 +112,13 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   NXDN48 and half-rate NXDN96 voice frames go to an [AMBE+2 frames file](docs/reference/nxdn-frames.md).
   Set up a [voice decoder](docs/guide/voice-decoder.md) to play the decoded audio in the Inspector's NXDN card.
   See [nxdn](docs/features/analysis/nxdn.md).
-  DMR, M17, P25 and NXDN acquire and decode each over independently when a key-up contains several transmissions.
+- Measure dPMR: each direct voice key-up (dPMR446, 2400 Bd) gets its eye and levels against ±1050 / ±350 Hz, the
+  colour code, the called and own IDs as the spec reads them and as raw values, the call mode and format, frame
+  counts and a BER estimate over the signalling. Both receive filters are tried, so a radio that sends a plain RRC
+  pulse still decodes and the card says it looks off standard. Voice frames go to an
+  [AMBE+2 frames file](docs/reference/dpmr-frames.md) for your [voice decoder](docs/guide/voice-decoder.md).
+  See [dpmr](docs/features/analysis/dpmr.md).
+- DMR, M17, P25, NXDN and dPMR acquire and decode each over independently when a key-up contains several transmissions.
   The Inspector plays joined spans on the capture clock, with silence between overs. The mode card and its downloads
   describe the primary over, and analysis saves available records and timings for each over.
 - Choose which modes a project measures: each voice mode is Off, Detect or Expect. Detect checks for the mode; Expect

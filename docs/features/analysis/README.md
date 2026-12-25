@@ -6,7 +6,7 @@ An analysis worker reads a run's `iq.u8` in chunks, finds the key-ups and measur
 process (`python -I -m workbench.analysis.worker <run_dir> --rev N`), so a long analysis cannot starve a recording
 and a crash is a status, not a dead server. Memory does not grow with the run's length: the file is read through
 a memory map in chunks and only small 10 ms and 20 ms series are held for the whole capture. It does grow with
-one key-up at a time. `spectra`, `audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `am`, `ssb`, `p25` and `nxdn`
+one key-up at a time. `spectra`, `audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `am`, `ssb`, `p25`, `nxdn` and `dpmr`
 share that key-up's 48 kHz baseband (about 23 MB a minute, cut at 120 s). `levels` streams. Results for each
 key-up are written out as they are made, so the count of key-ups does not raise the peak.
 
@@ -28,13 +28,14 @@ See [four-level pulse checks](pulse-checks.md), [D890 signalling](d890-signallin
    marked `after_gap`. The recorder notices a gap up to a second late, so a key-up ending within a second before a
    cut is marked `near_gap`: its end may be discontinuous.
 3. **Measure.** For each key-up `levels` demodulates just that key-up (plus 200 ms either side), and `spectra`,
-   `audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `am`, `ssb`, `p25` and `nxdn` share one 48 kHz baseband of
+   `audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `am`, `ssb`, `p25`, `nxdn` and `dpmr` share one 48 kHz baseband of
    the same span (`analysis/keyup_audio.py`), capped at 120 s. `fsk4` first checks for a 4800 Bd symbol clock
    and needs it to give a result (see [fsk4](fsk4.md)). DMR and M17 require their own sync in automatic runs.
    See [DMR](dmr.md) for the TDMA gate and [M17](m17.md) for its sync check. `fm` gates on analog FM voice
    (see [fm](fm.md)). The AM and SSB gates independently check the complex baseband. [AM](am.md) · [SSB](ssb.md)
    `p25` needs the 4800 Bd clock and then a P25 frame sync (see [p25](p25.md)). `nxdn` needs a 2400 or 4800 Bd
-   clock and then NXDN frame sync words on a frame grid (see [nxdn](nxdn.md)). Both acquire the clock, eye and sync
+   clock and then NXDN frame sync words on a frame grid (see [nxdn](nxdn.md)). `dpmr` needs a 2400 Bd clock, dPMR
+   frame sync on its frame grid and a block whose CRC passes (see [dpmr](dpmr.md)). All three acquire the clock, eye and sync
    separately for each RF candidate within the mode cap. `lora` reads original-rate IQ and requires a valid LoRa header in Detect (see [LoRa](lora.md)).
    [Meshtastic](meshtastic.md) and [MeshCore](meshcore.md) share that LoRa scan, even with LoRa's card off.
 4. **Export.** The worker rewrites the run's `export/` folder as its last step (see
@@ -53,7 +54,7 @@ where to look for them (project, then shared, then built-in), and `--no-export` 
 
 The [Inspector](../results-review/README.md#inspector) uses the applied **Analyse as** choice or the stored
 preferred mode for playback and measurements. AM, SSB and digital voice can carry `voice_t0_s` to place WAV
-sample zero on the capture clock. The full DMR, M17, P25 and NXDN key-up results also carry `voice_map` when there are
+sample zero on the capture clock. The full DMR, M17, P25, NXDN and dPMR key-up results also carry `voice_map` when there are
 transmissions to report. It gives the analysed prefix, RF bounds, first voice timing, frame counts, failure reasons
 and coverage runs. When any over has playable voice, analysis writes an 8 kHz listen WAV across the analysed prefix.
 The Inspector uses it for joined spans and uses the primary WAV with `voice_t0_s` for a single over. The cards
@@ -103,7 +104,9 @@ pointed at. Revisions are immutable.
 | `dmr.json`, `m17.json` | Light mode results and skip reasons, with the complete figures in `dmr/kNN.json` and `m17/kNN.json`. |
 | `dmr/kNN-voice.wav`, `m17/kNN-voice.wav` | Decoded 8 kHz mono WAV, with an MP3 alongside when made. The selected voice URL uses `?analyser=dmr` or `?analyser=m17`. |
 | `dmr/2.frames`, `dmr/2.json` | The primary DMR over's AMBE+2 voice frames and description. Layout: [DMR frames file](../../reference/dmr-frames.md) |
-| `<mode>/transmissions/kNN/over-NN/` | Available per-over frame records and timing for DMR, P25 and NXDN, or stream descriptions and slot times for M17. |
+| `dpmr.json` | Like `p25.json`: light results for the key-ups that pass the `dpmr` gate and the reason for each one under `skipped` |
+| `dpmr/k01.json`, `dpmr/1.frames`, `dpmr/1.json`, `dpmr/k01-voice.wav` | A key-up's whole `dpmr` result, its AMBE+2 frames and description ([dPMR frames file](../../reference/dpmr-frames.md)) and, with a dPMR voice decoder set, decoded audio |
+| `<mode>/transmissions/kNN/over-NN/` | Available per-over frame records and timing for DMR, P25, NXDN and dPMR, or stream descriptions and slot times for M17. |
 | `<mode>/kNN-listen.wav` | 8 kHz mono PCM for the analysed span, with silence wherever there is no playable voice. |
 | `clips/k01.wav`, ... | One WAV per key-up, written by `audio` and named by its `clip` value |
 | `meta.json` | Revision number, provisional flag and byte limit |
@@ -132,12 +135,13 @@ is never cut off; `--only` copies the previous clips over when it keeps the prev
 | `meshtastic` | key-up | 1.0.0 | Meshtastic headers and public-channel contents. [Details](meshtastic.md) |
 | `meshcore` | key-up | 1.0.0 | MeshCore routes, paths, adverts and Public channel contents. [Details](meshcore.md) |
 | `nxdn` | key-up | 1.1.0 | NXDN48 and NXDN96: eye and levels against the rate's nominal, RAN, frame counts, call type and IDs, cipher type, BER estimate, AMBE+2 frames for NXDN48 and half-rate NXDN96 and, with your own decoder set, decoded voice. [Details](nxdn.md) |
+| `dpmr` | key-up | 1.0.0 | dPMR direct voice (dPMR446, Mode 1): eye and levels against the nominal through the standard and plain RRC receive filters, colour code, called and own IDs, call mode and format, frame counts, BER estimate over the signalling, AMBE+2 frames and, with your own decoder set, decoded voice. [Details](dpmr.md) |
 | `fm` | key-up | 1.0.0 | analog FM voice: carrier offset, peak and RMS deviation, CTCSS tone or DCS code, audio bandwidth, hum and SNR, with over-deviation and missing-tone flags; [details](fm.md) |
 | `am` | key-up | 1.0.0 | Full-carrier AM level, offset, depth, over-modulation and demodulated audio. [Details](am.md) |
 | `ssb` | key-up | 1.0.0 | USB and LSB selection, occupied band edges, leakage, wanted power and demodulated audio. [Details](ssb.md) |
 
-For older projects and revisions, see [DMR and M17 migration](mode-migration.md). Definitions are in [levels.md](levels.md), [fsk4.md](fsk4.md), [dmr.md](dmr.md), [m17.md](m17.md), [fm.md](fm.md), [am.md](am.md), [ssb.md](ssb.md), [p25.md](p25.md), [nxdn.md](nxdn.md) and next to each analyser (`analysis/builtins/*.md`). `levels`,
-`fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `am`, `ssb`, `p25` and `nxdn` cast no verdict: a pass or fail is a project's threshold test. `fsk2` remains generic. Open UV5R Mini TEXT formats ship as `text5rm` and `textk5`, off unless a project turns them on. Analyse as can run an absent opt-in mode on a key-up. AES TEXT is never decrypted. See [TEXT](text.md). The opt-in [DTMF](dtmf.md) mode reports tone digits without a checksum.
+For older projects and revisions, see [DMR and M17 migration](mode-migration.md). Definitions are in [levels.md](levels.md), [fsk4.md](fsk4.md), [dmr.md](dmr.md), [m17.md](m17.md), [fm.md](fm.md), [am.md](am.md), [ssb.md](ssb.md), [p25.md](p25.md), [nxdn.md](nxdn.md), [dpmr.md](dpmr.md) and next to each analyser (`analysis/builtins/*.md`). `levels`,
+`fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `am`, `ssb`, `p25`, `nxdn` and `dpmr` cast no verdict: a pass or fail is a project's threshold test. `fsk2` remains generic. Open UV5R Mini TEXT formats ship as `text5rm` and `textk5`, off unless a project turns them on. Analyse as can run an absent opt-in mode on a key-up. AES TEXT is never decrypted. See [TEXT](text.md). The opt-in [DTMF](dtmf.md) mode reports tone digits without a checksum.
 
 ## Fixtures
 
@@ -164,12 +168,12 @@ shows its current revision on load.
 | `POST /api/runs/{project}/{id}/analyse` | 202; body `{now?, threshold_db?, only?}`. `now` is for a run still recording; `only` (an analyser name) re-runs just that one and carries the others over |
 | `GET /api/runs/{project}/{id}/revs/{rev}/summary` | `summary.json` |
 | `GET /api/runs/{project}/{id}/revs/{rev}/table` | `table.json`, the results table (404 for a revision made before tables) |
-| `GET .../revs/{rev}/keyups/{n}` | `{n, results: {levels: result, spectra: result, audio: result, fsk2: result, fsk4: result, dmr: result, m17: result, fm: result, am: result, ssb: result, p25: result, nxdn: result}}`. Built-in measurements depend on each mode's gate. |
+| `GET .../revs/{rev}/keyups/{n}` | `{n, results: {levels: result, spectra: result, audio: result, fsk2: result, fsk4: result, dmr: result, m17: result, fm: result, am: result, ssb: result, p25: result, nxdn: result, dpmr: result}}`. Built-in measurements depend on each mode's gate. |
 | `GET .../revs/{rev}/capture` | the detector's result and series |
 | `GET .../revs/{rev}/clips/{n}.wav` | the key-up's WAV clip (`audio/wav`) |
 | `GET .../revs/{rev}/keyups/{n}/spectrogram?src=rf\|af&nfft=4096` | A detailed spectrogram computed from `iq.u8` on request and never stored: `{src, nfft, rate, t0, dt, f0, f1, df, db: [low, high], unit, height, width, levels, notes, compute_ms, total_ms}`, `levels` being base64 of `height` rows of `width` u8 levels (frequency rising). `rf` is −12.5 to +12.5 kHz in dBFS, `af` the FM discriminator 0 to 8 kHz in dB re 1 Hz. `af&analyser=am\|ssb\|fsk4\|p25\|nxdn\|dmr\|m17` (plus `timeline=1` for DMR, M17, NXDN or P25's listen WAV) reads that mode's WAV in the revision instead: dBFS, 0 to the lower of 8 kHz and half its rate, an FFT of about the same length in time as `nfft` at 48 kHz (1024 points for 16 kHz AM and SSB, 512 for 8 kHz voice), `clock: "wav"` and `t0` in seconds from the WAV's start; 404 when the key-up has no such WAV, 400 for `analyser` with `rf` or `timeline` with another mode. `nfft` is a power of two from 1024 to 16384 (400 otherwise); 404 for an unknown revision or key-up, 409 when the capture no longer matches the revision, 422 for a key-up shorter than one FFT, 503 when another spectrogram is being computed and two requests already wait for it (or one waited 15 s). See [results review](../results-review/README.md#detailed-spectrogram-expand). |
 | `GET /api/runs/{project}/{run}/waterfall?t0=&t1=&f0=&f1=&rows=&cols=&nfft=auto&row=mean\|max` (and `/api/runs/current/waterfall`) | The whole capture as one picture for a window of file seconds and a band in Hz from the channel, computed from `iq.u8` on request and never stored: `{t0, t1, dt, f0, f1, col_hz, nfft, bin_hz, frames_per_row, sampled, rows, cols, row, gap_rows, carrier_dbfs, carrier_hz, levels, notes, compute_ms, rate, offset_hz, channel_hz, bandwidth_hz, duration_s, span, cuts}`, `levels` being base64 of `rows` x `cols` u8 values of `round(-2 x dBFS)`. 400 for an empty window or band or a bad `nfft`, 404 for an unknown run, 409 when the capture cannot be read or is empty, 422 for `rows` or `cols` out of range, 503 "Another spectrogram is being computed" (the gate it shares with the detailed spectrogram). See [waterfall](../results-review/waterfall.md). |
-| `GET .../revs/{rev}/voice/{n}.wav`, `.mp3` | The decoded voice or demodulated audio. On the WAV route, `timeline=1` selects the listen WAV and requires `analyser=dmr`, `m17`, `nxdn` or `p25`. An absent file returns 404. `download=1` adds the run ID to the WAV or MP3 filename. |
+| `GET .../revs/{rev}/voice/{n}.wav`, `.mp3` | The decoded voice or demodulated audio. On the WAV route, `timeline=1` selects the listen WAV and requires `analyser=dmr`, `dpmr`, `m17`, `nxdn` or `p25`. An absent file returns 404. `download=1` adds the run ID to the WAV or MP3 filename. |
 | `GET /api/runs/{project}/{id}/export/{name}` | a download (`Content-Disposition: attachment`): `results.json`, `keyups.csv`, `power_snr.csv`, `table.csv`, `iq.u8` or `run.json`; any other name is 404 |
 
 The key-up route exposes relevant gate reasons in `skipped` using the revision’s frozen `skip_visibility` list.
@@ -213,6 +217,8 @@ hidden on a provisional list) while the run is still recording.
 - `p25` has only been checked on synthetic signals; two spec constants are not cross-checked, and the voice path has only run against a stand-in decoder (see its [known gaps](p25.md#known-gaps)). The Inspector shows it as a P25 card with the Decoded voice row.
 - `nxdn` handles half-rate NXDN96 voice, with a real-capture test against an independent extraction. Full-rate
   voice is unsupported. See [known gaps](nxdn.md#known-gaps).
+- `dpmr` covers direct radio-to-radio voice only: no repeaters, no data payloads, and a scrambled call is
+  recognised only by its version field. See [known gaps](dpmr.md#known-gaps).
 - `power_snr.csv` times sit on the detector's 20 ms grid, up to 10 ms earlier than the prototype's.
 - The channel width for the offset centroid and the silent threshold are project options (`analysers.levels.options`,
   defaulting to the run's frequency bandwidth, 12.5 kHz, and 10 Hz); the `bandwidth` tag does not set them yet.
@@ -230,19 +236,19 @@ hidden on a provisional list) while the run is still recording.
 
 ## Mode settings and revision summaries
 
-FM, AM, SSB, M17, DMR, NXDN, P25, LoRa, Meshtastic and MeshCore use Off, Detect or Expect. Detect is the default; each digital mode
+FM, AM, SSB, M17, DMR, NXDN, dPMR, P25, LoRa, Meshtastic and MeshCore use Off, Detect or Expect. Detect is the default; each digital mode
 requires its own sync. Expect permits a no-sync diagnostic, shown in amber, while Off excludes the mode.
 See [mode migration](mode-migration.md) for backing up and updating a project. Named reruns request Expect
 unless the mode is Off; physical measurement gates still apply.
 
 Each summary row adds `decode_mode: {mode, values, sync?}` or null. Confirmed 2-FSK sync wins first, followed
-by confirmed M17, DMR, NXDN, P25, Meshtastic, MeshCore and LoRa in that order. AM and SSB results whose
+by confirmed M17, DMR, NXDN, dPMR, P25, Meshtastic, MeshCore and LoRa in that order. AM and SSB results whose
 strict automatic gate passed can win next. The remaining fallback order is FM, AM, SSB and then no-sync
 digital diagnostics. Among those diagnostics the applied **Analyse as** choice comes first, followed by the same
 digital order. The old `decode` and `eye` fields remain for older readers. `skip_visibility` is a list
 of mode names whose stored skip reasons are relevant to the revision; targeted reruns carry the prior policy for
 carried results. Older summaries use historical visibility rules.
 
-M17, DMR, NXDN and P25 each analyse up to 10 s by default. Set `max_analysed_s` for a mode to change
+M17, DMR, NXDN, dPMR and P25 each analyse up to 10 s by default. Set `max_analysed_s` for a mode to change
 its limit within the key-up loader's 120 s cap. Generic `fsk4` keeps its 10 s limit. See the
 [duration option and messages](../../reference/project-format.md#digital-key-up-duration).

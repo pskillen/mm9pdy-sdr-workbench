@@ -129,7 +129,7 @@ The mode's shared results file only keeps the light key-up results.
 | File in the mode folder | Contents |
 | --- | --- |
 | `kNN-voice.wav`, `kNN-voice.mp3` | Primary over's decoded audio, when available |
-| `{n}.frames`, `{n}.json` | The primary DMR, P25 or NXDN over's frame file and description, when available |
+| `{n}.frames`, `{n}.json` | The primary DMR, P25, NXDN or dPMR over's frame file and description, when available |
 | `transmissions/kNN/over-NN/` | Each available over's frames and timing description, or M17 stream description and slot timings |
 | `kNN-listen.wav` | Capture-timed PCM with silence through gaps, when there is playable voice |
 

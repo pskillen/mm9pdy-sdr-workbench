@@ -20,9 +20,9 @@ error. The commands that write it (`projects add`, `decoder set`) keep every oth
 | `plugin_memory_bytes` | 2 GiB | Address-space limit of each project analyser |
 | `screen_reader` | off | The screen-log reader: `engine`, `delay_s`, `anthropic` (see [readers](../features/screen-logs/readers.md)) |
 | `mesh_keys` | `{}` | Names of owner channel keys and public MeshCore hashtags; see below |
-| `decoders` | `{}` | The owner's own voice decoders, one per mode: `dmr`, `p25`, `nxdn`. Any other key is an error |
+| `decoders` | `{}` | The owner's own voice decoders, one per mode: `dmr`, `p25`, `nxdn`, `dpmr`. Any other key is an error |
 
-## `decoders.dmr`, `decoders.p25`, `decoders.nxdn`
+## `decoders.dmr`, `decoders.p25`, `decoders.nxdn`, `decoders.dpmr`
 
 ```json
 {"decoders": {"dmr": {"argv": ["/abs/path/to/program", "{frames}", "{wav}"], "timeout_s": 60}}}
