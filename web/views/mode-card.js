@@ -10,7 +10,7 @@ import { EnlargeButton, enlargeable } from "./figure-modal.js";
 
 const html = htm.bind(h);
 
-// The framed card the digital modes share (NXDN, P25): the two eyes, the figures table and the symbol histogram of one
+// The framed card the digital modes share (NXDN, dPMR, P25): the two eyes, the figures table and the symbol histogram of one
 // result, with the Eye card's closed-eye rules. `spec` is the mode's `*_MODE` (views, matched view, labels).
 export function ModeEyes({ result, spec }) {
   const closed = unreliable(result.values);

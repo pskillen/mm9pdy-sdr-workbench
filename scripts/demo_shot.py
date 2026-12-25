@@ -1201,6 +1201,25 @@ def inspector_nxdn_scene(page: Page, server: DemoServer) -> None:
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
+def inspector_dpmr_scene(page: Page, server: DemoServer) -> None:
+    """A real dPMR446 key-up from a Baofeng DM-1701 (plain RRC shaping) with a stand-in voice decoder: the dPMR card's
+    colour code and IDs, the frames, the eye, the receive filter that decoded and the Decoded voice row."""
+    results = record_and_show(page, server, 4)
+    rows = results.locator("tbody tr")
+    expect(rows.first).to_be_visible(timeout=10_000)
+    expect(rows.first.locator("td.decode")).to_contain_text("dPMR · CC 1")
+    inspect_keyup(page, results, rows.first)
+    card = page.get_by_role("region", name="dPMR", exact=True)
+    block = card.locator("[data-block=dpmr]")
+    expect(block).to_contain_text("colour code 1 (577577, group A)", timeout=15_000)
+    expect(block).to_contain_text("to Common ID 1 (0x01FFFF) from Common ID 1 (0x01FFFF)")
+    expect(block).to_contain_text("Decoded through the plain RRC receive filter")
+    expect(card.locator(".eye-voice-line")).to_contain_text("AMBE+2")
+    card.evaluate("element => element.scrollIntoView({ block: 'start' })")
+    page.wait_for_timeout(200)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 def open_dmr_transmissions(page: Page, server: DemoServer) -> dict:
     server.api("POST", "/api/projects/current", {"id": "dmr-transmissions"})
     results = record_and_show(page, server, 4.3)
@@ -2207,6 +2226,7 @@ DEMO_SCENES = {
     "inspector-meshtastic": inspector_meshtastic_scene,
     "inspector-meshcore": inspector_meshcore_scene,
     "inspector-nxdn": inspector_nxdn_scene,
+    "inspector-dpmr": inspector_dpmr_scene,
     "inspector-dmr-transmissions": inspector_dmr_transmissions_scene,
     "inspector-expect": inspector_expect_scene,
     "step-prompt": step_prompt_scene,
@@ -2349,6 +2369,29 @@ def nxdn_decoder_config(scratch: Path) -> dict:
     return {"decoders": {"nxdn": setting(fake_decoder(scratch, name="stand-in-nxdn"), 30)}}
 
 
+def dpmr_iq(path: Path, name: str = "dpmr-dm1701-short") -> Path:
+    """A real dPMR key-up (a fixture cut of the owner's capture) moved to the demo's +50 kHz."""
+    import gzip
+
+    from workbench.sdk import synthetic
+
+    fixture = _ROOT / "tests" / "fixtures" / "iq" / f"{name}.u8.gz"
+    data = np.frombuffer(gzip.decompress(fixture.read_bytes()), np.uint8)
+    # The capture was tuned 60 kHz off, the demo recorder 50 kHz: move it down 10 kHz.
+    iq = data[0::2].astype(np.float32) - 127.5 + 1j * (data[1::2].astype(np.float32) - 127.5)
+    iq *= np.exp(-2j * np.pi * 10_000 / 240_000 * np.arange(len(iq))).astype(np.complex64)
+    synthetic.to_u8(iq).tofile(path)
+    return path
+
+
+def dpmr_decoder_config(scratch: Path) -> dict:
+    """A config whose `decoders.dpmr` is the tests' stand-in decoder (one tone per frame): it decodes nothing."""
+    sys.path.insert(0, str(_ROOT))
+    from tests.decoder_helpers import fake_decoder, setting
+
+    return {"decoders": {"dpmr": setting(fake_decoder(scratch, name="stand-in-dpmr"), 30)}}
+
+
 def dmr_transmissions_iq(path: Path) -> Path:
     from workbench.sdk import synthetic
 
@@ -2389,6 +2432,7 @@ def dmr_transmissions_config(scratch: Path) -> dict:
 _DECODER_SCENES = {
     "inspector-p25": p25_decoder_config,
     "inspector-nxdn": nxdn_decoder_config,
+    "inspector-dpmr": dpmr_decoder_config,
     "inspector-dmr-transmissions": dmr_transmissions_config,
 }
 
@@ -2445,6 +2489,8 @@ def _scene_iq(scene: str, scratch: Path) -> Path | None:
         return p25_iq(scratch / "p25.u8")
     if scene == "inspector-nxdn":
         return nxdn_iq(scratch / "nxdn.u8", rate=96)
+    if scene == "inspector-dpmr":
+        return dpmr_iq(scratch / "dpmr.u8")
     if scene in ("eye-2400", "eye-nxdn48"):
         return nxdn48_iq(scratch / "nxdn48.u8", weak=scene == "eye-nxdn48")
     if scene in ("eye-real", "eye-voice", "inspector-m17"):

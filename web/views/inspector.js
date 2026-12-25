@@ -18,6 +18,7 @@ import { DecodePanel } from "./decode-panel.js";
 import { MessageCard } from "./message-card.js";
 import { EyePanel, EyeSkipped, VoiceRow } from "./eye-panel.js";
 import { P25Card } from "./p25-card.js";
+import { DpmrCard } from "./dpmr-card.js";
 import { NxdnCard } from "./nxdn-card.js";
 import { AnalyserCard, rerunAnalyser } from "./analyser-card.js";
 import { PacketCard } from "./packet-card.js";
@@ -426,6 +427,7 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
         : loaded.data.skipped?.[name] && html`<${EyeSkipped} key=${name} name=${name} reason=${loaded.data.skipped[name]} />`)}
       ${results.p25 && html`<${P25Card} result=${results.p25} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`}
       ${results.nxdn && html`<${NxdnCard} result=${results.nxdn} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`}
+      ${results.dpmr && html`<${DpmrCard} result=${results.dpmr} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`}
       <section class="analysers" aria-label="Analysers">
         ${results.dtmf && html`<${MessageCard} mode="dtmf" result=${results.dtmf} run=${run} rev=${rev} onRerun=${rerun} />`}
         ${ANALOG_CARDS.map((name) => {
