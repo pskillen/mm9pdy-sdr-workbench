@@ -1,6 +1,6 @@
 """The decoded voice of a digital key-up whose frames the owner's own decoder reads (`decoders.<mode>` in the
 workbench config): run it on the key-up's frames file and read what it wrote like M17 voice. One call for every mode
-that hands over a frames file of its own (`dmr`, `p25` and `nxdn`).
+that hands over a frames file of its own (`dmr`, `p25`, `nxdn` and `dpmr`).
 
     decode(mode, setting, frames_file, n, voice_dir, capped, max_analysed_s=...) -> (values, notes)
 
@@ -29,8 +29,8 @@ from workbench.store import mp3
 from workbench.store.wav import write_wav
 
 # voice_codec on each mode: the voice's bit rate, never 3200 (that one gives the Codec 2-only readings).
-RATES = {"dmr": 2450, "p25": 7200, "nxdn": 2450}
-CODECS = {"dmr": "AMBE+2", "p25": "IMBE", "nxdn": "AMBE+2"}
+RATES = {"dmr": 2450, "p25": 7200, "nxdn": 2450, "dpmr": 2450}
+CODECS = {"dmr": "AMBE+2", "p25": "IMBE", "nxdn": "AMBE+2", "dpmr": "AMBE+2"}
 # Historical DMR results also carry these fields.
 CODEC2_VALUES = ("voice_frames_skipped", "c2_energy_median", "c2_lsp1_min_share")
 

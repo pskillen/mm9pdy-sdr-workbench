@@ -1,0 +1,9 @@
+{
+  "source": "rfoundry-d890/20261225-224007-free/iq.u8",
+  "what": "key-up 6, DM-32UV, its first 1.5 s",
+  "trim_start_s": 41.9,
+  "trim_end_s": 43.9,
+  "sample_rate": 240000,
+  "offset_hz": 60000,
+  "frequency_hz": 446003123.0
+}

@@ -52,7 +52,7 @@ class Config:
     )  # {"engine": "off" | "fake" | "anthropic", "delay_s"?}; empty: off, fake in --demo
     decoders: dict = field(
         default_factory=dict
-    )  # {"dmr"|"p25"|"nxdn": {"argv": [...], "timeout_s"?}}: the owner's own voice decoders (docs/guide/voice-decoder.md)
+    )  # {"dmr"|"p25"|"nxdn"|"dpmr": {"argv": [...], "timeout_s"?}}: the owner's own voice decoders (docs/guide/voice-decoder.md)
     mesh_keys: dict = field(default_factory=dict)  # Names and environment variable names, never key values.
     config_path: Path | None = None  # where this was read from (not a config key); a running server re-reads it
 

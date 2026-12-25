@@ -1,0 +1,9 @@
+{
+  "source": "rfoundry-d890/20261225-230547-free/iq.u8",
+  "what": "the end of key-up 3, DM-32UV, weak raw 2400 Bd line",
+  "trim_start_s": 38.0,
+  "trim_end_s": 40.6,
+  "sample_rate": 240000,
+  "offset_hz": 60000,
+  "frequency_hz": 446003123.0
+}

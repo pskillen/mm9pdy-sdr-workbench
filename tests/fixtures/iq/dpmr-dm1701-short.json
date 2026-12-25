@@ -1,0 +1,9 @@
+{
+  "source": "rfoundry-d890/20261225-224007-free/iq.u8",
+  "what": "key-up 1, DM-1701, whole (plain RRC shaping)",
+  "trim_start_s": 7.2,
+  "trim_end_s": 10.0,
+  "sample_rate": 240000,
+  "offset_hz": 60000,
+  "frequency_hz": 446003123.0
+}

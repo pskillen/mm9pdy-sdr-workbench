@@ -22,7 +22,7 @@ SHA256 = source_sha256(__file__)
 def confirmed_sync_modes(results: dict) -> tuple[str, ...]:
     """Return digital modes with confirmed frame sync in gate priority order."""
     synced = []
-    for name in ("m17", "dmr", "nxdn", "p25"):
+    for name in ("m17", "dmr", "nxdn", "dpmr", "p25"):
         result = results.get(name)
         if not isinstance(result, dict) or result.get("status") != "ok":
             continue
@@ -151,7 +151,8 @@ def gate(
     edge = int(EDGE_S * audio.rate)
     x = audio.core_freq[: int(MAX_ANALYSED_S * audio.rate)]
     if not expect and synced_modes:
-        return Skipped(f"{synced_modes[0].upper()} frame sync on this key-up"), x
+        name = "dPMR" if synced_modes[0] == "dpmr" else synced_modes[0].upper()
+        return Skipped(f"{name} frame sync on this key-up"), x
     if len(x) < MIN_S * audio.rate:
         return Skipped(f"too short ({len(x) / audio.rate:.2f} s)"), x
     bb = audio.bb[audio.a0 : audio.a0 + len(x)]

@@ -172,6 +172,26 @@ _MODE_COLUMN_VALUES = {
     ),
     "p25": _FRAMED_EYE,
     "nxdn": ("nxdn_rate", *_FRAMED_EYE),
+    "dpmr": (
+        *_FRAMED_EYE,
+        "dpmr_frames",
+        "dpmr_frames_expected",
+        "dpmr_cch_ok",
+        "dpmr_colour_code",
+        "dpmr_called_id",
+        "dpmr_called",
+        "dpmr_own_id",
+        "dpmr_own",
+        "dpmr_mode",
+        "dpmr_format",
+        "dpmr_decode_view",
+        "dpmr_shaping",
+        "plain_rrc_eye_open",
+        "plain_rrc_eye_snr_db",
+        "ber_est",
+        "ber_bits",
+        "voice_decoded",
+    ),
     "am": (
         "carrier_dbfs",
         "carrier_offset_hz",
@@ -246,6 +266,7 @@ def _keyup_files(directory: Path) -> dict[str, dict]:
                 "fm",
                 "p25",
                 "nxdn",
+                "dpmr",
                 "am",
                 "ssb",
                 *LORA_MODES,
@@ -370,7 +391,7 @@ def build_results(run_dir: Path, rev: int) -> dict:
 def _measured_mode(entry: dict, mode: str) -> bool:
     if not entry or "verdict" in entry:
         return False
-    if mode in ("p25", "nxdn"):
+    if mode in ("p25", "nxdn", "dpmr"):
         return entry.get("status", "ok") == "ok" and entry.get("values", {}).get("sync") is not False
     return mode not in ANALOG_MODES or entry.get("status", "ok") == "ok"
 
@@ -467,7 +488,7 @@ def keyups_csv(results: dict) -> str:
         for is_builtin, columns in ((True, builtin), (False, plugins)):
             for _, name, value in columns:
                 entry = keyup["values"].get(name, {})
-                if name in (*ANALOG_MODES, "p25", "nxdn"):
+                if name in (*ANALOG_MODES, "p25", "nxdn", "dpmr"):
                     applies = _measured_mode(entry, name) if is_builtin else "verdict" in entry
                     if not applies:
                         entry = {}

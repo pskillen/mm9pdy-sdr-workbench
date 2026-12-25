@@ -1,0 +1,377 @@
+"""The `dpmr` analyser: synthetic calls from an independent encoder written from the spec (tests/reference_dpmr.py),
+both receive filters, the gate against every other mode (and the other modes against dPMR), the frames file, the
+owner's decoder (a fake one) and short cuts of two real radios."""
+
+from __future__ import annotations
+
+import gzip
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from tests import reference_dpmr as ref
+from tests.decoder_helpers import fake_decoder, setting
+from tests.fsk4_helpers import analyse_to, lab_capture, load, rev_dir
+from workbench import decoders
+from workbench.analysis import keyup_audio
+from workbench.analysis.builtins import dmr, m17, nxdn, p25
+from workbench.analysis.builtins import dpmr as analyser
+from workbench.analysis.builtins.fsk4 import Skipped
+from workbench.analysis.stream import detect
+from workbench.profiles import resolve_profile
+from workbench.sdk import synthetic
+
+FS = 240_000
+IQ = Path(__file__).parent / "fixtures" / "iq"
+
+
+def load_keyup(tmp_path, iq, index=0, *, offset_hz=50_000.0):
+    path = tmp_path / "iq.u8"
+    np.asarray(iq, np.uint8).tofile(path)
+    det = detect(path, FS, offset_hz, threshold_db=10.0)
+    return keyup_audio.load(det, det.keyups[index], path)
+
+
+def measure(tmp_path, iq, index=0, *, module=analyser, offset_hz=50_000.0, **options):
+    """`module` on the `index`th key-up detected in `iq`; `options` go to `run` (`n` is the key-up number)."""
+    return module.run(load_keyup(tmp_path, iq, index, offset_hz=offset_hz), **options)
+
+
+def reference_call(superframes=3, *, seed=4, **options):
+    """A call from the independent encoder as IQ, and its vocoder bits frame by frame."""
+    parts, voice = ref.call(np.random.default_rng(seed), superframes, **options)
+    return parts, voice
+
+
+def load_fixture(name):
+    spec = json.loads((IQ / f"{name}.json").read_text())
+    return np.frombuffer(gzip.decompress((IQ / f"{name}.u8.gz").read_bytes()), np.uint8), spec
+
+
+# --- synthetic calls ------------------------------------------------------------------------------------------------
+
+
+def test_a_clean_call_from_the_independent_encoder(tmp_path):
+    parts, voice = reference_call(3, called=ref.b2("1234567"), own=ref.b2("012345*"), code="F75757")
+    result = measure(tmp_path, synthetic.dpmr_voice(frames=parts, offset_hz=200), n=1, frames_dir=tmp_path / "dpmr")
+    v = result["values"]
+    assert v["symbol_rate_hz"] == pytest.approx(2400, abs=1) and v["carrier_offset_hz"] == pytest.approx(200, abs=80)
+    assert v["nominal_outer_hz"] == 1050 and v["outer_hz"] == pytest.approx(1050, rel=0.03)
+    assert v["ratio"] == pytest.approx(1 / 3, abs=0.02) and v["eye_open"] > 0.6 and v["decisions_reliable"]
+    assert v["dpmr_frames"] == v["dpmr_frames_expected"] == v["dpmr_cch_ok"] == 12 and v["dpmr_cch_failed"] == 0
+    assert (v["dpmr_header_ok"], v["dpmr_end_ok"], v["dpmr_header_type"]) == (2, 2, "communication start")
+    assert (v["dpmr_colour_code"], v["dpmr_colour_number"], v["dpmr_colour_group"]) == ("F75757", 48, "B")
+    assert (v["dpmr_called_id"], v["dpmr_called"]) == ("0x1B91FD", "1234567")
+    assert (v["dpmr_own_id"], v["dpmr_own"], v["dpmr_addressing"]) == ("0x02C00A", "012345*", "dialled")
+    assert (v["dpmr_mode"], v["dpmr_format"], v["dpmr_version"], v["dpmr_ids_from"]) == (
+        "voice",
+        "peer-to-peer",
+        0,
+        "header",
+    )
+    assert v["ber_est"] == 0 and v["ber_errors"] == 0 and v["ber_bits"] == 1560
+    assert (v["dpmr_shaping"], v["dpmr_decode_view"]) == ("spec", "spec")
+    assert [d["name"] for d in result["density"]] == ["raw", "dpmr"]
+    assert v["dpmr_voice_frames"] == 48 and "voice_decoded" not in v
+    described = json.loads((tmp_path / "dpmr" / "1.json").read_text())
+    assert (described["format"], described["frames"], described["erasures"], described["frame_ms"]) == (
+        "dpmr-ambe72-v1",
+        48,
+        0,
+        20,
+    )
+    data = (tmp_path / "dpmr" / "1.frames").read_bytes()
+    sent = b"".join(b"\x00" + np.packbits(tch[72 * k : 72 * k + 72]).tobytes() for tch in voice for k in range(4))
+    assert data == sent  # the vocoder bits exactly as the independent encoder put them on air
+
+
+def test_initial_services_ids_read_as_a_common_id_with_the_raw_value(tmp_path):
+    v = measure(tmp_path, synthetic.dpmr_voice(frames=reference_call(2)[0]))["values"]
+    assert (v["dpmr_colour_code"], v["dpmr_colour_group"], v["dpmr_addressing"]) == ("577577", "A", "isf")
+    assert (v["dpmr_called"], v["dpmr_called_id"]) == ("Common ID 1", "0x01FFFF")
+    assert (v["dpmr_own"], v["dpmr_own_id"]) == ("Common ID 1", "0x01FFFF")
+
+
+def test_a_plain_rrc_transmitter_decodes_through_the_plain_filter_and_keeps_the_standard_headline(tmp_path):
+    parts, _ = reference_call(3)
+    result = measure(tmp_path, synthetic.dpmr_voice(frames=parts, plain_rrc=True))
+    v = result["values"]
+    assert (v["dpmr_shaping"], v["dpmr_decode_view"]) == ("plain_rrc", "plain_rrc")
+    assert v["dpmr_frames"] == v["dpmr_cch_ok"] == 12 and v["ber_est"] == 0
+    assert v["plain_rrc_outer_hz"] == pytest.approx(1050, rel=0.03)
+    assert (
+        v["outer_vs_nominal_pct"] > 5 and v["eye_open"] < v["plain_rrc_eye_open"]
+    )  # the headline is the standard view
+    assert analyser.PLAIN_NOTE in result["notes"]
+    assert "The frames were decoded through the plain RRC receive filter." in result["notes"]
+
+
+def test_the_receive_filter_recovers_a_weak_clock(tmp_path):
+    parts, _ = reference_call(5)
+    v = measure(tmp_path, synthetic.dpmr_voice(frames=parts, snr_db=18))["values"]
+    assert v["symbol_line"] < 10  # the generic gate's test fails on the raw discriminator
+    assert v["dpmr_frames"] == v["dpmr_frames_expected"] == v["dpmr_cch_ok"] == 20
+
+
+def test_a_missed_header_takes_the_ids_from_the_control_channel(tmp_path):
+    parts, _ = reference_call(2, called=0x05FFFF, own=0x07FFFF)
+    result = measure(tmp_path, synthetic.dpmr_voice(frames=parts, drop=(0,)))
+    v = result["values"]
+    assert v["dpmr_header_ok"] == 0 and v["dpmr_ids_from"] == "cch" and "dpmr_header_type" not in v
+    assert (v["dpmr_called"], v["dpmr_own"]) == ("Common ID 5", "Common ID 7") and v["dpmr_frames"] == 8
+    assert any("No header passed its CRC" in note for note in result["notes"])
+
+
+def test_an_id_whose_crc_failed_is_not_shown(tmp_path):
+    parts, _ = reference_call(2, called=0x05FFFF, own=0x07FFFF)
+    for index in (1, 5):  # the two frames that carry the called ID's top half: break a whole control channel symbol run
+        broken = parts[index][1].copy()
+        broken[12:16] ^= 3
+        parts[index] = ("V", broken)
+    v = measure(tmp_path, synthetic.dpmr_voice(frames=parts, drop=(0,)))["values"]
+    assert (v["dpmr_cch_ok"], v["dpmr_cch_failed"], v["dpmr_cch_excluded"]) == (6, 2, 2)
+    assert "dpmr_called" not in v and "dpmr_called_id" not in v and "dpmr_addressing" in v
+    assert (v["dpmr_own"], v["dpmr_own_id"]) == ("Common ID 7", "0x07FFFF")
+
+
+def test_a_lost_frame_is_erasures_in_the_frames_file(tmp_path):
+    parts, voice = reference_call(2)
+    result = measure(
+        tmp_path, synthetic.dpmr_voice(frames=parts, drop=(3,)), n=1, frames_dir=tmp_path / "dpmr"
+    )  # part 3 is the third payload frame
+    v = result["values"]
+    assert (v["dpmr_frames"], v["dpmr_frames_expected"], v["dpmr_voice_frames"]) == (7, 8, 32)
+    data = (tmp_path / "dpmr" / "1.frames").read_bytes()
+    records = [data[i : i + 10] for i in range(0, len(data), 10)]
+    assert all(r == b"\x01" + bytes(9) for r in records[8:12])
+    assert records[12][1:] == np.packbits(voice[3][:72]).tobytes() and records[12][0] == 0
+    assert json.loads((tmp_path / "dpmr" / "1.json").read_text())["erasures"] == 4
+
+
+def test_low_deviation_shows_against_the_nominal(tmp_path):
+    v = measure(tmp_path, synthetic.dpmr_voice(frames=reference_call(2)[0], outer_hz=900))["values"]
+    assert v["outer_vs_nominal_pct"] == pytest.approx(-14.3, abs=2) and v["dpmr_frames"] == v["dpmr_frames_expected"]
+
+
+# --- the gate, both ways --------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("scene", "reason"),
+    [
+        ("fm", analyser.NO_CLOCK),
+        ("nxdn48", analyser.NO_SYNC),  # the same clock and the same 192-symbol frame, but no dPMR sync or CRC
+        ("nxdn96", analyser.NO_CLOCK),
+        ("m17", analyser.NO_SYNC),  # its preamble is a 2400 Hz tone, but nothing on a dPMR grid passes a CRC
+        ("p25", analyser.NO_CLOCK),
+        ("dmr", analyser.NO_CLOCK),
+        ("fsk2", analyser.NO_SYNC),  # 1200 Bd two-level data has a 2400 Hz line
+        ("dead", analyser.NO_CLOCK),
+        ("noise", analyser.NO_CLOCK),
+    ],
+)
+def test_the_gate_turns_other_modes_away(tmp_path, scene, reason):
+    rng = np.random.default_rng(5)
+    quiet, loud = rng.normal(0, 1, (2, FS // 2)), rng.normal(0, 30, (2, FS))
+    iq = {
+        "fm": lambda: synthetic.fm_voice(1.0),
+        "nxdn48": lambda: synthetic.nxdn_voice(3),
+        "nxdn96": lambda: synthetic.nxdn_voice(3, rate=96, mode=2),
+        "m17": lambda: lab_capture("ideal"),
+        "p25": lambda: synthetic.p25_voice(1),
+        "dmr": lambda: synthetic.dmr_voice(3),
+        "fsk2": lambda: synthetic.fsk_frame(resolve_profile("bk4819-2fsk@1"), 44, 3, 1200),
+        "dead": lambda: synthetic.dead_carrier(1.0, 0.5, 300.0, amp=50, seed=4),
+        "noise": lambda: synthetic.to_u8(
+            np.concatenate([quiet[0] + 1j * quiet[1], loud[0] + 1j * loud[1], quiet[0] + 1j * quiet[1]])
+        ),
+    }[scene]()
+    result = measure(tmp_path, iq)
+    assert isinstance(result, Skipped), result["values"]
+    assert result.reason == reason
+
+
+@pytest.mark.parametrize("module", [nxdn, dmr, m17, p25])
+@pytest.mark.parametrize("plain", [False, True])
+def test_no_other_digital_mode_fires_on_dpmr(tmp_path, module, plain):
+    result = measure(tmp_path, synthetic.dpmr_voice(frames=reference_call(4)[0], plain_rrc=plain), module=module)
+    assert isinstance(result, Skipped), result["values"]
+
+
+def test_analyse_as_dpmr_gives_a_diagnostic_when_there_is_no_sync(tmp_path):
+    result = measure(tmp_path, synthetic.nxdn_voice(3), expect=True)
+    v = result["values"]
+    assert v["sync"] is False and v["dpmr_frames"] == 0 and "No dPMR frame sync was found." in result["notes"]
+    assert "dpmr_called" not in v and "dpmr_colour_code" not in v and "ber_est" not in v
+
+
+# --- voice ----------------------------------------------------------------------------------------------------------
+
+
+def decoder_for(tmp_path):
+    return decoders.validate("dpmr", setting(fake_decoder(tmp_path, name="fake-dpmr"), 30))
+
+
+def test_the_owners_decoder_decodes_the_voice(tmp_path):
+    result = measure(
+        tmp_path,
+        synthetic.dpmr_voice(frames=reference_call(2)[0]),
+        n=1,
+        frames_dir=tmp_path / "dpmr",
+        voice_dir=tmp_path / "dpmr",
+        decoder=decoder_for(tmp_path),
+    )
+    v = result["values"]
+    assert v["voice_decoded"] is True and v["voice_codec"] == 2450 and v["voice_decoder"] == "fake-dpmr"
+    assert v["voice_frames"] == 32 and v["voice_frames_missing"] == 0 and v["voice_s"] == pytest.approx(0.64)
+    assert v["voice_file"] == "dpmr/k01-voice.wav" and (tmp_path / "dpmr" / "k01-voice.wav").is_file()
+    voice_map = result["voice_map"]
+    assert [run["state"] for run in voice_map["transmissions"][0]["runs"]].count("decoded") >= 1
+    assert voice_map["voice_timeline_file"] == "dpmr/k01-listen.wav"
+
+
+def test_no_decoder_is_a_plain_message(tmp_path):
+    result = measure(tmp_path, synthetic.dpmr_voice(frames=reference_call(2)[0]), n=1, frames_dir=tmp_path / "dpmr")
+    assert "voice_decoded" not in result["values"] and result["values"]["dpmr_voice_frames"] == 32
+    assert result["voice_map"]["transmissions"][0]["reason"] == "No dPMR voice decoder is configured."
+
+
+def test_a_failing_decoder_leaves_the_rest_of_the_result(tmp_path):
+    decoder = decoders.validate("dpmr", setting(fake_decoder(tmp_path, "exit"), 30))
+    v = measure(
+        tmp_path, synthetic.dpmr_voice(frames=reference_call(2)[0]), n=1, frames_dir=tmp_path / "dpmr", decoder=decoder
+    )["values"]
+    assert (
+        v["voice_decoded"] is False and "dPMR voice decoder" in v["voice_reason"] and v["dpmr_called"] == "Common ID 1"
+    )
+
+
+@pytest.mark.parametrize(
+    ("call", "word", "frames_written"),
+    [
+        ({"version": 3}, "not marked as standard content", True),  # where a maker's scrambling or encryption sits
+        ({"version": 1}, "not marked as standard content", True),
+        ({"mode": 2}, "carries data (data type 1)", False),
+        ({"mode": 3}, "carries data (data type 2)", False),
+        ({"mode": 4}, "carries data (packet data)", False),
+    ],
+)
+def test_voice_that_is_not_plain_voice_is_never_handed_to_the_decoder(tmp_path, call, word, frames_written):
+    ran = tmp_path / "ran"
+    script = tmp_path / "tell-tale"
+    script.write_text(f"#!/bin/sh\ntouch {ran}\nexit 1\n", encoding="utf-8")
+    script.chmod(0o755)
+    result = measure(
+        tmp_path,
+        synthetic.dpmr_voice(frames=reference_call(2, **call)[0]),
+        n=1,
+        frames_dir=tmp_path / "dpmr",
+        voice_dir=tmp_path / "dpmr",
+        decoder=decoders.validate("dpmr", setting(script, 30)),
+    )
+    v = result["values"]
+    assert not ran.exists() and not (tmp_path / "dpmr" / "k01-voice.wav").exists()
+    assert word in result["voice_map"]["transmissions"][0]["reason"]
+    assert (tmp_path / "dpmr" / "1.frames").is_file() is frames_written
+    if frames_written:
+        assert v["voice_decoded"] is False and word in v["voice_reason"]
+        assert any("was not handed to the decoder" in note for note in result["notes"])
+    else:
+        assert "voice_decoded" not in v and "dpmr_voice_frames" not in v
+
+
+def test_appended_data_frames_are_erasures_not_voice(tmp_path):
+    rng = np.random.default_rng(4)
+    voice, _ = ref.call(rng, 1, mode=5, sld=0b00000_00_0010_1_000000)
+    data, _ = ref.call(rng, 1, mode=5, sld=0b00000_11_0010_1_010100)
+    parts = [*voice[:3], *data[3:5], *voice[1:5], voice[-1]]  # voice, voice, data, data, then a superframe of voice
+    measure(tmp_path, synthetic.dpmr_voice(frames=parts), n=1, frames_dir=tmp_path / "dpmr")
+    data = (tmp_path / "dpmr" / "1.frames").read_bytes()
+    assert [data[i] for i in range(0, len(data), 10)] == [0] * 8 + [1] * 8 + [0] * 16
+
+
+# --- a run, and the two radios --------------------------------------------------------------------------------------
+
+
+def test_a_run_writes_dpmr_json_the_summary_row_and_the_frames(tmp_path):
+    iq = np.concatenate(
+        [synthetic.dpmr_voice(frames=reference_call(2)[0]), synthetic.nxdn_voice(2), synthetic.fm_voice(1.0)]
+    )
+    folder = analyse_to(tmp_path, iq)
+    body = load(folder, "dpmr.json")
+    assert list(body["keyups"]) == ["1"]
+    assert body["skipped"] == {"2": analyser.NO_SYNC, "3": analyser.NO_CLOCK}
+    light = body["keyups"]["1"]
+    assert light["series"] == [] and light["series_file"] == "dpmr/k01.json" and "density" not in light
+    assert (rev_dir(folder) / "dpmr" / "1.frames").is_file() and (rev_dir(folder) / "dpmr" / "1.json").is_file()
+    rows = load(folder, "summary.json")["keyups"]
+    assert [row["decode_mode"]["mode"] for row in rows] == ["dpmr", "nxdn", "fm"]
+    assert rows[0]["decode_mode"]["values"]["dpmr_called"] == "Common ID 1"
+    assert rows[0]["eye"]["eye_mode"] == "dpmr" and rows[0]["eye"]["outer_hz"] == pytest.approx(1050, rel=0.03)
+    assert list(load(folder, "nxdn.json")["keyups"]) == ["2"]  # NXDN did not fire on dPMR
+    assert load(folder, "fm.json")["skipped"]["1"] == "dPMR frame sync on this key-up"
+    for name in ("dmr", "m17", "p25"):
+        assert load(folder, f"{name}.json")["keyups"] == {}
+
+
+def run_fixture(tmp_path, name, **kw):
+    iq, spec = load_fixture(name)
+    folder = analyse_to(tmp_path, iq, sample_rate=spec["sample_rate"], offset_hz=spec["offset_hz"], **kw)
+    return folder
+
+
+def test_the_dm1701_sends_plain_rrc_and_decodes_whole(tmp_path):
+    """Hardware, not our own model: a whole 2.1 s key-up from a Baofeng DM-1701 (RadioFoundry firmware) on dPMR446
+    channel 1. Its pulse is plain RRC: the standard eye is nearly closed, the plain one open, every frame decodes
+    through the plain filter and the card says the transmitter looks off standard."""
+    folder = run_fixture(tmp_path, "dpmr-dm1701-short")
+    row = load(folder, "summary.json")["keyups"][0]
+    assert "analyse_as" not in row and row["decode_mode"]["mode"] == row["eye"]["eye_mode"] == "dpmr"
+    result = load(folder, "dpmr/k01.json")
+    v = result["values"]
+    assert v["dpmr_frames"] == v["dpmr_frames_expected"] == v["dpmr_cch_ok"] == 24
+    assert (v["dpmr_header_ok"], v["dpmr_end_ok"], v["ber_errors"]) == (2, 2, 0)
+    assert (v["dpmr_colour_code"], v["dpmr_colour_number"], v["dpmr_colour_group"]) == ("577577", 1, "A")
+    assert (v["dpmr_called"], v["dpmr_called_id"], v["dpmr_own"], v["dpmr_own_id"]) == (
+        "Common ID 1",
+        "0x01FFFF",
+        "Common ID 1",
+        "0x01FFFF",
+    )
+    assert (v["dpmr_mode"], v["dpmr_format"], v["dpmr_version"]) == ("voice", "peer-to-peer", 0)
+    assert (v["dpmr_shaping"], v["dpmr_decode_view"]) == ("plain_rrc", "plain_rrc")
+    assert v["eye_open"] < 0.3 and v["plain_rrc_eye_open"] > 0.55  # the headline stays the standard view
+    assert analyser.PLAIN_NOTE in result["notes"] and v["dpmr_voice_frames"] == 96
+    for name in ("nxdn", "dmr", "m17", "p25"):
+        assert load(folder, f"{name}.json")["keyups"] == {}
+
+
+def test_the_dm32_is_near_the_standard_and_does_not_look_perfect(tmp_path):
+    """The DM-32UV is close to the standard pulse but has real transmit noise: it decodes through the standard filter
+    with an eye around 0.4, not a clean one."""
+    folder = run_fixture(tmp_path, "dpmr-dm32-short", only="dpmr")
+    v = load(folder, "dpmr/k01.json")["values"]
+    assert v["dpmr_frames"] == v["dpmr_frames_expected"] == v["dpmr_cch_ok"] and v["dpmr_frames"] >= 16
+    assert v["dpmr_header_ok"] == 2 and v["dpmr_end_ok"] == 0  # the cut ends before the end frame
+    assert (v["dpmr_colour_code"], v["dpmr_called"], v["dpmr_own"]) == ("577577", "Common ID 1", "Common ID 1")
+    assert (v["dpmr_shaping"], v["dpmr_decode_view"]) == ("spec", "spec")
+    assert 0.25 < v["eye_open"] < 0.55 and v["eye_snr_db"] < 16
+    assert v["outer_hz"] == pytest.approx(1053, rel=0.04) and v["plain_rrc_eye_open"] < v["eye_open"]
+
+
+def test_a_weak_raw_clock_is_still_detected_as_dpmr(tmp_path):
+    """The end of key-up 3 of the owner's second capture: the DM-32's standard pulse under speech leaves a 2400 Bd
+    line on the raw discriminator too weak for a clock gate (5 times the median; 10 is needed), but dPMR finds its
+    clock through the receive filter and confirms it on the frame grid. The cut has no header, so the IDs are put
+    together from the control channel's halves."""
+    folder = run_fixture(tmp_path, "dpmr-dm32-weak-clock")
+    v = load(folder, "dpmr/k01.json")["values"]
+    assert v["symbol_line"] < 10 and v["dpmr_frames"] == v["dpmr_frames_expected"] == v["dpmr_cch_ok"] == 25
+    assert (v["dpmr_header_ok"], v["dpmr_end_ok"], v["dpmr_ids_from"]) == (0, 2, "cch")
+    assert (v["dpmr_decode_view"], v["dpmr_called"], v["dpmr_own"]) == ("spec", "Common ID 1", "Common ID 1")
+    assert v["ber_est"] < 0.005 and v["dpmr_voice_frames"] == 100
+    assert load(folder, "summary.json")["keyups"][0]["decode_mode"]["mode"] == "dpmr"
+    for name in ("nxdn", "dmr", "m17", "p25"):
+        assert load(folder, f"{name}.json")["keyups"] == {}

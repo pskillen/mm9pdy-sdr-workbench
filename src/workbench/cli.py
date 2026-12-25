@@ -546,16 +546,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     modes = tuple(decoders.MODES)
     decoder = commands.add_parser(
-        "decoder", help="set up, show, clear or test your own voice decoders (dmr, p25, nxdn)"
+        "decoder", help="set up, show, clear or test your own voice decoders (dmr, p25, nxdn, dpmr)"
     )
     actions = decoder.add_subparsers(dest="action", required=True)
     put = actions.add_parser("set", help="name a decoder: set dmr [--timeout S] -- /abs/path/prog {frames} {wav}")
-    put.add_argument("kind", choices=modes, metavar="mode", help="dmr, p25 or nxdn")
+    put.add_argument("kind", choices=modes, metavar="mode", help="dmr, p25, nxdn or dpmr")
     put.add_argument("--timeout", type=float, metavar="S", help="seconds before it is stopped (default 60)")
     put.add_argument("argv", nargs="*", help="after `--`: the program (an absolute path) and its arguments")
     actions.add_parser("show", help="print every mode's setting")
     drop = actions.add_parser("clear", help="remove one mode's setting")
-    drop.add_argument("kind", choices=modes, metavar="mode", help="dmr, p25 or nxdn")
+    drop.add_argument("kind", choices=modes, metavar="mode", help="dmr, p25, nxdn or dpmr")
     check = actions.add_parser("test", help="run a decoder on one frames file or a run folder")
     check.add_argument("target", type=Path, help="a frames file, or a run folder (its first key-up with frames)")
     check.add_argument("--mode", choices=modes, help="the decoder to use (default: the frames file's .json format)")
