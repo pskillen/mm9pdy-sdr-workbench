@@ -176,6 +176,8 @@ _MODE_COLUMN_VALUES = {
         *_FRAMED_EYE,
         "dpmr_frames",
         "dpmr_frames_expected",
+        "dpmr_start_known",
+        "dpmr_end_known",
         "dpmr_cch_ok",
         "dpmr_colour_code",
         "dpmr_called_id",

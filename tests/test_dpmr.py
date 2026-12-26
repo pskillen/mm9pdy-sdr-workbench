@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy import signal
 
 from tests import reference_dpmr as ref
 from tests.decoder_helpers import fake_decoder, setting
@@ -22,6 +23,7 @@ from workbench.analysis.builtins import dmr, m17, nxdn, p25
 from workbench.analysis.builtins import dpmr as analyser
 from workbench.analysis.builtins.fsk4 import Skipped
 from workbench.analysis.stream import detect
+from workbench.dsp import nxdn as dsp_nxdn
 from workbench.profiles import resolve_profile
 from workbench.sdk import synthetic
 from workbench.store.export import build_results, keyups_csv
@@ -122,25 +124,47 @@ def test_a_plain_rrc_transmitter_reports_the_standard_filters_errors_not_the_pla
     assert described["frames"] == v["dpmr_voice_frames"] == 4 * v["dpmr_frames_expected"]
 
 
-def test_dpmr_that_only_plain_rrc_can_read_is_named_and_nothing_is_reported_from_it(tmp_path, monkeypatch):
+def over_boosted_iq(parts, *, power=1.5, snr_db=30.0, seed=3):
+    """A call sent with a pulse no standard radio sends: a root-raised cosine times (x/sin x)^power, the reverse of
+    the standard's sin(x)/x. The standard receive filter boosts the same band again and its eye shuts; a plain
+    root-raised cosine still reads it."""
+    sps = synthetic.SPS * 4800 // analyser.BAUD
+
+    def response(f):
+        x = np.pi * np.where((f > 0) & (f < 1), f, 0.5)
+        boost = np.where(f > 0, (x / np.sin(x)) ** power, 1.0)
+        return dsp_nxdn._rrc_response(f, 0.2) * np.where(f <= 0.6, boost, 0.0)
+
+    pulse = dsp_nxdn._pulse(sps, response, 8)
+    pulse = pulse / signal.fftconvolve(pulse, dsp_nxdn.rx_taps(sps, plain=True)).max()
+    rng = np.random.default_rng(seed)
+    dibits = np.concatenate([rng.integers(0, 4, 24), *(d for _, d in parts), rng.integers(0, 4, 24)])
+    return synthetic._symbols_iq(
+        dsp_nxdn.DIBIT_SYMBOL[dibits],
+        pulse,
+        1050.0,
+        sps=sps,
+        pad=0.5,
+        offset_hz=0.0,
+        snr_db=snr_db,
+        fs=FS,
+        rf_hz=50_000.0,
+        seed=seed,
+    )
+
+
+@pytest.mark.parametrize("snr_db", (12.0, 30.0))
+def test_dpmr_that_only_plain_rrc_can_read_is_named_and_nothing_is_reported_from_it(tmp_path, snr_db):
     """When the standard filter finds no frame and plain RRC does, the key-up is still dPMR, said plainly: zero
-    standard counts, no error estimate, no IDs, no frames file and no decoder run. No signal we have does this, so the
-    standard view's frame search is made to find nothing."""
-    calls = []
-    real = analyser.dpmr.inspect
-
-    def standard_blind(dibits):
-        calls.append(1)
-        return None if len(calls) % 2 else real(dibits)  # the standard view is searched first, then plain RRC
-
-    monkeypatch.setattr(analyser.dpmr, "inspect", standard_blind)
+    standard counts, no error estimate, no IDs, no frames file and no decoder run. An over-boosted transmit pulse
+    does this at any signal level."""
     ran = tmp_path / "ran"
     script = tmp_path / "tell-tale"
     script.write_text(f"#!/bin/sh\ntouch {ran}\nexit 1\n", encoding="utf-8")
     script.chmod(0o755)
     result = measure(
         tmp_path,
-        synthetic.dpmr_voice(frames=reference_call(3)[0], plain_rrc=True),
+        over_boosted_iq(reference_call(3)[0], snr_db=snr_db),
         n=1,
         frames_dir=tmp_path / "dpmr",
         voice_dir=tmp_path / "dpmr",
@@ -159,7 +183,7 @@ def test_dpmr_that_only_plain_rrc_can_read_is_named_and_nothing_is_reported_from
         v
     )
     assert "dpmr_voice_frames" not in v and "voice_decoded" not in v
-    assert (v["plain_rrc_frames"], v["plain_rrc_ber_errors"], v["plain_rrc_colour_code"]) == (12, 0, "577577")
+    assert (v["plain_rrc_frames"], v["plain_rrc_colour_code"]) == (12, "577577") and v["plain_rrc_ber_errors"] > 0
     assert v["plain_rrc_called_id"] == v["plain_rrc_own_id"] == "0x01FFFF"
     assert any("could not be read through the standard receive filter" in note for note in result["notes"])
     assert not ran.exists() and not (tmp_path / "dpmr" / "1.frames").exists()
@@ -206,6 +230,88 @@ def test_a_lost_frame_is_erasures_in_the_frames_file(tmp_path):
     assert all(r == b"\x01" + bytes(9) for r in records[8:12])
     assert records[12][1:] == np.packbits(voice[3][:72]).tobytes() and records[12][0] == 0
     assert json.loads((tmp_path / "dpmr" / "1.json").read_text())["erasures"] == 4
+
+
+def test_frames_lost_at_the_start_of_a_call_show_as_lost_everywhere(tmp_path):
+    """Header and end frame read, the first half of the call lost: a poor signal must look poor. The frames are
+    expected, the share is a half and the frames file holds them as erasures."""
+    parts, voice = reference_call(10)  # H, 40 payload frames, E
+    result = measure(
+        tmp_path, synthetic.dpmr_voice(frames=parts, drop=tuple(range(1, 21))), n=1, frames_dir=tmp_path / "dpmr"
+    )
+    v = result["values"]
+    assert (v["dpmr_header_ok"], v["dpmr_end_ok"], v["dpmr_start_known"], v["dpmr_end_known"]) == (2, 2, True, True)
+    assert (v["dpmr_frames"], v["dpmr_frames_expected"], v["dpmr_frame_share"]) == (20, 40, 0.5)
+    assert "20 of 40 expected frames were not found." in result["notes"]
+    assert any(note.startswith("BER covers 20 of 40 frames") for note in result["notes"])
+    data = (tmp_path / "dpmr" / "1.frames").read_bytes()
+    records = [data[i : i + 10] for i in range(0, len(data), 10)]
+    assert len(records) == v["dpmr_voice_frames"] == 160 and all(r == b"\x01" + bytes(9) for r in records[:80])
+    assert records[80] == b"\x00" + np.packbits(voice[20][:72]).tobytes()
+    described = json.loads((tmp_path / "dpmr" / "1.json").read_text())
+    assert (described["frames"], described["erasures"]) == (160, 80)
+    assert result["voice_map"]["transmissions"][0]["frames_missing"] == 80
+
+
+def test_frames_lost_at_the_end_of_a_call_show_as_lost(tmp_path):
+    parts, _ = reference_call(10)
+    result = measure(
+        tmp_path, synthetic.dpmr_voice(frames=parts, drop=tuple(range(21, 41))), n=1, frames_dir=tmp_path / "dpmr"
+    )
+    v = result["values"]
+    assert (v["dpmr_frames"], v["dpmr_frames_expected"], v["dpmr_frame_share"], v["dpmr_end_ok"]) == (20, 40, 0.5, 2)
+    described = json.loads((tmp_path / "dpmr" / "1.json").read_text())
+    assert (described["frames"], described["erasures"]) == (160, 80)
+
+
+def test_without_the_header_or_the_end_frame_the_result_says_that_edge_is_unknown(tmp_path):
+    """No header: frames may have been lost before the first one found, and nothing can count them. The result says
+    so and never reads as a whole call."""
+    parts, _ = reference_call(10)
+    late = measure(tmp_path, synthetic.dpmr_voice(frames=parts, drop=tuple(range(9))))
+    v = late["values"]
+    assert (v["dpmr_start_known"], v["dpmr_end_known"], v["dpmr_frames"], v["dpmr_frames_expected"]) == (
+        False,
+        True,
+        32,
+        32,
+    )
+    assert any("header was not read" in n and "before the first frame found" in n for n in late["notes"])
+    cut = measure(tmp_path, synthetic.dpmr_voice(frames=parts, drop=(0, *range(1, 5), *range(37, 42))))
+    v = cut["values"]
+    assert (v["dpmr_start_known"], v["dpmr_end_known"], v["dpmr_frames"], v["dpmr_frames_expected"]) == (
+        False,
+        False,
+        32,
+        32,
+    )
+    assert any("header and the end frame were not read" in n and "is a minimum" in n for n in cut["notes"])
+    whole = measure(tmp_path, synthetic.dpmr_voice(frames=parts))
+    assert whole["values"]["dpmr_start_known"] is whole["values"]["dpmr_end_known"] is True
+    assert not any("not read" in n or "were not found" in n for n in whole["notes"])
+
+
+def test_a_clean_call_on_a_colour_code_near_the_end_sync_is_read_whole(tmp_path):
+    """Channel code 7D5FF5 is one bit from FS3, and with these IDs a control channel passes an end block's CRC: the
+    call must not stop at its third frame."""
+    parts, _ = reference_call(10, called=ref.b2("1234567"), own=ref.b2("1000022"), code="7D5FF5")
+    result = measure(tmp_path, synthetic.dpmr_voice(frames=parts), n=1, frames_dir=tmp_path / "dpmr")
+    v = result["values"]
+    assert (v["dpmr_frames"], v["dpmr_frames_expected"], v["dpmr_frame_share"]) == (40, 40, 1.0)
+    assert (v["dpmr_end_ok"], v["dpmr_voice_frames"], v["ber_errors"], v["dpmr_colour_code"]) == (2, 160, 0, "7D5FF5")
+    assert (v["dpmr_called"], v["dpmr_own"]) == ("1234567", "1000022")
+
+
+def test_the_ber_is_called_a_lower_bound_when_a_block_failed_its_crc(tmp_path):
+    parts, _ = reference_call(3)
+    broken = parts[2][1].copy()
+    broken[12:16] ^= 3  # a run of wrong symbols in one control channel: Hamming cannot hide it and the CRC fails
+    parts[2] = ("V", broken)
+    result = measure(tmp_path, synthetic.dpmr_voice(frames=parts))
+    assert result["values"]["dpmr_cch_failed"] == 1
+    assert any(n.startswith("BER is a lower bound: 1 block failed the CRC") for n in result["notes"])
+    clean = measure(tmp_path, synthetic.dpmr_voice(frames=reference_call(3)[0]))
+    assert not any("lower bound" in n for n in clean["notes"])
 
 
 def test_low_deviation_shows_against_the_nominal(tmp_path):

@@ -38,8 +38,8 @@ NO_CLOCK = "no 2400 Bd symbol clock"
 NO_SYNC = "no dPMR frame sync"
 SUMMARY = (
     "Measures a dPMR direct voice key-up (2400 symbols/s, 6.25 kHz channel): eye and levels, colour code, frame "
-    "counts, the called and own IDs, call mode and format, a BER estimate over the signalling and the voice frames, "
-    "decoded when you set your own decoder."
+    "counts, the called and own IDs, call mode and format and a BER estimate over the signalling alone. It also "
+    "writes the voice frames, decoded when you set your own decoder."
 )
 OPTIONS = digital_options.OPTIONS
 _TRUSTED = "the eye is open enough to trust the decisions"
@@ -97,8 +97,19 @@ VALUES = {
     "dpmr_frames": value(
         "frames", "Payload frames found: FS2 or the key-up's colour code on the 80 ms frame grid (four per superframe)."
     ),
-    "dpmr_frames_expected": value("frames", "Frame slots from the first payload frame found to the last."),
-    "dpmr_frame_share": value("fraction", "Frames found over frames expected."),
+    "dpmr_frames_expected": value(
+        "frames",
+        "Frame slots a payload frame was expected in: from the slot after the header, when it passed its CRC, to the "
+        "slot before the end frame, when it was read. An edge that was not read is counted from the first or to the "
+        "last frame found instead: see `dpmr_start_known` and `dpmr_end_known`.",
+    ),
+    "dpmr_frame_share": value(
+        "fraction",
+        "Frames found over frames expected. Frames lost before the first or after the last frame found are counted "
+        "only when that edge is known.",
+    ),
+    "dpmr_start_known": value(None, "True when a header passed its CRC, so the first expected frame is known."),
+    "dpmr_end_known": value(None, "True when the end frame was read, so the last expected frame is known."),
     "dpmr_colour_code": value(
         None, "The 24-bit channel (colour) code most frames carry, as six hex digits, or null when none was read."
     ),
@@ -199,26 +210,27 @@ FRAME_S = dpmr.FRAME_DIBITS / BAUD
 
 
 def voice_frames(found: dict, instants: np.ndarray) -> dict | None:
-    """Collect the vocoder records between the first and last voiced payload frames, filling lost frames with
-    erasures."""
+    """Collect the vocoder records over the slots a payload frame was expected in (`found["span"]`: from the header
+    to the end frame where they were read), filling lost frames with erasures."""
     voiced = [f for f in found["frames"] if any(v is not None for v in f["voice"])]
     if not voiced:
         return None
     by_index = {f["index"]: f for f in found["frames"]}
     out = bytearray()
     records = []
-    for index in range(voiced[0]["index"], voiced[-1]["index"] + 1):
+    first, last = found["span"]
+    for index in range(first, last + 1):
         frame = by_index.get(index)
         for slot, packed in enumerate(frame["voice"] if frame else [None] * 4):
             out += ERASURE if packed is None else b"\x00" + packed
-            offset = (index - voiced[0]["index"]) * FRAME_S
+            offset = (index - first) * FRAME_S
             kind = "received" if packed is not None else ("lost" if frame is None else "non_voice")
             records.append((offset + slot * framed_voice.FRAME_S, kind))
     return {
         "data": bytes(out),
         "frames": len(out) // 10,
         "erasures": sum(1 for i in range(0, len(out), 10) if out[i] == 1),
-        "t0": float(instants[voiced[0]["start"]]) / dsp.F4,
+        "t0": float(instants[min(found["span_start"], len(instants) - 1)]) / dsp.F4,
         "records": records,
     }
 
@@ -441,6 +453,8 @@ class DpmrAnalyser(FramedFskAnalyser):
             dpmr_frames=len(frames),
             dpmr_frames_expected=found["slots"],
             dpmr_frame_share=_clean(len(frames) / found["slots"], 3) if found["slots"] else None,
+            dpmr_start_known=found["start_known"],
+            dpmr_end_known=found["end_known"],
             dpmr_colour_code=colour.get("hex"),
             dpmr_colour_number=colour.get("number"),
             dpmr_colour_group=colour.get("group"),
@@ -453,7 +467,21 @@ class DpmrAnalyser(FramedFskAnalyser):
 
     def protocol_results(self, found, values, notes, say):
         if found["colours_seen"] > 1:
-            notes.append(f"{found['colours_seen']} different colour codes were read in this key-up.")
+            notes.append(
+                f"{found['colours_seen']} different colour codes were each read more than once in this key-up."
+            )
+        lost = found["slots"] - len(found["frames"])
+        if lost > 0:
+            notes.append(f"{lost} of {found['slots']} expected frames were not found.")
+        edges = [
+            name for name, known in (("header", found["start_known"]), ("end frame", found["end_known"])) if not known
+        ]
+        if edges:
+            where = {"header": "before the first frame found", "end frame": "after the last frame found"}
+            notes.append(
+                f"The {' and the '.join(edges)} {'was' if len(edges) == 1 else 'were'} not read, so frames lost "
+                f"{' or '.join(where[name] for name in edges)} cannot be counted: the frame count is a minimum."
+            )
         group = (found["colour"] or {}).get("group")
         kinds = set()
         for name in ("called", "own"):
@@ -490,6 +518,12 @@ class DpmrAnalyser(FramedFskAnalyser):
                 values[f"dpmr_{name}_excluded"] = excluded
         if errors or any(part[2] for part in found["ber_parts"].values()):
             notes.append("BER measures signalling code disagreements. The transmitted bits alone can cause them.")
+        failed = sum(part[2] for part in found["ber_parts"].values())
+        if failed:
+            notes.append(
+                f"BER is a lower bound: {failed} block{'' if failed == 1 else 's'} failed the CRC and "
+                f"{'is' if failed == 1 else 'are'} outside the estimate, and those hold the most errors."
+            )
         share = values["dpmr_frame_share"]
         if share is not None and share < 0.8:
             notes.append(
