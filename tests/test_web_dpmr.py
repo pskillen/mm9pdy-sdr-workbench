@@ -238,3 +238,30 @@ def test_the_list_compare_colour_by_and_player_know_dpmr():
     assert out["voice"]["label"] == "dPMR decoded voice" and out["voice"]["digital"] is True
     assert out["voice"]["src"] == "api/runs/p/r/revs/4/voice/1.wav?analyser=dpmr"
     assert out["voice"]["start"] == 1.2
+
+
+def test_compare_puts_a_dpmr_keyup_in_the_standard_rows_and_never_against_plain_rrc():
+    """A dPMR result's eye figures are read through the standard receive filter. Beside a generic 2400 Bd eye they
+    belong in the "(standard)" rows; the generic side's plain RRC figures have nothing of dPMR's to be compared with."""
+    script = f"""
+import * as model from "{WEB / "eye-model.js"}";
+const generic = {{ mode: "4fsk", baud: 2400, protocol: "nxdn48", matched_view: "rrc0.2", outer_hz: 991.4, inner_hz: 330.8, ratio: 0.334, eye_open: 0.664, eye_snr_db: 16.7,
+  shaped_outer_hz: 1157.8, shaped_inner_hz: 399.0, shaped_ratio: 0.345, shaped_eye_open: 0.179, shaped_eye_snr_db: 8.9, decisions_reliable: true, shaped_decisions_reliable: true }};
+const dpmr = {{ mode: "4fsk", eye_mode: "dpmr", outer_hz: 1169.8, inner_hz: 402.0, ratio: 0.344, eye_open: 0.155, eye_snr_db: 8.4, decisions_reliable: true }};
+const m17 = {{ mode: "4fsk", outer_hz: 2401.9, inner_hz: 802.6, ratio: 0.334, eye_open: 0.978, eye_snr_db: 40.2 }};
+const rows = (a, b) => Object.fromEntries(model.eyeMetrics(a, b).map((row) => [row.label, [row.a, row.b, row.delta]]));
+console.log(JSON.stringify({{ mixed: rows(generic, dpmr), pair: Object.keys(rows(dpmr, dpmr)), other: rows(dpmr, m17) }}));
+"""
+    out = subprocess.run(
+        ["node", "--input-type=module", "-e", script], capture_output=True, text=True, timeout=60, check=False
+    )
+    assert out.returncode == 0, out.stderr
+    result = json.loads(out.stdout)
+    mixed = result["mixed"]
+    assert mixed["Outer (standard)"][:2] == [1157.8, 1169.8] and mixed["Outer (standard)"][2] == pytest.approx(12.0)
+    assert mixed["Eye opening (standard)"][:2] == [0.179, 0.155]
+    assert mixed["Outer (plain RRC)"] == [991.4, None, None] and mixed["Eye opening (plain RRC)"] == [0.664, None, None]
+    assert not any("matched" in label for label in mixed)  # no row mixes the two filters
+    # Two dPMR key-ups, or dPMR beside another mode, compare as before: each side's own matched filter.
+    assert result["pair"][:5] == ["Outer (matched)", "Inner (matched)", "Ratio", "Eye opening", "Eye SNR"]
+    assert result["other"]["Outer (matched)"][:2] == [1169.8, 2401.9]
