@@ -46,6 +46,7 @@ _TRUSTED = "the eye is open enough to trust the decisions"
 _CALLED = "a header or both control channel halves of the called ID passed their CRC"
 _OWN = "a header or both control channel halves of the own ID passed their CRC"
 _VOICED = "the call is a voice call and payload frames were found"
+_PLAIN = "the plain RRC comparison found dPMR frames"
 BER_PARTS = ("sync", "colour", "cch", "header", "end")
 VALUES = {
     "sync": SYNC_VALUE,
@@ -62,11 +63,31 @@ VALUES = {
     "eye_open_raw": value("fraction", "Eye opening of the raw discriminator view."),
     "dpmr_shaping": value(None, "Better-supported pulse hypothesis (spec or plain_rrc), absent on weak or tied eyes."),
     "dpmr_eye_margin": value("fraction", "Absolute difference between the standard and plain RRC eye openings."),
-    "dpmr_decode_view": value(None, "The receive view the frames were sliced and decoded through: spec or plain_rrc."),
+    "dpmr_standard_read": value(
+        None,
+        "True when the frames were read through the standard receive filter, as every figure here is. False when "
+        "only the plain RRC comparison found frames: the key-up is dPMR but the standard filter could not read it.",
+    ),
     "plain_rrc_outer_hz": value("Hz", "Outer deviation through the plain root-raised cosine (alpha 0.2) view."),
     "plain_rrc_inner_hz": value("Hz", "Inner deviation through the plain root-raised cosine (alpha 0.2) view."),
     "plain_rrc_eye_snr_db": value("dB", "Eye SNR through the plain root-raised cosine (alpha 0.2) view."),
     "plain_rrc_eye_open": value("fraction", "Eye opening through the plain root-raised cosine (alpha 0.2) view."),
+    "plain_rrc_frames": value("frames", "Comparison only: payload frames found through the plain RRC filter."),
+    "plain_rrc_frames_expected": value(
+        "frames", "Comparison only: frame slots from its first frame to its last.", _PLAIN
+    ),
+    "plain_rrc_cch_ok": value("blocks", "Comparison only: control channel blocks whose CRC passed.", _PLAIN),
+    "plain_rrc_cch_failed": value("blocks", "Comparison only: control channel blocks whose CRC failed.", _PLAIN),
+    "plain_rrc_header_ok": value("blocks", "Comparison only: header blocks whose CRC passed.", _PLAIN),
+    "plain_rrc_end_ok": value("blocks", "Comparison only: end frame blocks whose CRC passed.", _PLAIN),
+    "plain_rrc_ber_est": value(
+        "fraction", "Comparison only: the signalling disagreement rate through plain RRC.", _PLAIN
+    ),
+    "plain_rrc_ber_errors": value("bits", "Comparison only: signalling disagreements through plain RRC.", _PLAIN),
+    "plain_rrc_ber_bits": value("bits", "Comparison only: coded bits that count covers.", _PLAIN),
+    "plain_rrc_colour_code": value(None, "Comparison only: the colour code read through plain RRC, as hex.", _PLAIN),
+    "plain_rrc_called_id": value(None, "Comparison only: the called ID read through plain RRC, as hex.", _PLAIN),
+    "plain_rrc_own_id": value(None, "Comparison only: the own ID read through plain RRC, as hex.", _PLAIN),
     "decisions_reliable": value(None, "False when the eye SNR is under 6 dB: the fitted levels are not measurements."),
     "decisions_reason": value(None, "The plain reason the decisions are not trusted, or null."),
     "nominal_outer_hz": value("Hz", "The nominal outer deviation: 1050."),
@@ -138,17 +159,33 @@ FRAMES_LAYOUT = (
     "or de-interleave is applied."
 )
 ERASURE = b"\x01" + bytes(9)
+# What the frame search hands on when only the plain RRC comparison found dPMR: the key-up is identified, with no
+# frame, ID or error figure, since none was read through the standard filter.
+UNREAD: dict = {"frames": [], "unread": True}
 VIEW_NOTE = (
     "The headline view is the standard dPMR receive filter (root-raised cosine alpha 0.2 times x/sin(x)): "
     "a transmitter that follows the standard reads +-1050 Hz outer and +-350 Hz inner there."
 )
 PLAIN_NOTE = (
-    "Plain RRC gives the more open eye: the transmitter looks off standard. The standard view can overstate "
+    "Plain RRC gives the more open eye: this transmitter looks off standard. The standard view can overstate "
     "deviation for that pulse. Two receive filters cannot identify the transmitter shape conclusively."
 )
-DECODE_NOTE = "The frames were decoded through the {view} receive filter."
+DECODE_NOTE = (
+    "Every frame count, check, ID, error figure and the voice come from the standard receive filter. The plain RRC "
+    "figures are a comparison only."
+)
+COMPARE_NOTE = (
+    "Signalling errors: {std} through the standard filter ({std_errors} of {std_bits} bits), {plain} through plain "
+    "RRC ({plain_errors} of {plain_bits} bits)."
+)
+PLAIN_FRAMES_NOTE = "Frames found: {std} through the standard filter, {plain} through plain RRC."
+UNREAD_NOTE = (
+    "This is dPMR, but it could not be read through the standard receive filter: no frame passed its checks there. "
+    "The plain RRC comparison found {frames} frames. The standard counts are zero, there is no error estimate and "
+    "no voice was taken. This transmitter looks off standard."
+)
+UNREAD_REASON = "The standard receive filter read no dPMR frames, so no voice was taken."
 VIEWS = ("spec", "plain_rrc")
-VIEW_WORDS = {"spec": "standard", "plain_rrc": "plain RRC"}
 TIE_OPEN = 0.03  # eye-open difference under which two views count as equally open (the standard wins)
 MIN_SHAPING_SNR_DB = 6.0  # under this neither eye says anything about the shape
 DATA_REASON = "The call carries data ({mode}), not voice."
@@ -202,13 +239,8 @@ def write_frames(voice: dict, n: int, folder: Path) -> None:
     (folder / f"{n}.json").write_text(json.dumps(description, indent=2) + "\n", encoding="utf-8")
 
 
-def _evidence(found: dict | None) -> tuple[int, int, int]:
-    """How well a receive view decoded: frames found, then blocks whose CRC passed, then fewest signalling errors."""
-    if found is None:
-        return (-1, 0, 0)
-    parts = found["ber_parts"]
-    passed = parts["cch"][1] // 72 + parts["header"][1] // 120 + parts["end"][1] // 36
-    return (len(found["frames"]), passed, -found["ber"][0])
+def _percent(errors: int, bits: int) -> str:
+    return f"{100 * errors / bits:.2f} %" if bits else "no estimate"
 
 
 class DpmrAnalyser(FramedFskAnalyser):
@@ -246,7 +278,7 @@ class DpmrAnalyser(FramedFskAnalyser):
 
     @staticmethod
     def has_voice(over):
-        return any(v is not None for frame in over.found["frames"] for v in frame["voice"])
+        return over.found is not UNREAD and any(v is not None for frame in over.found["frames"] for v in frame["voice"])
 
     @staticmethod
     def verified_sync(over):
@@ -272,19 +304,26 @@ class DpmrAnalyser(FramedFskAnalyser):
         if "spec" not in tried:
             return None
         spec, plain = tried["spec"], tried.get("plain_rrc")
-        decode, shape = "spec", None
+        shape = None
         if plain is not None:
             shape = self.eye_pick(spec, plain)
-            # Decode through whichever filter reads the signalling better; the eye settles a tie.
-            ranked = {name: _evidence(tried[name]["found"]) for name in VIEWS}
-            decode = shape if ranked["spec"] == ranked["plain_rrc"] else max(VIEWS, key=lambda name: ranked[name])
             best = tried[shape]["view"][0]
             margin = abs(spec["view"][0]["eye_open"] - plain["view"][0]["eye_open"])
             if best["eye_snr_db"] < MIN_SHAPING_SNR_DB or best["eye_open"] < 0.2 or margin <= TIE_OPEN:
                 shape = None
-        chosen = tried[decode]
-        shaping = {"shape": shape, "decoded": decode, **{name: tried[name]["view"][0] for name in tried}}
-        return FrameSync(spec["view"], chosen["instants"], chosen["found"], len(chosen["levels"]), SPS, None, shaping)
+        # Everything reported is read through the standard filter. The plain RRC reading is kept beside it as a
+        # comparison, and only decides one thing: whether a key-up the standard filter cannot read is dPMR at all.
+        found, compared = spec["found"], plain["found"] if plain is not None else None
+        unread = found is None and compared is not None
+        shaping = {
+            "shape": shape,
+            "compared": compared,
+            "unread": unread,
+            **{name: tried[name]["view"][0] for name in tried},
+        }
+        return FrameSync(
+            spec["view"], spec["instants"], UNREAD if unread else found, len(spec["levels"]), SPS, None, shaping
+        )
 
     @staticmethod
     def write_over_frames(voice, n, folder, acquisition):
@@ -293,6 +332,8 @@ class DpmrAnalyser(FramedFskAnalyser):
     def describe_voice(self, over):
         if over.found is None:
             return framed_voice.VoiceOver(over, reason="No dPMR frame sync was found.")
+        if over.found is UNREAD:
+            return framed_voice.VoiceOver(over, reason=UNREAD_REASON)
         found = over.found
         instants = over.keyup_instants()
 
@@ -333,13 +374,12 @@ class DpmrAnalyser(FramedFskAnalyser):
         return output
 
     @staticmethod
-    def add_shaping(values, notes, shaping, *, decoded: bool) -> None:
-        """Which transmit shape the eye matches, the view that decoded, and the plain-RRC view's figures."""
+    def add_shaping(values, notes, shaping, found) -> None:
+        """Which transmit shape the eye matches, and the plain RRC comparison beside the standard reading."""
         if shaping is None:
             return
         if shaping["shape"] is not None:
             values["dpmr_shaping"] = shaping["shape"]
-        values["dpmr_decode_view"] = shaping["decoded"]
         plain = shaping.get("plain_rrc")
         if plain is not None:
             values.update(
@@ -349,8 +389,44 @@ class DpmrAnalyser(FramedFskAnalyser):
                 plain_rrc_eye_snr_db=_clean(plain["eye_snr_db"], 1),
                 plain_rrc_eye_open=_clean(plain["eye_open"], 3),
             )
-        if decoded:
-            notes.append(DECODE_NOTE.format(view=VIEW_WORDS[shaping["decoded"]]))
+        compared = shaping["compared"]
+        values["plain_rrc_frames"] = len(compared["frames"]) if compared else 0
+        if compared:
+            parts = compared["ber_parts"]
+            errors, bits, _ = compared["ber"]
+            values.update(
+                plain_rrc_frames_expected=compared["slots"],
+                plain_rrc_cch_ok=parts["cch"][1] // 72,
+                plain_rrc_cch_failed=parts["cch"][2],
+                plain_rrc_header_ok=parts["header"][1] // 120,
+                plain_rrc_end_ok=parts["end"][1] // 36,
+                plain_rrc_ber_est=_clean(errors / bits, 5) if bits else None,
+                plain_rrc_ber_errors=errors,
+                plain_rrc_ber_bits=bits,
+                plain_rrc_colour_code=(compared["colour"] or {}).get("hex"),
+                plain_rrc_called_id=None if compared["called"] is None else f"0x{compared['called']:06X}",
+                plain_rrc_own_id=None if compared["own"] is None else f"0x{compared['own']:06X}",
+            )
+        if found is UNREAD:
+            notes.append(UNREAD_NOTE.format(frames=len(compared["frames"])))
+            return
+        if found is not None:
+            notes.append(DECODE_NOTE)
+            if compared:
+                errors, bits, _ = found["ber"]
+                other, other_bits, _ = compared["ber"]
+                notes.append(
+                    COMPARE_NOTE.format(
+                        std=_percent(errors, bits),
+                        std_errors=errors,
+                        std_bits=bits,
+                        plain=_percent(other, other_bits),
+                        plain_errors=other,
+                        plain_bits=other_bits,
+                    )
+                )
+                if len(compared["frames"]) != len(found["frames"]):
+                    notes.append(PLAIN_FRAMES_NOTE.format(std=len(found["frames"]), plain=len(compared["frames"])))
         if shaping["shape"] is None:
             notes.append("The two eye measurements give too little evidence to identify the pulse shape.")
         if shaping["shape"] == "plain_rrc":
@@ -457,13 +533,30 @@ class DpmrAnalyser(FramedFskAnalyser):
         values = self.clock_values(measured, line, offset, matched, analysed_s)
         values.update(self.eye_values(matched, views["raw"][0]))
         notes = [VIEW_NOTE, *self.capture_notes(capped, near_gap)]
-        self.add_shaping(values, notes, over.sync.shaping, decoded=found is not None)
+        self.add_shaping(values, notes, over.sync.shaping, found)
         self.add_reliability(values, notes, matched)
         self.add_nominal(values, dpmr.NOMINAL_HZ)
-        if found is not None:
+        if found is UNREAD:
+            # dPMR by the plain RRC comparison alone: identified, with nothing read through the standard filter.
+            values.update(
+                sync=True,
+                dpmr_standard_read=False,
+                dpmr_frames=0,
+                dpmr_frames_expected=0,
+                dpmr_frame_share=None,
+                dpmr_header_ok=0,
+                dpmr_cch_ok=0,
+                dpmr_cch_failed=0,
+                dpmr_end_ok=0,
+            )
+        elif found is not None:
+            values["dpmr_standard_read"] = True
             self.frame_counts(found, values)
         self.compare_nominal(values, matched)
-        if found is not None:
+        if found is UNREAD:
+            if skipped is not None:
+                notes.extend(self.diagnostic_notes(skipped, "dPMR frame sync was found through plain RRC only."))
+        elif found is not None:
             if skipped is not None:
                 notes.extend(self.diagnostic_notes(skipped, "dPMR frame sync was found."))
             self.protocol_results(found, values, notes, say)

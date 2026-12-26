@@ -312,6 +312,7 @@ def _preferred_decode(by_name: dict, n: str, choice: str | None = None) -> dict 
         "dmr": ("dmr_sync_found", "dmr_call", "dmr_src", "dmr_dst", "dmr_colour_code", "dmr_lc_ok"),
         "nxdn": ("nxdn_rate", "nxdn_ran", "nxdn_call", "nxdn_src", "nxdn_dst"),
         "dpmr": (
+            "dpmr_standard_read",
             "dpmr_colour_code",
             "dpmr_colour_number",
             "dpmr_mode",

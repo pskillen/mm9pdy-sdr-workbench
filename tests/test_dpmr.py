@@ -75,7 +75,8 @@ def test_a_clean_call_from_the_independent_encoder(tmp_path):
         "header",
     )
     assert v["ber_est"] == 0 and v["ber_errors"] == 0 and v["ber_bits"] == 1560
-    assert (v["dpmr_shaping"], v["dpmr_decode_view"]) == ("spec", "spec")
+    assert (v["dpmr_shaping"], v["dpmr_standard_read"]) == ("spec", True) and "dpmr_decode_view" not in v
+    assert (v["plain_rrc_frames"], v["plain_rrc_cch_ok"], v["plain_rrc_colour_code"]) == (12, 12, "F75757")
     assert [d["name"] for d in result["density"]] == ["raw", "dpmr"]
     assert v["dpmr_voice_frames"] == 48 and "voice_decoded" not in v
     described = json.loads((tmp_path / "dpmr" / "1.json").read_text())
@@ -97,18 +98,72 @@ def test_initial_services_ids_read_as_a_common_id_with_the_raw_value(tmp_path):
     assert (v["dpmr_own"], v["dpmr_own_id"]) == ("Common ID 1", "0x01FFFF")
 
 
-def test_a_plain_rrc_transmitter_decodes_through_the_plain_filter_and_keeps_the_standard_headline(tmp_path):
-    parts, _ = reference_call(3)
-    result = measure(tmp_path, synthetic.dpmr_voice(frames=parts, plain_rrc=True))
+def test_a_plain_rrc_transmitter_reports_the_standard_filters_errors_not_the_plain_ones(tmp_path):
+    """A bench tool reports what a standard receiver reads. A plain RRC transmitter with some noise decodes cleanly
+    through plain RRC and with errors through the standard filter: the errors are the reading, the clean decode a
+    labelled comparison."""
+    parts, _ = reference_call(6)
+    iq = synthetic.dpmr_voice(frames=parts, plain_rrc=True, snr_db=24)
+    result = measure(tmp_path, iq, n=1, frames_dir=tmp_path / "dpmr")
     v = result["values"]
-    assert (v["dpmr_shaping"], v["dpmr_decode_view"]) == ("plain_rrc", "plain_rrc")
-    assert v["dpmr_frames"] == v["dpmr_cch_ok"] == 12 and v["ber_est"] == 0
+    assert v["dpmr_shaping"] == "plain_rrc" and v["dpmr_standard_read"] is True and "dpmr_decode_view" not in v
+    assert v["plain_rrc_ber_errors"] == 0 and v["plain_rrc_frames"] == v["plain_rrc_cch_ok"] == 24
+    assert v["ber_errors"] > 0 and v["ber_est"] > 0  # the standard filter's errors, not the plain filter's zero
+    assert v["ber_errors"] == sum(v[f"dpmr_{part}_errors"] for part in analyser.BER_PARTS)
+    assert v["dpmr_frames"] <= v["plain_rrc_frames"] and v["dpmr_cch_ok"] <= v["dpmr_frames"]
     assert v["plain_rrc_outer_hz"] == pytest.approx(1050, rel=0.03)
     assert (
         v["outer_vs_nominal_pct"] > 5 and v["eye_open"] < v["plain_rrc_eye_open"]
     )  # the headline is the standard view
-    assert analyser.PLAIN_NOTE in result["notes"]
-    assert "The frames were decoded through the plain RRC receive filter." in result["notes"]
+    assert analyser.PLAIN_NOTE in result["notes"] and analyser.DECODE_NOTE in result["notes"]
+    compared = next(note for note in result["notes"] if note.startswith("Signalling errors:"))
+    assert f"({v['ber_errors']} of {v['ber_bits']} bits)" in compared and "0.00 % through plain RRC (0 of" in compared
+    described = json.loads((tmp_path / "dpmr" / "1.json").read_text())
+    assert described["frames"] == v["dpmr_voice_frames"] == 4 * v["dpmr_frames_expected"]
+
+
+def test_dpmr_that_only_plain_rrc_can_read_is_named_and_nothing_is_reported_from_it(tmp_path, monkeypatch):
+    """When the standard filter finds no frame and plain RRC does, the key-up is still dPMR, said plainly: zero
+    standard counts, no error estimate, no IDs, no frames file and no decoder run. No signal we have does this, so the
+    standard view's frame search is made to find nothing."""
+    calls = []
+    real = analyser.dpmr.inspect
+
+    def standard_blind(dibits):
+        calls.append(1)
+        return None if len(calls) % 2 else real(dibits)  # the standard view is searched first, then plain RRC
+
+    monkeypatch.setattr(analyser.dpmr, "inspect", standard_blind)
+    ran = tmp_path / "ran"
+    script = tmp_path / "tell-tale"
+    script.write_text(f"#!/bin/sh\ntouch {ran}\nexit 1\n", encoding="utf-8")
+    script.chmod(0o755)
+    result = measure(
+        tmp_path,
+        synthetic.dpmr_voice(frames=reference_call(3)[0], plain_rrc=True),
+        n=1,
+        frames_dir=tmp_path / "dpmr",
+        voice_dir=tmp_path / "dpmr",
+        decoder=decoders.validate("dpmr", setting(script, 30)),
+    )
+    v = result["values"]
+    assert v["sync"] is True and v["dpmr_standard_read"] is False
+    assert (v["dpmr_frames"], v["dpmr_frames_expected"], v["dpmr_cch_ok"], v["dpmr_header_ok"], v["dpmr_end_ok"]) == (
+        0,
+        0,
+        0,
+        0,
+        0,
+    )
+    assert not {"ber_est", "ber_errors", "ber_bits", "dpmr_called", "dpmr_own", "dpmr_colour_code", "dpmr_mode"} & set(
+        v
+    )
+    assert "dpmr_voice_frames" not in v and "voice_decoded" not in v
+    assert (v["plain_rrc_frames"], v["plain_rrc_ber_errors"], v["plain_rrc_colour_code"]) == (12, 0, "577577")
+    assert v["plain_rrc_called_id"] == v["plain_rrc_own_id"] == "0x01FFFF"
+    assert any("could not be read through the standard receive filter" in note for note in result["notes"])
+    assert not ran.exists() and not (tmp_path / "dpmr" / "1.frames").exists()
+    assert result["voice_map"]["transmissions"][0]["reason"] == analyser.UNREAD_REASON
 
 
 def test_the_receive_filter_recovers_a_weak_clock(tmp_path):
@@ -327,7 +382,7 @@ def test_a_run_writes_dpmr_json_the_summary_row_and_the_frames(tmp_path):
         "Common ID 1",
         "0x01FFFF",
     )
-    assert (table[0]["dpmr_frames"], table[0]["dpmr_mode"], table[0]["dpmr_decode_view"]) == ("8", "voice", "spec")
+    assert (table[0]["dpmr_frames"], table[0]["dpmr_mode"], table[0]["dpmr_standard_read"]) == ("8", "voice", "true")
     assert float(table[0]["dpmr_outer_hz"]) == rows[0]["eye"]["outer_hz"]
     assert [row["dpmr_colour_code"] for row in table[1:]] == ["", ""] and table[1]["nxdn_rate"] == "48"
 
@@ -340,15 +395,16 @@ def run_fixture(tmp_path, name, **kw):
 
 def test_the_dm1701_sends_plain_rrc_and_decodes_whole(tmp_path):
     """Hardware, not our own model: a whole 2.1 s key-up from a Baofeng DM-1701 (RadioFoundry firmware) on dPMR446
-    channel 1. Its pulse is plain RRC: the standard eye is nearly closed, the plain one open, every frame decodes
-    through the plain filter and the card says the transmitter looks off standard."""
+    channel 1. Its pulse is plain RRC: the standard eye is nearly closed and the plain one open. Every frame is still
+    read through the standard filter, with 15 signalling errors that plain RRC does not make, and the result says
+    the transmitter looks off standard."""
     folder = run_fixture(tmp_path, "dpmr-dm1701-short")
     row = load(folder, "summary.json")["keyups"][0]
     assert "analyse_as" not in row and row["decode_mode"]["mode"] == row["eye"]["eye_mode"] == "dpmr"
     result = load(folder, "dpmr/k01.json")
     v = result["values"]
     assert v["dpmr_frames"] == v["dpmr_frames_expected"] == v["dpmr_cch_ok"] == 24
-    assert (v["dpmr_header_ok"], v["dpmr_end_ok"], v["ber_errors"]) == (2, 2, 0)
+    assert (v["dpmr_header_ok"], v["dpmr_end_ok"]) == (2, 2)
     assert (v["dpmr_colour_code"], v["dpmr_colour_number"], v["dpmr_colour_group"]) == ("577577", 1, "A")
     assert (v["dpmr_called"], v["dpmr_called_id"], v["dpmr_own"], v["dpmr_own_id"]) == (
         "Common ID 1",
@@ -357,9 +413,13 @@ def test_the_dm1701_sends_plain_rrc_and_decodes_whole(tmp_path):
         "0x01FFFF",
     )
     assert (v["dpmr_mode"], v["dpmr_format"], v["dpmr_version"]) == ("voice", "peer-to-peer", 0)
-    assert (v["dpmr_shaping"], v["dpmr_decode_view"]) == ("plain_rrc", "plain_rrc")
+    assert v["dpmr_shaping"] == "plain_rrc" and v["dpmr_standard_read"] is True
     assert v["eye_open"] < 0.3 and v["plain_rrc_eye_open"] > 0.55  # the headline stays the standard view
     assert analyser.PLAIN_NOTE in result["notes"] and v["dpmr_voice_frames"] == 96
+    # The standard filter misreads this radio where plain RRC does not: that is the reading, not hidden.
+    assert (v["ber_errors"], v["ber_bits"], v["dpmr_colour_errors"]) == (15, 2712, 15)
+    assert (v["plain_rrc_ber_errors"], v["plain_rrc_ber_bits"], v["plain_rrc_frames"]) == (0, 2712, 24)
+    assert "Signalling errors: 0.55 % through the standard filter (15 of 2712 bits)" in " ".join(result["notes"])
     for name in ("nxdn", "dmr", "m17", "p25"):
         assert load(folder, f"{name}.json")["keyups"] == {}
 
@@ -372,7 +432,7 @@ def test_the_dm32_is_near_the_standard_and_does_not_look_perfect(tmp_path):
     assert v["dpmr_frames"] == v["dpmr_frames_expected"] == v["dpmr_cch_ok"] and v["dpmr_frames"] >= 16
     assert v["dpmr_header_ok"] == 2 and v["dpmr_end_ok"] == 0  # the cut ends before the end frame
     assert (v["dpmr_colour_code"], v["dpmr_called"], v["dpmr_own"]) == ("577577", "Common ID 1", "Common ID 1")
-    assert (v["dpmr_shaping"], v["dpmr_decode_view"]) == ("spec", "spec")
+    assert (v["dpmr_shaping"], v["dpmr_standard_read"], v["ber_errors"]) == ("spec", True, 0)
     assert 0.25 < v["eye_open"] < 0.55 and v["eye_snr_db"] < 16
     assert v["outer_hz"] == pytest.approx(1053, rel=0.04) and v["plain_rrc_eye_open"] < v["eye_open"]
 
@@ -386,7 +446,7 @@ def test_a_weak_raw_clock_is_still_detected_as_dpmr(tmp_path):
     v = load(folder, "dpmr/k01.json")["values"]
     assert v["symbol_line"] < 10 and v["dpmr_frames"] == v["dpmr_frames_expected"] == v["dpmr_cch_ok"] == 25
     assert (v["dpmr_header_ok"], v["dpmr_end_ok"], v["dpmr_ids_from"]) == (0, 2, "cch")
-    assert (v["dpmr_decode_view"], v["dpmr_called"], v["dpmr_own"]) == ("spec", "Common ID 1", "Common ID 1")
+    assert (v["dpmr_shaping"], v["dpmr_called"], v["dpmr_own"]) == ("spec", "Common ID 1", "Common ID 1")
     assert v["ber_est"] < 0.005 and v["dpmr_voice_frames"] == 100
     assert load(folder, "summary.json")["keyups"][0]["decode_mode"]["mode"] == "dpmr"
     for name in ("nxdn", "dmr", "m17", "p25"):
