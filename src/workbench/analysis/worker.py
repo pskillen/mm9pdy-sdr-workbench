@@ -257,6 +257,7 @@ EYE_VALUES = (
     "shaped_decisions_reliable",
     "pulse_fit",
     "nxdn_rate",  # 48 marks an NXDN key-up whose own figures are through that same standard filter
+    "nxdn_standard_read",  # set by nxdn 2.0.0 on: its BER is the standard filter's. Absent before: either filter's
 )
 
 
@@ -310,7 +311,7 @@ def _preferred_decode(by_name: dict, n: str, choice: str | None = None) -> dict 
     fields = {
         "m17": ("m17_sync_found", "m17_src", "m17_dst", "m17_lsf_crc_ok"),
         "dmr": ("dmr_sync_found", "dmr_call", "dmr_src", "dmr_dst", "dmr_colour_code", "dmr_lc_ok"),
-        "nxdn": ("nxdn_rate", "nxdn_ran", "nxdn_call", "nxdn_src", "nxdn_dst"),
+        "nxdn": ("nxdn_rate", "nxdn_standard_read", "nxdn_ran", "nxdn_call", "nxdn_src", "nxdn_dst"),
         "dpmr": (
             "dpmr_standard_read",
             "dpmr_colour_code",

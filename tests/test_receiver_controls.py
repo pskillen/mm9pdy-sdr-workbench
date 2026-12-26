@@ -24,8 +24,9 @@ def _load(tmp_path, iq, threshold=10):
     return keyup_audio.load(det, key, path)
 
 
-def _observe(monkeypatch, mode, frames):
-    """Compare the actual slicer output, including bits outside the BER denominator."""
+def _observe(monkeypatch, mode, frames, *, last=False):
+    """Compare the actual slicer output, including bits outside the BER denominator. NXDN reads the key-up through
+    two receive filters, the standard one first: `last` observes the plain RRC comparison instead."""
     errors = []
     if mode == "dmr":
         real = dmr_dsp._ber
@@ -64,7 +65,7 @@ def _observe(monkeypatch, mode, frames):
 
         def count(dibits):
             found = real(dibits)
-            if found and len(found["frames"]) == len(frames):
+            if found and len(found["frames"]) == len(frames) and (last or not errors):
                 errors.clear()
                 for frame, expected in zip(found["frames"], frames, strict=True):
                     at = frame["start"]
@@ -93,20 +94,26 @@ def test_matched_deviation_and_all_air_bits(tmp_path, monkeypatch, mode, shape, 
     hz, _ = ref.shape_hz(np.tile([outer, outer, -outer, -outer], 64), 100 if mode == "nx48" else 50, shape)
     assert hz.max() == pytest.approx(tone, abs=0.01)
     frames = ref.air(mode, 7)
-    errors = _observe(monkeypatch, mode, frames)
+    plain = mode.startswith("nx") and shape == "rrc"
+    errors = _observe(monkeypatch, mode, frames, last=plain)
     audio = _load(tmp_path, ref.signal(mode, frames, shape, scale))
     analyser = {"nx48": nxdn, "nx96": nxdn, "m17": m17, "dmr": dmr, "p25": p25}[mode]
     values = analyser.run(audio)["values"]
-    plain = mode.startswith("nx") and shape == "rrc"
     prefix = "plain_rrc_" if plain else ""
     if mode == "p25":
         assert values["eye_open"] > 0.9 and values["eye_open"] > values["plain_rrc_eye_open"]
     if mode.startswith("nx"):
-        assert values["nxdn_decode_view"] == ("plain_rrc" if plain else "spec")
+        assert values["nxdn_standard_read"] is True and "nxdn_decode_view" not in values
+        assert values["nxdn_shaping"] == ("plain_rrc" if plain else "spec")
     assert values[prefix + "outer_hz"] == pytest.approx(outer * scale, rel=0.01)
     assert values[prefix + "inner_hz"] == pytest.approx(outer * scale / 3, rel=0.01)
     assert values["dmr_bursts" if mode == "dmr" else analyser.NAME + "_frames"] == len(frames)
-    assert values["ber_est"] == 0 and len(errors) >= len(frames) and not any(errors)
+    assert values[prefix + "ber_est"] == 0 and len(errors) >= len(frames) and not any(errors)
+    if plain:
+        # The matched figures above are the comparison's. What is reported is the standard filter's reading of the
+        # same key-up: every frame, and at NXDN48 the errors the mismatched pulse really costs.
+        assert values["plain_rrc_frames"] == len(frames) and values["ber_bits"] == values["plain_rrc_ber_bits"]
+        assert (values["ber_errors"] > 0) == (mode == "nx48")
 
 
 @pytest.mark.parametrize("db,seed", [(30, 7), (10, 7), (10, 17), (10, 27)])
@@ -189,7 +196,8 @@ def test_inverse_sinc_is_not_identified_as_plain(tmp_path):
     frames = ref.air("nx96", 7)
     v = nxdn.run(_load(tmp_path, ref.signal("nx96", frames, "inv")))["values"]
     assert "nxdn_shaping" not in v and v["nxdn_eye_margin"] > 0
-    assert v["nxdn_decode_view"] == "plain_rrc"
+    # Only the plain RRC comparison frames this pulse: the key-up is NXDN, with nothing read through the standard.
+    assert v["nxdn_standard_read"] is False and v["plain_rrc_frames"] == len(frames)
 
 
 @pytest.mark.parametrize("drop", [False, True])
