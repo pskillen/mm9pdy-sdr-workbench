@@ -512,7 +512,10 @@ def test_a_key_up_only_plain_rrc_can_frame_is_nxdn_with_nothing_read_through_the
     assert v["plain_rrc_frames"] == v["plain_rrc_frames_expected"] == 18 and v["plain_rrc_sacch_ok"] > 0
     assert v["plain_rrc_ber_bits"] > 0 and v["plain_rrc_ran"] is not None
     assert v["outer_hz"] > 0 and "eye_open" in v  # the headline eye is still the standard filter's
-    assert analyser.UNREAD_NOTE.format(frames=18) in result["notes"] and analyser.DECODE_NOTE not in result["notes"]
+    unread = analyser.UNREAD_NOTE.format(frames=18)
+    # The transmitter is called off standard only when the pulse fit says so, not merely because it was unread.
+    off = analyser.UNREAD_OFF_STANDARD if v.get("nxdn_shaping") == "plain_rrc" else ""
+    assert unread + off in result["notes"] and analyser.DECODE_NOTE not in result["notes"]
     (over,) = result["voice_map"]["transmissions"]
     assert over["reason"] == analyser.UNREAD_REASON and over["frames"] == 0
 
@@ -529,6 +532,45 @@ def test_an_unreadable_key_up_is_listed_as_nxdn_and_exports_no_error_figure(tmp_
         exported["nxdn_standard_read"] == "false" and exported["nxdn_ber_est"] == "" and exported["nxdn_frames"] == "0"
     )
     assert exported["nxdn_plain_rrc_frames"] == "18" and exported["nxdn_plain_rrc_ber_bits"] != ""
+
+
+def test_an_older_nxdn_result_exports_its_figures_under_the_filter_they_were_read_through(tmp_path):
+    """Setting a verdict rewrites an old run's CSV. A result from before nxdn 2.0.0 read its frames through whichever
+    filter looked better: what plain RRC read goes in the plain RRC columns, never the standard ones."""
+    run = analyse_to(tmp_path, synthetic.nxdn_voice(3, ran=7, plain_rrc=True))
+    results = build_results(run, 1)
+    values = results["keyups"][0]["values"]["nxdn"]["values"]
+    now = next(csv.DictReader(io.StringIO(keyups_csv(results))))
+    assert now["nxdn_standard_read"] == "true" and int(now["nxdn_ber_errors"]) > 0
+    assert now["nxdn_plain_rrc_ber_errors"] == "0"
+
+    def stored(view):
+        """The same key-up as nxdn 1.4.0 stored it: one set of figures, read through `view`."""
+        old = {k: v for k, v in values.items() if k != "nxdn_standard_read" and not k.startswith("plain_rrc_")}
+        old.update({k: values[k] for k in ("plain_rrc_eye_open", "plain_rrc_eye_snr_db")})
+        if view == "plain_rrc":
+            old.update(ber_est=0.0, ber_errors=0, ber_bits=values["plain_rrc_ber_bits"])
+        if view:
+            old["nxdn_decode_view"] = view
+        results["keyups"][0]["values"]["nxdn"]["values"] = old
+        return next(csv.DictReader(io.StringIO(keyups_csv(results))))
+
+    standard_cells = ("nxdn_frames", "nxdn_frames_expected", "nxdn_ber_est", "nxdn_ber_errors", "nxdn_ber_bits")
+    plain = stored("plain_rrc")
+    assert all(plain[cell] == "" for cell in (*standard_cells, "nxdn_standard_read"))
+    assert plain["nxdn_plain_rrc_ber_errors"] == "0" and float(plain["nxdn_plain_rrc_ber_est"]) == 0
+    assert plain["nxdn_plain_rrc_ber_bits"] == str(values["plain_rrc_ber_bits"])
+    assert plain["nxdn_plain_rrc_frames"] == str(values["nxdn_frames"])
+    assert plain["nxdn_plain_rrc_sacch_ok"] == str(values["nxdn_sacch_ok"])
+    assert plain["nxdn_outer_hz"] == now["nxdn_outer_hz"] and plain["nxdn_rate"] == "48"  # always the standard eye
+    # Read through the standard filter: the figures are the standard's and stay where they are.
+    spec = stored("spec")
+    assert spec["nxdn_ber_errors"] == now["nxdn_ber_errors"] and spec["nxdn_frames"] == now["nxdn_frames"]
+    assert spec["nxdn_plain_rrc_ber_errors"] == "" and spec["nxdn_standard_read"] == ""
+    # No view recorded: nothing can be called the standard filter's, so those cells are empty.
+    unknown = stored(None)
+    assert all(unknown[cell] == "" for cell in (*standard_cells, "nxdn_plain_rrc_ber_errors", "nxdn_plain_rrc_frames"))
+    assert unknown["nxdn_outer_hz"] == now["nxdn_outer_hz"]
 
 
 def test_the_card_describes_an_over_the_standard_filter_read_before_one_it_could_not():

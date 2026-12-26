@@ -70,6 +70,7 @@ def test_a_stored_summary_row_carries_the_eye_for_analysed_keyups_and_null_for_t
         "pulse_fit",
         "nxdn_rate",
         "nxdn_standard_read",
+        "ber_timing",
     }
     assert set(burst) == set(worker.EYE_VALUES) - later
     assert burst["mode"] == "4fsk" and burst["m17_src"] == "MM9PDY" and burst["m17_dst"] == "@ALL"

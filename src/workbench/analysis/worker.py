@@ -237,6 +237,7 @@ EYE_VALUES = (
     "matched_view",
     "ber_est",
     "ber_frames",
+    "ber_timing",
     "preamble_raw_peak_hz",
     "preamble_raw_rms_hz",
     "preamble_matched_hz",

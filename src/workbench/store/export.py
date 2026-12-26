@@ -167,6 +167,7 @@ _MODE_COLUMN_VALUES = {
         "m17_dst",
         "m17_lsf_crc_ok",
         *_MODE_QUALITY_VALUES,
+        "ber_timing",
         "c2_energy_median",
         "c2_lsp1_min_share",
     ),
@@ -467,6 +468,35 @@ def _plugin_columns(results: dict, builtin: list[tuple[str, str, str]]) -> list[
     return columns
 
 
+# The NXDN figures that depend on the filter the frames were read through, and the plain RRC column each belongs in.
+_NXDN_READ = {
+    "nxdn_frames": "plain_rrc_frames",
+    "nxdn_frames_expected": None,
+    "ber_est": "plain_rrc_ber_est",
+    "ber_errors": "plain_rrc_ber_errors",
+    "ber_bits": "plain_rrc_ber_bits",
+}
+
+
+def _nxdn_by_filter(values: dict) -> dict:
+    """An NXDN result's values with every figure under the filter it was read through.
+
+    From nxdn 2.0.0 (`nxdn_standard_read` present) they already are. An older result read its frames through
+    whichever filter had the more open eye and said which in `nxdn_decode_view`: `spec` is the standard filter and
+    is left alone; `plain_rrc` moves the figures to the `plain_rrc` columns (with the SACCH passes) and leaves the
+    standard ones empty; with no view recorded they are left empty, since they cannot be called the standard's.
+    The eye columns were always the standard filter's."""
+    if not values or "nxdn_standard_read" in values or values.get("nxdn_decode_view") == "spec":
+        return values
+    moved = {key: item for key, item in values.items() if key not in _NXDN_READ}
+    if values.get("nxdn_decode_view") == "plain_rrc":
+        for key, column in _NXDN_READ.items():
+            if column:
+                moved[column] = values.get(key)
+        moved["plain_rrc_sacch_ok"] = values.get("nxdn_sacch_ok")
+    return moved
+
+
 def keyups_csv(results: dict) -> str:
     tags = sorted({name for keyup in results["keyups"] for name in keyup.get("tags", {})})
     out = io.StringIO()
@@ -518,7 +548,10 @@ def keyups_csv(results: dict) -> str:
                     applies = _measured_mode(entry, name) if is_builtin else "verdict" in entry
                     if not applies:
                         entry = {}
-                item = entry.get("values", {}).get(value)
+                found = entry.get("values", {})
+                if is_builtin and name == "nxdn":
+                    found = _nxdn_by_filter(found)
+                item = found.get(value)
                 row.append(_flag(item) if isinstance(item, bool) else item)
         if with_manual:
             row.append(keyup.get("manual"))

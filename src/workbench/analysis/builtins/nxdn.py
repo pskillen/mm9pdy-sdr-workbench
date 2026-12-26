@@ -168,8 +168,9 @@ PLAIN_FRAMES_NOTE = "Frames found: {std} through the standard filter, {plain} th
 UNREAD_NOTE = (
     "This is NXDN, but it could not be read through the standard receive filter: no frame passed its checks there. "
     "The plain RRC comparison found {frames} frames. The standard counts are zero, there is no error estimate and "
-    "no voice was taken. This transmitter looks off standard."
+    "no voice was taken."
 )
+UNREAD_OFF_STANDARD = " This transmitter looks off standard."
 UNREAD_REASON = "The standard receive filter read no NXDN frames, so no voice was taken."
 VIEWS = ("spec", "plain_rrc")
 ENCRYPTED_REASON = "The call is encrypted: its voice is not handed to the decoder."
@@ -425,7 +426,8 @@ class NxdnAnalyser(FramedFskAnalyser):
                 plain_rrc_dst=call.get("dst"),
             )
         if found is UNREAD:
-            notes.append(UNREAD_NOTE.format(frames=len(compared["frames"])))
+            off = UNREAD_OFF_STANDARD if values.get("nxdn_shaping") == "plain_rrc" else ""
+            notes.append(UNREAD_NOTE.format(frames=len(compared["frames"])) + off)
             return
         if found is not None:
             notes.append(DECODE_NOTE)
