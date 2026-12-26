@@ -1,5 +1,6 @@
-// The dPMR card's words, as plain data (no DOM): the call line, the frames line, the eye line, the receive filter line,
-// the BER line and the voice line when the voice was not handed to a decoder. `values` is the dpmr result's values.
+// The dPMR card's words, as plain data (no DOM): the call line, the frames line, the eye line, the line comparing the
+// standard filter with plain RRC, the BER line and the voice line when the voice was not handed to a decoder. `values`
+// is the dpmr result's values: every figure is read through the standard receive filter except the `plain_rrc_*` ones.
 import { fixed, unreliable } from "./eye-model.js";
 import { histogramTicks, modeEyeLabel, modeFigureRows } from "./mode-card-model.js";
 
@@ -29,27 +30,58 @@ function colourText(v) {
   return `colour code ${v.dpmr_colour_number ?? "?"} (${v.dpmr_colour_code}${group})`;
 }
 
-const VIEW_WORDS = { spec: "standard", plain_rrc: "plain RRC" };
+const percent = (errors, bits) => (bits > 0 ? `${fixed((100 * errors) / bits, 2)} %` : "no estimate");
 
-// The receive filter line: the filter that decoded the frames, the pulse the eye matches (and that a plain RRC
-// transmitter is off standard), and the plain RRC view's figures. The headline eye stays the standard view's.
-function shapingLine(v) {
-  if (!v.dpmr_shaping && !v.dpmr_decode_view) return null;
+// The comparison line: the standard filter's signalling errors (the reported ones) beside the plain RRC filter's, the
+// plain RRC view's eye, and whether the transmitter looks off standard. Plain RRC is a comparison only: nothing else on
+// the card comes from it.
+function comparisonLine(v) {
   const parts = [];
-  if (v.dpmr_decode_view) parts.push(`Decoded through the ${VIEW_WORDS[v.dpmr_decode_view] ?? v.dpmr_decode_view} receive filter`);
-  if (v.dpmr_shaping === "plain_rrc") parts.push("the transmitter looks off standard (plain RRC pulse)");
+  if (num(v.plain_rrc_ber_bits) && v.plain_rrc_ber_bits > 0 && num(v.ber_bits)) {
+    parts.push(`Signalling errors ${percent(v.ber_errors ?? 0, v.ber_bits)} through the standard filter, ${percent(v.plain_rrc_ber_errors ?? 0, v.plain_rrc_ber_bits)} through plain RRC`);
+  }
+  if (num(v.plain_rrc_frames) && num(v.dpmr_frames) && v.plain_rrc_frames !== v.dpmr_frames) {
+    parts.push(`frames ${v.dpmr_frames} standard, ${v.plain_rrc_frames} plain RRC`);
+  }
+  if (v.dpmr_shaping === "plain_rrc") parts.push("this transmitter looks off standard (plain RRC pulse)");
   else if (v.dpmr_shaping === "spec") parts.push("the pulse matches the standard");
-  else parts.push("pulse shape uncertain");
-  if (num(v.dpmr_eye_margin)) parts.push(`opening difference ${fixed(v.dpmr_eye_margin, 3)}`);
+  else if (num(v.plain_rrc_eye_open)) parts.push("pulse shape uncertain");
   if (num(v.plain_rrc_outer_hz)) {
     const snr = num(v.plain_rrc_eye_snr_db) ? `, ${fixed(v.plain_rrc_eye_snr_db, 1)} dB` : "";
-    parts.push(`plain RRC view ±${fixed(v.plain_rrc_outer_hz)} / ±${fixed(v.plain_rrc_inner_hz)} Hz${snr}`);
+    const open = num(v.plain_rrc_eye_open) ? `, open ${fixed(v.plain_rrc_eye_open, 2)}` : "";
+    parts.push(`plain RRC view ±${fixed(v.plain_rrc_outer_hz)} / ±${fixed(v.plain_rrc_inner_hz)} Hz${snr}${open}`);
   }
-  return parts.join(" · ");
+  return parts.length ? parts.join(" · ") : null;
+}
+
+function eyeLine(v) {
+  if (!num(v.outer_hz)) return null;
+  const nominal = num(v.nominal_outer_hz) ? ` (${fixed(v.nominal_outer_hz)} / ${fixed(v.nominal_inner_hz)} nominal)` : "";
+  const closed = unreliable(v) ? " (levels unreliable, closed eye)" : "";
+  return `Eye${closed}: outer ±${fixed(v.outer_hz)} Hz, inner ±${fixed(v.inner_hz)} Hz${nominal}` +
+    (num(v.outer_vs_nominal_pct) && !unreliable(v) ? `, outer ${v.outer_vs_nominal_pct > 0 ? "+" : ""}${fixed(v.outer_vs_nominal_pct, 1)} %` : "") +
+    (num(v.eye_open) ? `, open ${fixed(v.eye_open, 2)}` : "");
+}
+
+export const DPMR_UNREAD = "dPMR · not readable through the standard receive filter";
+
+// A key-up that only the plain RRC comparison identifies as dPMR: nothing was read through the standard filter, so
+// there are no IDs, no error estimate and no voice. What plain RRC read is shown, labelled as such.
+function unreadLines(v) {
+  const seen = [`plain RRC found ${v.plain_rrc_frames ?? 0} frames (comparison only)`];
+  if (v.plain_rrc_colour_code) seen.push(`colour code ${v.plain_rrc_colour_code} through plain RRC`);
+  if (v.plain_rrc_called_id || v.plain_rrc_own_id) seen.push(`to ${v.plain_rrc_called_id ?? "ID not read"} from ${v.plain_rrc_own_id ?? "ID not read"} through plain RRC`);
+  const lines = [DPMR_UNREAD, `Frames 0 through the standard filter · ${seen.join(" · ")}`, "No IDs, no error estimate and no voice: none was read through the standard filter. This transmitter looks off standard."];
+  const eye = eyeLine(v);
+  if (eye) lines.push(eye);
+  const comparison = comparisonLine(v);
+  if (comparison) lines.push(comparison);
+  return { lines, ber: null, voice: null };
 }
 
 export function dpmrLines(values) {
   const v = values ?? {};
+  if (v.dpmr_standard_read === false) return unreadLines(v);
   const kind = [v.dpmr_mode, v.dpmr_format].filter(Boolean).join(", ");
   const head = ["dPMR", colourText(v), kind || null, callText(v), v.dpmr_emergency ? "emergency priority" : null].filter(Boolean).join(" · ");
   const expected = num(v.dpmr_frames_expected) && v.dpmr_frames_expected !== v.dpmr_frames ? ` of ${v.dpmr_frames_expected}` : "";
@@ -61,18 +93,13 @@ export function dpmrLines(values) {
   const lines = [head, frames.join(" · ")];
   if ((v.dpmr_colour_codes_seen ?? 1) > 1) lines.push(`${v.dpmr_colour_codes_seen} different colour codes were read in this key-up.`);
   if (num(v.dpmr_version) && v.dpmr_version !== 0) lines.push(`Not marked as standard content (version ${v.dpmr_version}): the voice is not handed to the decoder.`);
-  const nominal = num(v.nominal_outer_hz) ? ` (${fixed(v.nominal_outer_hz)} / ${fixed(v.nominal_inner_hz)} nominal)` : "";
-  const closed = unreliable(v) ? " (levels unreliable, closed eye)" : "";
-  if (num(v.outer_hz)) {
-    lines.push(`Eye${closed}: outer ±${fixed(v.outer_hz)} Hz, inner ±${fixed(v.inner_hz)} Hz${nominal}` +
-      (num(v.outer_vs_nominal_pct) && !unreliable(v) ? `, outer ${v.outer_vs_nominal_pct > 0 ? "+" : ""}${fixed(v.outer_vs_nominal_pct, 1)} %` : "") +
-      (num(v.eye_open) ? `, open ${fixed(v.eye_open, 2)}` : ""));
-  }
-  const shaping = shapingLine(v);
-  if (shaping) lines.push(shaping);
+  const eye = eyeLine(v);
+  if (eye) lines.push(eye);
+  const comparison = comparisonLine(v);
+  if (comparison) lines.push(comparison);
   let ber = null;
   if (num(v.ber_est) && v.ber_bits > 0) {
-    ber = `FEC BER ≈ ${fixed(v.ber_est * 100, 2)} % (${fixed(v.ber_errors ?? Math.round(v.ber_est * v.ber_bits), 0, true)} of ${fixed(v.ber_bits, 0, true)} bits, ${v.ber_frames} frames). Signalling only. This cannot isolate RF errors.`;
+    ber = `FEC BER ≈ ${fixed(v.ber_est * 100, 2)} % (${fixed(v.ber_errors ?? Math.round(v.ber_est * v.ber_bits), 0, true)} of ${fixed(v.ber_bits, 0, true)} bits, ${v.ber_frames} frames), read through the standard filter. Signalling only. This cannot isolate RF errors.`;
   }
   const voice = (v.dpmr_voice_frames ?? 0) > 0 && v.voice_decoded === undefined ? DPMR_VOICE : null;
   return { lines, ber, voice };
@@ -103,6 +130,7 @@ export const dpmrHistogramTicks = histogramTicks;
 
 // The decode cell of the results list and Compare: only what was read.
 export function dpmrRowText(v) {
+  if (v.dpmr_standard_read === false) return DPMR_UNREAD;
   const parts = ["dPMR"];
   if (v.dpmr_colour_number != null) parts.push(`CC ${v.dpmr_colour_number}`);
   if (v.dpmr_mode) parts.push(v.dpmr_mode);

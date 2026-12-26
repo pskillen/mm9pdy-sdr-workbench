@@ -35,7 +35,10 @@ def test_with_a_decoder_the_card_has_the_ids_the_filter_and_the_voice_row(browse
             block = card.locator("[data-block=dpmr]")
             expect(block).to_contain_text("voice, peer-to-peer")
             expect(block).to_contain_text("Frames 24 · control channel 24/24 passed · header 2/2 passed")
-            expect(block).to_contain_text("the transmitter looks off standard (plain RRC pulse)")
+            expect(block).to_contain_text(
+                "Signalling errors 0.55 % through the standard filter, 0.00 % through plain RRC"
+            )
+            expect(block).to_contain_text("this transmitter looks off standard (plain RRC pulse)")
             expect(block).to_contain_text("FEC BER")
             row = card.locator(".eye-voice")
             expect(row.locator(".eye-voice-line")).to_contain_text("AMBE+2")

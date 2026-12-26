@@ -39,7 +39,10 @@ CLEAN = {
     "dpmr_version": 0,
     "dpmr_emergency": False,
     "dpmr_shaping": "spec",
-    "dpmr_decode_view": "spec",
+    "dpmr_standard_read": True,
+    "plain_rrc_frames": 24,
+    "plain_rrc_ber_errors": 0,
+    "plain_rrc_ber_bits": 2712,
     "ber_est": 0.0,
     "ber_errors": 0,
     "ber_bits": 2712,
@@ -82,27 +85,69 @@ def test_a_clean_call_reads_its_colour_code_ids_frames_and_ber():
         "Frames 24 · control channel 24/24 passed · header 2/2 passed · end 2/2 passed · IDs from the header"
     )
     assert out["lines"][2].startswith("Eye: outer ±1051 Hz, inner ±351 Hz (1050 / 350 nominal), outer +0.1 %")
-    assert out["lines"][3] == "Decoded through the standard receive filter · the pulse matches the standard"
-    assert out["ber"].startswith("FEC BER ≈ 0.00 % (0 of 2,712 bits, 24 frames). Signalling only")
+    assert out["lines"][3] == (
+        "Signalling errors 0.00 % through the standard filter, 0.00 % through plain RRC"
+        " · the pulse matches the standard"
+    )
+    assert out["ber"].startswith("FEC BER ≈ 0.00 % (0 of 2,712 bits, 24 frames), read through the standard filter.")
     assert out["voice"] == run("dpmr.DPMR_VOICE")  # voice frames and no decoder set: point at the guide
 
 
-def test_the_card_says_which_filter_decoded_and_when_the_transmitter_is_off_standard():
+def test_the_card_puts_the_standard_filters_errors_beside_plain_rrcs_and_says_off_standard():
     plain = {
         "dpmr_shaping": "plain_rrc",
-        "dpmr_decode_view": "plain_rrc",
-        "dpmr_eye_margin": 0.482,
-        "plain_rrc_outer_hz": 1049.6,
-        "plain_rrc_inner_hz": 350.2,
-        "plain_rrc_eye_snr_db": 17.3,
+        "ber_est": 0.00553,
+        "ber_errors": 15,
+        "plain_rrc_outer_hz": 991.3,
+        "plain_rrc_inner_hz": 335.0,
+        "plain_rrc_eye_snr_db": 17.0,
+        "plain_rrc_eye_open": 0.678,
     }
-    assert run(with_changes(plain))["lines"][3] == (
-        "Decoded through the plain RRC receive filter · the transmitter looks off standard (plain RRC pulse)"
-        " · opening difference 0.482 · plain RRC view ±1050 / ±350 Hz, 17.3 dB"
+    out = run(with_changes(plain))
+    assert out["lines"][3] == (
+        "Signalling errors 0.55 % through the standard filter, 0.00 % through plain RRC"
+        " · this transmitter looks off standard (plain RRC pulse)"
+        " · plain RRC view ±991 / ±335 Hz, 17.0 dB, open 0.68"
     )
-    unsure = run(with_changes({"dpmr_shaping": None, "dpmr_decode_view": "plain_rrc"}))
-    assert unsure["lines"][3] == "Decoded through the plain RRC receive filter · pulse shape uncertain"
-    assert len(run(with_changes({}, drop=("dpmr_shaping", "dpmr_decode_view")))["lines"]) == 3
+    assert out["ber"].startswith("FEC BER ≈ 0.55 % (15 of 2,712 bits, 24 frames), read through the standard filter.")
+    fewer = run(with_changes({**plain, "dpmr_frames": 20, "dpmr_frames_expected": 24}))
+    assert "frames 20 standard, 24 plain RRC" in fewer["lines"][3]
+    unsure = run(with_changes({"dpmr_shaping": None, "plain_rrc_eye_open": 0.5}))
+    assert unsure["lines"][3].endswith("· pulse shape uncertain")
+    bare = run(
+        with_changes({}, drop=("dpmr_shaping", "plain_rrc_frames", "plain_rrc_ber_errors", "plain_rrc_ber_bits"))
+    )
+    assert len(bare["lines"]) == 3
+
+
+def test_a_key_up_only_plain_rrc_can_read_is_named_and_labelled():
+    values = {
+        "sync": True,
+        "dpmr_standard_read": False,
+        "dpmr_frames": 0,
+        "dpmr_frames_expected": 0,
+        "dpmr_cch_ok": 0,
+        "plain_rrc_frames": 24,
+        "plain_rrc_colour_code": "577577",
+        "plain_rrc_called_id": "0x01FFFF",
+        "plain_rrc_own_id": "0x01FFFF",
+        "plain_rrc_ber_errors": 0,
+        "plain_rrc_ber_bits": 2712,
+        "dpmr_shaping": "plain_rrc",
+        "outer_hz": 1300.0,
+        "inner_hz": 500.0,
+        "eye_open": 0.02,
+    }
+    out = run(f"dpmr.dpmrLines({json.dumps(values)})")
+    assert out["lines"][0] == "dPMR · not readable through the standard receive filter"
+    assert out["lines"][1] == (
+        "Frames 0 through the standard filter · plain RRC found 24 frames (comparison only)"
+        " · colour code 577577 through plain RRC · to 0x01FFFF from 0x01FFFF through plain RRC"
+    )
+    assert out["lines"][2].startswith("No IDs, no error estimate and no voice")
+    assert out["ber"] is None and out["voice"] is None
+    row = run(f"decode.rowDecodeText({{decode_mode: {{mode: 'dpmr', values: {json.dumps(values)}}}}})")
+    assert row == "dPMR · not readable through the standard receive filter"
 
 
 def test_an_id_that_was_not_read_is_never_shown_as_read():

@@ -1203,7 +1203,7 @@ def inspector_nxdn_scene(page: Page, server: DemoServer) -> None:
 
 def inspector_dpmr_scene(page: Page, server: DemoServer) -> None:
     """A real dPMR446 key-up from a Baofeng DM-1701 (plain RRC shaping) with a stand-in voice decoder: the dPMR card's
-    colour code and IDs, the frames, the eye, the receive filter that decoded and the Decoded voice row."""
+    colour code and IDs, the frames, the eye, the standard filter's errors beside plain RRC's and the Decoded voice row."""
     results = record_and_show(page, server, 4)
     rows = results.locator("tbody tr")
     expect(rows.first).to_be_visible(timeout=10_000)
@@ -1213,7 +1213,7 @@ def inspector_dpmr_scene(page: Page, server: DemoServer) -> None:
     block = card.locator("[data-block=dpmr]")
     expect(block).to_contain_text("colour code 1 (577577, group A)", timeout=15_000)
     expect(block).to_contain_text("to Common ID 1 (0x01FFFF) from Common ID 1 (0x01FFFF)")
-    expect(block).to_contain_text("Decoded through the plain RRC receive filter")
+    expect(block).to_contain_text("Signalling errors 0.55 % through the standard filter, 0.00 % through plain RRC")
     expect(card.locator(".eye-voice-line")).to_contain_text("AMBE+2")
     card.evaluate("element => element.scrollIntoView({ block: 'start' })")
     page.wait_for_timeout(200)
