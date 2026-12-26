@@ -178,7 +178,13 @@ rule, TS 102 658 V2.6.1. The tests build their calls with an independent encoder
   as "no 2400 Bd symbol clock"; two superframes (0.74 s) and longer are read.
 - **The end frame is the last readable thing in a call.** Five colour codes are within the sync tolerance of the end
   sync word, so a slot that looks like an end frame is taken as one only when no readable frame follows it. A call
-  on one of those codes whose real end frame was lost can lose its last frame to this in rare cases.
+  on one of those codes whose real end frame was damaged or cut off can have its last frame taken for the end: in
+  tests, 0.4 to 1.1 % of such calls. That call then reads as complete, one frame short (`dpmr_end_known` true, no
+  warning). The other 59 codes, colour code 1 included, do not do this.
+- **Two calls in one key-up on the same frame grid read as one call.** If a second call starts an exact multiple of
+  192 symbols after the first, with no gap long enough to split the key-up, its frames are counted with the first
+  call's and its voice is shown under the first caller's IDs. The first call's end frame is passed over, because
+  readable frames follow it. A second call off the grid is ignored without a note.
 - **The BER is a lower bound once any block fails its CRC**: failed blocks and lost frames are outside it.
 - Analysis covers the first 10 s of a key-up by default. The project can set a different cap.
 - The Inspector header's voice badges come from `fsk4` only.

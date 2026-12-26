@@ -394,7 +394,10 @@ any other key-up has none, so each test's `warn` line keeps it out of the verdic
 
 `dpmr_frame_share` counts frames lost at the start or end of a call only when the header (`dpmr_start_known`) or the
 end frame (`dpmr_end_known`) was read, since they fix where the call starts and stops. Without them the share alone
-cannot say that nothing was lost, so the check asks for both.
+cannot say that nothing was lost, so the check asks for both. A call longer than the analysed length (10 s by
+default) never has its end frame read, so this check fails it however clean it is: set
+`analysers.dpmr.options.max_analysed_s` (up to 120) above your longest call, or drop the `dpmr_end_known` part and
+accept that losses at the end are not counted.
 
 <a id="grading-dmr"></a>**Grading DMR.** A DMR key-up has `dmr.dmr_*` signalling values (see [DMR analysis](../features/analysis/dmr.md))
 and the eye and BER values read DMR's own way: `dmr.eye_open` is the RRC α 0.2 view over the bursts only, and
