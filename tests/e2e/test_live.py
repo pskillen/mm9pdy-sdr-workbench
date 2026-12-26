@@ -101,15 +101,17 @@ def test_burst_paints_newest_rows_and_moves_down_with_a_current_meter(browser, s
         wait_for_signal_rows(page, 5)
         assert all(signal_rows(page)[:5])
 
-        # The meter shows the newest row's own SNR, not state coalesced over 100 ms.
+        # The meter follows the rows themselves, not state coalesced over 100 ms: it shows the highest SNR of the
+        # last 300 ms of rows (the display hold in web/steady-model.js). That is 15 rows; a row may be in flight.
         def snr(frame):
-            return f"{int.from_bytes(frame[9:11], 'little', signed=True) / 100:.1f} dB"
+            return int.from_bytes(frame[9:11], "little", signed=True) / 100
 
         current = 0
         for _ in range(12):
             before = len(received)
             shown = meter.text_content()
-            if shown in {snr(frame) for frame in received[max(0, before - 2) : before + 1]}:
+            rows = [snr(frame) for frame in received[: before + 1]]
+            if shown in {f"{max(rows[-count:]):.1f} dB" for count in range(12, 19)}:
                 current += 1
             page.wait_for_timeout(30)
         assert current >= 8, current
