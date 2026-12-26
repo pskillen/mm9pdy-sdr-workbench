@@ -47,6 +47,13 @@ now reach the frame sync and BCH NID check. At 10 dB the same three seeded calls
 from 169, 146 and 163 wrong decisions to 5, 11 and 1 per 8136 bits with a lower detection
 threshold. This small set does not establish a sensitivity limit.
 
+Three real radios were measured on 17 December 2026 (runs `default/20261217-140450-free` and
+`default/20261217-141910-free`, recorded in issue 136, nominal 1800 / 600): a DM-32UV read
+1759 / 593 (2 % low), an older DM-1701 2242 / 755 (25 % high) and a newer DM-1701
+1614 / 544 (10 % low). Every key-up had BER 0 and each radio held within 0.3 %, with and
+without an attenuator. The radios disagree with each other, so this shows the analyser
+reads real C4FM consistently. It is not a calibration against a reference source.
+
 The card compares the C4FM eye with plain α 0.2 RRC. A better plain eye warrants checking
 the transmitter and channel. The level readings and decode stay on C4FM.
 
@@ -68,5 +75,6 @@ DMR and P25 use SDK frame bits. The generic tests use unframed symbols. Real NXD
 include a standard-shaped D890 and a closer plain-RRC match on the DM-32UV. A larger eye
 compares two hypotheses only. Neither a close result nor two poor eyes identify a pulse.
 The dPMR readings above come from two radios on the owner's bench, with no reference
-transmitter or deviation meter beside them. Real P25 calibration remains unverified.
+transmitter or deviation meter beside them, and the same holds for the P25 radios: these
+are real readings, not calibrations.
 Run `.venv/bin/pytest -q tests/test_fsk4_standard.py` for the 2400 Bd rule.
