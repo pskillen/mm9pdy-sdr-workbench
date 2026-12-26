@@ -20,6 +20,10 @@ A binary `wf` frame is 153 bytes, little-endian.
 | 11 | i16 | In-channel power in centidB |
 | 13 | u8 × 140 | FFT bins from low to high frequency, normalized to the display floor |
 
+The page shows its RX level and SNR from the newest frame (the level is the frame's in-channel power plus the constant
+difference between `level_dbfs` and `power_db` in `state.live`) and
+[steadies them for display](../features/live-view/README.md#steadied-readings). The frame carries the raw readings.
+
 The hub keeps 400 frames. `hello.wf` contains up to 40 complete frames encoded as base64 strings, oldest
 first. `hello.seq.wf` counts publications across runs. `hello.live_run` identifies the displayed run
 as `project/id` and is null until the first live run. An ordered `wf_reset` event carries the new `run`

@@ -39,7 +39,8 @@ In a project that has a timeline, press **Free run instead** on the guided run c
 4. Choose **Start**. The band shows **LISTENING**, **REC** and the capture clock as samples arrive. The band
    changes to **ON AIR** during a detected transmission. The **Live** panel shows three large readouts while
    recording: **RX level** in dBFS (the channel's level against full scale), **SNR** in dB and **Clip 1 s**, the
-   share of I/Q bytes clipped in the last second (red above 1%). Set the gain on the clip readout: a project's
+   share of I/Q bytes clipped in the last second (red above 1%). RX level and SNR rise at once and fall after a
+   short hold, so a bursty signal such as DMR reads as one steady level. Set the gain on the clip readout: a project's
    `gain_db` is a starting point, not a promise. **CLIP**
    appears when more than 1% of I/Q bytes clip in the latest counter window. When the recorder detects gaps,
    the band shows the total missing time, how many gaps it detected and when the latest gap appeared on the capture clock.
