@@ -233,7 +233,8 @@ console.log(JSON.stringify({
     assert result["mode"] == "4FSK 2400 Bd" and result["protocol"] == "NXDN48/dPMR"
     assert result["carrier"] == "2399.8 Bd · carrier 12 Hz · 5000 symbols · 2.1 s analysed"
     assert result["vs"] == "vs NXDN48/dPMR nominal ±1050 / ±350: −0.4 % / −0.2 %"
-    assert result["matched"] == "rrc0.2" and result["title"] == "RRC α 0.2 (matched)"
+    # A 2400 Bd result without standard-view figures keeps its plain headline; no view is called "matched" there.
+    assert result["matched"] == "rrc0.2" and result["title"] == "Plain RRC α 0.2"
     assert result["response"] == "Gain at 1 kHz: 1051 Hz per outer symbol · 35 Hz -0.1 dB · 300 Hz 0.2 dB".replace(
         "-0.1", "−0.1"
     )

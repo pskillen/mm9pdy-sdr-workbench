@@ -190,8 +190,9 @@ year). Behind Cloudflare Access you can set `auth` to `cloudflare` instead, and 
 at all. See [public address](../features/public-url/README.md).
 
 On phones, message and packet tables put each field name beside its value. Open the selected
-card for the full text, digit measurements or packet bytes. For a 2400 Bd signal compare
-the plain eye with the corrected NXDN48/dPMR line. For P25 use C4FM. On NXDN the card
+card for the full text, digit measurements or packet bytes. For a 2400 Bd signal the Eye card's
+headline is the standard dPMR and NXDN48 view; compare it with the plain RRC view beside it, and read the
+line that says which pulse fits. For P25 use C4FM. On NXDN the card
 separates signalling differences from blocks that failed CRC. These differences can be
 present in the transmitted signal even on a clear recording. See [pulse checks](../features/analysis/pulse-checks.md).
 

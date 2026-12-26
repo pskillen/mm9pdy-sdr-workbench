@@ -18,9 +18,10 @@ export function densityDraws(result, views, closed, labelOf, levelsOf = fittedLe
   return draws;
 }
 
-// The matched view's symbol histogram with the nominal levels dashed, or null when the result has none.
-export function histogramDraw(result, { xTicks, label }) {
-  const histogram = named(result.series, "histogram");
+// The headline view's symbol histogram (the series called `name`) with the nominal levels dashed, or null when the
+// result has none.
+export function histogramDraw(result, { xTicks, label, name = "histogram" }) {
+  const histogram = named(result.series, name);
   if (!histogram) return null;
   const nominal = nominalLevels(result.values);
   const refLines = nominal ? [nominal[0], nominal[1], -nominal[1], -nominal[0]].map((value) => ({ axis: "x", value })) : [];

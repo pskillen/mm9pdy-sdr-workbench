@@ -64,7 +64,9 @@ def test_a_stored_summary_row_carries_the_eye_for_analysed_keyups_and_null_for_t
     rows = {row["n"]: row for row in response.json()["keyups"]}
     assert rows[1]["eye"] is None
     burst, preamble = rows[2]["eye"], rows[3]["eye"]
-    assert set(burst) == set(worker.EYE_VALUES)
+    # A stored summary keeps the shape it was written with: it has none of the later standard-view fields.
+    later = {key for key in worker.EYE_VALUES if key.startswith("shaped_")} | {"baud", "pulse_fit", "nxdn_rate"}
+    assert set(burst) == set(worker.EYE_VALUES) - later
     assert burst["mode"] == "4fsk" and burst["m17_src"] == "MM9PDY" and burst["m17_dst"] == "@ALL"
     assert burst["m17_lsf_crc_ok"] is True and burst["ber_est"] == 0.0 and burst["preamble_raw_peak_hz"] is None
     assert preamble["mode"] == "preamble" and preamble["preamble_matched_hz"] == pytest.approx(2412, rel=0.02)

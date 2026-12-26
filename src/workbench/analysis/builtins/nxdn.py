@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 from scipy import signal
 
-from workbench.analysis import digital_options, framed_voice, voice_hook
+from workbench.analysis import digital_options, framed_voice, pulse, voice_hook
 from workbench.analysis.builtins.fsk4 import (
     MIN_LINE,
     NO_EYE,
@@ -135,8 +135,7 @@ PLAIN_NOTE = (
     "Two receive filters cannot identify the transmitter shape conclusively."
 )
 VIEWS = ("spec", "plain_rrc")
-TIE_OPEN = 0.03  # eye-open difference under which two views count as equally open (the spec wins)
-MIN_SHAPING_SNR_DB = 6.0  # under this neither eye says anything about the shape
+TIE_OPEN = pulse.TIE_OPEN  # eye-open difference under which two views count as equally open (the spec wins)
 ENCRYPTED_REASON = "The call is encrypted: its voice is not handed to the decoder."
 ENCRYPTED_NOTE = (
     "The call is encrypted ({cipher}): the frames file holds cipher text and was not handed to the decoder."
@@ -285,13 +284,10 @@ class NxdnAnalyser(FramedFskAnalyser):
             spec, plain = tried["spec"], tried.get("plain_rrc")
             decode, shape = "spec", None
             if plain is not None:
-                shape = self.eye_pick(spec, plain)
+                closer = pulse.fit(spec["view"][0], plain["view"][0])
+                shape = "spec" if closer == pulse.STANDARD else closer
                 heard = [name for name in VIEWS if tried[name]["found"] is not None]
                 decode = heard[0] if len(heard) == 1 else self.eye_pick(spec, plain, frames=len(heard) == 2)
-                best = tried[shape]["view"][0]
-                margin = abs(spec["view"][0]["eye_open"] - plain["view"][0]["eye_open"])
-                if best["eye_snr_db"] < MIN_SHAPING_SNR_DB or best["eye_open"] < 0.2 or margin <= TIE_OPEN:
-                    shape = None
             chosen = tried[decode]
             shaping = {"shape": shape, "decoded": decode, **{name: tried[name]["view"][0] for name in tried}}
             setup = FrameSync(

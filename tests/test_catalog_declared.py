@@ -14,9 +14,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from tests import reference_modulation
 from tests.decoder_helpers import fake_decoder, setting
 from tests.fsk4_helpers import analyse_to, lab_capture, load, rev_dir
 from tests.test_fsk4_trust import CLOSED, capture
+from tests.test_receiver_controls import _record
 from workbench import decoders
 from workbench.analysis import builtins, keyup_audio, keyup_iq
 from workbench.analysis.builtins import (
@@ -83,8 +85,8 @@ def _scenes(tmp_path: Path) -> list[Path]:
     """Captures that between them make every analyser's every value appear: voice, a dead carrier and a CTCSS-only
     carrier, a clean 2-FSK frame and a noise burst, the lab M17 burst and preamble (ideal, lossy, closed eye), a
     synthetic DMR voice over (also with a fake DMR voice decoder), FM voice with a CTCSS tone and a DCS code, and a
-    clear and an encrypted P25 call (with a fake P25 voice decoder), and an NXDN48 and an NXDN96 call (with a fake
-    NXDN voice decoder)."""
+    clear and an encrypted P25 call (with a fake P25 voice decoder), an NXDN48 and an NXDN96 call (with a fake
+    NXDN voice decoder), and a standard 2400 Bd signal whose raw clock is too weak for the gate."""
     profile = resolve_profile("bk4819-2fsk@1")
     voice = synthetic.tone_burst(1.0, 0.5, 300.0, 2500.0, 1000.0, amp=50, seed=3)
     dead = synthetic.dead_carrier(1.0, 0.5, 300.0, amp=50, seed=4)
@@ -95,6 +97,7 @@ def _scenes(tmp_path: Path) -> list[Path]:
         _write(tmp_path, "lossy", lab_capture("lossy")),
         _write(tmp_path, "closed", capture(**CLOSED)),
         _write(tmp_path, "unframed", unframed()),
+        _write(tmp_path, "weak2400", weak_2400()),
         _write(tmp_path, "dmr", synthetic.dmr_voice(4)),
         _write(tmp_path, "continuous", synthetic.dmr_voice(10, period="continuous")),
         _write(
@@ -190,6 +193,13 @@ def _emitted(tmp_path: Path) -> dict[str, set[str]]:
 
 def unframed():
     return synthetic.fsk4_burst(2.0, 0.3, outer_hz=1944, seed=5)
+
+
+def weak_2400():
+    """Random 2400 Bd symbols through the standard dPMR and NXDN48 pulse, 20 dB over the noise in 25 kHz."""
+    symbols = np.random.default_rng(2).choice([1, 3, -1, -3], 4800)
+    hz, _ = reference_modulation.shape_hz(symbols * 350, 100, "sinc")
+    return _record(hz, 20)
 
 
 @pytest.fixture

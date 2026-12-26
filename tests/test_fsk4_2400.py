@@ -3,7 +3,9 @@ Analyze as NXDN reaching it on the owner's weak NXDN48 key-up."""
 
 from __future__ import annotations
 
+import csv
 import gzip
+import io
 import json
 from pathlib import Path
 
@@ -34,7 +36,7 @@ def test_a_clean_2400_bd_key_up_reads_at_2400_with_the_alpha_02_headline(clean):
     assert skipped == {} and sorted(results) == ["1"]
     result = results["1"]
     v = result["values"]
-    assert result["name"] == "fsk4" and result["version"] == "2.1.1"
+    assert result["name"] == "fsk4" and result["version"] == "2.2.0"
     assert v["mode"] == "4fsk" and v["baud"] == 2400 and v["matched_view"] == "rrc0.2"
     assert v["symbol_rate_hz"] == pytest.approx(2400, abs=1.0)
     assert v["outer_hz"] == pytest.approx(1050, rel=0.03) and v["inner_hz"] == pytest.approx(350, rel=0.03)
@@ -42,11 +44,50 @@ def test_a_clean_2400_bd_key_up_reads_at_2400_with_the_alpha_02_headline(clean):
     assert abs(v["outer_vs_nominal_pct"]) < 3 and v["decisions_reliable"] is True
 
 
+def test_the_summary_and_the_csv_carry_the_standard_figures_and_keep_the_plain_ones(tmp_path_factory):
+    from workbench.store.export import FSK4_COLUMNS
+
+    iq = synthetic.fsk4_burst(1.5, 0.4, baud=2400.0, alpha=0.2, outer_hz=1050.0)
+    folder = analyse_to(tmp_path_factory.mktemp("export"), iq, name="export")
+    v = whole(folder)[0]["1"]["values"]
+    eye = load(folder, "summary.json")["keyups"][0]["eye"]
+    new = ("shaped_outer_hz", "shaped_inner_hz", "shaped_ratio", "shaped_eye_open", "shaped_eye_snr_db", "pulse_fit")
+    new = (*new, "shaped_decisions_reliable")
+    assert {key: eye[key] for key in new} == {key: v[key] for key in new}
+    assert eye["baud"] == 2400 and eye["shaped_decisions_reliable"] is True and eye["pulse_fit"] == "plain_rrc"
+    assert (eye["outer_hz"], eye["eye_open"], eye["matched_view"]) == (v["outer_hz"], v["eye_open"], "rrc0.2")
+    row = next(csv.DictReader(io.StringIO((folder / "export" / "keyups.csv").read_text())))
+    names = [name for name, _ in FSK4_COLUMNS]
+    old = names[: names.index("fsk4_voice_bass_heavy") + 1]
+    assert len(old) == 34 and names[len(old) :] == ["fsk4_" + key for key in new]  # appended: the rest keep place
+    assert [name for name in row if name.startswith("fsk4_")] == names
+    assert float(row["fsk4_outer_hz"]) == v["outer_hz"] and float(row["fsk4_eye_open"]) == v["eye_open"]
+    assert float(row["fsk4_shaped_outer_hz"]) == v["shaped_outer_hz"] and row["fsk4_pulse_fit"] == "plain_rrc"
+    assert float(row["fsk4_shaped_eye_open"]) == v["shaped_eye_open"] and row["fsk4_matched_view"] == "rrc0.2"
+    assert row["fsk4_shaped_decisions_reliable"] == "true"  # the standard view's own flag, beside the plain view's
+
+
+def test_a_result_stored_before_the_standard_view_still_fills_its_csv_columns():
+    """A 2.1.1 result has `shaped_` levels but no ratio and no `pulse_fit`: those two cells stay empty."""
+    from workbench.store.export import keyups_csv
+
+    values = {"mode": "4fsk", "outer_hz": 923.1, "eye_open": 0.158, "shaped_outer_hz": 1054.6, "shaped_eye_open": 0.438}
+    keyup = {"n": 1, "t0": 1.0, "length_s": 2.0, "marker": None, "values": {"fsk4": {"values": values}}}
+    row = next(csv.DictReader(io.StringIO(keyups_csv({"keyups": [keyup]}))))
+    assert (row["fsk4_outer_hz"], row["fsk4_shaped_outer_hz"], row["fsk4_shaped_eye_open"]) == (
+        "923.1",
+        "1054.6",
+        "0.438",
+    )
+    assert row["fsk4_shaped_ratio"] == "" and row["fsk4_pulse_fit"] == ""
+    assert row["fsk4_shaped_decisions_reliable"] == ""
+
+
 def test_the_density_axes_stay_80_columns_wide_at_2400_bd(clean):
     result = clean[0]["1"]
     for density in result["density"]:
         assert len(density["counts"][0]) == 80 and density["dx"] == pytest.approx(1 / 40)
-    assert result["table"]["rows"][1][0] == "rrc0.5" and len(result["table"]["rows"]) == 3
+    assert result["table"]["rows"][1][0] == "rrc0.5" and len(result["table"]["rows"]) == 4  # the standard view too
 
 
 def test_h_of_f_stops_at_1_4_khz_and_leaves_the_out_of_band_readings_out(clean):
@@ -124,6 +165,7 @@ def test_analyse_as_nxdn_also_measures_fsk4_at_2400_bd(weak):
         and row["eye"]["mode"] == "4fsk"
         and row["eye"]["eye_mode"] == "nxdn"
         and row["eye"]["outer_hz"] == nxdn["outer_hz"]
+        and row["eye"]["nxdn_rate"] == 48  # Compare puts it beside a generic 2400 Bd eye's standard view
     )
     assert "1" not in load(weak, "fsk4.json", 2).get("skipped", {})
 
@@ -147,13 +189,14 @@ def test_analyse_as_fsk4_picks_the_stronger_clock_line_as_well(weak):
 # ---- the headline filter against NXDN's own, the H(f) band and two-level signals ------------------------------------
 
 
-def test_the_alpha_02_headline_reads_a_plain_rrc_nxdn48_true_and_carries_the_filter_note(tmp_path_factory):
-    """The headline is a plain RRC alpha 0.2: a plain-RRC transmitter reads at its true level. The note tells the
-    reader a spec-shaped one reads low (fsk4.md); no direction is pinned from our own NXDN transmit model."""
+def test_the_alpha_02_view_reads_a_plain_rrc_nxdn48_true_and_carries_the_filter_note(tmp_path_factory):
+    """The plain RRC alpha 0.2 view reads a plain-RRC transmitter at its true level. The note tells the reader a
+    standard one reads low there (fsk4.md)."""
     results = _run_2400(tmp_path_factory, "plain")[0]["1"]
     v = results["values"]
     assert v["outer_hz"] == pytest.approx(1050, rel=0.03) and v["eye_open"] > 0.8
-    assert any(note.startswith("The levels here are read through a plain RRC alpha 0.2") for note in results["notes"])
+    assert any(note.startswith("The standard view reads through the dPMR and NXDN48") for note in results["notes"])
+    assert v["pulse_fit"] == "plain_rrc"
 
 
 def test_a_2400_bd_2fsk_signal_is_not_an_nxdn48_result(tmp_path_factory):

@@ -121,7 +121,7 @@ is never cut off; `--only` copies the previous clips over when it keeps the prev
 | `spectra` | key-up | 1.0.0 | packed RF and audio spectrograms (series kind `spectrogram`) |
 | `audio` | key-up | 1.0.0 | a 48 kHz FM WAV clip with its start time, duration and playback spectrogram |
 | `fsk2` | key-up | 1.1.0 | a generic 2-FSK decode under a [decode profile](../../reference/decode-profile.md): sync, CRC, bit rate, tones, `fields`, and the two-level eye: [details](fsk2.md) |
-| `fsk4` | key-up | 2.0.0 | Generic 4800 Bd eyes, deviation, preamble, histogram and H(f). [Details](fsk4.md) |
+| `fsk4` | key-up | 2.2.0 | Generic 4800 Bd and 2400 Bd eyes, deviation, preamble, histogram and H(f); at 2400 Bd the standard dPMR and NXDN48 view and which pulse fits. [Details](fsk4.md) |
 | `dmr` | key-up | 1.0.0 | Burst eyes, signalling, BER and voice frames. [Details](dmr.md) |
 | `m17` | key-up | 1.0.0 | Eyes, callsigns, frames, BER and decoded voice. [Details](m17.md) |
 | `p25` | key-up | 1.0.0 | P25 Phase 1 C4FM: eye and levels against ±1800 / ±600 Hz, NAC, frame counts, call IDs, encryption, BER estimate, the IMBE frames file and, with your own decoder set, the decoded voice; [details](p25.md) |

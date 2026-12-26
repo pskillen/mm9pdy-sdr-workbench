@@ -8,18 +8,84 @@ export const VIEWS = [
   { name: "rrc0.2", title: "RRC α 0.2", short: "α 0.2" },
 ];
 
-// The headline ("matched") view's name: the analyser's `matched_view` (rrc0.2 on DMR), else the M17 pulse's rrc0.5.
+const num = (value) => typeof value === "number" && Number.isFinite(value);
+
+// ---- A generic 2400 Bd eye (dPMR, NXDN48) is judged against the standard pulse ----
+// The standard receive filter is RRC α 0.2 divided by sinc. The analyser's `outer_hz`, `eye_open` and so on stay the
+// plain RRC α 0.2 view's (so stored runs compare); the standard view's are the `shaped_` values. No view is called
+// "matched" at 2400 Bd: which pulse the transmitter uses is the question, not a given.
+
+export const STANDARD_VIEW = "standard";
+export const VIEWS_2400 = [
+  { name: STANDARD_VIEW, title: "Standard (dPMR/NXDN48)", short: "Standard" },
+  { name: "rrc0.2", title: "Plain RRC α 0.2", short: "Plain RRC" },
+  { name: "raw", title: "Raw", short: "Raw" },
+  { name: "rrc0.5", title: "RRC α 0.5", short: "α 0.5" },
+];
+
+// True when the headline comes from the standard view: a 2400 Bd result that holds that view's figures.
+export function standardJudged(values) {
+  return values?.baud === 2400 && values.mode !== "preamble" && num(values.shaped_outer_hz) && num(values.shaped_eye_open);
+}
+
+// The views a result's card shows, headline view first at 2400 Bd.
+export function eyeViews(result) {
+  if (result?.values?.baud !== 2400) return VIEWS;
+  return standardJudged(result.values) ? VIEWS_2400 : VIEWS_2400.filter(({ name }) => name !== STANDARD_VIEW);
+}
+
+// The rule the analyser uses (and NXDN's): a 0.03 tie, or a better eye under 6 dB or 0.2 open, cannot say.
+const TIE_OPEN = 0.03;
+const MIN_FIT_SNR_DB = 6;
+const MIN_FIT_OPEN = 0.2;
+
+// "standard", "plain_rrc" or "uncertain" for a standard-judged result, else null. A result stored before the analyser
+// said so itself is judged here by the same rule.
+export function pulseFit(values) {
+  if (!standardJudged(values)) return null;
+  if (["standard", "plain_rrc", "uncertain"].includes(values.pulse_fit)) return values.pulse_fit;
+  if (!num(values.eye_open)) return "uncertain";
+  const gap = values.eye_open - values.shaped_eye_open;
+  const [open, snr] = gap > TIE_OPEN ? [values.eye_open, values.eye_snr_db] : [values.shaped_eye_open, values.shaped_eye_snr_db];
+  if (Math.abs(gap) <= TIE_OPEN || !(snr >= MIN_FIT_SNR_DB) || open < MIN_FIT_OPEN) return "uncertain";
+  return gap > 0 ? "plain_rrc" : "standard";
+}
+
+export const OFF_STANDARD = { text: "off standard", title: "Plain RRC gives the more open eye: this transmitter does not look like it uses the standard dPMR/NXDN48 pulse. A comparison of two receive filters, not proof." };
+
+// The sentence under the headline: which pulse fits, in plain words, with both openings.
+export function pulseText(values) {
+  const fit = pulseFit(values);
+  if (!fit) return null;
+  const standard = fixed(values.shaped_eye_open, 2);
+  const plainOpen = fixed(values.eye_open, 2);
+  if (fit === "standard") return `The standard pulse fits better: the eye opens ${standard} through the standard filter and ${plainOpen} through plain RRC.`;
+  if (fit === "plain_rrc") {
+    const levels = values.decisions_reliable === false ? "" : ` Through plain RRC its levels read ±${fixed(values.outer_hz)} / ±${fixed(values.inner_hz)} Hz.`;
+    return `Plain RRC fits better: the eye opens ${plainOpen} through plain RRC and only ${standard} through the standard filter. This transmitter looks off standard, and the standard view overstates its deviation.${levels}`;
+  }
+  return `Can't tell which pulse this transmitter uses: the eye opens ${standard} through the standard filter and ${plainOpen} through plain RRC, too close or too closed to choose.`;
+}
+
+// True when the standard view's own levels cannot be trusted (its eye SNR is under 6 dB).
+function standardUnreliable(values) {
+  if (typeof values.shaped_decisions_reliable === "boolean") return !values.shaped_decisions_reliable;
+  return !(values.shaped_eye_snr_db >= MIN_FIT_SNR_DB);
+}
+
+// The headline view's name: the standard view at 2400 Bd, else the analyser's `matched_view` (rrc0.2 on DMR), else the
+// M17 pulse's rrc0.5.
 export function matchedView(values) {
+  if (standardJudged(values)) return STANDARD_VIEW;
   return VIEWS.some(({ name }) => name === values?.matched_view) ? values.matched_view : "rrc0.5";
 }
 
-// A view's title, with "(matched)" on the headline view only.
+// A view's title. At 4800 Bd the headline view is marked "(matched)"; at 2400 Bd no view is.
 export function viewTitle(name, values) {
+  if (values?.baud === 2400) return VIEWS_2400.find((view) => view.name === name)?.title ?? name;
   const base = name === "raw" ? "Raw" : name === "rrc0.5" ? "RRC α 0.5" : "RRC α 0.2";
   return name === matchedView(values) ? `${base} (matched)` : base;
 }
-
-const num = (value) => typeof value === "number" && Number.isFinite(value);
 
 // 1234.5 -> "1235" ("1,235" with `group`); a real minus sign for negatives; null -> "—".
 export function fixed(value, digits = 0, group = false) {
@@ -35,9 +101,11 @@ export function signedPct(value) {
 }
 
 // The results list's Eye figures for a summary row's `eye`: "±2402 / ±803 · 0.98", "pre 2412" or "—".
+// A 2400 Bd generic eye reads through the standard filter (`shaped_`), as its card's headline does.
 export function eyeFiguresText(eye) {
   if (!eye) return "—";
   if (eye.mode === "preamble") return num(eye.preamble_matched_hz) ? `pre ${fixed(eye.preamble_matched_hz)}` : "—";
+  if (standardJudged(eye)) return `±${fixed(eye.shaped_outer_hz)} / ±${fixed(eye.shaped_inner_hz)} · ${eye.shaped_eye_open.toFixed(2)}`;
   if (!num(eye.outer_hz)) return "—";
   const open = num(eye.eye_open) ? ` · ${eye.eye_open.toFixed(2)}` : "";
   return `±${fixed(eye.outer_hz)} / ±${fixed(eye.inner_hz)}${open}`;
@@ -45,8 +113,14 @@ export function eyeFiguresText(eye) {
 
 // "closed eye, unreliable" when the figures are shown but the analyser does not trust its symbol decisions, else "".
 export function eyeClosedNote(eye) {
+  if (standardJudged(eye)) return standardUnreliable(eye) ? "closed eye, unreliable" : "";
   const shown = eye && eye.mode !== "preamble" && num(eye.outer_hz);
   return shown && eye.decisions_reliable === false ? "closed eye, unreliable" : "";
+}
+
+// The results list's "off standard" badge: `{text, title}` when plain RRC fits a 2400 Bd key-up better, else null.
+export function eyePulseNote(eye) {
+  return pulseFit(eye) === "plain_rrc" ? OFF_STANDARD : null;
 }
 
 // The tooltip for a preamble Eye cell.
@@ -83,9 +157,22 @@ export function unreliable(values) {
   return values?.decisions_reliable === false && values.mode !== "preamble";
 }
 
-// The analyser's plain reason, or null when the decisions are trusted.
+// True when the headline's levels cannot be trusted. At 2400 Bd that is the standard view's own eye; the plain RRC
+// view's decisions (`unreliable`) still say whether H(f) is a measurement.
+export function headlineUnreliable(values) {
+  return standardJudged(values) ? standardUnreliable(values) : unreliable(values);
+}
+
+const STANDARD_CLOSED = "The standard view's eye is too closed";
+
+// The analyser's plain reason the headline's levels are not trusted, or null when they are.
 export function unreliableReason(result) {
   const v = result?.values ?? {};
+  if (standardJudged(v)) {
+    if (!standardUnreliable(v)) return null;
+    return (result.notes ?? []).find((note) => note.startsWith(STANDARD_CLOSED))
+      ?? `${STANDARD_CLOSED} to trust its levels: its SNR is ${fixed(v.shaped_eye_snr_db, 1)} dB, under 6 dB.`;
+  }
   if (!unreliable(v)) return null;
   return v.decisions_reason ?? "The eye is too closed to trust the symbol decisions, so H(f), the fitted levels and the ratio are not measurements.";
 }
@@ -94,10 +181,13 @@ export function unreliableReason(result) {
 // levels and ratio are named as unreliable in the line itself.
 export function headline(values) {
   if (values.mode === "preamble") return "Preamble";
-  const parts = [`±${fixed(values.outer_hz)} / ±${fixed(values.inner_hz)} Hz`];
-  if (num(values.ratio)) parts.push(`ratio ${values.ratio.toFixed(3)}`);
-  if (num(values.eye_open)) parts.push(`open ${values.eye_open.toFixed(2)}`);
-  return (unreliable(values) ? "Levels unreliable (closed eye): " : "") + parts.join(" · ");
+  const v = standardJudged(values)
+    ? { outer_hz: values.shaped_outer_hz, inner_hz: values.shaped_inner_hz, ratio: values.shaped_ratio ?? values.shaped_inner_hz / values.shaped_outer_hz, eye_open: values.shaped_eye_open }
+    : values;
+  const parts = [`±${fixed(v.outer_hz)} / ±${fixed(v.inner_hz)} Hz`];
+  if (num(v.ratio)) parts.push(`ratio ${v.ratio.toFixed(3)}`);
+  if (num(v.eye_open)) parts.push(`open ${v.eye_open.toFixed(2)}`);
+  return (headlineUnreliable(values) ? "Levels unreliable (closed eye): " : "") + parts.join(" · ");
 }
 
 // True for a key-up the DMR decode found SYNCs in.
@@ -130,12 +220,24 @@ export function modeText(values) {
   return ["4FSK", rate].filter(Boolean).join(" ");
 }
 
-// The view's table row by name.
+// The view's table row by name. A result stored before the standard view had a row gets one from its `shaped_` values
+// (no fitted levels, so no ticks).
 export function viewRow(result, name) {
   const { columns, rows } = result?.table ?? {};
-  if (!columns) return null;
-  const row = rows.find((r) => r[0] === name);
-  return row ? Object.fromEntries(columns.map((column, i) => [column, row[i]])) : null;
+  const row = columns ? rows.find((r) => r[0] === name) : null;
+  if (row) return Object.fromEntries(columns.map((column, i) => [column, row[i]]));
+  const v = result?.values;
+  if (name !== STANDARD_VIEW || !standardJudged(v)) return null;
+  return { view: name, outer_hz: v.shaped_outer_hz, inner_hz: v.shaped_inner_hz, ratio: v.shaped_ratio ?? v.shaped_inner_hz / v.shaped_outer_hz, eye_snr_db: v.shaped_eye_snr_db, eye_open: v.shaped_eye_open };
+}
+
+// True when a view's own fitted levels are not to be trusted. At 2400 Bd each view is judged on its own eye SNR
+// (the standard and plain views can differ); elsewhere the headline view's decisions speak for the card.
+export function viewDoubtful(result, name) {
+  const v = result?.values ?? {};
+  if (v.baud !== 2400) return unreliable(v);
+  const snr = viewRow(result, name)?.eye_snr_db;
+  return !(snr >= MIN_FIT_SNR_DB);
 }
 
 // The four fitted levels of a view, low to high, or [].
@@ -169,7 +271,7 @@ export function viewFigureRows(result, views) {
 
 // The Eye card's per-view figures table.
 export function figureRows(result) {
-  return viewFigureRows(result, VIEWS);
+  return viewFigureRows(result, eyeViews(result));
 }
 
 // The caption under one eye: "open 0.34 · 8.9 dB".
@@ -184,10 +286,14 @@ export function eyeLabel(result, name) {
   const row = viewRow(result, name);
   const matched = name === matchedView(result.values);
   const alpha = name === "rrc0.5" ? "RRC alpha 0.5" : "RRC alpha 0.2";
-  const title = name === "raw" ? "Raw eye" : matched ? `Matched eye, ${alpha}` : `${alpha} eye`;
+  const at2400 = result.values?.baud === 2400;
+  const title = name === "raw" ? "Raw eye"
+    : name === STANDARD_VIEW ? "Standard dPMR and NXDN48 eye"
+    : at2400 ? (name === "rrc0.2" ? "Plain RRC alpha 0.2 eye" : `${alpha} eye`)
+    : matched ? `Matched eye, ${alpha}` : `${alpha} eye`;
   if (!row) return `${title}: no figures`;
   const open = num(row.eye_open) ? row.eye_open.toFixed(2) : "unknown";
-  if (unreliable(result.values)) return `${title}: open ${open}, levels not trusted (closed eye)`;
+  if (viewDoubtful(result, name)) return `${title}: open ${open}, levels not trusted (closed eye)`;
   return `${title}: open ${open}, levels ±${fixed(row.outer_hz)} and ±${fixed(row.inner_hz)} Hz`;
 }
 
@@ -205,15 +311,19 @@ const protocolName = (values) => {
 
 export function vsNominalText(values) {
   const nominal = nominalLevels(values);
-  if (!nominal || values.mode === "preamble" || unreliable(values)) return null;
+  if (!nominal || values.mode === "preamble" || headlineUnreliable(values)) return null;
   const name = protocolName(values);
-  return `vs ${name} nominal ±${fixed(nominal[0])} / ±${fixed(nominal[1])}: ${signedPct(values.outer_vs_nominal_pct)} / ${signedPct(values.inner_vs_nominal_pct)}`;
+  // At 2400 Bd the standard view is compared; a result stored before it carried percentages gets them worked out here.
+  const pct = (level, at) => (standardJudged(values)
+    ? values[`shaped_${level}_vs_nominal_pct`] ?? (values[`shaped_${level}_hz`] / nominal[at] - 1) * 100
+    : values[`${level}_vs_nominal_pct`]);
+  return `vs ${name} nominal ±${fixed(nominal[0])} / ±${fixed(nominal[1])}: ${signedPct(pct("outer", 0))} / ${signedPct(pct("inner", 1))}`;
 }
 
 // The line under the figures when there is no "vs nominal" comparison: no protocol, or levels too unreliable to compare.
 export function noNominalText(values) {
   const nominal = nominalLevels(values);
-  if (nominal && unreliable(values)) {
+  if (nominal && headlineUnreliable(values)) {
     const name = protocolName(values);
     return `Levels unreliable (closed eye), so not compared with ${name} nominal ±${fixed(nominal[0])} / ±${fixed(nominal[1])} Hz.`;
   }
@@ -329,17 +439,25 @@ export function dmrLines(values) {
 }
 
 export const NXDN48_NAME = "NXDN48/dPMR";
-export const NXDN48_UNITS_HELP = "The headline uses plain RRC α 0.2. Standard NXDN48 and dPMR need the corrected view for ±1050 / ±350 Hz.";
+export const NXDN48_UNITS_HELP = "The headline is read through the standard dPMR and NXDN48 receive filter (RRC α 0.2 divided by sinc): a transmitter that follows the standard reads ±1050 / ±350 Hz there, and about 14 % low through plain RRC α 0.2.";
+export const NXDN48_PLAIN_HELP = "Outer and inner are read through plain RRC α 0.2: this result holds no standard-view figures. A standard dPMR or NXDN48 signal reads about 14 % low here.";
+export const STANDARD_NOT_DRAWN = "Not drawn: this key-up was analysed before the standard view had a picture. Re-run the analysis to draw it.";
 export const UNITS_HELP = "Outer and inner are read through the M17 receive filter (α 0.5): an ideal M17 signal reads ±2400 / ±800 Hz. The raw view reads higher because the RRC pulse overshoots between symbols.";
 export const RAW_WIDER = "The raw eye opens wider than the matched one: this transmitter may shape its symbols for a plain discriminator rather than M17's RRC.";
 
 // Notes not already worded elsewhere in the card: the H(f) caveat sits under H(f) and the preamble sentence is the
 // T5 rule.
+// At 2400 Bd the card words the pulse verdict and the filter itself, so those analyser notes are left out too, and
+// the plain RRC view's reason stays in the list unless it is the one under the headline.
+const WORDED_AT_2400 = ["The standard view reads through", "Plain RRC gives the more open eye", "Can't tell which pulse", "The levels here are read through a plain RRC"];
+
 export function otherNotes(result) {
-  const reason = result.values?.decisions_reason;
+  const judged = standardJudged(result.values);
+  const reason = judged ? unreliableReason(result) : result.values?.decisions_reason;
   const voiced = result.values?.voice_decoded !== undefined;
   const dmr = isDmr(result.values);
-  return (result.notes ?? []).filter((note) => !note.startsWith("H(f) is measured") && !note.startsWith("Preamble:") && !(dmr && note.startsWith(DMR_EYES_NOTE)) && note !== reason && !(voiced && voiceNoteKind(note)));
+  return (result.notes ?? []).filter((note) => !note.startsWith("H(f) is measured") && !note.startsWith("Preamble:") && !(dmr && note.startsWith(DMR_EYES_NOTE)) && note !== reason && !(voiced && voiceNoteKind(note))
+    && !(judged && WORDED_AT_2400.some((start) => note.startsWith(start))));
 }
 
 export function caveat(result) {
@@ -362,19 +480,75 @@ const EYE_ROWS = [
   { key: "preamble_matched_hz", from: "preamble_matched_hz", mode: "preamble", label: "Preamble matched", unit: "Hz", digits: 0 },
 ];
 
+// The five figures a filter gives. At 2400 Bd they are shown once per filter, so a plain RRC figure is never in a row
+// called "matched" and never subtracted from a standard-filter one.
+const FILTER_ROWS = [
+  { from: "outer_hz", levels: true, label: "Outer", unit: "Hz", digits: 0 },
+  { from: "inner_hz", levels: true, label: "Inner", unit: "Hz", digits: 0 },
+  { from: "ratio", levels: true, label: "Ratio", unit: "", digits: 3 },
+  { from: "eye_open", label: "Eye opening", unit: "", digits: 2 },
+  { from: "eye_snr_db", label: "Eye SNR", unit: "dB", digits: 1 },
+];
+const FILTER_KEYS = new Set(["eye_outer_hz", "eye_inner_hz", "eye_ratio", "eye_open", "eye_snr_db"]);
+
+// True for a generic 2400 Bd eye, whose unprefixed figures are the plain RRC view. A summary stored before fsk4 2.2.0
+// has no `baud`: it is known by its NXDN48/dPMR protocol with the plain alpha 0.2 headline and no mode of its own.
+export function plainAt2400(eye) {
+  if (!eye || eye.mode !== "4fsk" || eye.eye_mode) return false;
+  return eye.baud === 2400 || (eye.protocol === "nxdn48" && eye.matched_view === "rrc0.2");
+}
+
+// True for an NXDN48 key-up read by the NXDN analyser: its own figures are through the standard receive filter.
+function nxdn48(eye) {
+  return eye?.mode === "4fsk" && eye.eye_mode === "nxdn" && eye.nxdn_rate === 48;
+}
+
+// A side's figures through the standard filter: a generic 2400 Bd eye's `shaped_` values or an NXDN48 key-up's own.
+function standardFigures(eye) {
+  if (nxdn48(eye)) return { ...eye, doubtful: eye.decisions_reliable === false };
+  if (!standardJudged(eye)) return null;
+  return { outer_hz: eye.shaped_outer_hz, inner_hz: eye.shaped_inner_hz, ratio: eye.shaped_ratio, eye_open: eye.shaped_eye_open, eye_snr_db: eye.shaped_eye_snr_db, doubtful: standardUnreliable(eye) };
+}
+
+// A side's figures through plain RRC: a generic 2400 Bd eye's unprefixed values.
+function plainFigures(eye) {
+  return plainAt2400(eye) ? { ...eye, doubtful: eye.decisions_reliable === false } : null;
+}
+
+// The results list's label for a 2400 Bd summary stored without standard figures: `{text, title}`, else null.
+export const PLAIN_STORED = { text: "plain RRC: re-analyse", title: "These figures are read through plain RRC. This revision was analysed before the standard dPMR/NXDN48 view: re-analyse to judge it against the standard pulse." };
+export function eyePlainNote(eye) {
+  return plainAt2400(eye) && !standardJudged(eye) && num(eye.outer_hz) ? PLAIN_STORED : null;
+}
+
 export function eyeMetrics(eyeA, eyeB) {
+  // Once a side is a generic 2400 Bd eye the figures are shown per filter: its own under "(plain RRC)" and
+  // "(standard)", and an NXDN48 side's (read through the standard filter) under "(standard)" beside them.
+  const perFilter = plainAt2400(eyeA) || plainAt2400(eyeB);
+  const moved = (eye) => perFilter && (plainAt2400(eye) || nxdn48(eye));
   const pick = (eye, row) => {
-    const value = eye?.mode === row.mode ? eye[row.from] : null;
+    const value = eye?.mode === row.mode && !(FILTER_KEYS.has(row.key) && moved(eye)) ? eye[row.from] : null;
     return num(value) ? value * (row.scale ?? 1) : null;
   };
   const rows = EYE_ROWS.filter((row) => eyeA?.mode === row.mode || eyeB?.mode === row.mode);
   // A voice row appears only when one side has a decoded voice reading.
-  return rows.filter((row) => !row.optional || num(pick(eyeA, row)) || num(pick(eyeB, row))).map((row) => {
+  const made = rows.filter((row) => !row.optional || num(pick(eyeA, row)) || num(pick(eyeB, row))).map((row) => {
     const a = pick(eyeA, row);
     const b = pick(eyeB, row);
-    const doubtful = row.levels && (eyeA?.decisions_reliable === false || eyeB?.decisions_reliable === false);
+    const doubtful = row.levels && [eyeA, eyeB].some((eye) => eye?.decisions_reliable === false && !moved(eye));
     return { key: row.key, label: doubtful ? `${row.label} (unreliable)` : row.label, unit: row.unit, digits: row.digits, a, b, delta: a == null || b == null ? null : b - a };
   });
+  if (!perFilter) return made;
+  const group = (name, word, sides) => (sides.some(Boolean) ? FILTER_ROWS.map((row) => {
+    const [a, b] = sides.map((side) => (num(side?.[row.from]) ? side[row.from] : null));
+    const doubtful = row.levels && sides.some((side) => side?.doubtful);
+    return { key: `eye_${name}_${row.from}`, label: `${row.label} (${word})${doubtful ? " (unreliable)" : ""}`, unit: row.unit, digits: row.digits, a, b, delta: a == null || b == null ? null : b - a };
+  }).filter((row) => row.a != null || row.b != null) : []);
+  const extra = [...group("standard", "standard", [standardFigures(eyeA), standardFigures(eyeB)]), ...group("plain", "plain RRC", [plainFigures(eyeA), plainFigures(eyeB)])];
+  // The matched rows stay only for a side that has its own matched filter (M17, DMR, P25, NXDN96, generic 4800 Bd).
+  const kept = made.filter((row) => !FILTER_KEYS.has(row.key) || row.a != null || row.b != null);
+  const at = kept.findLastIndex((row) => FILTER_KEYS.has(row.key)) + 1;
+  return [...kept.slice(0, at), ...extra, ...kept.slice(at)];
 }
 
 // Why the fsk4 gate turned a key-up away: its `skipped` reason, capitalised, for the one line under the lanes.
