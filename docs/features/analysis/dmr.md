@@ -38,6 +38,12 @@ over with extractable frames.
   a voice LC header or terminator is checked by RS(12,9) under its Table B.21 mask, and a CSBK, PI header or data
   header by CRC-CCITT under its mask. The embedded LC of B to E is Hamming(16,11,4) rows, a column parity and the
   five-bit checksum.
+- **SYNC timing for BER.** From 1.1.0 the decoder still minimises squared SYNC residual over the seven
+  phases to recover the burst. For the 48 SYNC bits in BER it chooses the phase with the smallest mean squared
+  distance to the four levels over the 108 symbols outside SYNC. It centres those symbols and scales them to
+  mean square five (equiprobable ±1 and ±3), breaking ties towards the slot clock. It then fits SYNC gain and
+  DC at that phase. Other fields, voice and frame acceptance keep their decode timing. Noise can move this
+  receiver clock away from the transmitter's ideal instant in either direction.
 - **Identity.** The LC of the over comes from the first Reed-Solomon-good voice LC header, else a good terminator,
   else the most common checksum-good embedded group or private call; `dmr_lc_from` says which, and a note appears when
   an embedded LC and the header disagree. FLCO 0 is a group call (the destination is the talkgroup), FLCO 3 a private

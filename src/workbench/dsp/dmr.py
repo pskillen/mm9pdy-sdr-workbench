@@ -546,11 +546,22 @@ def _grid(hits: list[dict]) -> tuple[list[dict], float, float]:
     return kept, float(a), float(b)
 
 
+def _payload_cost(y):
+    """Blind four-level eye cost outside SYNC. Equiprobable ±1 and ±3 have mean square 5."""
+    payload = np.concatenate((y[:SYNC_AT], y[SYNC_AT + 24 :]))
+    centred = payload - payload.mean()
+    scale = np.sqrt(np.mean(centred**2) / 5)
+    if not scale:
+        return np.inf
+    z = centred / scale
+    return float(np.mean(np.minimum((abs(z) - 1) ** 2, (abs(z) - 3) ** 2)))
+
+
 def _fit_burst(g: np.ndarray, start: float, known: np.ndarray | None, levels: dict | None):
     """132 symbol instants from `start` (the first symbol's sample) with a +-3 sample phase search. The levels (a gain
     and a DC) come from the burst's own SYNC when `known` is given, else from `levels`. Returns (symbols -3/-1/1/3,
-    levels, first sample) or None when the burst runs off the signal."""
-    best = None
+    levels, first sample, SYNC decisions at the payload eye or None) or None when the burst runs off the signal."""
+    best = eye = None
     for shift in range(-3, 4):
         first = round(start) + shift
         at = first + np.arange(BURST_SYMBOLS) * SPS
@@ -573,11 +584,18 @@ def _fit_burst(g: np.ndarray, start: float, known: np.ndarray | None, levels: di
             if known is not None
             else float(np.mean((z - dec) ** 2))
         )
+        if known is not None:
+            # Keep the original decode and its timing. Only the SYNC contribution to BER
+            # uses this independent phase, with the same gain and DC fit at that phase.
+            rank = (_payload_cost(y), abs(first - start))
+            if eye is None or rank < eye[0]:
+                eye = rank, dec[SYNC_AT : SYNC_AT + 24].astype(int)
         if best is None or cost < best[0]:
-            best = (cost, dec.astype(int), lv, first, cost)
+            best = (cost, dec.astype(int), lv, first)
     if best is None:
         return None
-    return best[1], {**best[2], "cost": best[4]}, best[3]
+    cost, symbols, lv, first = best
+    return symbols, {**lv, "cost": cost}, first, eye[1] if eye is not None else None
 
 
 def _decode_data(bits: list[int]) -> dict | None:
@@ -739,9 +757,9 @@ def _inspect_grid(g: np.ndarray, candidates: list[dict], *, stop: int | None = N
         fitted = _fit_burst(g, a + b * h["slot"] - SYNC_AT * SPS, known, None)
         if fitted is None:
             continue
-        symbols, levels, first = fitted
+        symbols, levels, first, eye_sync = fitted
         bits = symbols_to_bits(symbols)
-        centre = bits[108:156]
+        centre = symbols_to_bits(eye_sync)
         burst = {
             "slot": h["slot"],
             "start": first,
@@ -777,7 +795,7 @@ def _inspect_grid(g: np.ndarray, candidates: list[dict], *, stop: int | None = N
             fitted = _fit_burst(g, start, None, _levels_near(sync_bursts, slot))
             if fitted is None:
                 continue
-            symbols, levels, first = fitted
+            symbols, levels, first, _ = fitted
             bits = symbols_to_bits(symbols)
             emb = _decode_emb(bits[108:156])
             if emb is None:

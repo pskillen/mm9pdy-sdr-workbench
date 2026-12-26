@@ -1,4 +1,4 @@
-# dmr 1.0.1
+# dmr 1.1.0
 
 Key-up scope. Measures DMR burst eyes, deviation, slot timing, signalling and estimated BER. The nominal deviation
 is 1944 Hz outer and 648 Hz inner. The headline eye uses the alpha 0.2 root-raised-cosine view. The [shared four-level
@@ -15,6 +15,7 @@ The decode reports the SYNC family, colour code, burst counts and link control, 
 The call comes from the header, terminator, or most common checksum-good embedded link control in that order.
 Expected bursts use the analysed time and the 60 ms direct-mode or 30 ms continuous cadence.
 
+For BER the SYNC timing comes from the four-level eye outside SYNC. The decode still uses the SYNC fit.
 The BER estimate counts protected SYNC, slot type, BPTC payload, EMB, embedded link control and Null burst F
 bits. It excludes the 216 vocoder bits in each voice burst. A burst can be missing from the estimate if sync or a
 code check fails. The card calls out coverage below 80% of expected bursts or a sample below 2000 bits.
