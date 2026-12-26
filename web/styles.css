@@ -632,7 +632,7 @@ dialog form { margin: 0; }
   border-radius: var(--radius); background: var(--warn-panel);
   color: var(--ink); font: 500 16px/1.4 var(--font);
 }
-.results-line-copy { flex: 1 1 26rem; min-width: 0; overflow-wrap: anywhere; }
+.results-line-copy { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .results-line-copy strong { display: block; color: var(--warn); font-size: 18px; }
 .results-line-copy span { display: block; }
 .results-line-actions { display: flex; gap: 8px; align-items: center; }
