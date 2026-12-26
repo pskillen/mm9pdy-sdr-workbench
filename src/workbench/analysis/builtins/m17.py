@@ -22,7 +22,7 @@ from workbench.dsp import fsk4 as dsp
 from workbench.dsp import voice as voice_levels
 
 NAME = "m17"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 SUMMARY = "Measures an M17 key-up: eye, levels, frames, callsigns, BER and decoded voice."
@@ -116,6 +116,11 @@ VALUES = {
     "ber_est": value("fraction", "Lower-bound bit error rate over the decoded frames (null when none)."),
     "ber_bits": value("bits", "Coded bits the BER estimate covers."),
     "ber_frames": value("frames", "Frames the BER estimate covers."),
+    "ber_timing": value(
+        None,
+        "`eye` when the BER's errors were counted at each frame's most open eye (m17 1.2.0 on). Absent on an older "
+        "result, whose errors are those of each frame's best-decoding sample phase and read a little low.",
+    ),
 }
 UNITS = units(VALUES)
 
@@ -151,6 +156,7 @@ def _frame_values(result: dict, duration: float) -> dict:
         "ber_est": _clean(ber, 5),
         "ber_bits": bits,
         "ber_frames": counted,
+        "ber_timing": "eye" if ber is not None else None,
     }
     return values
 

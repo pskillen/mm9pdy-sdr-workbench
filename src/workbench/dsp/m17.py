@@ -123,15 +123,19 @@ def viterbi(bits, pattern, length, bit_length=None):
     return bytes(np.packbits(np.array(out[:bit_length], dtype=np.uint8))), int(costs[0])
 
 
+def _coded(frame):
+    """A frame's 368 coded bits, the whitening and interleaving undone."""
+    raw = np.frombuffer(bytes(a ^ b for a, b in zip(frame[2:], RANDOM)), dtype=np.uint8)
+    idx = np.arange(368)
+    return np.unpackbits(raw)[(45 * idx + 92 * idx * idx) % 368]
+
+
 def decode_frame(frame):
     name = next((k for k, v in SYNC.items() if v == int.from_bytes(frame[:2], "big")), None)
     result = {"kind": name}
     if name not in ("LSF", "stream", "packet"):
         return result
-    raw = np.frombuffer(bytes(a ^ b for a, b in zip(frame[2:], RANDOM)), dtype=np.uint8)
-    bits = np.unpackbits(raw)
-    idx = np.arange(368)
-    bits = bits[(45 * idx + 92 * idx * idx) % 368]
+    bits = _coded(frame)
     if name == "LSF":
         data, metric = viterbi(bits, P1, 30)
         result.update(lsf(data), raw_hex=data.hex())
@@ -145,6 +149,45 @@ def decode_frame(frame):
         result.update(number=num & 0x7FFF, last=bool(num & 0x8000), payload_hex=data[2:].hex())
     result["bit_errors"] = metric
     return result
+
+
+def encode(data_bits, pattern):
+    """The punctured convolutional code of `data_bits` (four flush bits added), as the coded bits sent on air: the
+    inverse of `viterbi`."""
+    out = []
+    state = 0
+    for i, bit in enumerate([*(int(b) for b in data_bits), 0, 0, 0, 0]):
+        reg = (state << 1) | bit
+        state = reg & 15
+        for j, taps in enumerate((0x19, 0x17)):
+            if pattern[(2 * i + j) % len(pattern)]:
+                out.append((reg & taps).bit_count() & 1)
+    return np.array(out, dtype=np.uint8)
+
+
+def coded_errors(received, pattern, data_bits):
+    """How many of the coded bits received differ from the ones `data_bits` would have been sent as."""
+    sent = encode(data_bits, pattern)
+    return int(np.count_nonzero(np.asarray(received[: len(sent)]) != sent))
+
+
+def errors_against(frame, decoded):
+    """How many coded bits of `frame` (the 48 bytes as received at some timing) differ from what the `decoded` frame
+    was sent as: `decoded`'s fields encoded again. Its LICH is not part of the count, as it is not part of the
+    Viterbi metric. None for a kind with no convolutional code."""
+    kind = decoded["kind"]
+    if kind == "LSF":
+        data, pattern, length, received = bytes.fromhex(decoded["raw_hex"]), P1, 240, _coded(frame)
+    elif kind == "stream":
+        number = decoded["number"] | (0x8000 if decoded["last"] else 0)
+        data = number.to_bytes(2, "big") + bytes.fromhex(decoded["payload_hex"])
+        pattern, length, received = P2, 144, _coded(frame)[96:]
+    elif kind == "packet":
+        last = bytes([(0x80 if decoded["packet_last"] else 0) | (decoded["counter"] << 2)])
+        data, pattern, length, received = bytes.fromhex(decoded["payload_hex"]) + last, P3, 206, _coded(frame)
+    else:
+        return None
+    return coded_errors(received, pattern, np.unpackbits(np.frombuffer(data, dtype=np.uint8))[:length])
 
 
 # Generator matrix from OpenRTX's Golay(24,12) implementation.
@@ -282,7 +325,13 @@ def reject_off_sequence(slots, *, signed=False):
     }
 
 
-def _frame_candidates(audio, rate):
+_LEVELS = np.array([1, 3, -1, -3])
+
+
+def _sync_candidates(audio, rate):
+    """Every sync word found at every sample phase, decoded: `(sync score, frame, start in samples, the 48 bytes
+    read at that phase)`. One frame on air shows up several times here, once for each sample phase near its true
+    timing."""
     if len(audio) < rate * 0.04:
         return []
     filtered = np.convolve(audio, rrc(rate), mode="same")
@@ -297,7 +346,7 @@ def _frame_candidates(audio, rate):
         for name, word in SYNC.items():
             bits = np.unpackbits(np.frombuffer(word.to_bytes(2, "big"), dtype=np.uint8))
             dib = bits[::2] * 2 + bits[1::2]
-            template = np.array([1, 3, -1, -3])[dib]
+            template = _LEVELS[dib]
             if len(samples) < 8:
                 continue
             corr = np.correlate(samples, template - template.mean(), mode="valid")
@@ -315,7 +364,7 @@ def _frame_candidates(audio, rate):
                 if scale < 300 or scale > 1400:
                     continue
                 levels = (y - off) / scale
-                indexes = np.argmin(abs(levels[:, None] - np.array([1, 3, -1, -3])), axis=1)
+                indexes = np.argmin(abs(levels[:, None] - _LEVELS), axis=1)
                 bb = np.empty(384, dtype=np.uint8)
                 bb[::2] = indexes >> 1
                 bb[1::2] = indexes & 1
@@ -327,17 +376,79 @@ def _frame_candidates(audio, rate):
                     time_s=round((phase + pos * sps) / rate, 4),
                     sync_quality=round(float(score[pos]), 3),
                     histogram=np.histogram(levels, bins=[-10, -2, 0, 2, 10])[0].tolist(),
+                    # How far the frame's 192 symbols sit from the four levels (RMS, where the levels are 1 and 3):
+                    # the eye at this sample phase. It knows nothing of the error correction.
+                    eye_error=round(float(np.sqrt(np.mean(np.min(abs(levels[:, None] - _LEVELS), axis=1) ** 2))), 5),
                 )
-                candidates.append((float(score[pos]), decoded))
+                candidates.append((float(score[pos]), decoded, phase + pos * sps, frame))
     return candidates
+
+
+def _frame_candidates(audio, rate):
+    """The frames found, one for each sync word: `(sync score, frame)`.
+
+    A sync word is found at several sample phases around its true timing, and two things are taken from them.
+
+    - **The frame** (whether it is kept, its fields, IDs and voice) is the phase that decodes best: a passed CRC,
+      then the fewest corrected bits, then the sync score. So a frame any phase can decode is kept. Its
+      `decode_errors` is that phase's corrected bits, which the accept rules and `_frame_rank` use.
+    - **Its `bit_errors`, the figure the BER is made of,** is counted at the phase with the most open eye (the
+      smallest `eye_error`, then the better sync score): how many of the coded bits read at that timing differ from
+      the kept frame's, encoded again. It is not capped, so it can be 15 or more on a stream frame that was kept.
+
+    A receiver sets its clock from the signal and takes the errors that come; reporting the corrected bits of the
+    best-decoding phase, as this once did, read the BER low. Sync words of the same kind more than half a symbol
+    apart are different frame alignments, not timings of one frame, and stay separate."""
+    found = _sync_candidates(audio, rate)
+    half_symbol = rate / 4800 / 2
+    kept = []
+    for name in SYNC:
+        phases = []
+        for item in sorted((item for item in found if item[1]["kind"] == name), key=lambda item: item[2]):
+            if phases and item[2] - phases[-1][2] > half_symbol:
+                kept.append(_one_frame(phases))
+                phases = []
+            phases.append(item)
+        if phases:
+            kept.append(_one_frame(phases))
+    return [(score, frame) for score, frame, _ in sorted(kept, key=lambda item: item[2])]
+
+
+def _one_frame(phases):
+    score, frame, start, _ = max(phases, key=lambda item: _decode_rank(item[1]))
+    eye = min(phases, key=_eye_rank)
+    frame["eye_error"] = eye[1]["eye_error"]
+    errors = errors_against(eye[3], frame)
+    if errors is not None:
+        frame["decode_errors"] = frame["bit_errors"]
+        frame["bit_errors"] = errors
+    return score, frame, start
+
+
+def _eye_rank(item):
+    score, frame, *_ = item
+    return (frame["eye_error"], -score)
 
 
 FRAME_S = 0.04
 GRID_TOLERANCE_S = 0.002
 
 
+def _decode_errors(frame):
+    """The corrected bits of the decode a frame was kept by (`bit_errors` is the eye-timed count, for the BER)."""
+    return frame.get("decode_errors", frame.get("bit_errors", 100))
+
+
+def _decode_rank(frame):
+    return (frame.get("crc_ok", False), -_decode_errors(frame), frame["sync_quality"])
+
+
 def _frame_rank(frame):
-    return (frame.get("crc_ok", False), -frame.get("bit_errors", 100), frame["sync_quality"])
+    """Which frame a grid slot keeps when sync words at different alignments (or of different kinds) land in it:
+    a passed CRC, then the fewest corrected bits of its decode, then the sync score. It mostly rejects a false sync
+    word found in the payload a few symbols off (a false packet sync has no error limit, and one can still be
+    kept in an empty slot)."""
+    return _decode_rank(frame)
 
 
 def _on_grid(at, anchor):
@@ -352,7 +463,7 @@ def _grid_frames(candidates, anchor):
             continue
         if frame["kind"] == "LSF" and not frame.get("crc_ok"):
             continue
-        if frame["kind"] == "stream" and frame.get("bit_errors", 100) >= 15:
+        if frame["kind"] == "stream" and _decode_errors(frame) >= 15:
             continue
         slot = round((frame["time_s"] - anchor["time_s"]) / FRAME_S)
         rank = _frame_rank(frame)
@@ -382,7 +493,7 @@ def same_stream(previous, current, *, signed=False):
 
 
 def _late_groups(candidates):
-    strong = _distinct(candidates, lambda f: f["kind"] == "stream" and f.get("bit_errors", 100) < 5)
+    strong = _distinct(candidates, lambda f: f["kind"] == "stream" and _decode_errors(f) < 5)
     groups = []
     for frame in strong:
         if not groups or not same_stream(groups[-1][-1], frame, signed=True):

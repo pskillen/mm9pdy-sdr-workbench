@@ -1,10 +1,14 @@
-# nxdn 1.4.0
+# nxdn 2.0.0
 
 Key-up scope. Measures a key-up that is **NXDN**, at either rate: NXDN48 (2400 symbols/s in a 6.25 kHz channel,
 nominal +-1050 and +-350 Hz) or NXDN96 (4800 symbols/s, +-2400 and +-800 Hz). It reports the eye and the four levels
 against the rate's nominal and what the frames say: the radio access number, the call's unit and group IDs, the
 cipher type and a bit error estimate. The AMBE+2 voice frames are written to a frames file and handed to your own
 decoder when one is set. It casts no verdict.
+
+**Every figure is read through NXDN's standard receive filter**: the eye, the frame and CRC counts, the RAN, the call
+and IDs, the BER, the frames file and the voice. A plain RRC filter is read beside it as a comparison only, under
+names starting `plain_rrc_`. A transmitter that sends the wrong pulse is not flattered by a filter that suits it.
 
 - **Gate.** Two steps. First a cheap clock test: a symbol clock line within 48 Hz of 2400 or 4800 Hz standing 10
   times above the median. When neither passes in Detect, the analyser checks each rate through its NXDN
@@ -18,10 +22,15 @@ decoder when one is set. It casts no verdict.
   192 kS/s (80 samples per symbol at NXDN48, 40 at NXDN96) and viewed two ways: the **raw** discriminator and
   through the **NXDN receive filter** (`nxdn`: the spec's root-raised cosine, alpha 0.2, times x/sin(x), which undoes
   the sin(x)/x NXDN puts on transmit; the reverse of P25). The `nxdn` view is the headline: a transmitter that follows
-  the spec reads the rate's nominal deviation there. A **plain RRC** view (root-raised cosine alone) is measured beside
-  it for radios that send plain RRC, off spec (the DM-32UV does): frames are sliced and decoded through whichever view
-  has the more open eye (`nxdn_decode_view`), `nxdn_shaping` records a closer match when the better eye reaches 6 dB and .2 opening with `nxdn_eye_margin` over .03, and the plain
-  view's figures are `plain_rrc_*`. The headline deviation and eye stay the spec view's.
+  the spec reads the rate's nominal deviation there, and its symbol decisions are the ones the frames are read from.
+  A **plain RRC** view (root-raised cosine alone) is measured and decoded beside it as a comparison, for radios that
+  send plain RRC, off standard (the DM-32UV does). `nxdn_shaping` records the closer pulse match when the better eye
+  reaches 6 dB and .2 opening with `nxdn_eye_margin` over .03, and the plain view's figures are `plain_rrc_*`.
+- **A key-up only plain RRC can read.** When the standard filter finds no frames and plain RRC does, the result still
+  says the key-up is NXDN: `sync` is true and `nxdn_standard_read` is false. The standard counts are zero, there is
+  no `ber_*`, RAN, call or ID, and no frames file or voice is written. What plain RRC read is in `plain_rrc_*`.
+  Deciding whether a key-up is NXDN at all (the clock test, and the recovery of a key-up whose clock line was too
+  weak) may use either filter; nothing reported does.
 - **Decode** (`dsp/nxdn.py`, from the NXDN common air interface). Every symbol is decided, the frame grid is found
   from the FSWs and each frame is descrambled (a 9-bit sequence, x^9 + x^4 + 1, inverts the sign of the symbols it
   marks). Then: the **LICH** (RF channel type, functional channel, option, direction and a parity bit), the
@@ -39,6 +48,19 @@ Eye: `nxdn_rate` (48 or 96), `symbol_rate_hz`, `symbol_line`, `carrier_offset_hz
 `nominal_outer_hz`, `nominal_inner_hz`, and when the decisions are trusted `outer_vs_nominal_pct` and
 `inner_vs_nominal_pct`. The `table` holds both views and `density` both eyes.
 
+Filters: `nxdn_standard_read` (true when the standard filter read the frames, false when only plain RRC did),
+`nxdn_shaping` (`spec` or `plain_rrc`, absent on weak or tied eyes) and `nxdn_eye_margin`. Comparison only, through
+plain RRC: `plain_rrc_outer_hz`, `plain_rrc_inner_hz`, `plain_rrc_eye_snr_db`, `plain_rrc_eye_open`,
+`plain_rrc_frames`, and when it found frames `plain_rrc_frames_expected`, `plain_rrc_sacch_ok`,
+`plain_rrc_facch1_ok`, `plain_rrc_ber_est`, `plain_rrc_ber_errors`, `plain_rrc_ber_bits`, `plain_rrc_ran`,
+`plain_rrc_src` and `plain_rrc_dst`. The notes give both error rates side by side and say when the transmitter looks
+off standard.
+
+A result stored by nxdn 1.4.0 or earlier has `nxdn_decode_view` instead of `nxdn_standard_read`. When that reads
+`plain_rrc`, its frame counts, BER, IDs and voice were read through plain RRC, and the card says so: analyse the run
+again for the standard figures. The CSV puts such a result's frames and BER in the `nxdn_plain_rrc_*` columns and
+leaves the standard ones empty.
+
 Frames: `nxdn_frames`, `nxdn_frames_expected` (the frame slots from the first frame found to the last),
 `nxdn_frame_share`, `nxdn_ran`, `nxdn_rans_seen`, `nxdn_rf_channel`, `nxdn_direction`, `nxdn_sacch_ok`,
 `nxdn_facch1_ok`, `nxdn_messages` (`{"VCALL": 2, "TX_REL": 2}`).
@@ -46,7 +68,7 @@ Frames: `nxdn_frames`, `nxdn_frames_expected` (the frame slots from the first fr
 Call (from a VCALL or TX_REL): `nxdn_call` (`group`, `individual`, `broadcast` or another type), `nxdn_src`,
 `nxdn_dst`, `nxdn_call_from` (`facch1` or `sacch`), `nxdn_cipher` (`none`, `scramble`, `des`, `aes`), `nxdn_key_id`.
 
-`ber_est` measures signalling disagreements, including any transmitted coding differences. It counts the bits that differ in the FSW and the LICH and the bits the Viterbi
+`ber_est` measures signalling disagreements through the standard receive filter, including any transmitted coding differences. It counts the bits that differ in the FSW and the LICH and the bits the Viterbi
 decoder changed in the SACCH and FACCH1 blocks whose CRC passed, over the frames that were found. A lost frame and a
 block whose CRC failed leave no trace, and the voice bits are never counted. `ber_bits` and `ber_frames` say what it
 covers.
@@ -77,6 +99,8 @@ the reason. Extractable frames from a call with an unread cipher are handed over
 - Trunking control channels (RCCH), UDCH and FACCH2 data and the call-type and cipher code points beyond those
   named above are not decoded.
 - The first 10 s only.
+- Frames lost before the first frame found or after the last are not counted: `nxdn_frames_expected` runs from the
+  first frame found to the last, so a call that lost its start or end still reads a full frame share.
 
 Set `analysers.nxdn.mode` to `expect` or request a named re-run to attempt an eye measurement even when neither clock
 meets the Detect threshold. Expect reports the frame count if it could run the search. See

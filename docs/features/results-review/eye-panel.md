@@ -73,8 +73,9 @@ renderer is in `web/views/eye-panel.js`.
 - **M17 block** (when the M17 analyser found sync): "M17 · MM9PDY → @ALL · LSF CRC ok · type 0005", the frame counts
   ("Frames 50 of ~51 (LSF 1, stream 48, EOT)"), the LICH callsigns, and "Pre-FEC BER ≈ 0.00 % (0 of 13,424 bits,
   49 frames, decoder estimate, a lower bound)". The BER is counted from the bits the decoder corrected, so frames it
-  could not decode are left out and a poor link reads low: compare the frame count with the expected. Without sync it
-  says "No M17 sync."
+  could not decode are left out and a poor link reads low: compare the frame count with the expected. A result
+  stored before m17 1.2.0 adds a line under the BER: it counted each frame's errors at the timing that decoded best,
+  so it reads a little low, and the run should be analysed again. Without sync it says "No M17 sync."
 - **DMR block** (when the DMR analyser found SYNCs): in the same styling (`DmrBlock`, from the pure `dmrLines(values)`). Four lines, each left out when it has nothing to say:
   - "DMR · MS sourced · CC 1 · group call 2357910 → TG 9 · LC header ok": the SYNC family, the colour code and the call
     (a private call reads "private call 2351234 → 2357910"). The last part says where the IDs came from: "LC header
@@ -198,7 +199,14 @@ historical summaries keep their existing shape.
   row called matched and never subtracted from a standard-filter one. An NXDN48 key-up read by the NXDN analyser
   goes in the "(standard)" rows beside it (its own figures are through that filter; `nxdn_rate` 48 in the
   summary). So does a dPMR key-up read by the dPMR analyser (`eye_mode` `dpmr`): all its figures are the standard
-  filter's, and its plain RRC comparison is never in these rows. A side with its own matched filter (M17, DMR, P25, NXDN96, generic 4800 Bd) keeps the matched rows,
+  filter's, and its plain RRC comparison is never in these rows. Against another kind of side, an NXDN48 key-up
+  stays in the matched rows, already stored ones included: its eye figures were always the standard filter's. An
+  NXDN side stored before nxdn 2.0.0 has a BER whose filter its summary never recorded (`nxdn_standard_read`
+  absent): the row reads "BER est. (NXDN filter not recorded: re-analyse)", shows the value and gives no
+  difference, and neither do its Voice RMS and Under 300 Hz rows. An M17 side stored before m17 1.2.0 (`ber_timing`
+  absent) has a BER that reads a little low: beside a side that is not the same, the row reads "BER est. (M17 before
+  1.2.0 reads low: re-analyse)" with no difference; two such sides are compared as before. A row's name wraps on a
+  narrow screen so the values stay in view. A side with its own matched filter (M17, DMR, P25, NXDN96, generic 4800 Bd) keeps the matched rows,
   with "—" for the 2400 Bd side. A summary stored before fsk4 2.2.0 fills only the "(plain RRC)" rows. A group
   with no values is left out. When either side has a closed eye (`decisions_reliable` false) the Outer, Inner and Ratio labels gain "(unreliable)". A voice pair has the same rows as before. Voice RMS (dBFS), Under 300 Hz (%) and C2 energy rows appear when either side has a decoded voice.
 

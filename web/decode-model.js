@@ -1,5 +1,6 @@
 import { dpmrRowText } from "./dpmr-model.js";
 import { dmrText, m17Text } from "./eye-model.js";
+import { nxdnRowText } from "./nxdn-model.js";
 
 // Matches TONE_SHARE in analysis/builtins/fm.py.
 const FM_TONE_SHARE = 0.8;
@@ -56,12 +57,7 @@ export function rowDecodeText(row) {
   if (mode === "fsk2") return decodeText(v);
   if (mode === "m17") return m17Text(v) ?? "M17";
   if (mode === "dmr") return dmrText(v) ?? "DMR";
-  if (mode === "nxdn") {
-    const parts = [v.nxdn_rate != null ? `NXDN${v.nxdn_rate}` : "NXDN"];
-    if (v.nxdn_ran != null) parts.push(`RAN ${v.nxdn_ran}`);
-    if (v.nxdn_call) parts.push(`${v.nxdn_call} call to ${v.nxdn_call === "group" ? "group" : "unit"} ${v.nxdn_dst ?? "?"} from ${v.nxdn_src ?? "?"}`);
-    return parts.join(" · ");
-  }
+  if (mode === "nxdn") return nxdnRowText(v);
   if (mode === "dpmr") return dpmrRowText(v);
   if (mode === "p25") {
     const parts = ["P25"];

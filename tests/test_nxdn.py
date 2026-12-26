@@ -3,15 +3,19 @@ rates, the gate, the reliability note, the frames file and the owner's decoder (
 
 from __future__ import annotations
 
+import csv
 import gzip
+import io
 import json
 from hashlib import sha256
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from scipy import signal
 
+from tests import reference_modulation as ref
 from tests.decoder_helpers import fake_decoder, setting
 from tests.fsk4_helpers import analyse_to, lab_capture, load, rev_dir
 from workbench import decoders
@@ -21,6 +25,7 @@ from workbench.analysis.builtins.fsk4 import Skipped
 from workbench.analysis.stream import detect
 from workbench.dsp import nxdn
 from workbench.sdk import synthetic
+from workbench.store.export import build_results, keyups_csv
 
 FS = 240_000
 IQ = Path(__file__).parent / "fixtures" / "iq"
@@ -416,32 +421,169 @@ def test_the_d890_nxdn48_capture_decodes_through_the_spec_filter(tmp_path):
     assert v["nxdn_sacch_ok"] == 38
     assert v["outer_hz"] == pytest.approx(1006, rel=0.05) and v["inner_hz"] == pytest.approx(333, rel=0.05)
     assert v["eye_snr_db"] > 15 and v["decisions_reliable"]
-    assert (v["nxdn_shaping"], v["nxdn_decode_view"]) == ("spec", "spec")
+    assert v["nxdn_shaping"] == "spec" and v["nxdn_standard_read"] is True and "nxdn_decode_view" not in v
     assert v["plain_rrc_eye_snr_db"] < v["eye_snr_db"] - 5 and v["plain_rrc_outer_hz"] < v["outer_hz"]
+    assert (v["plain_rrc_frames"], v["plain_rrc_ber_errors"]) == (38, 0)
 
 
-def test_the_dm32_nxdn96_capture_is_plain_rrc_and_decodes_through_that_view(tmp_path):
-    """The DM-32UV sends plain RRC, off spec: the headline stays the spec view (so the deviation reads high), the
-    frames decode through the plain view and the card says so."""
+def test_the_dm32_nxdn96_capture_is_plain_rrc_and_is_still_read_through_the_standard_filter(tmp_path):
+    """The DM-32UV sends plain RRC, off standard: the headline stays the standard view (so the deviation reads high)
+    and so does every frame, check and error figure. Plain RRC is the comparison beside them."""
     iq, spec = load_fixture("nxdn96-dm32-short")
     run = analyse_to(tmp_path, iq, sample_rate=spec["sample_rate"], offset_hz=spec["offset_hz"], only="nxdn")
     result = load(run, "nxdn/k01.json")
     v = result["values"]
     assert v["nxdn_frames"] == v["nxdn_frames_expected"] == 21 and v["ber_est"] == 0
-    assert (v["nxdn_shaping"], v["nxdn_decode_view"]) == ("plain_rrc", "plain_rrc")
-    assert v["eye_snr_db"] < 12 and v["outer_vs_nominal_pct"] > 15  # the headline is the spec view
+    assert v["nxdn_shaping"] == "plain_rrc" and v["nxdn_standard_read"] is True and "nxdn_decode_view" not in v
+    assert v["eye_snr_db"] < 12 and v["outer_vs_nominal_pct"] > 15  # the headline is the standard view
     assert v["plain_rrc_eye_snr_db"] > 20 and v["plain_rrc_outer_hz"] == pytest.approx(2562, rel=0.03)
-    assert analyser.PLAIN_NOTE in result["notes"]
+    assert (v["plain_rrc_frames"], v["plain_rrc_sacch_ok"], v["plain_rrc_ber_errors"]) == (21, 21, 0)
+    assert analyser.PLAIN_NOTE in result["notes"] and analyser.DECODE_NOTE in result["notes"]
 
 
 def test_a_spec_call_is_read_as_spec_and_a_plain_rrc_call_as_plain_rrc(tmp_path):
     spec = measure(tmp_path, synthetic.nxdn_voice(3, ran=7))["values"]
     plain = measure(tmp_path, synthetic.nxdn_voice(3, ran=7, plain_rrc=True))["values"]
-    assert (spec["nxdn_shaping"], spec["nxdn_decode_view"]) == ("spec", "spec")
+    assert spec["nxdn_shaping"] == "spec" and spec["nxdn_standard_read"] is True
     assert spec["outer_hz"] == pytest.approx(1050, rel=0.03) and spec["nxdn_frames"] == 14
-    assert (plain["nxdn_shaping"], plain["nxdn_decode_view"]) == ("plain_rrc", "plain_rrc")
+    assert plain["nxdn_shaping"] == "plain_rrc" and plain["nxdn_standard_read"] is True
     assert plain["plain_rrc_outer_hz"] == pytest.approx(1050, rel=0.03) and plain["nxdn_frames"] == 14
     assert plain["outer_vs_nominal_pct"] > 5  # the spec view reads a plain-RRC transmitter high (x1.15)
+
+
+def test_a_plain_rrc_nxdn48_transmitter_reports_the_standard_filters_errors_not_the_better_looking_ones(
+    tmp_path, monkeypatch
+):
+    """The bench rule: no figure comes from the filter that happens to look best. A plain RRC NXDN48 transmitter
+    reads clean through plain RRC and costs real errors through the standard receive filter: the result reports the
+    standard ones, and keeps plain RRC as a labelled comparison."""
+    reads = []
+    real = nxdn.inspect
+    monkeypatch.setattr(nxdn, "inspect", lambda dibits: reads.append(real(dibits)) or reads[-1])
+    result = measure(tmp_path, synthetic.nxdn_voice(3, ran=7, plain_rrc=True), n=1, frames_dir=tmp_path / "nxdn")
+    v = result["values"]
+    standard, plain = reads[0], reads[1]  # the two receive views of the one rate with a clock, standard first
+    assert standard["ber"][0] > 0 and plain["ber"][0] == 0
+    assert (v["ber_errors"], v["ber_bits"], v["ber_frames"]) == standard["ber"]
+    assert v["ber_est"] == pytest.approx(standard["ber"][0] / standard["ber"][1], abs=1e-5) and v["ber_est"] > 0
+    assert (v["plain_rrc_ber_errors"], v["plain_rrc_ber_bits"], v["plain_rrc_ber_est"]) == (0, plain["ber"][1], 0)
+    assert v["nxdn_frames"] == len(standard["frames"]) and v["plain_rrc_frames"] == len(plain["frames"])
+    assert v["nxdn_sacch_ok"] == v["plain_rrc_sacch_ok"] == 14 and v["plain_rrc_ran"] == v["nxdn_ran"] == 7
+    assert (
+        v["nxdn_sync_errors"]
+        + v["nxdn_lich_filler_errors"]
+        + v["nxdn_sacch_errors"]
+        + v["nxdn_facch1_first_errors"]
+        + v["nxdn_facch1_second_errors"]
+        == v["ber_errors"]
+    )
+    assert analyser.DECODE_NOTE in result["notes"] and analyser.PLAIN_NOTE in result["notes"]
+    compared = next(note for note in result["notes"] if note.startswith("Signalling errors: "))
+    assert f"({v['ber_errors']} of {v['ber_bits']} bits), 0.00 % through plain RRC" in compared
+    # The frames file is cut from the standard filter's decisions too.
+    voice = b"".join(b"\x00" + packed for f in standard["frames"] for packed in f["voice"] if packed is not None)
+    data = (tmp_path / "nxdn" / "1.frames").read_bytes()
+    assert b"".join(data[i : i + 10] for i in range(0, len(data), 10) if data[i] == 0) == voice
+
+
+def unreadable_call() -> np.ndarray:
+    """An NXDN48 call whose pulse the standard receive filter cannot frame and plain RRC can: the reference
+    modulator's inverse-sinc transmit shape, the wrong way round for NXDN."""
+    return ref.signal("nx48", ref.air("nx48", 7), "inv")
+
+
+def test_a_key_up_only_plain_rrc_can_frame_is_nxdn_with_nothing_read_through_the_standard_filter(tmp_path):
+    folder = tmp_path / "out"
+    decoder = setting(fake_decoder(tmp_path), 30)
+    path = tmp_path / "iq.u8"
+    unreadable_call().tofile(path)
+    det = detect(path, ref.FS, ref.IF, threshold_db=10.0)
+    audio = keyup_audio.load(det, det.keyups[0], path)
+    result = analyser.run(audio, n=1, frames_dir=folder, voice_dir=folder, decoder=decoder)
+    v = result["values"]
+    assert v["sync"] is True and v["nxdn_standard_read"] is False and v["nxdn_rate"] == 48
+    assert (v["nxdn_frames"], v["nxdn_frames_expected"], v["nxdn_sacch_ok"], v["nxdn_facch1_ok"]) == (0, 0, 0, 0)
+    assert v.get("nxdn_frame_share") is None
+    # No error estimate, call, RAN or voice is reported: none was read through the standard filter.
+    absent = ("ber_est", "ber_errors", "ber_bits", "ber_frames", "nxdn_ran", "nxdn_call", "nxdn_src", "nxdn_dst")
+    assert not [key for key in (*absent, "nxdn_voice_frames", "voice_decoded", "voice_file") if key in v]
+    assert not folder.exists() or not list(folder.rglob("*.*"))  # no frames file, no audio
+    # What plain RRC read is there, under names that say so.
+    assert v["plain_rrc_frames"] == v["plain_rrc_frames_expected"] == 18 and v["plain_rrc_sacch_ok"] > 0
+    assert v["plain_rrc_ber_bits"] > 0 and v["plain_rrc_ran"] is not None
+    assert v["outer_hz"] > 0 and "eye_open" in v  # the headline eye is still the standard filter's
+    unread = analyser.UNREAD_NOTE.format(frames=18)
+    # The transmitter is called off standard only when the pulse fit says so, not merely because it was unread.
+    off = analyser.UNREAD_OFF_STANDARD if v.get("nxdn_shaping") == "plain_rrc" else ""
+    assert unread + off in result["notes"] and analyser.DECODE_NOTE not in result["notes"]
+    (over,) = result["voice_map"]["transmissions"]
+    assert over["reason"] == analyser.UNREAD_REASON and over["frames"] == 0
+
+
+def test_an_unreadable_key_up_is_listed_as_nxdn_and_exports_no_error_figure(tmp_path):
+    run = analyse_to(tmp_path, unreadable_call(), sample_rate=ref.FS, offset_hz=ref.IF)
+    row = load(run, "summary.json")["keyups"][0]
+    assert row["decode_mode"] == {"mode": "nxdn", "values": {"nxdn_rate": 48, "nxdn_standard_read": False}}
+    assert row["eye"]["eye_mode"] == "nxdn" and row["eye"]["nxdn_standard_read"] is False
+    assert row["eye"]["ber_est"] is None and row["eye"]["outer_hz"] > 0
+    assert not (rev_dir(run) / "nxdn" / "1.frames").exists()
+    (exported,) = csv.DictReader(io.StringIO(keyups_csv(build_results(run, 1))))
+    assert (
+        exported["nxdn_standard_read"] == "false" and exported["nxdn_ber_est"] == "" and exported["nxdn_frames"] == "0"
+    )
+    assert exported["nxdn_plain_rrc_frames"] == "18" and exported["nxdn_plain_rrc_ber_bits"] != ""
+
+
+def test_an_older_nxdn_result_exports_its_figures_under_the_filter_they_were_read_through(tmp_path):
+    """Setting a verdict rewrites an old run's CSV. A result from before nxdn 2.0.0 read its frames through whichever
+    filter looked better: what plain RRC read goes in the plain RRC columns, never the standard ones."""
+    run = analyse_to(tmp_path, synthetic.nxdn_voice(3, ran=7, plain_rrc=True))
+    results = build_results(run, 1)
+    values = results["keyups"][0]["values"]["nxdn"]["values"]
+    now = next(csv.DictReader(io.StringIO(keyups_csv(results))))
+    assert now["nxdn_standard_read"] == "true" and int(now["nxdn_ber_errors"]) > 0
+    assert now["nxdn_plain_rrc_ber_errors"] == "0"
+
+    def stored(view):
+        """The same key-up as nxdn 1.4.0 stored it: one set of figures, read through `view`."""
+        old = {k: v for k, v in values.items() if k != "nxdn_standard_read" and not k.startswith("plain_rrc_")}
+        old.update({k: values[k] for k in ("plain_rrc_eye_open", "plain_rrc_eye_snr_db")})
+        if view == "plain_rrc":
+            old.update(ber_est=0.0, ber_errors=0, ber_bits=values["plain_rrc_ber_bits"])
+        if view:
+            old["nxdn_decode_view"] = view
+        results["keyups"][0]["values"]["nxdn"]["values"] = old
+        return next(csv.DictReader(io.StringIO(keyups_csv(results))))
+
+    standard_cells = ("nxdn_frames", "nxdn_frames_expected", "nxdn_ber_est", "nxdn_ber_errors", "nxdn_ber_bits")
+    plain = stored("plain_rrc")
+    assert all(plain[cell] == "" for cell in (*standard_cells, "nxdn_standard_read"))
+    assert plain["nxdn_plain_rrc_ber_errors"] == "0" and float(plain["nxdn_plain_rrc_ber_est"]) == 0
+    assert plain["nxdn_plain_rrc_ber_bits"] == str(values["plain_rrc_ber_bits"])
+    assert plain["nxdn_plain_rrc_frames"] == str(values["nxdn_frames"])
+    assert plain["nxdn_plain_rrc_sacch_ok"] == str(values["nxdn_sacch_ok"])
+    assert plain["nxdn_outer_hz"] == now["nxdn_outer_hz"] and plain["nxdn_rate"] == "48"  # always the standard eye
+    # Read through the standard filter: the figures are the standard's and stay where they are.
+    spec = stored("spec")
+    assert spec["nxdn_ber_errors"] == now["nxdn_ber_errors"] and spec["nxdn_frames"] == now["nxdn_frames"]
+    assert spec["nxdn_plain_rrc_ber_errors"] == "" and spec["nxdn_standard_read"] == ""
+    # No view recorded: nothing can be called the standard filter's, so those cells are empty.
+    unknown = stored(None)
+    assert all(unknown[cell] == "" for cell in (*standard_cells, "nxdn_plain_rrc_ber_errors", "nxdn_plain_rrc_frames"))
+    assert unknown["nxdn_outer_hz"] == now["nxdn_outer_hz"]
+
+
+def test_the_card_describes_an_over_the_standard_filter_read_before_one_it_could_not():
+    def over(found, compared=None):
+        return SimpleNamespace(found=found, sync=SimpleNamespace(shaping={"compared": compared}), core=1)
+
+    voiced = {"frames": [{"voice": [b"x"] * 4, "sacch": {"ok": True}}]}
+    signalling = {"frames": [{"voice": [None] * 4, "sacch": {"ok": True}}]}
+    unread, read = over(analyser.UNREAD, voiced), over(signalling)
+    measured = analyser.NxdnAnalyser(10.0)
+    assert measured.primary([unread, read]) is read and measured.primary([unread]) is unread
+    # For detection alone the comparison's frames say the unread over is NXDN with voice.
+    assert measured.has_voice(unread) and measured.verified_sync(unread) and not measured.has_voice(read)
 
 
 def test_a_run_writes_nxdn_json_the_whole_result_and_the_frames(tmp_path):

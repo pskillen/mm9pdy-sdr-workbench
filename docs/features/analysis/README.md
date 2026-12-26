@@ -126,7 +126,7 @@ is never cut off; `--only` copies the previous clips over when it keeps the prev
 | `fsk2` | key-up | 1.1.0 | a generic 2-FSK decode under a [decode profile](../../reference/decode-profile.md): sync, CRC, bit rate, tones, `fields`, and the two-level eye: [details](fsk2.md) |
 | `fsk4` | key-up | 2.2.0 | Generic 4800 Bd and 2400 Bd eyes, deviation, preamble, histogram and H(f); at 2400 Bd the standard dPMR and NXDN48 view and which pulse fits. [Details](fsk4.md) |
 | `dmr` | key-up | 1.0.0 | Burst eyes, signalling, BER and voice frames. [Details](dmr.md) |
-| `m17` | key-up | 1.0.0 | Eyes, callsigns, frames, BER and decoded voice. [Details](m17.md) |
+| `m17` | key-up | 1.2.0 | Eyes, callsigns, frames, BER and decoded voice. [Details](m17.md) |
 | `p25` | key-up | 1.0.0 | P25 Phase 1 C4FM: eye and levels against ±1800 / ±600 Hz, NAC, frame counts, call IDs, encryption, BER estimate, the IMBE frames file and, with your own decoder set, the decoded voice; [details](p25.md) |
 | `dtmf` | key-up | 1.0.0 | Opt-in DTMF digits from FM discriminator audio; [details](dtmf.md) |
 | `text5rm` | key-up | 1.1.0 | 5RM messages and AES TEXT headers; [details](text.md) |
@@ -134,7 +134,7 @@ is never cut off; `--only` copies the previous clips over when it keeps the prev
 | `lora` | key-up | 1.1.0 | LoRa frame measurements, CRC and payload previews; [details](lora.md) |
 | `meshtastic` | key-up | 1.0.0 | Meshtastic headers and public-channel contents. [Details](meshtastic.md) |
 | `meshcore` | key-up | 1.0.0 | MeshCore routes, paths, adverts and Public channel contents. [Details](meshcore.md) |
-| `nxdn` | key-up | 1.1.0 | NXDN48 and NXDN96: eye and levels against the rate's nominal, RAN, frame counts, call type and IDs, cipher type, BER estimate, AMBE+2 frames for NXDN48 and half-rate NXDN96 and, with your own decoder set, decoded voice. [Details](nxdn.md) |
+| `nxdn` | key-up | 2.0.0 | NXDN48 and NXDN96, every figure through the standard receive filter with plain RRC as a labelled comparison: eye and levels against the rate's nominal, RAN, frame counts, call type and IDs, cipher type, BER estimate, AMBE+2 frames for NXDN48 and half-rate NXDN96 and, with your own decoder set, decoded voice. [Details](nxdn.md) |
 | `dpmr` | key-up | 1.0.0 | dPMR direct voice (dPMR446, Mode 1): eye and levels against the nominal, everything read through the standard receive filter with a plain RRC comparison beside it, colour code, called and own IDs, call mode and format, frame counts, BER estimate over the signalling, AMBE+2 frames and, with your own decoder set, decoded voice. [Details](dpmr.md) |
 | `fm` | key-up | 1.0.0 | analog FM voice: carrier offset, peak and RMS deviation, CTCSS tone or DCS code, audio bandwidth, hum and SNR, with over-deviation and missing-tone flags; [details](fm.md) |
 | `am` | key-up | 1.0.0 | Full-carrier AM level, offset, depth, over-modulation and demodulated audio. [Details](am.md) |

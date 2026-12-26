@@ -69,10 +69,11 @@ export function VoiceRow({ row, run, rev, n, analyser, label = "Decoded voice" }
 }
 
 function M17Block({ values }) {
-  const { found, lines, ber } = m17Lines(values);
+  const { found, lines, ber, old } = m17Lines(values);
   return html`<div class="eye-m17" data-block="m17">
     ${lines.map((line, i) => html`<p key=${i} class=${i === 0 ? "eye-m17-head" : ""}>${line}</p>`)}
     ${ber && html`<p class="eye-ber" title=${BER_TITLE}>${ber}</p>`}
+    ${old && html`<p class="eye-ber" data-note="m17-ber-old">${old}</p>`}
     ${found && !ber && html`<p class="eye-ber">No bit error estimate: no frame was decoded.</p>`}
   </div>`;
 }
