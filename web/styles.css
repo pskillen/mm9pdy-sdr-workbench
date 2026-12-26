@@ -959,7 +959,7 @@ dialog form { margin: 0; }
 .eye-views-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 /* A 2400 Bd generic eye has four views: the standard and the plain RRC one side by side, then raw and alpha 0.5. */
 .eye-views-four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.eye-view-missing { display: grid; place-items: center; margin: 0; padding: 10px; aspect-ratio: 8 / 7; border-radius: 4px; background: var(--wf-floor); color: var(--muted); font-size: 12px; text-align: center; }
+.eye-view-missing { display: grid; place-items: center; margin: 0; padding: 10px; aspect-ratio: 8 / 7; border-radius: 4px; background: var(--wf-floor); color: #a0aab3; font-size: 12px; text-align: center; }
 /* Which pulse fits: plain words under the headline; amber when the transmitter looks off standard. */
 .eye-shaping { font-size: 12.5px; }
 .eye-shaping[data-pulse="plain_rrc"] { padding: 7px 9px; border-left: 3px solid var(--warn-line); background: var(--warn-panel); }

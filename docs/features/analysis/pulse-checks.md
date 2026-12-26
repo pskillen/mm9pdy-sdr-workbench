@@ -48,7 +48,7 @@ from 169, 146 and 163 wrong decisions to 5, 11 and 1 per 8136 bits with a lower 
 threshold. This small set does not establish a sensitivity limit.
 
 Three real radios were measured on 17 December 2026 (runs `default/20261217-140450-free` and
-`default/20261217-141910-free`, recorded in issue 136, nominal 1800 / 600): a DM-32UV read
+`default/20261217-141910-free`, nominal 1800 / 600): a DM-32UV read
 1759 / 593 (2 % low), an older DM-1701 2242 / 755 (25 % high) and a newer DM-1701
 1614 / 544 (10 % low). Every key-up had BER 0 and each radio held within 0.3 %, with and
 without an attenuator. The radios disagree with each other, so this shows the analyser

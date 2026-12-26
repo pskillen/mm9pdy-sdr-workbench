@@ -112,7 +112,7 @@ When the raw check finds no clock, the analyser looks again through the standard
 1. **A clock through the filter.** The filtered 48 kHz discriminator's 2400 Hz line must stand at least 10 times
    above the median of the spectrum between 0.9 and 1.1 times the rate. A filtered 1200 Hz line over half its
    height is still a 1200 Bd two-level clock and is refused.
-2. **A stable four-level grid.** The standard and plain views are both fitted. The more open one must show all
+2. **A stable four-level grid.** The standard and plain views are both fitted. Either one must show all
    four levels (each holding at least 10 % of the symbols, the inner pair 25 to 75 %) and an eye SNR of at least
    6 dB in each half of the key-up.
 
@@ -232,8 +232,12 @@ inside the lane's three-minute stall limit.
   the plain eye is under 6 dB, even if the standard eye is good.
 - The weak-clock rescue needs a 6 dB eye in each half of the key-up, so a 2400 Bd key-up that fades out half way
   keeps its skip. Below about 10 dB in 12.5 kHz nothing is detected.
-- Summaries stored before fsk4 2.2.0 hold no standard figures, so the results list and Compare show the plain RRC
-  figures for those revisions. The Eye card works the verdict out from the stored 2.1.x values, and shows the
-  standard column without a picture. Re-analyse to get the whole card.
+- Two-level 2400 Bd data sent through a narrow filter (a low-pass at half the symbol rate) looks four-level, and
+  was already measured as 4FSK once its raw clock was strong enough. The weak-clock check now measures it at
+  lower levels too (seen at 14 to 21 dB in 12.5 kHz, where it was skipped before). No fixture holds such a signal.
+- Summaries stored before fsk4 2.2.0 hold no standard figures. The results list labels those cells "plain RRC:
+  re-analyse" and Compare shows them in "(plain RRC)" rows, never as matched. The Eye card works the verdict out
+  from the stored 2.1.x values, and shows the standard column without a picture. Re-analyse to get the standard
+  figures in the list and the whole card.
 - The 6 dB reliability rule uses the decisions the analyser made. A highly unbalanced symbol distribution can
   pass the rule with substantial symbol errors. Compare and the results list flag results under the threshold.
