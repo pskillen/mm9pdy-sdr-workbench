@@ -4,7 +4,9 @@ owner's decoder (a fake one) and short cuts of two real radios."""
 
 from __future__ import annotations
 
+import csv
 import gzip
+import io
 import json
 from pathlib import Path
 
@@ -22,6 +24,7 @@ from workbench.analysis.builtins.fsk4 import Skipped
 from workbench.analysis.stream import detect
 from workbench.profiles import resolve_profile
 from workbench.sdk import synthetic
+from workbench.store.export import build_results, keyups_csv
 
 FS = 240_000
 IQ = Path(__file__).parent / "fixtures" / "iq"
@@ -314,6 +317,19 @@ def test_a_run_writes_dpmr_json_the_summary_row_and_the_frames(tmp_path):
     assert load(folder, "fm.json")["skipped"]["1"] == "dPMR frame sync on this key-up"
     for name in ("dmr", "m17", "p25"):
         assert load(folder, f"{name}.json")["keyups"] == {}
+    # The JSON and CSV exports carry the dPMR readings on the dPMR row only.
+    exported = build_results(folder, 1)
+    assert exported["keyups"][0]["values"]["dpmr"]["values"]["dpmr_own_id"] == "0x01FFFF"
+    assert "dpmr" not in exported["keyups"][1]["values"]
+    table = list(csv.DictReader(io.StringIO(keyups_csv(exported))))
+    assert (table[0]["dpmr_colour_code"], table[0]["dpmr_called"], table[0]["dpmr_called_id"]) == (
+        "577577",
+        "Common ID 1",
+        "0x01FFFF",
+    )
+    assert (table[0]["dpmr_frames"], table[0]["dpmr_mode"], table[0]["dpmr_decode_view"]) == ("8", "voice", "spec")
+    assert float(table[0]["dpmr_outer_hz"]) == rows[0]["eye"]["outer_hz"]
+    assert [row["dpmr_colour_code"] for row in table[1:]] == ["", ""] and table[1]["nxdn_rate"] == "48"
 
 
 def run_fixture(tmp_path, name, **kw):
