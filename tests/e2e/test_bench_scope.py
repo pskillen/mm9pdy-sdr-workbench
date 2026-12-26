@@ -197,3 +197,38 @@ def test_the_nameplate_for_each_run_kind(browser):
             re.compile(r"Mic gain A/B\s*›\s*Mic gain A/B: two key-ups\s*›\s*Take 1"), timeout=10_000
         )
         assert not errors, errors
+
+
+def test_newer_results_band_on_the_bench_and_in_runs(browser):
+    with bench(browser) as (server, page, errors):
+        row = record_and_show(page, server)
+        for rev, title in [(2, "Results updated"), (3, "Newer results")]:
+            if rev == 3:
+                page.evaluate(f"location.hash = '#/runs?open=default/{row['id']}'")
+                expect(this_run(page).get_by_role("link", name="All runs")).to_be_visible()
+            heading = results(page).locator(".results-head")
+            expect(heading).to_contain_text(f"Rev {rev - 1}")
+            this_run(page).get_by_role("button", name="Re-analyse", exact=True).click()
+            band = page.get_by_role("status").filter(has_text=f"{title} (rev {rev})")
+            expect(band).to_contain_text("The figures on screen are from the older analysis.", timeout=40_000)
+            show = band.get_by_role("button", name="Show", exact=True)
+            for width in (375, 1440):
+                page.set_viewport_size({"width": width, "height": 844})
+                if width == 375 and rev == 2:
+                    page.evaluate("location.hash = '#/results'")
+                for theme in ("dark", "light"):
+                    page.emulate_media(color_scheme=theme)
+                    expect(show).to_be_visible()
+                    expect(heading).to_contain_text(f"Rev {rev - 1}")
+                    assert show.bounding_box()["height"] >= 44
+                    assert band.evaluate("""el => {
+                        const parent = el.parentElement;
+                        const css = getComputedStyle(parent);
+                        const available = parent.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+                        return Math.abs(el.offsetWidth - available) <= 1 && el.scrollWidth <= el.clientWidth
+                          && document.documentElement.scrollWidth <= innerWidth;
+                    }""")
+            show.click()
+            expect(heading).to_contain_text(f"Rev {rev}", timeout=15_000)
+            expect(band).to_be_hidden()
+        assert not errors, errors
