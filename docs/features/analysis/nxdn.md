@@ -70,14 +70,22 @@ supplies only its lines, matched view and nominal levels. A key-up with no frame
 A key-up that only plain RRC can read gets a card headed "NXDN48 · not readable through the standard receive filter"
 (or NXDN96): zero frames through the standard filter, what plain RRC found marked "comparison only" and "through plain
 RRC", no IDs of its own, no FEC BER and no voice. The results list and Compare show the same heading in the Decode
-cell. The standard filter's eyes are still drawn.
+cell. The standard filter's eyes are still drawn. The card says "This transmitter looks off standard" only when
+`nxdn_shaping` is `plain_rrc`, not merely because the key-up was unread.
 
 A revision analysed by nxdn 1.4.0 or earlier still opens. Its card keeps the older line ("decoded through plain RRC
 view"), and when that revision read its frames through plain RRC the card adds that its frames, error estimate, IDs
 and voice came through plain RRC, with the FEC BER marked "read through plain RRC, not the standard filter".
 Analyse the run again for the standard figures. In [Compare](../results-review/compare.md) an NXDN side stored before
 2.0.0 shows its BER under "BER est. (NXDN filter not recorded: re-analyse)" with no difference, because its summary
-never said which filter the figure used.
+never said which filter the figure used; its Voice RMS and Under 300 Hz rows give no difference either. In the
+results list its Decode cell ends "filter not recorded: re-analyse".
+
+The CSV of such a revision (written again whenever a verdict is set) puts each figure under the filter it was read
+through. The older result says which in `nxdn_decode_view`. Read through plain RRC: the frames, SACCH passes and BER
+go in the `nxdn_plain_rrc_*` columns and `nxdn_frames`, `nxdn_frames_expected` and `nxdn_ber_*` are empty. Read
+through the standard filter (`spec`): they stay in the standard columns. No view recorded: those standard cells are
+empty. `nxdn_standard_read` is empty in all three, and the eye columns were always the standard filter's.
 
 ## Voice
 
@@ -169,6 +177,6 @@ analyser reads it through the NXDN receive filter.
 - The Inspector header’s voice badges come from `fsk4` only.
 - Frames lost before the first frame found or after the last are not counted: `nxdn_frames_expected` runs from the
   first frame found to the last, so a call that lost its start or end still reads a full frame share.
-- A revision stored before nxdn 2.0.0 keeps its figures: one that read plain RRC is labelled on the card, and its
-  CSV rows still hold plain RRC's BER until the run is analysed again. Its summary does not record the filter, so
-  the results list and Compare cannot label it beyond leaving the BER difference out.
+- A revision stored before nxdn 2.0.0 keeps its figures until the run is analysed again. The card and the CSV
+  label them from the result's `nxdn_decode_view`. The summary does not record the filter, so the results list and
+  Compare can only say "filter not recorded: re-analyse".

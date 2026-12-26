@@ -101,7 +101,8 @@ The generic `fsk4` result holds eye and preamble measurements. Current DMR and M
   `nxdn_ber_est`, `nxdn_ber_errors` and `nxdn_ber_bits`. The `nxdn_plain_rrc_*` columns are a comparison only: quote
   them labelled, never in place of the standard ones. `nxdn_standard_read` false means only plain RRC could read
   the key-up: it is NXDN, with no standard frames and no BER. `nxdn_standard_read` empty means the revision was
-  analysed before nxdn 2.0.0 and its BER may be plain RRC's: analyse the run again before quoting it.
+  analysed before nxdn 2.0.0: what it read through plain RRC is in the `nxdn_plain_rrc_*` columns and the standard
+  BER and frame cells are empty unless it read them through the standard filter. Analyse the run again.
 - `m17_outer_hz` and `m17_inner_hz` are matched deviations (ideal ±2400 / ±800 Hz). The opening near
   1 means a clean eye. `m17_src` and `m17_dst` give the callsigns. CSV prefixes formula-like text with
   an apostrophe, so `@ALL` appears as `'@ALL`. JSON keeps the original text.
@@ -110,6 +111,8 @@ The generic `fsk4` result holds eye and preamble measurements. Current DMR and M
   protected bits. Read it with `dmr_bursts` and `dmr_bursts_expected`.
 - `m17_ber_est` estimates pre-FEC errors. It can read low on a poor link because rejected frames are
   left out. Compare `m17_ber_frames` with the expected frame count in `keyups[].values.m17.values.m17_frames_expected`.
+  `m17_ber_timing` empty means the revision is from before m17 1.2.0 and its BER reads a little low: do not compare
+  it with one whose `m17_ber_timing` is `eye`.
 - Read preamble deviation from `fsk4_preamble_raw_rms_hz` or `fsk4_preamble_matched_hz`. A 2400 Hz RMS
   preamble peaks near 3.4 kHz raw.
 

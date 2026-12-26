@@ -58,7 +58,8 @@ off standard.
 
 A result stored by nxdn 1.4.0 or earlier has `nxdn_decode_view` instead of `nxdn_standard_read`. When that reads
 `plain_rrc`, its frame counts, BER, IDs and voice were read through plain RRC, and the card says so: analyse the run
-again for the standard figures.
+again for the standard figures. The CSV puts such a result's frames and BER in the `nxdn_plain_rrc_*` columns and
+leaves the standard ones empty.
 
 Frames: `nxdn_frames`, `nxdn_frames_expected` (the frame slots from the first frame found to the last),
 `nxdn_frame_share`, `nxdn_ran`, `nxdn_rans_seen`, `nxdn_rf_channel`, `nxdn_direction`, `nxdn_sacch_ok`,
