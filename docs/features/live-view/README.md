@@ -28,8 +28,10 @@ SNR meter are therefore steadied before they are shown:
 On the looped DMR key-up of a D890 the shown SNR moved over 37.6 dB and changed 18 times a second before; it now
 stays within 4.3 dB (the radio's own drift over the key-up) and changes about 6 times a second. RX level went from
 35.5 dB to 4.0 dB, and both read idle 0.75 to 0.8 s after the last burst. On a steady signal the shown value is the
-highest reading of the last 300 ms, so it sits a little above the average: 0.7 dB on an FM voice key-up from a UV-5R,
-whose shown SNR changed 5 times a second instead of 46. **ON AIR** has its own, shorter hold (200 ms), so the band
+highest reading of the last 300 ms, so it sits a little above the average. On an FM voice key-up from a UV-5R the SNR
+reads about 0.6 dB high and the RX level about 0.2 dB high, and the shown SNR changes 5 times a second instead of 46.
+With no signal, where the readings are noise, the offset is larger: about 1.0 to 1.2 dB on the SNR and 0.7 to 0.9 dB
+on the RX level. On a clean carrier the RX level is within 0.1 dB of the server's `level_dbfs`. **ON AIR** has its own, shorter hold (200 ms), so the band
 returns to **LISTENING** about half a second before the numbers finish falling.
 
 The steadying works on elapsed time, so the phone's thinned feed behaves the same. It starts afresh when a recording
