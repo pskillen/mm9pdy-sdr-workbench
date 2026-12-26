@@ -524,6 +524,13 @@ export function eyePlainNote(eye) {
   return plainAt2400(eye) && !standardJudged(eye) && num(eye.outer_hz) ? PLAIN_STORED : null;
 }
 
+// True for an NXDN summary stored before nxdn 2.0.0: its BER was read through whichever filter had the more open eye,
+// and the summary never recorded which. From 2.0.0 on `nxdn_standard_read` is there and the BER is the standard's.
+export function berFilterUnknown(eye) {
+  return eye?.eye_mode === "nxdn" && num(eye.ber_est) && eye.nxdn_standard_read == null;
+}
+export const BER_FILTER_UNKNOWN = "BER est. (NXDN filter not recorded: re-analyse)";
+
 export function eyeMetrics(eyeA, eyeB) {
   // Once a side is a generic 2400 Bd eye the figures are shown per filter: its own under "(plain RRC)" and
   // "(standard)", and an NXDN48 or dPMR side's (read through the standard filter) under "(standard)" beside them.
@@ -539,7 +546,10 @@ export function eyeMetrics(eyeA, eyeB) {
     const a = pick(eyeA, row);
     const b = pick(eyeB, row);
     const doubtful = row.levels && [eyeA, eyeB].some((eye) => eye?.decisions_reliable === false && !moved(eye));
-    return { key: row.key, label: doubtful ? `${row.label} (unreliable)` : row.label, unit: row.unit, digits: row.digits, a, b, delta: a == null || b == null ? null : b - a };
+    // An older NXDN side's BER may be plain RRC's: it is shown, and never subtracted from another side's.
+    const unknown = row.key === "ber_est" && [eyeA, eyeB].some(berFilterUnknown);
+    const label = unknown ? BER_FILTER_UNKNOWN : doubtful ? `${row.label} (unreliable)` : row.label;
+    return { key: row.key, label, unit: row.unit, digits: row.digits, a, b, delta: unknown || a == null || b == null ? null : b - a };
   });
   if (!perFilter) return made;
   const group = (name, word, sides) => (sides.some(Boolean) ? FILTER_ROWS.map((row) => {

@@ -36,6 +36,19 @@ CLEAN = {
     "ber_bits": 2160,
     "ber_frames": 18,
     "nxdn_voice_frames": 64,
+    "nxdn_standard_read": True,
+}
+# The same call as nxdn 1.4.0 stored it, read through plain RRC because that eye looked better.
+STORED_PLAIN = {
+    **{key: value for key, value in CLEAN.items() if key != "nxdn_standard_read"},
+    "nxdn_shaping": "plain_rrc",
+    "nxdn_decode_view": "plain_rrc",
+    "nxdn_eye_margin": 0.56,
+    "ber_errors": 0,
+    "plain_rrc_outer_hz": 1049.0,
+    "plain_rrc_inner_hz": 350.0,
+    "plain_rrc_eye_snr_db": 24.0,
+    "plain_rrc_eye_open": 0.72,
 }
 
 
@@ -62,24 +75,107 @@ def test_a_clean_group_call_reads_its_ran_ids_frames_and_ber():
     assert out["lines"][0] == "NXDN48 · RAN 1 · group call to group 100 from 1234 · clear"
     assert out["lines"][1] == "Frames 18 · RDCH inbound (TX_REL 2, VCALL 2)"
     assert out["lines"][2].startswith("Eye: outer ±1051 Hz, inner ±351 Hz (1050 / 350 nominal), outer +0.1 %")
-    assert out["ber"].startswith("FEC BER ≈ 0.00 % (0 of 2,160 bits, 18 frames). Signalling only")
+    assert out["ber"].startswith(
+        "FEC BER ≈ 0.00 % (0 of 2,160 bits, 18 frames), read through the standard filter. Signalling only"
+    )
     assert out["voice"] == run("nxdn.NXDN_VOICE")  # voice frames and no decoder set: point at the guide
 
 
-def test_the_shaping_line_names_the_transmit_shape_the_decoding_view_and_the_plain_view():
-    spec = {
-        "nxdn_shaping": "spec",
-        "nxdn_decode_view": "spec",
-        "plain_rrc_outer_hz": 870.8,
-        "plain_rrc_inner_hz": 281.2,
+def test_the_comparison_line_puts_the_standard_errors_beside_plain_rrcs_and_names_an_off_standard_pulse():
+    plain = {
+        "nxdn_shaping": "plain_rrc",
+        "ber_est": 0.01057,
+        "ber_errors": 87,
+        "ber_bits": 8232,
+        "plain_rrc_ber_errors": 0,
+        "plain_rrc_ber_bits": 8232,
+        "plain_rrc_frames": 18,
+        "plain_rrc_outer_hz": 1049.0,
+        "plain_rrc_inner_hz": 350.0,
+        "plain_rrc_eye_snr_db": 24.0,
+        "plain_rrc_eye_open": 0.72,
     }
-    out = run(with_changes({**spec, "plain_rrc_eye_snr_db": 10.2}))
+    out = run(with_changes(plain))
     assert out["lines"][3] == (
-        "Closer pulse match · spec · decoded through spec view · plain RRC view ±871 / ±281 Hz, 10.2 dB"
+        "Signalling errors 1.06 % through the standard filter, 0.00 % through plain RRC · "
+        "this transmitter looks off standard (plain RRC pulse) · plain RRC view ±1049 / ±350 Hz, 24.0 dB, open 0.72"
     )
-    plain = {"nxdn_shaping": "plain_rrc", "nxdn_decode_view": "plain_rrc"}
-    assert run(with_changes(plain))["lines"][3] == ("Closer pulse match · plain RRC · decoded through plain RRC view")
-    assert len(run("nxdn.nxdnLines(CLEAN)")["lines"]) == 3  # older results have no shaping line
+    # The reported figure is the standard filter's, and says so.
+    assert out["ber"].startswith("FEC BER ≈ 1.06 % (87 of 8,232 bits, 18 frames), read through the standard filter.")
+    assert "plain RRC" not in out["lines"][0] and len(out["lines"]) == 4
+    spec = run(with_changes({**plain, "nxdn_shaping": "spec", "plain_rrc_frames": 16, "ber_errors": 0}))
+    assert spec["lines"][3].startswith(
+        "Signalling errors 0.00 % through the standard filter, 0.00 % through plain RRC · "
+        "frames 18 standard, 16 plain RRC · the pulse matches the standard · plain RRC view"
+    )
+    tied = run(with_changes({"plain_rrc_eye_open": 0.9, "plain_rrc_frames": 18}))
+    assert tied["lines"][3] == "pulse shape uncertain"
+
+
+def test_a_key_up_only_plain_rrc_read_says_so_and_shows_no_ids_error_estimate_or_voice():
+    unread = {
+        "nxdn_rate": 48,
+        "sync": True,
+        "nxdn_standard_read": False,
+        "nxdn_frames": 0,
+        "nxdn_frames_expected": 0,
+        "nxdn_sacch_ok": 0,
+        "nxdn_facch1_ok": 0,
+        "outer_hz": 1310.0,
+        "inner_hz": 420.0,
+        "eye_open": 0.02,
+        "nominal_outer_hz": 1050.0,
+        "nominal_inner_hz": 350.0,
+        "plain_rrc_frames": 18,
+        "plain_rrc_ran": 1,
+        "plain_rrc_src": 1234,
+        "plain_rrc_dst": 100,
+        "plain_rrc_ber_errors": 0,
+        "plain_rrc_ber_bits": 2160,
+        "plain_rrc_ber_est": 0.0,
+        "plain_rrc_outer_hz": 1050.0,
+        "plain_rrc_inner_hz": 350.0,
+        "plain_rrc_eye_open": 0.13,
+    }
+    out = run(f"nxdn.nxdnLines({json.dumps(unread)})")
+    assert out["lines"][0] == "NXDN48 · not readable through the standard receive filter"
+    assert out["lines"][1] == (
+        "Frames 0 through the standard filter · plain RRC found 18 frames (comparison only) · "
+        "RAN 1 through plain RRC · to 100 from 1234 through plain RRC"
+    )
+    assert out["lines"][2].startswith("No IDs, no error estimate and no voice: none was read through the standard")
+    assert out["lines"][3].startswith("Eye: outer ±1310 Hz") and "pulse shape uncertain" in out["lines"][4]
+    assert out["ber"] is None and out["voice"] is None
+    # Every ID on the card is labelled as plain RRC's.
+    assert all("through plain RRC" in part for part in out["lines"][1].split(" · ")[2:])
+    assert run(f"nxdn.nxdnRowText({json.dumps(unread)})") == "NXDN48 · not readable through the standard receive filter"
+    assert run("nxdn.nxdnRowText(CLEAN)") == "NXDN48 · RAN 1 · group call to group 100 from 1234"
+
+
+def test_an_older_result_read_through_plain_rrc_still_displays_and_says_which_filter_its_figures_used():
+    out = run(f"nxdn.nxdnLines({json.dumps(STORED_PLAIN)})")
+    assert out["lines"][0] == "NXDN48 · RAN 1 · group call to group 100 from 1234 · clear"
+    assert out["lines"][1] == "Frames 18 · RDCH inbound (TX_REL 2, VCALL 2)"
+    assert out["lines"][3] == (
+        "Closer pulse match · plain RRC · opening difference 0.560 · decoded through plain RRC view · "
+        "plain RRC view ±1049 / ±350 Hz, 24.0 dB, open 0.72"
+    )
+    assert out["lines"][4] == run("nxdn.NXDN_OLD_PLAIN") and "Analyse the run again" in out["lines"][4]
+    assert out["ber"].startswith(
+        "FEC BER ≈ 0.00 % (0 of 2,160 bits, 18 frames), read through plain RRC, not the standard filter."
+    )
+    assert run(f"nxdn.readThroughPlain({json.dumps(STORED_PLAIN)})") is True
+    # An older result that decoded through the standard view needs no warning.
+    spec = {**STORED_PLAIN, "nxdn_shaping": "spec", "nxdn_decode_view": "spec"}
+    old = run(f"nxdn.nxdnLines({json.dumps(spec)})")
+    assert old["lines"][3].startswith(
+        "Closer pulse match · spec · opening difference 0.560 · decoded through spec view"
+    )
+    assert len(old["lines"]) == 4 and ", read through the standard filter. Signalling only" in old["ber"]
+    # One from before the analyser tried two filters records neither value.
+    first = {key: value for key, value in STORED_PLAIN.items() if key not in ("nxdn_shaping", "nxdn_decode_view")}
+    assert ", filter not recorded. Signalling only" in run(f"nxdn.nxdnLines({json.dumps(first)})")["ber"]
+    assert run("nxdn.readThroughPlain(CLEAN)") is False
 
 
 def test_an_individual_ciphered_call_with_lost_frames_and_two_rans():

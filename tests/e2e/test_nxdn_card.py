@@ -8,7 +8,9 @@ import pytest
 from playwright.sync_api import expect
 
 from scripts.demo_shot import inspect_keyup, nxdn_iq, open_shell, record_and_show, start_server, watch_errors
+from tests import reference_modulation as ref
 from tests.decoder_helpers import fake_decoder, setting
+from workbench.sdk import synthetic
 
 pytestmark = pytest.mark.e2e
 
@@ -116,5 +118,99 @@ def test_the_results_list_eye_cell_shows_the_nxdn_figures(browser, tmp_path):
             cell = results.locator("tbody tr").first.locator("td").nth(column)
             # The NXDN48 matched-filter figures (about +-1050 / +-350 Hz), not the generic 4FSK eye's.
             expect(cell).to_contain_text(re.compile(r"±10\d\d / ±3\d\d"), timeout=10_000)
+        finally:
+            page.close()
+
+
+def plain_rrc_iq(path):
+    """The demo's NXDN48 call from a transmitter that sends a plain root-raised cosine, off standard."""
+    frames = synthetic.nxdn_frames(4, seed=3)
+    synthetic.nxdn_voice(frames=frames, offset_hz=150, snr_db=35, pad=0.6, plain_rrc=True).tofile(path)
+    return path
+
+
+def unreadable_iq(path):
+    """An NXDN48 call only the plain RRC comparison can frame: the reference modulator's inverse-sinc pulse."""
+    ref.signal("nx48", ref.air("nx48", 7), "inv").tofile(path)
+    return path
+
+
+def test_a_plain_rrc_transmitter_shows_the_standard_filters_errors_beside_plain_rrcs(browser, tmp_path):
+    config = {"decoders": {"nxdn": setting(fake_decoder(tmp_path, name="stand-in-nxdn"), 30)}}
+    with start_server(demo_iq=plain_rrc_iq(tmp_path / "nxdn.u8"), config=config) as server:
+        page = browser.new_page(viewport=DESKTOP)
+        try:
+            errors = watch_errors(page)
+            block = open_nxdn(page, server).locator("[data-block=nxdn]")
+            # The reported error figure is the standard filter's, and it is not the clean one plain RRC gives.
+            expect(block).to_contain_text(
+                re.compile(
+                    r"Signalling errors 0\.(0[1-9]|[1-9]\d) % through the standard filter, 0\.00 % through plain RRC"
+                )
+            )
+            expect(block).to_contain_text("this transmitter looks off standard (plain RRC pulse)")
+            expect(block).to_contain_text(
+                re.compile(r"FEC BER ≈ 0\.(0[1-9]|[1-9]\d) % .* read through the standard filter")
+            )
+            expect(block).not_to_contain_text("decoded through")
+            assert not errors, errors
+        finally:
+            page.close()
+
+
+def test_a_key_up_only_plain_rrc_can_read_is_named_nxdn_with_no_error_figure_or_voice(browser, tmp_path):
+    config = {"decoders": {"nxdn": setting(fake_decoder(tmp_path, name="stand-in-nxdn"), 30)}}
+    with start_server(demo_iq=unreadable_iq(tmp_path / "nxdn.u8"), config=config) as server:
+        page = browser.new_page(viewport=PHONE, is_mobile=True, has_touch=True)
+        try:
+            errors = watch_errors(page)
+            open_shell(page, server)
+            results = record_and_show(page, server, 3)
+            rows = results.locator("tbody tr")
+            expect(rows.first).to_be_visible(timeout=10_000)
+            unread = "NXDN48 · not readable through the standard receive filter"
+            expect(results).to_contain_text(unread, timeout=10_000)
+            inspect_keyup(page, results, rows.first)
+            card = page.get_by_role("region", name="NXDN", exact=True)
+            block = card.locator("[data-block=nxdn]")
+            expect(block).to_contain_text(unread, timeout=15_000)
+            expect(block).to_contain_text(
+                "Frames 0 through the standard filter · plain RRC found 18 frames (comparison only)"
+            )
+            expect(block).to_contain_text("No IDs, no error estimate and no voice")
+            expect(block).not_to_contain_text("FEC BER")
+            expect(card.get_by_role("button", name="Play the decoded voice")).to_have_count(0)
+            expect(card).not_to_contain_text("Set up a decoder")
+            # The standard filter's eyes are still drawn: they are what the standard filter saw.
+            expect(card.locator("[data-block=nxdn-eyes] .eye-view canvas")).to_have_count(2)
+            assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+            assert not errors, errors
+        finally:
+            page.close()
+
+
+def test_an_older_revision_read_through_plain_rrc_still_opens_and_says_so(browser, tmp_path):
+    def stored(route):
+        body = route.fetch().json()
+        values = body["results"]["nxdn"]["values"]
+        for key in [key for key in values if key == "nxdn_standard_read" or key.startswith("plain_rrc_")]:
+            del values[key]
+        values.update(nxdn_shaping="plain_rrc", nxdn_decode_view="plain_rrc", ber_est=0.0, ber_errors=0)
+        route.fulfill(json=body)
+
+    with start_server(demo_iq=plain_rrc_iq(tmp_path / "nxdn.u8")) as server:
+        page = browser.new_page(viewport=DESKTOP)
+        try:
+            errors = watch_errors(page)
+            page.route("**/keyups/*", stored)
+            block = open_nxdn(page, server).locator("[data-block=nxdn]")
+            expect(block).to_contain_text("group call to group 100 from 1234")
+            expect(block).to_contain_text("decoded through plain RRC view")
+            expect(block).to_contain_text(
+                "This older result read its frames, error estimate, IDs and voice through plain RRC"
+            )
+            expect(block).to_contain_text("FEC BER ≈ 0.00 %")
+            expect(block).to_contain_text("read through plain RRC, not the standard filter")
+            assert not errors, errors
         finally:
             page.close()

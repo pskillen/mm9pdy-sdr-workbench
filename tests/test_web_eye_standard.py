@@ -195,7 +195,10 @@ const [a, b] = [dm32.values, dm1701.values];
 const m17 = { mode: "4fsk", outer_hz: 2401.9, inner_hz: 802.6, ratio: 0.334, eye_open: 0.978, eye_snr_db: 40.2, ber_est: 0.0 };
 const stored = { mode: "4fsk", outer_hz: 991.4, inner_hz: 330.8, ratio: 0.334, eye_open: 0.664, eye_snr_db: 16.7, protocol: "nxdn48", matched_view: "rrc0.2" };
 const nxdn = { mode: "4fsk", eye_mode: "nxdn", nxdn_rate: 48, outer_hz: 1006.0, inner_hz: 332.0, ratio: 0.33, eye_open: 0.44, eye_snr_db: 18.9, decisions_reliable: true };
-const nxdn96 = { ...m17, eye_mode: "nxdn", nxdn_rate: 96 };
+const nxdn96 = { ...m17, eye_mode: "nxdn", nxdn_rate: 96, nxdn_standard_read: true };
+const nxdnOld = { ...nxdn96, nxdn_standard_read: null, ber_est: 0.0 };
+const nxdnNew = { ...nxdn96, ber_est: 0.0106 };
+const ber = (x, y) => { const found = model.eyeMetrics(x, y).find((r) => r.key === "ber_est"); return [found.label, found.a, found.b, found.delta]; };
 const labels = (x, y) => model.eyeMetrics(x, y).map((row) => row.label);
 const row = (x, y, key) => { const found = model.eyeMetrics(x, y).find((r) => r.key === key); return found ? [found.a, found.b, found.delta] : null; };
 console.log(JSON.stringify({
@@ -206,6 +209,7 @@ console.log(JSON.stringify({
   stored: labels(stored, stored), storedPlain: row(stored, stored, "eye_plain_outer_hz"),
   storedNew: labels(b, stored), storedNewStandard: row(b, stored, "eye_standard_outer_hz"),
   untouched: [labels(m17, m17), labels(nxdn, m17), labels(nxdn, nxdn96), labels(nxdn, null)],
+  berNew: ber(nxdn96, nxdnNew), berOld: ber(nxdnOld, nxdnNew), berOldM17: ber(m17, nxdnOld), berUnread: ber({ ...nxdnNew, ber_est: null, nxdn_standard_read: false }, nxdnNew),
   doubtful: labels(a, { ...b, shaped_decisions_reliable: false, decisions_reliable: false }).filter((label) => label.includes("unreliable")),
 }));
 """
@@ -238,6 +242,13 @@ console.log(JSON.stringify({
     assert result["storedNew"] == [*per_filter, "BER est."] and result["storedNewStandard"] == [1157.8, None, None]
     # Pairs with no generic 2400 Bd side compare exactly as they did.
     assert result["untouched"] == [[*matched, "BER est."]] * 4
+    # Two NXDN sides analysed since everything is read through the standard filter: the BERs are compared.
+    assert result["berNew"][:3] == ["BER est.", 0, 1.06] and result["berNew"][3] == pytest.approx(1.06)
+    # An NXDN side stored before that may hold plain RRC's BER, and its summary never said: shown, never subtracted.
+    unknown = "BER est. (NXDN filter not recorded: re-analyse)"
+    assert result["berOld"] == [unknown, 0, 1.06, None] and result["berOldM17"] == [unknown, 0, 0, None]
+    # A key-up the standard filter could not read has no BER at all.
+    assert result["berUnread"] == ["BER est.", None, 1.06, None]
     assert result["doubtful"] == [
         "Outer (standard) (unreliable)",
         "Inner (standard) (unreliable)",
