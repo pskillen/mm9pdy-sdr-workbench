@@ -87,7 +87,7 @@ depends on the radio. On the owner's two dPMR radios (run `20261225-230547-free`
 | Radio | Standard view | Plain RRC view | `pulse_fit` |
 | --- | --- | --- | --- |
 | Clean synthetic, standard pulse, 30 dB | open 0.93, 30 dB, 1044 Hz | open 0.38, 10.7 dB, 917 Hz | `standard` |
-| DM-32 (key-ups 3 to 9) | open 0.36 to 0.44, 12.4 to 13.0 dB, 1053 to 1056 Hz | open 0.16 to 0.19, 8.4 to 8.6 dB, 923 to 927 Hz | `standard` |
+| DM-32 (key-ups 3 to 9) | open 0.36 to 0.44, 12.4 to 13.0 dB, 1053 to 1056 Hz | open 0.16 to 0.19, 8.4 to 8.6 dB, 923 to 931 Hz | `standard` |
 | DM-1701 (key-ups 1 and 2) | open 0.18, 8.8 to 8.9 dB, 1158 to 1160 Hz | open 0.65 to 0.66, 16.7 dB, 991 Hz | `plain_rrc` |
 
 The DM-32 follows the standard pulse and sits on the nominal deviation, but its eye is well short of a clean

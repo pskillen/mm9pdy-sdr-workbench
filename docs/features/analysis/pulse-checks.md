@@ -29,7 +29,7 @@ Two real dPMR radios, run `20261225-230547-free` (nine key-ups) and `20261225-22
 
 | Radio | Key-ups | Standard view: outer, opening, eye SNR | Plain RRC view: outer, opening, eye SNR | Fits |
 | --- | --- | --- | --- | --- |
-| DM-32 | 12 | 1051 to 1056, .36 to .44, 12.4 to 13.1 dB | 923 to 927, .16 to .20, 8.4 to 8.6 dB | standard |
+| DM-32 | 12 | 1051 to 1056, .36 to .44, 12.4 to 13.1 dB | 920 to 931, .16 to .20, 8.4 to 8.6 dB | standard |
 | DM-1701 | 7 | 1158 to 1180, .16 to .19, 8.2 to 8.9 dB | 991 to 995, .65 to .68, 16.5 to 17.0 dB | plain RRC |
 
 The DM-32 follows the standard pulse at the nominal deviation, with an eye well short of the
