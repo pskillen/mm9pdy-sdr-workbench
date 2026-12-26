@@ -2,7 +2,7 @@
 
 The built-in `dpmr` analyser (key-up scope) measures a **dPMR** direct voice transmission: dPMR446 and Mode 1, 2400
 symbols/s 4FSK in a 6.25 kHz channel, nominal +-1050 Hz outer and +-350 Hz inner. It reports the eye and levels
-through the standard receive filter, decodes the frames (the colour code, the called and own IDs, the call mode and
+through the standard receive filter, reads the frames through that same filter (the colour code, the called and own IDs, the call mode and
 format), estimates the bit error rate from the signalling and writes the AMBE+2 voice frames, which it hands to your
 own voice decoder when you set one. The code is `src/workbench/analysis/builtins/dpmr.py` and
 `src/workbench/dsp/dpmr.py`; the analyser's page in the Catalog (`builtins/dpmr.md`) lists every value.
@@ -35,7 +35,7 @@ frame search. The card and the usual downloads describe the first confirmed over
 | `density` | The two eyes as 2-D histograms, like `fsk4`'s |
 | `series` | `histogram`: the symbol values of the `dpmr` view |
 | `voice_map` | Analysed bounds and ordered transmissions with RF and voice times, received and missing record counts, plain reasons and coverage runs |
-| `notes` | The view used and the filter that decoded, a closed eye's reason, lost frames, BER coverage, a call that is not plain voice, the voice notes |
+| `notes` | The view used, the standard filter's errors beside plain RRC's, a closed eye's reason, lost frames, BER coverage, a call that is not plain voice, the voice notes |
 
 In the revision the shared `dpmr.json` keeps a light copy (values, units and notes) and `dpmr/k{n:02d}.json` the whole
 result; `GET .../keyups/{n}` puts it back. The voice frames are `dpmr/{n}.frames` and `dpmr/{n}.json`
@@ -46,7 +46,7 @@ The results list and Compare show the key-up as "dPMR · CC 1 · voice · to Com
 what was read. The Inspector shows a **dPMR** card: the call line (the colour code with its number and group, the
 mode and format, "to" the called ID and "from" the own ID, each as the spec reads it with the raw value in brackets),
 the frames line (frames found and expected, control channels, header and end blocks that passed, where the IDs came
-from), the eye line against the nominal, the receive filter line and the FEC BER, then the **Decoded voice** row when
+from), the eye line against the nominal, the line comparing the standard filter's errors with plain RRC's and the FEC BER, then the **Decoded voice** row when
 a decoder ran. When voice frames are available and no decoder is set, the card points to the voice decoder guide.
 Under that it draws the two eyes (raw, and the standard receive filter as the "(matched)" headline), the figures table
 and the symbol histogram, in the shared digital mode card that NXDN and P25 use. Every value, the table and the notes
@@ -64,17 +64,31 @@ receive views:
 - a **plain RRC** view (the root-raised cosine alone): `plain_rrc_outer_hz`, `plain_rrc_inner_hz`,
   `plain_rrc_eye_snr_db`, `plain_rrc_eye_open`.
 
-The frames are decoded through **both**, and the result keeps the view that decoded better: more frames found, then
-more blocks whose CRC passed, then fewer signalling errors, then the more open eye. `dpmr_decode_view` says which,
-and the card says "Decoded through the standard receive filter" or "... the plain RRC receive filter". When the plain
-RRC eye is the more open one by a clear margin (`dpmr_shaping` is `plain_rrc`), the card adds "the transmitter looks
-off standard (plain RRC pulse)". Two receive filters cannot identify a transmit shape conclusively: read it as a
-pointer.
+**Everything the result reports is read through the standard filter**: frame counts, checks, the colour code, the
+IDs, the error estimate, the frames file and the decoded voice. The workbench is a bench test tool, so it reports what
+a receiver built to the standard would read and never the better-looking of two filters. The plain RRC reading is a
+**comparison only**: its frames, CRC passes, errors, colour code and IDs are in `plain_rrc_*` values, and the card and
+notes put the two side by side, for example "Signalling errors 0.55 % through the standard filter, 0.00 % through
+plain RRC · this transmitter looks off standard (plain RRC pulse)". `dpmr_shaping` is `plain_rrc` when the plain RRC
+eye is the more open one by a clear margin. Two receive filters cannot identify a transmit shape conclusively: read it
+as a pointer.
 
-| Radio | Shape | Standard view | Plain RRC view | Decoded through |
-| --- | --- | --- | --- | --- |
-| Baofeng DM-1701, RadioFoundry firmware (7 key-ups; fixture `dpmr-dm1701-short`) | plain RRC (off standard) | 1158 to 1180 Hz outer (+10 to +12 %), eye opening 0.16 to 0.19, eye SNR 8 to 9 dB | 988 to 991 Hz outer, opening 0.65 to 0.68, 16.5 to 17 dB | plain RRC |
-| Baofeng DM-32UV, RadioFoundry firmware (12 key-ups; fixtures `dpmr-dm32-short`, `dpmr-dm32-weak-clock`) | standard, with transmit noise | 1051 to 1056 Hz outer (+0.1 to +0.5 %), opening 0.36 to 0.44, 12.4 to 13.1 dB | 917 to 927 Hz outer, opening 0.16 to 0.20, 8.4 to 8.6 dB | standard |
+If the standard filter finds no frame that passes its checks and plain RRC does, the key-up is still identified as
+dPMR, and the result says plainly that it could not be read through the standard filter (`dpmr_standard_read` false;
+the list shows "dPMR · not readable through the standard receive filter"). The standard counts stay zero, there is no
+error estimate, no ID and no audio, and anything the card shows from plain RRC is labelled "through plain RRC". No
+radio seen so far does this. The clock test and this identification are the only places either filter may decide
+something, and what they decide is only whether to measure.
+
+| Radio | Shape | Standard view (what is reported) | Plain RRC view (comparison) | Signalling errors, standard | Signalling errors, plain RRC |
+| --- | --- | --- | --- | --- | --- |
+| Baofeng DM-1701, RadioFoundry firmware (7 key-ups; fixture `dpmr-dm1701-short`) | plain RRC (off standard) | 1158 to 1180 Hz outer (+10 to +12 %), eye opening 0.16 to 0.19, eye SNR 8 to 9 dB | 988 to 991 Hz outer, opening 0.65 to 0.68, 16.5 to 17 dB | 164 of 28200 bits (0.58 %; 0.48 to 0.65 % per key-up) | 0 of 28200 |
+| Baofeng DM-32UV, RadioFoundry firmware (12 key-ups; fixtures `dpmr-dm32-short`, `dpmr-dm32-weak-clock`) | standard, with transmit noise | 1051 to 1056 Hz outer (+0.1 to +0.5 %), opening 0.36 to 0.44, 12.4 to 13.1 dB | 917 to 927 Hz outer, opening 0.16 to 0.20, 8.4 to 8.6 dB | 6 of 77088 bits (0.01 %; 0 to 2 per key-up) | 151 of 77088 (0.20 %) |
+
+Every frame of all 19 key-ups was found through the standard filter and every header, end and control channel check
+passed, so the IDs and the voice of the DM-1701 are read too. On the fixture cut all 15 of its errors sit in the
+colour code words, which have no check of their own. The voice decoder corrected at most 0.02 bit errors a frame on
+either radio.
 
 A transmitter that follows the standard reads about 13 % low through the plain 2400 Bd headline of the `fsk4`
 analyser; its [corrected view](pulse-checks.md) and this analyser read it through the standard receive filter.
@@ -105,7 +119,7 @@ absent from the values, the list, Compare and the export.
 ## Voice
 
 Each payload frame of a voice call carries four 72-bit AMBE+2 frames of 20 ms. dPMR does not scramble them, so the
-analyser writes them as they are on air to `dpmr/{n}.frames`; a lost payload frame gives four erasures. The workbench
+analyser writes them as the standard filter read them, as they are on air, to `dpmr/{n}.frames`; a lost payload frame gives four erasures. The workbench
 has no AMBE+2 decoder: when the owner sets one in the workbench config (`decoders.dpmr`, the same shape as
 `decoders.dmr`, and a decoder that reads the DMR frames file reads this one; see
 [Voice decoder](../../guide/voice-decoder.md)), the analysis runs it for each over eligible for voice decode and reads

@@ -9,7 +9,8 @@ below are TS 102 490's unless they say otherwise.
 
 - **Gate.** Two steps. First a cheap clock test: a symbol clock line within 48 Hz of 2400 Hz standing 10 times above
   the median. When the raw discriminator fails it in Detect, the test is repeated through the standard receive filter
-  and through a plain RRC filter, each against the median within 10 % of 2400 Hz: a standard-shaped transmitter under
+  and through a plain RRC filter, each against the median within 10 % of 2400 Hz (this only decides whether to
+  measure): a standard-shaped transmitter under
   speech often leaves a raw line too weak. `symbol_line` stays the raw reading. Then the decode must find the
   **192-symbol frame grid** (a header's 48-bit FS1 with a header block that passes its CRC, or two 24-bit FS2 words a
   whole number of 384 symbols apart) **and at least one header or control channel block whose CRC passes**. Anything
@@ -19,12 +20,18 @@ below are TS 102 490's unless they say otherwise.
 - **Method.** On the first 10 s: the carrier is found and removed as `fsk4` does, the channel is discriminated at
   192 kS/s (80 samples per symbol) and viewed two ways: the **raw** discriminator and through the **standard receive
   filter** (`dpmr`: root-raised cosine alpha 0.2 times x/sin(x), clause 12.2.2.2, the same pair NXDN uses). The `dpmr`
-  view is the headline: a transmitter that follows the standard reads +-1050 / +-350 Hz there. A **plain RRC** view
-  (root-raised cosine alone) is measured beside it. The frames are decoded through **both** and the result keeps the
-  view that decoded better: more frames, then more blocks whose CRC passed, then fewer signalling errors, then the
-  more open eye (`dpmr_decode_view`). `dpmr_shaping` records the closer pulse match when the better eye reaches 6 dB
-  and 0.2 opening with `dpmr_eye_margin` over 0.03; `plain_rrc` there means the transmitter looks off standard. The
-  headline deviation and eye stay the standard view's, so an off-standard radio is never hidden.
+  view is the headline: a transmitter that follows the standard reads +-1050 / +-350 Hz there. **Everything the
+  result reports is read through this filter**: frame counts, checks, colour code, IDs, the error estimate, the
+  frames file and the voice. This is what a receiver built to the standard would read.
+- **The plain RRC comparison.** A **plain RRC** view (root-raised cosine alone) is measured and decoded beside it,
+  for comparison only, in the `plain_rrc_*` values. It is never chosen. The notes put the two side by side
+  ("Signalling errors: 0.55 % through the standard filter (15 of 2712 bits), 0.00 % through plain RRC (0 of 2712
+  bits)."). `dpmr_shaping` records the closer pulse match when the better eye reaches 6 dB and 0.2 opening with
+  `dpmr_eye_margin` over 0.03; `plain_rrc` there means the transmitter looks off standard.
+- **dPMR that the standard filter cannot read.** When the standard filter finds no frame that passes its checks and
+  plain RRC does, the key-up is still a dPMR result, with `dpmr_standard_read` false and a plain note. The standard
+  counts are zero, there is no error estimate, no ID, no frames file and no voice. Only the `plain_rrc_*` values say
+  what plain RRC read.
 - **Decode** (`dsp/dpmr.py`). Every symbol is decided (01 is +3, 00 +1, 10 -1, 11 -3, clause 7.1) and the grid is
   found from the sync words: FS1 `57FF5F75D577`, FS2 `5FF77D`, FS3 `7DDFF5` (clauses 6.1.1 to 6.1.3). A payload
   frame is 24 bits of FS2 or of the colour code, in turn, then the 72-bit control channel and four 72-bit vocoder
@@ -46,8 +53,10 @@ below are TS 102 490's unless they say otherwise.
 Eye: `symbol_rate_hz`, `symbol_line`, `carrier_offset_hz`, `symbols`, `analysed_s`, `outer_hz`, `inner_hz`, `ratio`,
 `eye_snr_db`, `eye_open`, `eye_open_raw`, `decisions_reliable`, `decisions_reason`, `nominal_outer_hz`,
 `nominal_inner_hz`, and when the decisions are trusted `outer_vs_nominal_pct` and `inner_vs_nominal_pct`. The two
-views: `dpmr_decode_view` (`spec` or `plain_rrc`), `dpmr_shaping`, `dpmr_eye_margin`, `plain_rrc_outer_hz`,
-`plain_rrc_inner_hz`, `plain_rrc_eye_snr_db`, `plain_rrc_eye_open`. The `table` holds the raw and `dpmr` views and
+views: `dpmr_standard_read`, `dpmr_shaping`, `dpmr_eye_margin`, and the plain RRC comparison: `plain_rrc_outer_hz`,
+`plain_rrc_inner_hz`, `plain_rrc_eye_snr_db`, `plain_rrc_eye_open`, `plain_rrc_frames`, `plain_rrc_frames_expected`,
+`plain_rrc_cch_ok`, `plain_rrc_cch_failed`, `plain_rrc_header_ok`, `plain_rrc_end_ok`, `plain_rrc_ber_est`,
+`plain_rrc_ber_errors`, `plain_rrc_ber_bits`, `plain_rrc_colour_code`, `plain_rrc_called_id`, `plain_rrc_own_id`. The `table` holds the raw and `dpmr` views and
 `density` both eyes.
 
 Frames: `dpmr_frames`, `dpmr_frames_expected` (the frame slots from the first payload frame found to the last),
@@ -79,8 +88,8 @@ that were found. A lost frame and a block whose CRC failed leave no trace, and t
 
 ## Voice
 
-Each payload frame of a voice call carries four 72-bit AMBE+2 frames of 20 ms. They go to `dpmr/{n}.frames` as they
-are on air (dPMR does not scramble them) with a description in `dpmr/{n}.json` (`dpmr_voice_frames` counts them, see
+Each payload frame of a voice call carries four 72-bit AMBE+2 frames of 20 ms. They go to `dpmr/{n}.frames` as the
+standard receive filter read them, as they are on air (dPMR does not scramble them) with a description in `dpmr/{n}.json` (`dpmr_voice_frames` counts them, see
 docs/reference/dpmr-frames.md). A lost payload frame gives four erasures. When the owner names a decoder in the
 workbench config (`decoders.dpmr`, see docs/guide/voice-decoder.md) it is run on the file and its WAV is read like
 M17 voice: `voice_decoded`, `voice_reason`, `voice_decoder`, `voice_decoder_sha256`, `voice_codec` (2450, AMBE+2),

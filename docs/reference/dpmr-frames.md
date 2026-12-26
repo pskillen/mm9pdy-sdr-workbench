@@ -31,7 +31,7 @@ Where the bits come from:
 
 - A dPMR payload frame is 192 symbols (80 ms): 24 bits of frame sync (FS2) or colour code, the 72-bit control
   channel, then **four 72-bit vocoder frames** in on-air order (ETSI TS 102 490 clause 5.1). Each gives one record.
-- Each bit pair comes from its symbol as `01` +3, `00` +1, `10` -1, `11` -3, the first bit of the pair first. dPMR
+- The symbols are read through the standard receive filter, never the plain RRC comparison. Each bit pair comes from its symbol as `01` +3, `00` +1, `10` -1, `11` -3, the first bit of the pair first. dPMR
   scrambles its signalling blocks but not the voice, so nothing is descrambled, reordered, inverted or corrected: the
   AMBE+2 frame's own interleave and codes are still in place, as in a DMR frames file.
 - A payload frame that was not found gives **four erasure records**. So does a frame that carries data in a

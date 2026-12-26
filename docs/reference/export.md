@@ -171,8 +171,9 @@ a tag's column. The renaming depends only on the data, so the same run exports t
 | `dpmr_frames`, `dpmr_frames_expected`, `dpmr_cch_ok` | dPMR payload frames found, the frame slots between the first and last, and control channels whose CRC passed |
 | `dpmr_colour_code`, `dpmr_mode`, `dpmr_format` | The colour code's 24 bits in hex, the call mode (`voice`, ...) and format (`peer-to-peer` or `all call`) |
 | `dpmr_called_id`, `dpmr_called`, `dpmr_own_id`, `dpmr_own` | The called and own IDs: raw (`0x01FFFF`) and as the spec reads them (`Common ID 1`). Empty when no block that passed its CRC carried the ID |
-| `dpmr_decode_view`, `dpmr_shaping`, `dpmr_plain_rrc_eye_open`, `dpmr_plain_rrc_eye_snr_db` | The receive filter that decoded the frames (`spec` or `plain_rrc`), the closer pulse match, and the plain RRC view's eye |
-| `dpmr_ber_est`, `dpmr_ber_bits`, `dpmr_voice_decoded` | The BER estimate over the signalling, the bits it covers, and whether your decoder decoded the voice |
+| `dpmr_standard_read`, `dpmr_shaping` | `true` when the frames were read through the standard receive filter, as every dPMR column but the `plain_rrc` ones is; `false` when only the plain RRC comparison found frames. The closer pulse match (`spec` or `plain_rrc`) |
+| `dpmr_ber_est`, `dpmr_ber_errors`, `dpmr_ber_bits`, `dpmr_voice_decoded` | The BER estimate over the signalling through the standard filter, its errors and the bits it covers, and whether your decoder decoded the voice |
+| `dpmr_plain_rrc_eye_open`, `dpmr_plain_rrc_eye_snr_db`, `dpmr_plain_rrc_frames`, `dpmr_plain_rrc_cch_ok`, `dpmr_plain_rrc_ber_est`, `dpmr_plain_rrc_ber_errors`, `dpmr_plain_rrc_ber_bits` | Comparison only: the eye, frames, control channel passes and signalling errors through a plain RRC filter |
 | `fsk4_outer_hz`, `fsk4_inner_hz`, `fsk4_ratio` | Outer and inner deviation read through the matched RRC filter, and inner over outer (0.333 for an ideal M17 signal). In `preamble` mode `fsk4_outer_hz` is the matched level and the other two are empty |
 | `fsk4_eye_open`, `fsk4_eye_snr_db` | How open the matched eye is (1 is fully open, 0 or below closed) and its SNR |
 | `fsk4_m17_src`, `fsk4_m17_dst` | Callsigns from the M17 link setup frame, when the decoder found one |

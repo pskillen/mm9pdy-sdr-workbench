@@ -390,6 +390,7 @@ any other key-up has none, so each test's `warn` line keeps it out of the verdic
 | Clean link | `dpmr.ber_est <= 0.01` |
 | The right IDs | `dpmr.dpmr_called_id == "0x01FFFF" and dpmr.dpmr_own_id == "0x01FFFF"` |
 | A standard pulse | `dpmr.dpmr_shaping == "spec"` |
+| Readable by a standard receiver | `dpmr.dpmr_standard_read == true` |
 
 <a id="grading-dmr"></a>**Grading DMR.** A DMR key-up has `dmr.dmr_*` signalling values (see [DMR analysis](../features/analysis/dmr.md))
 and the eye and BER values read DMR's own way: `dmr.eye_open` is the RRC α 0.2 view over the bursts only, and

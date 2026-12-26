@@ -135,7 +135,7 @@ is never cut off; `--only` copies the previous clips over when it keeps the prev
 | `meshtastic` | key-up | 1.0.0 | Meshtastic headers and public-channel contents. [Details](meshtastic.md) |
 | `meshcore` | key-up | 1.0.0 | MeshCore routes, paths, adverts and Public channel contents. [Details](meshcore.md) |
 | `nxdn` | key-up | 1.1.0 | NXDN48 and NXDN96: eye and levels against the rate's nominal, RAN, frame counts, call type and IDs, cipher type, BER estimate, AMBE+2 frames for NXDN48 and half-rate NXDN96 and, with your own decoder set, decoded voice. [Details](nxdn.md) |
-| `dpmr` | key-up | 1.0.0 | dPMR direct voice (dPMR446, Mode 1): eye and levels against the nominal through the standard and plain RRC receive filters, colour code, called and own IDs, call mode and format, frame counts, BER estimate over the signalling, AMBE+2 frames and, with your own decoder set, decoded voice. [Details](dpmr.md) |
+| `dpmr` | key-up | 1.0.0 | dPMR direct voice (dPMR446, Mode 1): eye and levels against the nominal, everything read through the standard receive filter with a plain RRC comparison beside it, colour code, called and own IDs, call mode and format, frame counts, BER estimate over the signalling, AMBE+2 frames and, with your own decoder set, decoded voice. [Details](dpmr.md) |
 | `fm` | key-up | 1.0.0 | analog FM voice: carrier offset, peak and RMS deviation, CTCSS tone or DCS code, audio bandwidth, hum and SNR, with over-deviation and missing-tone flags; [details](fm.md) |
 | `am` | key-up | 1.0.0 | Full-carrier AM level, offset, depth, over-modulation and demodulated audio. [Details](am.md) |
 | `ssb` | key-up | 1.0.0 | USB and LSB selection, occupied band edges, leakage, wanted power and demodulated audio. [Details](ssb.md) |

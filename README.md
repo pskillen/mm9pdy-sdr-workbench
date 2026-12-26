@@ -114,8 +114,8 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   See [nxdn](docs/features/analysis/nxdn.md).
 - Measure dPMR: each direct voice key-up (dPMR446, 2400 Bd) gets its eye and levels against ±1050 / ±350 Hz, the
   colour code, the called and own IDs as the spec reads them and as raw values, the call mode and format, frame
-  counts and a BER estimate over the signalling. Both receive filters are tried, so a radio that sends a plain RRC
-  pulse still decodes and the card says it looks off standard. Voice frames go to an
+  counts and a BER estimate over the signalling. Everything is read through the standard receive
+  filter; a plain RRC reading beside it shows when a transmitter looks off standard. Voice frames go to an
   [AMBE+2 frames file](docs/reference/dpmr-frames.md) for your [voice decoder](docs/guide/voice-decoder.md).
   See [dpmr](docs/features/analysis/dpmr.md).
 - DMR, M17, P25, NXDN and dPMR acquire and decode each over independently when a key-up contains several transmissions.
