@@ -5,6 +5,7 @@ import { effect } from "@preact/signals";
 import { spectrum } from "../plots/spectrum.js";
 import { waterfall } from "../plots/waterfall.js";
 import { liveKeyups, liveRun, serverState, waterfallFrames } from "../state.js";
+import { steady } from "../steady-model.js";
 import { useCapture } from "./freerun.js";
 import { KeyupStrip } from "./keyup-strip.js";
 import { Markers, useCanMark } from "./markers.js";
@@ -84,9 +85,8 @@ function Readout({ label, unit, value, text, warn }) {
   </div>`;
 }
 
-function LiveReadouts({ live, clip }) {
-  const snr = live && (waterfallFrames.value.at(-1)?.snr ?? live.snr_db);
-  const level = live?.level_dbfs;
+function LiveReadouts({ levels, clip }) {
+  const { snr, level } = levels;
   const tidy = (number, digits) => number.toFixed(digits).replace("-", "−");
   return html`<div class="readouts" role="group" aria-label="Live levels">
     <${Readout} label="RX level" unit="dBFS" value=${level} text=${level == null ? "" : tidy(level, 1)} />
@@ -95,9 +95,10 @@ function LiveReadouts({ live, clip }) {
   </div>`;
 }
 
-function SnrMeter({ live }) {
-  // The newest row carries its own SNR, so the meter moves with the plots. State only adds the run peak.
-  const snr = live && (waterfallFrames.value.at(-1)?.snr ?? live.snr_db);
+function SnrMeter({ live, levels }) {
+  // The meter shows the same steadied SNR as the readout. State only adds the run peak, which is of the raw
+  // readings: the shown value is never above the highest of them.
+  const { snr } = levels;
   const peak = live?.peak_snr_db == null ? null : Math.max(live.peak_snr_db, snr ?? -Infinity);
   const position = (db) => Math.min(100, Math.max(0, db * 2));
   return html`<div class="snr">
@@ -111,6 +112,45 @@ function SnrMeter({ live }) {
   </div>`;
 }
 
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+// The SNR and the RX level as shown: steadied for display (steady-model.js), so a bursty signal such as DMR reads
+// as one level. This is the only place the live numbers are worked out; the readouts and the meter both take
+// the result, so they always agree. Nothing else reads it: signals, plots and the run peak keep the raw readings.
+//
+// The newest waterfall row carries its own SNR and in-channel power, so both numbers move with the plots (state
+// arrives ten times a second and would sample a burst at random). The level in dBFS is the row's power plus a
+// constant, taken from a state that has both and kept, so its rounding (0.1 dB) does not make the number
+// twitch. `resetKey` changes when a recording starts or stops, or the run, frequency or project changes: the held
+// level is dropped and the next reading shows as it is.
+function useSteadyLevels(live, resetKey) {
+  const key = `${resetKey}|${reducedMotion.matches}`;
+  const held = useRef(null);
+  if (held.current?.key !== key) {
+    const options = reducedMotion.matches ? { fallDbPerS: Infinity } : {};
+    held.current = { key, snr: steady(options), level: steady(options), toDbfs: null };
+  }
+  const meters = held.current;
+  const row = waterfallFrames.value.at(-1);
+  if (live?.level_dbfs != null && live.power_db != null) {
+    const toDbfs = live.level_dbfs - live.power_db;
+    if (meters.toDbfs == null || Math.abs(toDbfs - meters.toDbfs) > 0.11) meters.toDbfs = toDbfs;
+  }
+  const rawSnr = live ? row?.snr ?? live.snr_db : null;
+  const rowLevel = row && meters.toDbfs != null ? row.power + meters.toDbfs : live?.level_dbfs;
+  const rawLevel = live?.level_dbfs == null ? null : rowLevel;
+  const now = performance.now();
+  return { snr: meters.snr.update(rawSnr, now, row?.seq), level: meters.level.update(rawLevel, now, row?.seq) };
+}
+
+// The parts of the panel that follow every row, kept apart so the markers and the key-up list do not render with them.
+function LiveLevels({ phone, live, active, clip, resetKey }) {
+  const levels = useSteadyLevels(live, resetKey);
+  return html`${active && html`<${LiveReadouts} levels=${levels} clip=${clip} />`}
+    <${SignalPlots} phone=${phone} live=${live} />
+    <${SnrMeter} live=${live} levels=${levels} />`;
+}
+
 export function Live({ phone }) {
   const { active, bench, recorder, recording } = useCapture();
   const parts = serverState.value;
@@ -122,13 +162,12 @@ export function Live({ phone }) {
   const settings = stopped ? bench.dongle : recorder;
   const clip = stopped ? bench.rec?.clip_frac_1s : recorder?.clip_frac_1s;
   const canMark = useCanMark();
+  const resetKey = [run, active, shownRun?.frequency_hz, parts.project?.value.id].join("|");
 
   return html`<section class="panel live-panel" aria-label="Live">
     <h2>Live</h2>
     <div class="live-content">
-      ${active && html`<${LiveReadouts} live=${live} clip=${recorder?.clip_frac_1s} />`}
-      <${SignalPlots} phone=${phone} live=${live} />
-      <${SnrMeter} live=${live} />
+      <${LiveLevels} phone=${phone} live=${live} active=${active} clip=${recorder?.clip_frac_1s} resetKey=${resetKey} />
       ${(active || stopped) && html`<div class="live-warnings">
         ${settings?.gain === "auto" && html`<span>Automatic gain</span>`}
         ${!active && clip > .01 && html`<strong>Clip ${(clip * 100).toFixed(1)}%</strong>`}

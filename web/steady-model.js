@@ -37,7 +37,9 @@ export function steady({ holdMs = HOLD_MS, fallDbPerS = FALL_DB_PER_S } = {}) {
     while (recent.length > 1 && recent[0][0] < now - holdMs) recent.shift();
     let held = value;
     for (const [at, reading] of recent) if (at >= now - holdMs && reading > held) held = reading;
-    const eased = shown == null ? -Infinity : shown - (fallDbPerS * Math.max(0, now - last)) / 1000;
+    // No time passed (two renders in one clock tick) is no fall: Infinity * 0 would be NaN.
+    const elapsed = now - last;
+    const eased = shown == null ? -Infinity : elapsed > 0 ? shown - (fallDbPerS * elapsed) / 1000 : shown;
     shown = Math.max(held, eased);
     last = now;
     return shown;

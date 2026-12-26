@@ -24,6 +24,7 @@ function decodeWaterfall(buffer) {
     seq: frame.getUint32(1, true),
     t: frame.getFloat32(5, true),
     snr: frame.getInt16(9, true) / 100,
+    power: frame.getInt16(11, true) / 100,
     bins: new Uint8Array(buffer, 13),
   };
 }

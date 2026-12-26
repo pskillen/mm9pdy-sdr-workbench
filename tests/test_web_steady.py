@@ -148,3 +148,17 @@ def test_negative_levels_damp_the_same_way():
         "console.log(JSON.stringify({ spread: spread(rows), low: Math.min(...rows.map((r) => r[1])) }));"
     )
     assert out["spread"] <= 0.5 and out["low"] >= -24.1
+
+
+@pytest.mark.parametrize("fall", ["Infinity", "undefined"])
+def test_two_updates_in_the_same_clock_tick_change_nothing(fall):
+    """The page renders more than once in a millisecond. With no ease (Infinity) that once gave Infinity * 0 = NaN,
+    and the readout showed NaN for the rest of the run."""
+    out = drive(
+        f"""
+const m = steady({{ fallDbPerS: {fall} }});
+const shown = [m.update(36, 100, 1), m.update(36, 100, 1), m.update(0.4, 100, 2), m.update(0.4, 100, 2), m.update(0.4, 120, 3)];
+console.log(JSON.stringify(shown));
+"""
+    )
+    assert out == [36, 36, 36, 36, 36]
