@@ -1,10 +1,12 @@
-"""M17 frame timing is set from the eye, never from the decode.
+"""M17 errors are counted at the eye's timing, and no frame is lost for it.
 
 A sync word is found at several sample phases. The decoder once kept, per frame, the phase with the fewest corrected
-bits, which reported the best-looking decode of every frame and under-read the BER. It now keeps the phase with the
-most open eye, whatever each phase decodes to, and the decode only accepts or rejects the frame."""
+bits and reported those, which was the best-looking decode of every frame and under-read the BER. It still keeps the
+frame from the phase that decodes best (so a weak frame any phase can read is kept, with its IDs and voice), but the
+errors it reports are counted at the phase with the most open eye, against that frame encoded again."""
 
 import gzip
+import json
 from pathlib import Path
 
 import numpy as np
@@ -18,88 +20,155 @@ from workbench.dsp import m17
 
 IQ = Path(__file__).parent / "fixtures" / "iq"
 RATE = dsp.IN_RATE
-HALF_SYMBOL = RATE / 4800 / 2
 
 
-def heard(tmp_path, name, offset=50_000.0):
-    """The 48 kHz discriminator of a capture's first key-up, as the m17 analyser hands it to the decoder."""
-    raw = tmp_path / f"{name}.u8"
+def samples(name):
     plain = IQ / f"{name}.u8"
-    raw.write_bytes(plain.read_bytes() if plain.exists() else gzip.decompress((IQ / f"{name}.u8.gz").read_bytes()))
-    det = detect(raw, 240_000, offset, threshold_db=10.0)
-    audio = keyup_audio.load(det, det.keyups[0], raw)
-    _, full = dsp.front_end(audio.bb[audio.a0 : audio.a1])
-    return signal.resample_poly(full, 1, 4).astype(np.float32)
+    return np.frombuffer(
+        plain.read_bytes() if plain.exists() else gzip.decompress((IQ / f"{name}.u8.gz").read_bytes()), np.uint8
+    )
 
 
-def candidate(kind, at, eye, errors, score=0.99, **more):
+def heard(tmp_path, name, offset=50_000.0, snr_db=None, seed=100, threshold_db=10.0):
+    """The 48 kHz discriminator of each key-up of a capture, as the m17 analyser hands it to the decoder. With
+    `snr_db`, white noise is added to the IQ first (SNR in 12.5 kHz against the signal's 90th percentile level)."""
+    iq = samples(name)
+    if snr_db is not None:
+        rate = json.loads((IQ / f"{name}.json").read_text())["sample_rate"]
+        data = iq.astype(float) - 127.5
+        z = data[::2] + 1j * data[1::2]
+        sigma = np.percentile(abs(z), 90) * np.sqrt(rate / 12500 / 2) * 10 ** (-snr_db / 20)
+        rng = np.random.default_rng(seed)
+        z = z + sigma * (rng.normal(size=len(z)) + 1j * rng.normal(size=len(z)))
+        z *= min(1, 90 / np.percentile(abs(z), 99.9))
+        out = np.empty(2 * len(z))
+        out[::2], out[1::2] = z.real, z.imag
+        iq = np.clip(np.round(out + 127.5), 0, 255).astype(np.uint8)
+    raw = tmp_path / f"{name}.u8"
+    raw.write_bytes(iq.tobytes())
+    det = detect(raw, 240_000, offset, threshold_db=threshold_db)
+    found = []
+    for keyup in det.keyups:
+        audio = keyup_audio.load(det, keyup, raw)
+        _, full = dsp.front_end(audio.bb[audio.a0 : audio.a1])
+        found.append(signal.resample_poly(full, 1, 4).astype(np.float32))
+    return found
+
+
+def as_main_did(monkeypatch, audio):
+    """The frames the decoder kept before m17 1.2.0: every sample phase a candidate of its own, the best decode kept
+    and its corrected bits reported."""
+    every = [(score, frame) for score, frame, *_ in m17._sync_candidates(audio, RATE)]
+    with monkeypatch.context() as patch:
+        patch.setattr(m17, "_frame_candidates", lambda audio, rate: every)
+        return m17.inspect(audio, RATE)["frames"]
+
+
+def errors(frames):
+    return sum(frame["bit_errors"] for frame in frames if "bit_errors" in frame)
+
+
+def identity(frames):
+    return [(frame["kind"], frame.get("number"), frame.get("payload_hex"), frame["time_s"]) for frame in frames]
+
+
+def test_the_encoder_is_the_inverse_of_the_viterbi_decoder():
+    rng = np.random.default_rng(1)
+    for pattern, length in ((m17.P1, 240), (m17.P2, 144), (m17.P3, 206)):
+        data = rng.integers(0, 2, length)
+        sent = m17.encode(data, pattern)
+        assert len(sent) == (368 if pattern is not m17.P2 else 272)
+        received = sent.copy()
+        received[rng.choice(len(sent), 5, replace=False)] ^= 1
+        decoded, metric = m17.viterbi(received, pattern, (length + 7) // 8, length)
+        assert (np.unpackbits(np.frombuffer(decoded, np.uint8))[:length] == data).all() and metric == 5
+        assert m17.coded_errors(received, pattern, data) == 5
+
+
+def phase(kind, at, eye, data, flips, score=0.99, **more):
+    """One sample phase of a sync word as `_sync_candidates` gives it: `data` sent, `flips` coded bits received wrong,
+    decoded with as many corrected bits (as a decoder that finds the right frame would)."""
+    pattern = {"stream": m17.P2, "packet": m17.P3, "LSF": m17.P1}[kind]
+    received = m17.encode(data, pattern)
+    received[:flips] ^= 1
     frame = {"kind": kind, "time_s": round(at / RATE, 4), "sync_quality": round(score, 3), "eye_error": eye}
-    return (score, {**frame, "bit_errors": errors, **more}, at)
+    return (score, {**frame, "bit_errors": flips, **more}, at, (received, pattern, np.asarray(data)))
 
 
-def test_one_timing_is_kept_per_sync_word_by_its_eye_whatever_each_phase_decodes_to(monkeypatch):
+def test_the_frame_is_the_best_decode_and_its_errors_are_counted_at_the_eyes_timing(monkeypatch):
+    rng = np.random.default_rng(2)
+    one, two = rng.integers(0, 2, 144), rng.integers(0, 2, 144)
     found = [
-        # Three sample phases of one stream frame: the middle one has the most open eye and the most corrected bits.
-        candidate("stream", 1000, 0.30, 0, number=4),
-        candidate("stream", 1001, 0.20, 7, number=4),
-        candidate("stream", 1002, 0.25, 3, number=4),
+        # Three sample phases of one stream frame. The middle one has the most open eye and 17 wrong bits, too many
+        # for a stream frame on its own; the first decodes with 3.
+        phase("stream", 1000, 0.30, one, 3, number=4),
+        phase("stream", 1001, 0.20, one, 17, number=4),
+        phase("stream", 1002, 0.25, one, 9, number=4),
         # The same kind of sync word five symbols later is another alignment, not another timing of that frame.
-        candidate("stream", 1050, 0.50, 1, number=9),
-        # A different sync word at the same place is kept as its own candidate too.
-        candidate("packet", 1001, 0.10, 40),
-        # Equal eyes: the better sync score decides.
-        candidate("EOT", 3000, 0.15, 0, score=0.990),
-        candidate("EOT", 3001, 0.15, 0, score=0.995),
+        phase("stream", 1050, 0.50, two, 1, number=9),
+        # Equal eyes: the better sync score is the eye's timing.
+        (0.990, {"kind": "EOT", "time_s": 0.0625, "sync_quality": 0.99, "eye_error": 0.15}, 3000, None),
+        (0.995, {"kind": "EOT", "time_s": 0.0625, "sync_quality": 0.995, "eye_error": 0.15}, 3001, None),
     ]
     monkeypatch.setattr(m17, "_sync_candidates", lambda audio, rate: found)
-    kept = [(frame["kind"], frame["eye_error"], frame["bit_errors"]) for _, frame in m17._frame_candidates([], RATE)]
-    assert kept == [("stream", 0.20, 7), ("packet", 0.10, 40), ("stream", 0.50, 1), ("EOT", 0.15, 0)]
-    assert [score for score, frame in m17._frame_candidates([], RATE) if frame["kind"] == "EOT"] == [0.995]
+    kept = [frame for _, frame in m17._frame_candidates([], RATE)]
+    assert [
+        (f["kind"], f.get("number"), f.get("bit_errors"), f.get("decode_errors"), f["eye_error"]) for f in kept
+    ] == [
+        ("stream", 4, 17, 3, 0.20),  # kept by the phase that decodes, counted at the eye's
+        ("stream", 9, 1, 1, 0.50),
+        ("EOT", None, None, None, 0.15),
+    ]
+    assert kept[0]["time_s"] == round(1000 / RATE, 4)
+    # The accept rule reads the decode's corrected bits, so the frame with 17 counted errors is not turned away.
+    anchor = {"time_s": kept[0]["time_s"]}
+    assert [f["number"] for _, f in m17._grid_frames([(1, kept[0])], anchor).values()] == [4]
 
 
-def test_on_a_real_capture_the_ber_is_read_at_the_eyes_timing_not_the_luckiest_phase(tmp_path, monkeypatch):
-    """The owner's M17 capture with real bit errors. Choosing each frame's phase by its corrected bits reported 86
-    errors; at the timing the eye gives there are 95, in the same 76 frames."""
-    audio = heard(tmp_path, "m17-154528")
-    every = m17._sync_candidates(audio, RATE)
-    monkeypatch.setattr(m17, "_sync_candidates", lambda audio, rate: every)
-    at = {id(frame): start for _, frame, start in every}
-    kept = m17._frame_candidates(audio, RATE)
-    luckier = 0
-    for _, frame in kept:
-        phases = [
-            other
-            for _, other, start in every
-            if other["kind"] == frame["kind"] and abs(start - at[id(frame)]) <= HALF_SYMBOL / 2
-        ]
-        assert frame["eye_error"] == min(other["eye_error"] for other in phases)
-        luckier += any(other.get("bit_errors", 0) < frame.get("bit_errors", 0) for other in phases)
-    assert luckier >= 5  # frames where another phase decodes with fewer corrected bits, and is not chosen for it
-    assert len(kept) < len(every) / 2  # several phases each
+def test_on_a_real_capture_the_same_frames_are_kept_and_the_ber_is_read_at_the_eyes_timing(tmp_path, monkeypatch):
+    """The owner's M17 capture with real bit errors: 95 at the eye's timing where the best-decoding phases gave 86, in
+    the same 76 frames. (42 of each are one false packet sync word in a stream frame's payload, a known gap.)"""
+    (audio,) = heard(tmp_path, "m17-154528")
     result = m17.inspect(audio, RATE)
     ber, bits, frames = dsp.ber_estimate(result["frames"])
-    errors = sum(frame["bit_errors"] for frame in result["frames"] if "bit_errors" in frame)
-    assert (errors, bits, frames) == (95, 20864, 76) and ber == pytest.approx(95 / 20864)
+    assert (errors(result["frames"]), bits, frames) == (95, 20864, 76) and ber == pytest.approx(95 / 20864)
+    old = as_main_did(monkeypatch, audio)
+    assert errors(old) == 86 and identity(old) == identity(result["frames"])
+    false_sync = [frame for frame in result["frames"] if frame["kind"] == "packet"]
+    assert [frame["bit_errors"] for frame in false_sync] == [42]
+    luckier = [f for f in result["frames"] if f.get("bit_errors", 0) > f.get("decode_errors", 0)]
+    assert len(luckier) >= 3  # frames another phase decodes with fewer corrected bits than the eye's timing has
 
-    # The old rule on the same candidates, for the record of what it hid.
-    monkeypatch.setattr(m17, "_frame_candidates", lambda audio, rate: [(score, frame) for score, frame, _ in every])
-    old = m17.inspect(audio, RATE)["frames"]
-    assert sum(frame["bit_errors"] for frame in old if "bit_errors" in frame) == 86 and len(old) == len(
-        result["frames"]
-    )
+
+@pytest.mark.parametrize(("snr_db", "threshold_db"), [(15, 10.0), (16, 10.0), (12, 6.0)])
+def test_with_noise_no_frame_is_lost_and_no_frame_reads_fewer_errors(tmp_path, monkeypatch, snr_db, threshold_db):
+    """The same capture with noise added. Reading only the eye's phase (as this branch first did) dropped stream frames
+    with 15 or more errors there that another phase decodes with 13 or 14, and the BER fell. Every frame the old
+    decoder kept is kept, the same frame, and each reads at least as many errors."""
+    total = old_total = kept = over = 0
+    for audio in heard(tmp_path, "m17-154528", snr_db=snr_db, threshold_db=threshold_db):
+        new = m17.inspect(audio, RATE)["frames"]
+        old = as_main_did(monkeypatch, audio)
+        assert identity(new) == identity(old)
+        for a, b in zip(new, old, strict=True):
+            assert a.get("bit_errors", 0) >= b.get("bit_errors", 0)
+            assert a.get("decode_errors") == b.get("bit_errors")
+        total, old_total, kept = total + errors(new), old_total + errors(old), kept + len(new)
+        over += sum(f["kind"] == "stream" and f["bit_errors"] >= 15 for f in new)
+    assert kept > 60 and total > old_total > 200
+    assert over >= 1  # a kept stream frame with 15 or more errors at the eye's timing: counted, not dropped
 
 
 def test_a_false_sync_word_in_the_payload_with_a_good_eye_does_not_displace_the_real_frame(tmp_path):
     """The owner's DM-32UV capture: a packet sync word turns up in one stream frame's payload, a few symbols off, with
     a marginally more open eye than the frame itself. It is another alignment, not a timing of that frame, so the
     decode still rejects it and no stream frame is lost."""
-    audio = heard(tmp_path, "dm32-fault-short", offset=60_000.0)
+    (audio,) = heard(tmp_path, "dm32-fault-short", offset=60_000.0)
     result = m17.inspect(audio, RATE)
     stream = [frame for frame in result["frames"] if frame["kind"] == "stream"]
     numbers = [frame["number"] for frame in stream]
     assert numbers == list(range(numbers[0], numbers[0] + len(numbers))) and len(numbers) >= 20
     assert not any(frame["bit_errors"] for frame in stream)
     assert any(
-        frame["kind"] not in ("stream", "LSF", "EOT") and "bit_errors" in frame and frame["bit_errors"] > 15
-        for _, frame in m17._frame_candidates(audio, RATE)
+        frame["kind"] == "packet" and frame["decode_errors"] > 15 for _, frame in m17._frame_candidates(audio, RATE)
     )
