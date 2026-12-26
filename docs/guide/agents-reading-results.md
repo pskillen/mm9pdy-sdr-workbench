@@ -92,9 +92,11 @@ The generic `fsk4` result holds eye and preamble measurements. Current DMR and M
 - For a 2400 Bd signal (dPMR, NXDN48; `keyups[].values.fsk4.values.baud` is 2400) read the **standard** view:
   `fsk4_shaped_outer_hz`, `fsk4_shaped_inner_hz`, `fsk4_shaped_eye_open` and `fsk4_shaped_eye_snr_db`, against
   ±1050 / ±350 Hz. `fsk4_outer_hz` and the other unprefixed columns are the plain RRC view there.
-  `fsk4_pulse_fit` says which of the two fits: `plain_rrc` means the transmitter looks off standard and the
-  standard figures overstate its deviation by about 17 %, so read the plain ones; `uncertain` means neither
-  can be preferred. See [the 2400 Bd standard view](../features/analysis/fsk4.md#the-2400-bd-standard-view).
+  `fsk4_pulse_fit` says which of the two fits. Report the standard figures whatever it says. `plain_rrc` means
+  the transmitter looks off standard: say so, and quote the plain figures only as a labelled comparison, never in
+  place of the standard ones (a transmitter is judged against the standard, not against the filter that flatters
+  it). `uncertain` means neither can be preferred. `fsk4_shaped_decisions_reliable` false means the standard
+  eye is too closed for its levels to count as measurements. See [the 2400 Bd standard view](../features/analysis/fsk4.md#the-2400-bd-standard-view).
 - `m17_outer_hz` and `m17_inner_hz` are matched deviations (ideal ±2400 / ±800 Hz). The opening near
   1 means a clean eye. `m17_src` and `m17_dst` give the callsigns. CSV prefixes formula-like text with
   an apostrophe, so `@ALL` appears as `'@ALL`. JSON keeps the original text.

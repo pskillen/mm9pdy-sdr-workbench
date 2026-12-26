@@ -99,6 +99,7 @@ FSK4_COLUMNS = (
     ("fsk4_shaped_eye_open", "shaped_eye_open"),
     ("fsk4_shaped_eye_snr_db", "shaped_eye_snr_db"),
     ("fsk4_pulse_fit", "pulse_fit"),
+    ("fsk4_shaped_decisions_reliable", "shaped_decisions_reliable"),
 )
 _MODE_EYE_VALUES = ("mode", "outer_hz", "inner_hz", "ratio", "eye_open", "eye_snr_db")
 _MODE_QUALITY_VALUES = (

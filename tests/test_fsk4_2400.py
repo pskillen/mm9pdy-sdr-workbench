@@ -52,6 +52,7 @@ def test_the_summary_and_the_csv_carry_the_standard_figures_and_keep_the_plain_o
     v = whole(folder)[0]["1"]["values"]
     eye = load(folder, "summary.json")["keyups"][0]["eye"]
     new = ("shaped_outer_hz", "shaped_inner_hz", "shaped_ratio", "shaped_eye_open", "shaped_eye_snr_db", "pulse_fit")
+    new = (*new, "shaped_decisions_reliable")
     assert {key: eye[key] for key in new} == {key: v[key] for key in new}
     assert eye["baud"] == 2400 and eye["shaped_decisions_reliable"] is True and eye["pulse_fit"] == "plain_rrc"
     assert (eye["outer_hz"], eye["eye_open"], eye["matched_view"]) == (v["outer_hz"], v["eye_open"], "rrc0.2")
@@ -63,6 +64,7 @@ def test_the_summary_and_the_csv_carry_the_standard_figures_and_keep_the_plain_o
     assert float(row["fsk4_outer_hz"]) == v["outer_hz"] and float(row["fsk4_eye_open"]) == v["eye_open"]
     assert float(row["fsk4_shaped_outer_hz"]) == v["shaped_outer_hz"] and row["fsk4_pulse_fit"] == "plain_rrc"
     assert float(row["fsk4_shaped_eye_open"]) == v["shaped_eye_open"] and row["fsk4_matched_view"] == "rrc0.2"
+    assert row["fsk4_shaped_decisions_reliable"] == "true"  # the standard view's own flag, beside the plain view's
 
 
 def test_a_result_stored_before_the_standard_view_still_fills_its_csv_columns():
@@ -78,6 +80,7 @@ def test_a_result_stored_before_the_standard_view_still_fills_its_csv_columns():
         "0.438",
     )
     assert row["fsk4_shaped_ratio"] == "" and row["fsk4_pulse_fit"] == ""
+    assert row["fsk4_shaped_decisions_reliable"] == ""
 
 
 def test_the_density_axes_stay_80_columns_wide_at_2400_bd(clean):
@@ -162,6 +165,7 @@ def test_analyse_as_nxdn_also_measures_fsk4_at_2400_bd(weak):
         and row["eye"]["mode"] == "4fsk"
         and row["eye"]["eye_mode"] == "nxdn"
         and row["eye"]["outer_hz"] == nxdn["outer_hz"]
+        and row["eye"]["nxdn_rate"] == 48  # Compare puts it beside a generic 2400 Bd eye's standard view
     )
     assert "1" not in load(weak, "fsk4.json", 2).get("skipped", {})
 
