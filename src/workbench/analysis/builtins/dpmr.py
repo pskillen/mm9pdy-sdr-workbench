@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 from scipy import signal
 
-from workbench.analysis import digital_options, framed_voice, voice_hook
+from workbench.analysis import digital_options, framed_voice, pulse, voice_hook
 from workbench.analysis.builtins.fsk4 import (
     MIN_LINE,
     NO_EYE,
@@ -197,8 +197,6 @@ UNREAD_NOTE = (
 )
 UNREAD_REASON = "The standard receive filter read no dPMR frames, so no voice was taken."
 VIEWS = ("spec", "plain_rrc")
-TIE_OPEN = 0.03  # eye-open difference under which two views count as equally open (the standard wins)
-MIN_SHAPING_SNR_DB = 6.0  # under this neither eye says anything about the shape
 DATA_REASON = "The call carries data ({mode}), not voice."
 NONSTANDARD_REASON = "The call is not marked as standard content: its voice is not handed to the decoder."
 NONSTANDARD_NOTE = (
@@ -296,12 +294,6 @@ class DpmrAnalyser(FramedFskAnalyser):
     def verified_sync(over):
         return True  # `dpmr.inspect` returns frames only when a header or control channel CRC passed
 
-    @staticmethod
-    def eye_pick(spec: dict, plain: dict) -> str:
-        """The view with the more open eye; within `TIE_OPEN` it is the standard's."""
-        gap = plain["view"][0]["eye_open"] - spec["view"][0]["eye_open"]
-        return "plain_rrc" if gap > TIE_OPEN else "spec"
-
     def sync_eye(self, full, core, candidates, *, fit):
         if not candidates:
             return None
@@ -318,11 +310,8 @@ class DpmrAnalyser(FramedFskAnalyser):
         spec, plain = tried["spec"], tried.get("plain_rrc")
         shape = None
         if plain is not None:
-            shape = self.eye_pick(spec, plain)
-            best = tried[shape]["view"][0]
-            margin = abs(spec["view"][0]["eye_open"] - plain["view"][0]["eye_open"])
-            if best["eye_snr_db"] < MIN_SHAPING_SNR_DB or best["eye_open"] < 0.2 or margin <= TIE_OPEN:
-                shape = None
+            closer = pulse.fit(spec["view"][0], plain["view"][0])  # the rule NXDN and the generic eye share
+            shape = "spec" if closer == pulse.STANDARD else closer
         # Everything reported is read through the standard filter. The plain RRC reading is kept beside it as a
         # comparison, and only decides one thing: whether a key-up the standard filter cannot read is dPMR at all.
         found, compared = spec["found"], plain["found"] if plain is not None else None
