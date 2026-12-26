@@ -255,16 +255,21 @@ def _read_frame(dibits: np.ndarray) -> dict:
     return out
 
 
-def _edge(dibits, frame, step, message):
+def _edge(dibits, frame, step):
     """A control message can survive a ruined sync. Keep that evidence out of the decode and BER."""
     at = frame["start"]
     while True:
-        if any(m["ok"] and m["name"] == message for m in frame["facch1"]):
+        if step > 0 and any(m["ok"] and m["name"] == "TX_REL" for m in frame["facch1"]):
             return at, True
         adjacent = at + step
         if adjacent < 0 or adjacent + FRAME_DIBITS > len(dibits):
             break
-        frame = _read_frame(dibits[adjacent : adjacent + FRAME_DIBITS])
+        slot = dibits[adjacent : adjacent + FRAME_DIBITS]
+        # VCALL repeats even in voice frames. Only a header preceded by a full
+        # slot of padding or two-level preamble establishes the start.
+        if step < 0 and np.unique(slot).size <= 2:
+            return at, frame["lich"]["function"] == 0
+        frame = _read_frame(slot)
         if not (frame["sacch"] and frame["sacch"]["ok"] and not frame["sacch"]["zero"]):
             break
         at = adjacent
@@ -326,8 +331,8 @@ def inspect(dibits: np.ndarray) -> dict | None:
             frames.append({"start": at, "index": index, "fsw_errors": int(fsw_errors[at]), **frame})
     if not frames:
         return None
-    start, start_known = _edge(dibits, frames[0], -FRAME_DIBITS, "VCALL")
-    end, end_known = _edge(dibits, frames[-1], FRAME_DIBITS, "TX_REL")
+    start, start_known = _edge(dibits, frames[0], -FRAME_DIBITS)
+    end, end_known = _edge(dibits, frames[-1], FRAME_DIBITS)
     sacchs = [f["sacch"] for f in frames if f["sacch"] and f["sacch"]["ok"]]
     rans = Counter(s["ran"] for s in sacchs)
     calls = [(m, "facch1") for f in frames for m in f["facch1"] if m["ok"] and "src" in m]

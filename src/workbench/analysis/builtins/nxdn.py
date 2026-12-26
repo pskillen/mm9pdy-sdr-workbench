@@ -28,7 +28,7 @@ from workbench.dsp import nxdn
 from workbench.dsp.fm import clock_line
 
 NAME = "nxdn"
-VERSION = "2.1.0"
+VERSION = "2.1.1"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 
@@ -104,7 +104,7 @@ VALUES = {
     "inner_vs_nominal_pct": value("%", "Inner deviation against the nominal, in percent.", _TRUSTED),
     "nxdn_frames": value("frames", "Frames found: a frame sync word on the frame grid with a LICH that passes."),
     "nxdn_frames_expected": value("frames", "Complete frame slots supported by the signal."),
-    "nxdn_start_known": value(None, "A VCALL confirms the start of the frame span."),
+    "nxdn_start_known": value(None, "A header follows a complete slot of preamble or padding."),
     "nxdn_end_known": value(None, "A TX_REL confirms the end of the frame span."),
     "nxdn_frame_share": value("fraction", "Frames found over frames expected."),
     "nxdn_ran": value(None, "The radio access number (0-63) most SACCHs carry, or null when none passed its CRC."),

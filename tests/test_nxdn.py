@@ -603,7 +603,7 @@ def test_complete_modulated_slots_at_unreadable_edges_count_as_lost(tmp_path, ra
     v = measure(tmp_path, synthetic.nxdn_voice(rate=rate, drop=drop))["values"]
     assert (v["nxdn_frames"], v["nxdn_frames_expected"]) == (10 - len(drop), 10)
     assert v["nxdn_frame_share"] == (10 - len(drop)) / 10
-    assert v["nxdn_start_known"] == (0 not in drop)
+    assert v["nxdn_start_known"] is False  # Only 24 lead-in symbols, even with an intact header.
     assert v["nxdn_end_known"] == (9 not in drop)
 
 
@@ -641,3 +641,48 @@ def test_nxdn_unknown_edges_exclude_preamble_tail_and_partial_last_frame(tmp_pat
     v = measure(tmp_path, synthetic.nxdn_voice(rate=rate, frames=padded))["values"]
     assert not v["nxdn_start_known"] and not v["nxdn_end_known"]
     assert v["nxdn_frames"] == v["nxdn_frames_expected"] == 8
+
+
+# First sync in IQ samples, from correlating the ten sync symbols on each capture's 192-symbol grid.
+REAL_STARTS = [
+    ("nxdn48-d890-short", 100, 218501, 38, False),
+    ("d890-round1-nxdn48", 100, 169987, 46, True),
+    ("nxdn96-dm32-short", 50, 151073, 21, False),
+    ("d890-round1-nxdn96", 50, 149898, 123, True),
+]
+
+
+def _real_span(folder, iq, spec):
+    run = analyse_to(folder, iq, sample_rate=spec["sample_rate"], offset_hz=spec["offset_hz"], only="nxdn")
+    v = load(run, "nxdn/k01.json")["values"]
+    return v["nxdn_frames"], v["nxdn_frames_expected"], v["nxdn_start_known"], v["nxdn_end_known"]
+
+
+@pytest.mark.parametrize(("name", "sps", "start", "count", "end"), REAL_STARTS)
+def test_repeated_headers_and_in_call_vcall_do_not_hide_ruined_start_slots(tmp_path, name, sps, start, count, end):
+    iq, spec = load_fixture(name)
+    assert _real_span(tmp_path / "clean", iq, spec) == (count, count, True, end)
+    for lost in (1, 2, 3, 4, 6) if sps == 50 else (1, 2, 3):
+        # Reverse time and conjugate each frame to keep the frequency levels and destroy sync.
+        damaged = iq.copy().reshape(-1, 2)
+        for i in range(lost):
+            at = start + i * 192 * sps
+            frame = damaged[at : at + 192 * sps]
+            z = frame[:, 0] - 127.5 + 1j * (frame[:, 1] - 127.5)
+            # Keep both endpoint phases so the next frame's sync is undisturbed.
+            reversed_iq = z[::-1].conj() * np.exp(1j * np.angle(z[0] * z[-1]))
+            frame[:] = np.clip(np.rint(np.column_stack((reversed_iq.real, reversed_iq.imag)) + 127.5), 0, 255)
+        assert _real_span(tmp_path / str(lost), damaged.ravel(), spec) == (count - lost, count, False, end)
+
+
+@pytest.mark.parametrize(("name", "sps", "start", "count", "end"), REAL_STARTS)
+def test_recording_starts_during_a_call_with_repeated_vcall(tmp_path, name, sps, start, count, end):
+    iq, spec = load_fixture(name)
+    for skipped in (1, 6, 7) if sps == 100 else (6, 7):
+        cut = start + round((skipped - 0.3) * 192 * sps)
+        assert _real_span(tmp_path / str(skipped), iq[2 * cut :], spec) == (
+            count - skipped,
+            count - skipped,
+            False,
+            end,
+        )

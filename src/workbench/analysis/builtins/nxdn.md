@@ -1,4 +1,4 @@
-# nxdn 2.1.0
+# nxdn 2.1.1
 
 Key-up scope. Measures a key-up that is **NXDN**, at either rate: NXDN48 (2400 symbols/s in a 6.25 kHz channel,
 nominal +-1050 and +-350 Hz) or NXDN96 (4800 symbols/s, +-2400 and +-800 Hz). It reports the eye and the four levels
@@ -93,9 +93,12 @@ the reason. Extractable frames from a call with an unread cipher are handed over
 ## Frame share
 
 From 2.1.0 the card, list and CSV count the slots between decoded frames and include damaged edge slots.
-A CRC-checked FACCH1 VCALL at the start or TX_REL at the end confirms that edge (`nxdn_start_known`,
-`nxdn_end_known`). An adjacent frame with valid LICH and nonzero, CRC-checked SACCH can establish a slot
-even if sync failed. Outside those slots, an unconfirmed edge extends only over complete 192-symbol intervals
+From 2.1.1 a known start (`nxdn_start_known`) requires a header (LICH function 0) preceded by a complete
+192-symbol slot of padding or preamble with at most two distinct levels. VCALL can repeat in several headers
+and during voice, so it never stops the search. A missing or inconclusive preceding slot leaves the start
+unknown. A CRC-checked FACCH1 TX_REL confirms the end (`nxdn_end_known`).
+An adjacent frame with valid LICH and nonzero, CRC-checked SACCH can establish a slot even if sync failed.
+Outside those slots, an unconfirmed edge extends only over complete 192-symbol intervals
 inside the RF signal. Each must contain at least 12 decisions at each level and each quarter must have a median
 distance to the nearest level within a quarter of the level spacing. This excludes silence and repeating two-level
 preambles. A repeating one- or two-symbol pattern across the last 32 symbols and the next 16 marks
