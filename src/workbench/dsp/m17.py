@@ -123,37 +123,32 @@ def viterbi(bits, pattern, length, bit_length=None):
     return bytes(np.packbits(np.array(out[:bit_length], dtype=np.uint8))), int(costs[0])
 
 
+def _coded(frame):
+    """A frame's 368 coded bits, the whitening and interleaving undone."""
+    raw = np.frombuffer(bytes(a ^ b for a, b in zip(frame[2:], RANDOM)), dtype=np.uint8)
+    idx = np.arange(368)
+    return np.unpackbits(raw)[(45 * idx + 92 * idx * idx) % 368]
+
+
 def decode_frame(frame):
-    return _decode(frame)[0]
-
-
-def _decode(frame):
-    """A frame's decode and its coded part: `(fields, (received coded bits, puncture pattern, decoded bits))`, the
-    second None for a frame with no convolutional code (EOT, BERT, unknown)."""
     name = next((k for k, v in SYNC.items() if v == int.from_bytes(frame[:2], "big")), None)
     result = {"kind": name}
     if name not in ("LSF", "stream", "packet"):
-        return result, None
-    raw = np.frombuffer(bytes(a ^ b for a, b in zip(frame[2:], RANDOM)), dtype=np.uint8)
-    bits = np.unpackbits(raw)
-    idx = np.arange(368)
-    bits = bits[(45 * idx + 92 * idx * idx) % 368]
+        return result
+    bits = _coded(frame)
     if name == "LSF":
-        coded, pattern, length = bits, P1, 240
         data, metric = viterbi(bits, P1, 30)
         result.update(lsf(data), raw_hex=data.hex())
     elif name == "packet":
-        coded, pattern, length = bits, P3, 206
         data, metric = viterbi(bits, P3, 26, 206)
         result.update(payload_hex=data[:25].hex(), packet_last=bool(data[25] & 0x80), counter=(data[25] >> 2) & 31)
     else:
-        coded, pattern, length = bits[96:], P2, 144
         result["lich"] = decode_lich(bytes(np.packbits(bits[:96])))
         data, metric = viterbi(bits[96:], P2, 18)
         num = int.from_bytes(data[:2], "big")
         result.update(number=num & 0x7FFF, last=bool(num & 0x8000), payload_hex=data[2:].hex())
     result["bit_errors"] = metric
-    return result, (coded, pattern, np.unpackbits(np.frombuffer(data, dtype=np.uint8))[:length])
+    return result
 
 
 def encode(data_bits, pattern):
@@ -174,6 +169,25 @@ def coded_errors(received, pattern, data_bits):
     """How many of the coded bits received differ from the ones `data_bits` would have been sent as."""
     sent = encode(data_bits, pattern)
     return int(np.count_nonzero(np.asarray(received[: len(sent)]) != sent))
+
+
+def errors_against(frame, decoded):
+    """How many coded bits of `frame` (the 48 bytes as received at some timing) differ from what the `decoded` frame
+    was sent as: `decoded`'s fields encoded again. Its LICH is not part of the count, as it is not part of the
+    Viterbi metric. None for a kind with no convolutional code."""
+    kind = decoded["kind"]
+    if kind == "LSF":
+        data, pattern, length, received = bytes.fromhex(decoded["raw_hex"]), P1, 240, _coded(frame)
+    elif kind == "stream":
+        number = decoded["number"] | (0x8000 if decoded["last"] else 0)
+        data = number.to_bytes(2, "big") + bytes.fromhex(decoded["payload_hex"])
+        pattern, length, received = P2, 144, _coded(frame)[96:]
+    elif kind == "packet":
+        last = bytes([(0x80 if decoded["packet_last"] else 0) | (decoded["counter"] << 2)])
+        data, pattern, length, received = bytes.fromhex(decoded["payload_hex"]) + last, P3, 206, _coded(frame)
+    else:
+        return None
+    return coded_errors(received, pattern, np.unpackbits(np.frombuffer(data, dtype=np.uint8))[:length])
 
 
 # Generator matrix from OpenRTX's Golay(24,12) implementation.
@@ -315,9 +329,9 @@ _LEVELS = np.array([1, 3, -1, -3])
 
 
 def _sync_candidates(audio, rate):
-    """Every sync word found at every sample phase, decoded: `(sync score, frame, start in samples, coded)`, where
-    `coded` is `_decode`'s second item. One frame on air shows up several times here, once for each sample phase
-    near its true timing."""
+    """Every sync word found at every sample phase, decoded: `(sync score, frame, start in samples, the 48 bytes
+    read at that phase)`. One frame on air shows up several times here, once for each sample phase near its true
+    timing."""
     if len(audio) < rate * 0.04:
         return []
     filtered = np.convolve(audio, rrc(rate), mode="same")
@@ -355,7 +369,7 @@ def _sync_candidates(audio, rate):
                 bb[::2] = indexes >> 1
                 bb[1::2] = indexes & 1
                 frame = bytes(np.packbits(bb))
-                decoded, coded = _decode(frame)
+                decoded = decode_frame(frame)
                 if decoded["kind"] != name:
                     continue
                 decoded.update(
@@ -366,7 +380,7 @@ def _sync_candidates(audio, rate):
                     # the eye at this sample phase. It knows nothing of the error correction.
                     eye_error=round(float(np.sqrt(np.mean(np.min(abs(levels[:, None] - _LEVELS), axis=1) ** 2))), 5),
                 )
-                candidates.append((float(score[pos]), decoded, phase + pos * sps, coded))
+                candidates.append((float(score[pos]), decoded, phase + pos * sps, frame))
     return candidates
 
 
@@ -401,12 +415,13 @@ def _frame_candidates(audio, rate):
 
 
 def _one_frame(phases):
-    score, frame, start, coded = max(phases, key=lambda item: _decode_rank(item[1]))
+    score, frame, start, _ = max(phases, key=lambda item: _decode_rank(item[1]))
     eye = min(phases, key=_eye_rank)
-    frame = {**frame, "eye_error": eye[1]["eye_error"]}
-    if coded is not None:
+    frame["eye_error"] = eye[1]["eye_error"]
+    errors = errors_against(eye[3], frame)
+    if errors is not None:
         frame["decode_errors"] = frame["bit_errors"]
-        frame["bit_errors"] = coded_errors(eye[3][0], coded[1], coded[2])
+        frame["bit_errors"] = errors
     return score, frame, start
 
 

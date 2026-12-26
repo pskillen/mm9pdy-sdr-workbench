@@ -85,37 +85,51 @@ def test_the_encoder_is_the_inverse_of_the_viterbi_decoder():
         assert m17.coded_errors(received, pattern, data) == 5
 
 
-def phase(kind, at, eye, data, flips, score=0.99, **more):
-    """One sample phase of a sync word as `_sync_candidates` gives it: `data` sent, `flips` coded bits received wrong,
-    decoded with as many corrected bits (as a decoder that finds the right frame would)."""
-    pattern = {"stream": m17.P2, "packet": m17.P3, "LSF": m17.P1}[kind]
-    received = m17.encode(data, pattern)
-    received[:flips] ^= 1
-    frame = {"kind": kind, "time_s": round(at / RATE, 4), "sync_quality": round(score, 3), "eye_error": eye}
-    return (score, {**frame, "bit_errors": flips, **more}, at, (received, pattern, np.asarray(data)))
+def on_air(number, payload, flips):
+    """A stream frame's 48 bytes as received with `flips` of its 272 coded bits wrong."""
+    data = np.unpackbits(np.frombuffer(number.to_bytes(2, "big") + payload, np.uint8))
+    coded = np.concatenate([np.zeros(96, np.uint8), m17.encode(data, m17.P2)])
+    coded[96 + np.arange(flips) * (272 // max(flips, 1))] ^= 1  # spread out, so the decoder still finds the frame
+    idx = np.arange(368)
+    sent = np.empty(368, np.uint8)
+    sent[(45 * idx + 92 * idx * idx) % 368] = coded
+    whitened = bytes(a ^ b for a, b in zip(np.packbits(sent).tobytes(), m17.RANDOM))
+    return m17.SYNC["stream"].to_bytes(2, "big") + whitened
+
+
+def phase(at, eye, number, payload, flips, score=0.99):
+    """One sample phase of a stream frame's sync word as `_sync_candidates` gives it, `flips` coded bits wrong."""
+    frame = on_air(number, payload, flips)
+    decoded = m17.decode_frame(frame)
+    decoded.update(time_s=round(at / RATE, 4), sync_quality=round(score, 3), eye_error=eye)
+    return (score, decoded, at, frame)
 
 
 def test_the_frame_is_the_best_decode_and_its_errors_are_counted_at_the_eyes_timing(monkeypatch):
-    rng = np.random.default_rng(2)
-    one, two = rng.integers(0, 2, 144), rng.integers(0, 2, 144)
+    one, two = bytes(range(16)), bytes(range(16, 32))
     found = [
-        # Three sample phases of one stream frame. The middle one has the most open eye and 17 wrong bits, too many
-        # for a stream frame on its own; the first decodes with 3.
-        phase("stream", 1000, 0.30, one, 3, number=4),
-        phase("stream", 1001, 0.20, one, 17, number=4),
-        phase("stream", 1002, 0.25, one, 9, number=4),
+        # Three sample phases of one stream frame. The middle one has the most open eye and 9 wrong bits there; the
+        # first decodes with 3.
+        phase(1000, 0.30, 4, one, 3),
+        phase(1001, 0.20, 4, one, 9),
+        phase(1002, 0.25, 4, one, 6),
         # The same kind of sync word five symbols later is another alignment, not another timing of that frame.
-        phase("stream", 1050, 0.50, two, 1, number=9),
+        phase(1050, 0.50, 9, two, 1),
         # Equal eyes: the better sync score is the eye's timing.
-        (0.990, {"kind": "EOT", "time_s": 0.0625, "sync_quality": 0.99, "eye_error": 0.15}, 3000, None),
-        (0.995, {"kind": "EOT", "time_s": 0.0625, "sync_quality": 0.995, "eye_error": 0.15}, 3001, None),
+        (0.990, {"kind": "EOT", "time_s": 0.0625, "sync_quality": 0.99, "eye_error": 0.15}, 3000, b""),
+        (0.995, {"kind": "EOT", "time_s": 0.0625, "sync_quality": 0.995, "eye_error": 0.15}, 3001, b""),
     ]
+    assert [frame["bit_errors"] for _, frame, *_ in found[:4]] == [3, 9, 6, 1]  # each phase decodes the frame sent
+    # At the eye's phase the frame has 17 bits wrong: more than a stream frame may have to be kept on its own.
+    eye_phase = on_air(4, one, 17)
+    found[1] = (*found[1][:3], eye_phase)
+    assert m17.decode_frame(eye_phase)["bit_errors"] >= 15 or m17.decode_frame(eye_phase)["number"] != 4
     monkeypatch.setattr(m17, "_sync_candidates", lambda audio, rate: found)
     kept = [frame for _, frame in m17._frame_candidates([], RATE)]
     assert [
         (f["kind"], f.get("number"), f.get("bit_errors"), f.get("decode_errors"), f["eye_error"]) for f in kept
     ] == [
-        ("stream", 4, 17, 3, 0.20),  # kept by the phase that decodes, counted at the eye's
+        ("stream", 4, 17, 3, 0.20),  # kept by the phase that decodes with 3, counted at the eye's
         ("stream", 9, 1, 1, 0.50),
         ("EOT", None, None, None, 0.15),
     ]
