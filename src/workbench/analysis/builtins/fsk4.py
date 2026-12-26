@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.signal import butter, fftconvolve, sosfilt
+from scipy.signal import butter, sosfilt
 
 from workbench.analysis import pulse
 from workbench.analysis.declare import units, value
@@ -43,6 +43,8 @@ TWO_LEVEL_SHARE = 0.5  # a 2400 Bd candidate whose 1200 Hz line stands this shar
 STANDARD_VIEW = "standard"  # the 2400 Bd view through the dPMR and NXDN48 receive filter (RRC alpha 0.2 over sinc)
 FILTERED_BAND = (0.9, 1.1)  # of the baud: where a receive-filtered clock line is compared with its local median
 MIN_LEVEL_SHARE = 0.10  # a rescued clock needs each of the four levels to hold this share of the symbols
+WEAK_CLOCK_DECIMATION = 4  # the weak-clock check runs at 12 kS/s: the filtered signal stops at 1.44 kHz
+WEAK_CLOCK_RESPONSE_BINS = 8192  # the receive filter's response is read from a transform this long
 H_MIN_S = 0.4
 SUMMARY = (
     "Measures the eye, levels, preamble and H(f) of a four-level FSK key-up at 4800 symbols/s, or at 2400 "
@@ -728,10 +730,19 @@ class GenericFsk4Analyser(Fsk4Analyser):
         stand `MIN_LINE` above its local median (most of the usual band is now in the stopband), and a 1200 Hz line
         half as prominent means a 1200 Bd two-level clock. Returns None when there is no such line."""
         baud = dsp.BAUD_2400
-        filtered = fftconvolve(x, shaped_taps(sample_rate // baud), mode="same")
+        # The filter passes nothing above 1.44 kHz, so it is applied in the frequency domain and the result kept at a
+        # quarter of the rate: one large transform, not a convolution and a transform (a skipped key-up pays this).
+        taps = shaped_taps(sample_rate // baud)
+        n = 1 << int(np.ceil(np.log2(max(len(x), 8))))
+        keep = n // (2 * WEAK_CLOCK_DECIMATION) + 1
+        response = np.abs(np.fft.rfft(taps, WEAK_CLOCK_RESPONSE_BINS))
+        bins = np.arange(keep) * (WEAK_CLOCK_RESPONSE_BINS / n)
+        shaped = np.fft.rfft(x, n)[:keep] * np.interp(bins, np.arange(len(response)), response)
+        sample_rate //= WEAK_CLOCK_DECIMATION
+        n //= WEAK_CLOCK_DECIMATION
+        filtered = np.fft.irfft(shaped, n)[: len(x) // WEAK_CLOCK_DECIMATION]
         d = np.diff(filtered) ** 2
         d -= d.mean()
-        n = 1 << int(np.ceil(np.log2(max(len(d), 2))))
         spectrum = np.abs(np.fft.rfft(d * np.hanning(len(d)), n))  # one transform serves both lines
         f = np.fft.rfftfreq(n, 1 / sample_rate)
 
