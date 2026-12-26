@@ -96,8 +96,9 @@ passed, so the IDs and the voice of the DM-1701 are read too. On the fixture cut
 colour code words, which have no check of their own. The voice decoder corrected at most 0.02 bit errors a frame on
 either radio.
 
-A transmitter that follows the standard reads about 13 % low through the plain 2400 Bd headline of the `fsk4`
-analyser; its [corrected view](pulse-checks.md) and this analyser read it through the standard receive filter.
+The generic [`fsk4`](fsk4.md) eye of a 2400 Bd key-up is judged against the same standard filter (its `shaped_`
+values, see [pulse checks](pulse-checks.md)), so its headline and this analyser's agree; `fsk4`'s unprefixed values
+are its plain RRC view, where a transmitter that follows the standard reads about 13 % low.
 
 ## Colour code and IDs
 
