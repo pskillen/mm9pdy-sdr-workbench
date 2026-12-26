@@ -22,7 +22,7 @@ from workbench.dsp import fsk4 as dsp
 from workbench.dsp import voice as voice_levels
 
 NAME = "m17"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 SUMMARY = "Measures an M17 key-up: eye, levels, frames, callsigns, BER and decoded voice."

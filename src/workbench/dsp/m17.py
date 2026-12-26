@@ -282,7 +282,12 @@ def reject_off_sequence(slots, *, signed=False):
     }
 
 
-def _frame_candidates(audio, rate):
+_LEVELS = np.array([1, 3, -1, -3])
+
+
+def _sync_candidates(audio, rate):
+    """Every sync word found at every sample phase, decoded: `(sync score, frame, start in samples)`. One frame on
+    air shows up several times here, once for each sample phase near its true timing."""
     if len(audio) < rate * 0.04:
         return []
     filtered = np.convolve(audio, rrc(rate), mode="same")
@@ -297,7 +302,7 @@ def _frame_candidates(audio, rate):
         for name, word in SYNC.items():
             bits = np.unpackbits(np.frombuffer(word.to_bytes(2, "big"), dtype=np.uint8))
             dib = bits[::2] * 2 + bits[1::2]
-            template = np.array([1, 3, -1, -3])[dib]
+            template = _LEVELS[dib]
             if len(samples) < 8:
                 continue
             corr = np.correlate(samples, template - template.mean(), mode="valid")
@@ -315,7 +320,7 @@ def _frame_candidates(audio, rate):
                 if scale < 300 or scale > 1400:
                     continue
                 levels = (y - off) / scale
-                indexes = np.argmin(abs(levels[:, None] - np.array([1, 3, -1, -3])), axis=1)
+                indexes = np.argmin(abs(levels[:, None] - _LEVELS), axis=1)
                 bb = np.empty(384, dtype=np.uint8)
                 bb[::2] = indexes >> 1
                 bb[1::2] = indexes & 1
@@ -327,9 +332,42 @@ def _frame_candidates(audio, rate):
                     time_s=round((phase + pos * sps) / rate, 4),
                     sync_quality=round(float(score[pos]), 3),
                     histogram=np.histogram(levels, bins=[-10, -2, 0, 2, 10])[0].tolist(),
+                    # How far the frame's 192 symbols sit from the four levels (RMS, where the levels are 1 and 3):
+                    # the eye at this sample phase. It knows nothing of the error correction.
+                    eye_error=round(float(np.sqrt(np.mean(np.min(abs(levels[:, None] - _LEVELS), axis=1) ** 2))), 5),
                 )
-                candidates.append((float(score[pos]), decoded))
+                candidates.append((float(score[pos]), decoded, phase + pos * sps))
     return candidates
+
+
+def _frame_candidates(audio, rate):
+    """The frames found, each at one timing: `(sync score, frame)`.
+
+    A sync word is found at several sample phases around its true timing. Of those the one with the most open eye
+    is kept (the smallest `eye_error`, then the better sync score), whatever each decodes to: the decode never
+    chooses the timing. Keeping the phase with the fewest corrected bits, as this once did, reported the
+    best-looking decode of every frame and under-read the BER, where a receiver sets its clock from the signal and
+    takes the errors that come. Sync words of the same kind more than half a symbol apart are different frame
+    alignments, not timings of one frame, and stay separate: `_frame_rank` and the accept rules pick between
+    those."""
+    found = _sync_candidates(audio, rate)
+    half_symbol = rate / 4800 / 2
+    kept = []
+    for name in SYNC:
+        phases = []
+        for item in sorted((item for item in found if item[1]["kind"] == name), key=lambda item: item[2]):
+            if phases and item[2] - phases[-1][2] > half_symbol:
+                kept.append(min(phases, key=_eye_rank))
+                phases = []
+            phases.append(item)
+        if phases:
+            kept.append(min(phases, key=_eye_rank))
+    return [(score, frame) for score, frame, _ in sorted(kept, key=lambda item: item[2])]
+
+
+def _eye_rank(item):
+    score, frame, _ = item
+    return (frame["eye_error"], -score)
 
 
 FRAME_S = 0.04
@@ -337,6 +375,9 @@ GRID_TOLERANCE_S = 0.002
 
 
 def _frame_rank(frame):
+    """Which frame a grid slot keeps when sync words at different alignments (or of different kinds) land in it:
+    a passed CRC, then the fewest corrected bits, then the sync score. This rejects a false sync word found in the
+    payload a few symbols off. It never chooses a frame's timing: `_frame_candidates` has settled that."""
     return (frame.get("crc_ok", False), -frame.get("bit_errors", 100), frame["sync_quality"])
 
 
