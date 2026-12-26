@@ -175,7 +175,7 @@ export function nxdnRowText(v) {
   if (v.nxdn_ran != null) parts.push(`RAN ${v.nxdn_ran}`);
   if (v.nxdn_call) parts.push(`${v.nxdn_call} call to ${v.nxdn_call === "group" ? "group" : "unit"} ${v.nxdn_dst ?? "?"} from ${v.nxdn_src ?? "?"}`);
   // Stored before nxdn 2.0.0: the RAN and IDs may have been read through plain RRC, and the row cannot say.
-  if (v.nxdn_standard_read == null) parts.push(NXDN_ROW_OLD);
+  if (v.nxdn_standard_read == null && parts.length > 1) parts.push(NXDN_ROW_OLD);
   return parts.join(" · ");
 }
 export const NXDN_ROW_OLD = "filter not recorded: re-analyse";
