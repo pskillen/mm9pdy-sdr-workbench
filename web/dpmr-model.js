@@ -84,14 +84,17 @@ export function dpmrLines(values) {
   if (v.dpmr_standard_read === false) return unreadLines(v);
   const kind = [v.dpmr_mode, v.dpmr_format].filter(Boolean).join(", ");
   const head = ["dPMR", colourText(v), kind || null, callText(v), v.dpmr_emergency ? "emergency priority" : null].filter(Boolean).join(" · ");
-  const expected = num(v.dpmr_frames_expected) && v.dpmr_frames_expected !== v.dpmr_frames ? ` of ${v.dpmr_frames_expected}` : "";
-  const frames = [`Frames ${v.dpmr_frames ?? 0}${expected}`];
+  // Without the header or the end frame, frames lost at that edge cannot be counted: the count is a minimum.
+  const edges = [v.dpmr_start_known === false ? "start" : null, v.dpmr_end_known === false ? "end" : null].filter(Boolean);
+  const least = edges.length ? "at least " : "";
+  const expected = num(v.dpmr_frames_expected) && (edges.length || v.dpmr_frames_expected !== v.dpmr_frames) ? ` of ${least}${v.dpmr_frames_expected}` : "";
+  const frames = [`Frames ${v.dpmr_frames ?? 0}${expected}${edges.length ? ` (${edges.join(" and ")} of the call not known)` : ""}`];
   if (num(v.dpmr_cch_ok)) frames.push(`control channel ${v.dpmr_cch_ok}/${v.dpmr_cch_ok + (v.dpmr_cch_failed ?? 0)} passed`);
   if (num(v.dpmr_header_ok)) frames.push(v.dpmr_header_ok ? `header ${v.dpmr_header_ok}/2 passed` : "no header read");
   if (num(v.dpmr_end_ok)) frames.push(v.dpmr_end_ok ? `end ${v.dpmr_end_ok}/2 passed` : "no end frame read");
   if (v.dpmr_ids_from) frames.push(`IDs from the ${v.dpmr_ids_from === "cch" ? "control channel" : v.dpmr_ids_from}`);
   const lines = [head, frames.join(" · ")];
-  if ((v.dpmr_colour_codes_seen ?? 1) > 1) lines.push(`${v.dpmr_colour_codes_seen} different colour codes were read in this key-up.`);
+  if ((v.dpmr_colour_codes_seen ?? 1) > 1) lines.push(`${v.dpmr_colour_codes_seen} different colour codes were each read more than once in this key-up.`);
   if (num(v.dpmr_version) && v.dpmr_version !== 0) lines.push(`Not marked as standard content (version ${v.dpmr_version}): the voice is not handed to the decoder.`);
   const eye = eyeLine(v);
   if (eye) lines.push(eye);
@@ -100,6 +103,8 @@ export function dpmrLines(values) {
   let ber = null;
   if (num(v.ber_est) && v.ber_bits > 0) {
     ber = `FEC BER ≈ ${fixed(v.ber_est * 100, 2)} % (${fixed(v.ber_errors ?? Math.round(v.ber_est * v.ber_bits), 0, true)} of ${fixed(v.ber_bits, 0, true)} bits, ${v.ber_frames} frames), read through the standard filter. Signalling only. This cannot isolate RF errors.`;
+    const failed = (v.dpmr_cch_excluded ?? 0) + (v.dpmr_header_excluded ?? 0) + (v.dpmr_end_excluded ?? 0);
+    if (failed > 0) ber += ` A lower bound: ${failed} block${failed === 1 ? "" : "s"} failed the CRC and ${failed === 1 ? "is" : "are"} outside it.`;
   }
   const voice = (v.dpmr_voice_frames ?? 0) > 0 && v.voice_decoded === undefined ? DPMR_VOICE : null;
   return { lines, ber, voice };

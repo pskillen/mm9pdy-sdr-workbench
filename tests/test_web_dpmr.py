@@ -169,7 +169,24 @@ def test_an_id_that_was_not_read_is_never_shown_as_read():
 def test_lost_frames_failed_checks_and_other_colour_codes_show():
     out = run(with_changes({"dpmr_frames": 20, "dpmr_cch_ok": 17, "dpmr_cch_failed": 3, "dpmr_colour_codes_seen": 2}))
     assert out["lines"][1].startswith("Frames 20 of 24 · control channel 17/20 passed")
-    assert out["lines"][2] == "2 different colour codes were read in this key-up."
+    assert out["lines"][2] == "2 different colour codes were each read more than once in this key-up."
+    assert "lower bound" not in out["ber"]
+    bound = run(with_changes({"dpmr_cch_ok": 23, "dpmr_cch_failed": 1, "dpmr_cch_excluded": 1}))
+    assert bound["ber"].endswith("A lower bound: 1 block failed the CRC and is outside it.")
+
+
+def test_an_edge_of_the_call_that_was_not_read_is_said_and_the_count_is_a_minimum():
+    """Without the header or the end frame nothing says how many frames were lost there: never "24 of 24"."""
+    whole = run(with_changes({"dpmr_start_known": True, "dpmr_end_known": True}))
+    assert whole["lines"][1].startswith("Frames 24 · control channel")
+    late = run(with_changes({"dpmr_header_ok": 0, "dpmr_start_known": False, "dpmr_end_known": True}))
+    assert late["lines"][1].startswith("Frames 24 of at least 24 (start of the call not known) · control channel")
+    cut = run(with_changes({"dpmr_frames": 20, "dpmr_start_known": False, "dpmr_end_known": False}))
+    assert cut["lines"][1].startswith("Frames 20 of at least 24 (start and end of the call not known) · ")
+    lost = run(
+        with_changes({"dpmr_frames": 20, "dpmr_frames_expected": 40, "dpmr_start_known": True, "dpmr_end_known": True})
+    )
+    assert lost["lines"][1].startswith("Frames 20 of 40 · control channel")
 
 
 def test_a_call_that_is_not_standard_content_or_carries_data_has_no_decoder_hint():
