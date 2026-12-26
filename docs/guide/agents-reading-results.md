@@ -97,6 +97,11 @@ The generic `fsk4` result holds eye and preamble measurements. Current DMR and M
   place of the standard ones (a transmitter is judged against the standard, not against the filter that flatters
   it). `uncertain` means neither can be preferred. `fsk4_shaped_decisions_reliable` false means the standard
   eye is too closed for its levels to count as measurements. See [the 2400 Bd standard view](../features/analysis/fsk4.md#the-2400-bd-standard-view).
+- For an NXDN key-up every `nxdn_*` column is read through the standard receive filter: the eye, `nxdn_frames`,
+  `nxdn_ber_est`, `nxdn_ber_errors` and `nxdn_ber_bits`. The `nxdn_plain_rrc_*` columns are a comparison only: quote
+  them labelled, never in place of the standard ones. `nxdn_standard_read` false means only plain RRC could read
+  the key-up: it is NXDN, with no standard frames and no BER. `nxdn_standard_read` empty means the revision was
+  analysed before nxdn 2.0.0 and its BER may be plain RRC's: analyse the run again before quoting it.
 - `m17_outer_hz` and `m17_inner_hz` are matched deviations (ideal ±2400 / ±800 Hz). The opening near
   1 means a clean eye. `m17_src` and `m17_dst` give the callsigns. CSV prefixes formula-like text with
   an apostrophe, so `@ALL` appears as `'@ALL`. JSON keeps the original text.

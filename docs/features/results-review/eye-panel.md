@@ -198,7 +198,11 @@ historical summaries keep their existing shape.
   row called matched and never subtracted from a standard-filter one. An NXDN48 key-up read by the NXDN analyser
   goes in the "(standard)" rows beside it (its own figures are through that filter; `nxdn_rate` 48 in the
   summary). So does a dPMR key-up read by the dPMR analyser (`eye_mode` `dpmr`): all its figures are the standard
-  filter's, and its plain RRC comparison is never in these rows. A side with its own matched filter (M17, DMR, P25, NXDN96, generic 4800 Bd) keeps the matched rows,
+  filter's, and its plain RRC comparison is never in these rows. Against another kind of side, an NXDN48 key-up
+  stays in the matched rows, already stored ones included: its eye figures were always the standard filter's. An
+  NXDN side stored before nxdn 2.0.0 has a BER whose filter its summary never recorded (`nxdn_standard_read`
+  absent): the row reads "BER est. (NXDN filter not recorded: re-analyse)", shows the value and gives no
+  difference. A side with its own matched filter (M17, DMR, P25, NXDN96, generic 4800 Bd) keeps the matched rows,
   with "—" for the 2400 Bd side. A summary stored before fsk4 2.2.0 fills only the "(plain RRC)" rows. A group
   with no values is left out. When either side has a closed eye (`decisions_reliable` false) the Outer, Inner and Ratio labels gain "(unreliable)". A voice pair has the same rows as before. Voice RMS (dBFS), Under 300 Hz (%) and C2 energy rows appear when either side has a decoded voice.
 
