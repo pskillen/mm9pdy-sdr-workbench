@@ -140,16 +140,15 @@ def test_the_frame_is_the_best_decode_and_its_errors_are_counted_at_the_eyes_tim
 
 
 def test_on_a_real_capture_the_same_frames_are_kept_and_the_ber_is_read_at_the_eyes_timing(tmp_path, monkeypatch):
-    """The owner's M17 capture with real bit errors: 95 at the eye's timing where the best-decoding phases gave 86, in
-    the same 76 frames. (42 of each are one false packet sync word in a stream frame's payload, a known gap.)"""
+    """Only the setup and 74 stream frames contribute to BER."""
     (audio,) = heard(tmp_path, "m17-154528")
     result = m17.inspect(audio, RATE)
     ber, bits, frames = dsp.ber_estimate(result["frames"])
-    assert (errors(result["frames"]), bits, frames) == (95, 20864, 76) and ber == pytest.approx(95 / 20864)
+    assert (errors(result["frames"]), bits, frames) == (53, 20496, 75) and ber == pytest.approx(53 / 20496)
     old = as_main_did(monkeypatch, audio)
-    assert errors(old) == 86 and identity(old) == identity(result["frames"])
+    assert errors(old) == 44 and identity(old) == identity(result["frames"])
     false_sync = [frame for frame in result["frames"] if frame["kind"] == "packet"]
-    assert [frame["bit_errors"] for frame in false_sync] == [42]
+    assert not false_sync
     luckier = [f for f in result["frames"] if f.get("bit_errors", 0) > f.get("decode_errors", 0)]
     assert len(luckier) >= 3  # frames another phase decodes with fewer corrected bits than the eye's timing has
 
@@ -186,3 +185,10 @@ def test_a_false_sync_word_in_the_payload_with_a_good_eye_does_not_displace_the_
     assert any(
         frame["kind"] == "packet" and frame["decode_errors"] > 15 for _, frame in m17._frame_candidates(audio, RATE)
     )
+
+
+def test_stream_setup_leaves_a_false_packet_slot_missing_but_packet_setup_keeps_weak_packets():
+    packet = {"kind": "packet", "time_s": 0.04, "bit_errors": 42, "sync_quality": 0.9}
+    candidates = [(0.9, packet)]
+    assert not m17._grid_frames(candidates, {"time_s": 0, "mode": "stream"})
+    assert m17._grid_frames(candidates, {"time_s": 0, "mode": "packet"})[1][1] == packet
