@@ -52,6 +52,12 @@ Under that it draws the two eyes (raw, and the standard receive filter as the "(
 and the symbol histogram, in the shared digital mode card that NXDN and P25 use. Every value, the table and the notes
 open under it ("dpmr values").
 
+**Frames expected** run from the slot after the header to the slot before the end frame, so frames lost at the start
+or end of a call count as lost, show in `dpmr_frame_share` and are erasures in the frames file, like frames lost in
+the middle. When the header or the end frame was not read (`dpmr_start_known`, `dpmr_end_known` false), nothing fixes
+that edge: the count starts or stops at the first or last frame found, the card says "Frames 25 of at least 25 (start
+of the call not known)" and a note says frames lost there cannot be counted.
+
 ## The two receive filters
 
 dPMR specifies the transmit pulse NXDN uses: a root-raised cosine (alpha 0.2) times sin(x)/x, with x/sin(x) on
@@ -134,7 +140,10 @@ Voice is handed to the decoder only when the call reads as plain voice:
   is where a maker's scrambling or encryption sits: its frames file is written, with a note, but never handed to the
   decoder, and with a decoder set `voice_decoded` is false with the reason.
 
-`voice_t0_s` gives the capture time of WAV sample zero: the first voiced payload frame's start plus 20 ms. A joined
+The file covers every expected frame slot, so frames lost at the start or end of a call are erasures too when the
+header or the end frame fixed that edge.
+
+`voice_t0_s` gives the capture time of WAV sample zero: the first expected payload frame's start plus 20 ms. A joined
 span uses the capture-timed listen WAV when any over is playable.
 
 ## The spec constants and how they were checked
@@ -147,7 +156,7 @@ rule, TS 102 658 V2.6.1. The tests build their calls with an independent encoder
 | --- | --- |
 | Frame sync FS1 `57FF5F75D577`, FS2 `5FF77D`, FS3 `7DDFF5` (clauses 6.1.1 to 6.1.3), the bit pair to symbol map (clause 7.1) | Found on every key-up of two real radios |
 | Payload frame: 24 bits of FS2 or colour code, 72 of control channel, 4 x 72 of voice; header and end frame layouts (clauses 5.1 to 5.3) | Two real radios decode with every frame on the grid |
-| Scrambler x^9 + x^5 + 1 preset to ones, restarted for each coded block, including each 36-bit half of the end frame (clause 7.4) | The CRCs pass on two real radios only with this; equal to the independent encoder (tested) |
+| Scrambler x^9 + x^5 + 1 preset to ones, restarted for each coded block, including each 36-bit half of the end frame (clause 7.4) | The CRCs pass on two real radios only with this; equal to the independent encoder (tested). The spec disagrees with itself on the end frame: clause 7.8 scrambles its 72 bits as one block, clause 9 and Figure 11 each 36-bit half. The analyser follows the second, which both radios send. Both run RadioFoundry firmware, so they may be one implementation: a radio from another maker could follow clause 7.8, and its end frame would then not be read |
 | Shortened Hamming (12,8), the 12 by 6 and 12 by 10 interleaves (clauses 7.3 and 7.5) | Equal to the independent encoder (tested); the CRCs pass on real radios |
 | CRC-7 x^7 + x^3 + 1 and CRC-8 x^8 + x^2 + x + 1, register zero at the start (clause 7.2) | Every control channel, header and end block of 19 real key-ups passes |
 | The 64 channel codes (TS 102 658 Table 6.1) and groups A and B (TS 102 490 clause 8.1.2) | The two specs' tables agree with each other; one code (number 1) seen on air |
@@ -164,5 +173,11 @@ rule, TS 102 658 V2.6.1. The tests build their calls with an independent encoder
   and still sends version 0 looks like clear voice and is handed to the decoder. No call is ever descrambled.
 - Checked on air against two radios, both on colour code 1 with Common ID 1. Group B colour codes and dialled IDs
   are tested against the spec's tables and examples only.
+- **A very short call can be missed.** A call of one superframe (four frames, 0.42 s) is skipped about half the time
+  as "no 2400 Bd symbol clock"; two superframes (0.74 s) and longer are read.
+- **The end frame is the last readable thing in a call.** Five colour codes are within the sync tolerance of the end
+  sync word, so a slot that looks like an end frame is taken as one only when no readable frame follows it. A call
+  on one of those codes whose real end frame was lost can lose its last frame to this in rare cases.
+- **The BER is a lower bound once any block fails its CRC**: failed blocks and lost frames are outside it.
 - Analysis covers the first 10 s of a key-up by default. The project can set a different cap.
 - The Inspector header's voice badges come from `fsk4` only.

@@ -386,11 +386,15 @@ any other key-up has none, so each test's `warn` line keeps it out of the verdic
 | --- | --- |
 | The right colour code | `dpmr.dpmr_colour_number == 1` |
 | Deviation within 10 % | `abs(dpmr.outer_vs_nominal_pct) <= 10` |
-| No frames lost | `dpmr.dpmr_frame_share >= 0.95` |
+| No frames lost | `dpmr.dpmr_frame_share >= 0.95 and dpmr.dpmr_start_known == true and dpmr.dpmr_end_known == true` |
 | Clean link | `dpmr.ber_est <= 0.01` |
 | The right IDs | `dpmr.dpmr_called_id == "0x01FFFF" and dpmr.dpmr_own_id == "0x01FFFF"` |
 | A standard pulse | `dpmr.dpmr_shaping == "spec"` |
 | Readable by a standard receiver | `dpmr.dpmr_standard_read == true` |
+
+`dpmr_frame_share` counts frames lost at the start or end of a call only when the header (`dpmr_start_known`) or the
+end frame (`dpmr_end_known`) was read, since they fix where the call starts and stops. Without them the share alone
+cannot say that nothing was lost, so the check asks for both.
 
 <a id="grading-dmr"></a>**Grading DMR.** A DMR key-up has `dmr.dmr_*` signalling values (see [DMR analysis](../features/analysis/dmr.md))
 and the eye and BER values read DMR's own way: `dmr.eye_open` is the RRC α 0.2 view over the bursts only, and

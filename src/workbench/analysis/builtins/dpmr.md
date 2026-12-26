@@ -59,12 +59,15 @@ views: `dpmr_standard_read`, `dpmr_shaping`, `dpmr_eye_margin`, and the plain RR
 `plain_rrc_ber_errors`, `plain_rrc_ber_bits`, `plain_rrc_colour_code`, `plain_rrc_called_id`, `plain_rrc_own_id`. The `table` holds the raw and `dpmr` views and
 `density` both eyes.
 
-Frames: `dpmr_frames`, `dpmr_frames_expected` (the frame slots from the first payload frame found to the last),
-`dpmr_frame_share`, `dpmr_cch_ok` and `dpmr_cch_failed` (control channels whose CRC passed and failed),
+Frames: `dpmr_frames`, `dpmr_frames_expected` (the frame slots a payload frame was expected in: from the slot after
+the header, when it passed its CRC, to the slot before the end frame, when it was read), `dpmr_start_known` and
+`dpmr_end_known` (false when that edge was not read: frames lost there cannot be counted, the count is then taken
+from the first or to the last frame found and is a minimum, and a note says so), `dpmr_frame_share`, `dpmr_cch_ok` and `dpmr_cch_failed` (control channels whose CRC passed and failed),
 `dpmr_header_ok` and `dpmr_end_ok` (0 to 2: each is sent twice), `dpmr_header_type`, `dpmr_voice_frames`.
 
 Colour code: `dpmr_colour_code` (the 24 bits in hex, `577577`), `dpmr_colour_number` (0 to 63),
-`dpmr_colour_group` (`A`, `B` or null), `dpmr_colour_codes_seen`.
+`dpmr_colour_group` (`A`, `B` or null), `dpmr_colour_codes_seen` (codes read in at least two slots: one misread
+slot is not a second code).
 
 Call: `dpmr_called_id` and `dpmr_own_id` (the raw 24 bits, `0x01FFFF`), `dpmr_called` and `dpmr_own` (what the spec
 makes of them), `dpmr_addressing`, `dpmr_ids_from` (`header` or `cch`), `dpmr_mode` (`voice`, `voice + slow data`,
@@ -83,6 +86,8 @@ How an ID is read (`dpmr_addressing`):
 `ber_est` measures signalling disagreements. It counts the bits that differ in the sync words and colour codes and
 the bits the Hamming code changed in the header, control channel and end blocks whose CRC passed, over the frames
 that were found. A lost frame and a block whose CRC failed leave no trace, and the voice bits are never counted.
+The blocks that fail hold the most errors, so the estimate reads low as errors rise (a true 5 % reads about 3.8 %,
+10 % about 7 %): when any block failed, a note and the card call it a lower bound.
 `ber_errors` is the numerator; `ber_bits` and `ber_frames` say what it covers. The `dpmr_` groups `sync`, `colour`,
 `cch`, `header` and `end` give `_errors` and `_bits`; the CRC-protected ones also give `_excluded` in blocks.
 

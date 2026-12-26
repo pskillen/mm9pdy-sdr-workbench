@@ -36,7 +36,9 @@ Where the bits come from:
   AMBE+2 frame's own interleave and codes are still in place, as in a DMR frames file.
 - A payload frame that was not found gives **four erasure records**. So does a frame that carries data in a
   "voice + appended data" call.
-- Erasures are inserted between the first and last voice frames only. Each record advances the audio by 20 ms.
+- The file covers every frame slot a payload frame was expected in: from the slot after the header to the slot
+  before the end frame when they were read, so frames lost at the start or end of a call are erasures too. An edge
+  that was not read starts or stops at the first or last frame found. Each record advances the audio by 20 ms.
 
 A data call produces no frames file. A call whose version field is not 0 (not marked as standard content, which is
 where a maker's scrambling or encryption sits) has its frames written but is held back from the decoder.
