@@ -1,6 +1,8 @@
 """The live level numbers on a DMR key-up. Its 30 ms bursts and 30 ms gaps make the raw SNR and RX level swing over
 35 dB about 18 times a second; the page shows them steadied (web/steady-model.js). Sampled every animation frame."""
 
+import json
+
 import pytest
 from playwright.sync_api import expect
 
@@ -106,3 +108,48 @@ def test_reduced_motion_steps_down_without_an_ease(browser, dmr_server):
         assert min(after) < 5 and not any(5 < value < 28 for value in after)  # held, then one step to the noise
     finally:
         context.close()
+
+
+def test_the_shown_rx_level_is_the_servers_level_on_a_steady_carrier(browser, tmp_path):
+    """The page works RX level out from the newest row (its power plus a constant) and no longer prints the server's
+    `level_dbfs`. On a steady carrier the two must be the same number: a wrong constant or a wrong frame field would
+    otherwise put a wrong dBFS figure on the bench with every other test green."""
+    iq = tmp_path / "carrier.u8"
+    synthetic.dead_carrier(8, 0.5).tofile(iq)
+    with start_server(demo_iq=iq) as server:
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        states = []  # the server's own level_dbfs, from each state message, in arrival order
+
+        def note(payload):
+            if isinstance(payload, str) and '"level_dbfs"' in payload:
+                level = (json.loads(payload).get("state") or {}).get("live", {}).get("value", {}).get("level_dbfs")
+                if level is not None:
+                    states.append(level)
+
+        page.on("websocket", lambda ws: ws.on("framereceived", note))
+        try:
+            errors = watch_errors(page)
+            open_shell(page, server)
+            status = page.get_by_role("region", name="Recording status").get_by_role("status")
+            shown = page.locator('[data-readout="RX level"] .readout-value')
+            server.start_run()
+            try:
+                expect(status).to_have_text("ON AIR", timeout=10_000)
+                page.wait_for_timeout(700)  # past the key-up's first rows and one hold
+                pairs = []
+                for _ in range(15):
+                    before = len(states)
+                    value = float(shown.text_content().replace("−", "-"))
+                    pairs.append((value, states[max(0, before - 5) : before + 1]))
+                    page.wait_for_timeout(100)
+                assert status.text_content() == "ON AIR"  # the carrier was up throughout
+            finally:
+                server.stop_run(missing_ok=True)
+            assert all(recent for _, recent in pairs)
+            assert max(level for _, recent in pairs for level in recent) > -30  # a carrier, not the noise
+            # The shown value is the highest row of the last 300 ms, so compare it with the server's recent levels.
+            worst = max(min(abs(value - level) for level in recent) for value, recent in pairs)
+            assert worst <= 0.2, pairs
+            assert not errors, errors
+        finally:
+            page.close()
