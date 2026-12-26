@@ -117,6 +117,8 @@ unknown. Lost slots reduce `nxdn_frame_share` and contribute no bits to BER. Old
 - The first 10 s only.
 - Without a readable boundary or enough continuous four-level signal, an edge stays unknown. Loss beyond
   the supported span cannot be measured. A full share then applies only to the observed span.
+- Another four-level transmission straight after a call whose release was not read can count as lost NXDN frames,
+  when almost no gap separates them and its symbols line up with the call's clock. The end still reads unknown.
 
 Set `analysers.nxdn.mode` to `expect` or request a named re-run to attempt an eye measurement even when neither clock
 meets the Detect threshold. Expect reports the frame count if it could run the search. See

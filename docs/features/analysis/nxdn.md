@@ -193,6 +193,8 @@ unknown. Lost slots reduce `nxdn_frame_share` and contribute no bits to BER. Old
 - The Inspector header’s voice badges come from `fsk4` only.
 - Without a readable boundary or enough continuous four-level signal, an edge stays unknown. Loss beyond
   the supported span cannot be measured. A full share then applies only to the observed span.
+- Another four-level transmission straight after a call whose release was not read can count as lost NXDN frames,
+  when almost no gap separates them and its symbols line up with the call's clock. The end still reads unknown.
 - A revision stored before nxdn 2.0.0 keeps its figures until the run is analysed again. The card and the CSV
   label them from the result's `nxdn_decode_view`. The summary does not record the filter, so the results list and
   Compare can only say "filter not recorded: re-analyse".
