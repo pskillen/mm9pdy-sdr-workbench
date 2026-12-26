@@ -1027,6 +1027,7 @@ dialog form { margin: 0; }
   .eye-switch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
   .eye-switch-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .eye-switch button { min-height: 44px; font: 650 13px var(--mono); }
+  .eye-switch-four button { padding-inline: 2px; font-size: 12px; white-space: nowrap; }
   .eye-switch button.is-on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
   .eye-views, .eye-views-four { grid-template-columns: minmax(0, 1fr); }
   .eye-view[data-active="false"] { display: none; }

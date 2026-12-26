@@ -476,7 +476,8 @@ def test_a_2400_bd_card_on_a_phone_opens_on_the_standard_eye_and_does_not_scroll
             expect(eye.locator('figure[data-view="rrc0.2"]')).to_be_visible()
             expect(eye.locator('figure[data-view="standard"]')).to_be_hidden()
             assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
-            assert max(tab.bounding_box()["height"] for tab in tabs.all()) <= 48  # no label wraps to two lines
+            for tab in tabs.all():  # no label wraps or spills out of its tab
+                assert tab.evaluate("(el) => el.scrollWidth <= el.clientWidth && el.clientHeight <= 48")
             assert errors == []
         finally:
             page.close()
