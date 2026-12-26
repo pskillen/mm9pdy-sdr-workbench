@@ -30,12 +30,33 @@ renderer is in `web/views/eye-panel.js`.
 - **Symbol rate and carrier**: "4800.0 Bd · carrier −114 Hz · 9735 symbols · 2.0 s analysed". A note appears when the
   rate reads more than 0.1 Hz off 4800 (the clock is tracked through the key-up).
 - **2400 Bd (NXDN48 and dPMR).** A generic eye at 2400 symbols/s reads "4FSK 2400 Bd · NXDN48/dPMR" in the card header
-  and "2400.0 Bd · carrier …" in the carrier line (a clock line under the gate leaves the rate out). The headline view
-  is **RRC α 0.2** (marked "(matched)", and the phone's first tab), the nominal levels are ±1050 / ±350 Hz ("vs
-  NXDN48/dPMR nominal ±1050 / ±350: …"), the units help says an ideal NXDN48 or dPMR signal reads ±1050 / ±350 Hz, the
-  eyes and histogram use a ±1.8 kHz range, and H(f) is drawn only up to 1.4 kHz (no 2.4 kHz or 3 kHz figures), against
-  "ideal NXDN48/dPMR RRC". The closed-eye rules are unchanged. Choosing Analyse as NXDN on a key-up gives it this card
-  next to the NXDN card.
+  and "2400.0 Bd · carrier …" in the carrier line (a clock line under the gate leaves the rate out). The card has
+  **four eyes**, two by two: **Standard (dPMR/NXDN48)** and **Plain RRC α 0.2** side by side, then Raw and RRC α 0.5.
+  Neither is called "matched", because which filter matches depends on the radio. The headline, the accent border,
+  the bold figures column, the "vs NXDN48/dPMR nominal ±1050 / ±350: …" line, the symbol histogram ("Symbol
+  histogram (standard view)") and the phone's first tab are the **standard view**: the dPMR and NXDN48 receive
+  filter, where a transmitter that follows the standard reads ±1050 / ±350 Hz. The figures table has the same four
+  columns (Standard, Plain RRC, Raw, α 0.5).
+  - **Which pulse fits** is a sentence under the headline (`pulse_fit`, see
+    [the 2400 Bd standard view](../analysis/fsk4.md#the-2400-bd-standard-view)): "The standard pulse fits better:
+    the eye opens 0.44 through the standard filter and 0.16 through plain RRC." When plain RRC gives the more open
+    eye the sentence is amber and plain: "Plain RRC fits better: … This transmitter looks off standard, and the
+    standard view overstates its deviation. Through plain RRC its levels read ±991 / ±331 Hz.", and an amber **off
+    standard** badge goes in the card header and the list's Eye cell. The headline stays the standard view's, so an
+    off-standard radio shows off-standard numbers. When the two openings are within 0.03, or the better eye is
+    under 6 dB or under 0.2 open, the sentence is "Can't tell which pulse this transmitter uses: …".
+  - **Each view is trusted on its own eye.** A view whose eye SNR is under 6 dB has its outer, inner and ratio
+    cells struck through and draws no fitted ticks; the others keep theirs. The **Unreliable** line and the struck
+    headline follow the standard view (`shaped_decisions_reliable`). H(f) follows the plain view
+    (`decisions_reliable`), which it is measured from.
+  - The eyes and histogram use a ±1.8 kHz range, and H(f) is drawn only up to 1.4 kHz (no 2.4 kHz or 3 kHz
+    figures), against "ideal NXDN48/dPMR RRC". Choosing Analyse as NXDN on a key-up gives it this card next to the
+    NXDN card.
+  - **A revision analysed before the standard view** (fsk4 2.1.x) stored the standard view's levels, opening and
+    SNR but no picture. Its card shows the same four columns and headline, works the verdict out by the same rule,
+    and puts "This revision was analysed before the standard view had a picture. Re-analyse to draw it." where the
+    eye would be. A 2400 Bd result with no standard figures at all keeps the old three-eye card with the plain
+    view as its headline, titled "Plain RRC α 0.2".
 - **A closed eye is flagged.** When the analyser says the symbol decisions cannot be trusted (`decisions_reliable`
   false: the matched eye SNR is under 6 dB), an **Unreliable** line under the headline gives its reason in plain words
   ("The eye is too closed to trust the symbol decisions: its SNR is 3.0 dB, under 6 dB … H(f), the fitted outer and
@@ -96,7 +117,7 @@ Set `analysers.m17.mode` to `expect` to measure the preamble against M17 nominal
 ## Narrow card and phone
 
 Whenever the card is narrower than about 480 px (a phone, or the inspector column on a window under about 1150 px) it is full width and shows **one eye at a time**, chosen with a segmented switch
-(`Raw`, `α 0.5`, `α 0.2`, a `radiogroup` with arrow-key movement, α 0.5 first), the eye filling the width. The figures keep three columns in
+(`Raw`, `α 0.5`, `α 0.2`, a `radiogroup` with arrow-key movement, α 0.5 first; at 2400 Bd `Standard`, `Plain RRC`, `Raw`, `α 0.5`, Standard first), the eye filling the width. The figures keep three columns (four at 2400 Bd) in
 12 px mono; the histogram and H(f) stack. Nothing scrolls sideways.
 
 ## A failed analyser
@@ -161,7 +182,8 @@ historical summaries keep their existing shape.
 
 - The list's **Eye** column (desktop) reads "±2402 / ±803 · 0.98" (matched outer, inner, opening; an amber "closed
   eye, unreliable" badge goes on its own line under the figures when the decisions are not trusted, and wraps rather
-  than widen the table), "pre 2412" for a
+  than widen the table; at 2400 Bd the figures are the standard view's, with an amber "off standard" badge when
+  plain RRC fits better, and a summary stored before fsk4 2.2.0 shows the plain figures), "pre 2412" for a
   preamble key-up (its tooltip gives the raw peak, RMS and matched figures) and "—" with no result.
 - The **Decode** cell shows "M17 MM9PDY → @ALL · LSF ok" (green when the LSF CRC is ok, "LSF CRC fail" otherwise) when
   the M17 decode found sync and the FSK decoder found none, or "DMR 2357910 → TG 9 · CC 1" (green when a header or
@@ -170,17 +192,22 @@ historical summaries keep their existing shape.
   The phone keeps it.
 - [Compare](compare.md) appends Outer (matched), Inner (matched), Ratio, Eye opening, Eye SNR and BER est. rows when
   either side has an eye (Preamble RMS and Preamble matched for preamble key-ups). A side without a value shows "—"
-  and no difference. When either side has a closed eye (`decisions_reliable` false) the Outer, Inner and Ratio labels gain "(unreliable)". A voice pair has the same rows as before. Voice RMS (dBFS), Under 300 Hz (%) and C2 energy rows appear when either side has a decoded voice.
+  and no difference. When either side is a 2400 Bd eye with standard figures, four more rows follow Eye SNR: Outer
+  (standard), Inner (standard), Eye opening (standard) and Eye SNR (standard); when both sides are, the first rows
+  are labelled Outer (plain RRC), Inner (plain RRC), Eye opening (plain RRC) and Eye SNR (plain RRC), since those
+  stored values are the plain view at 2400 Bd. When either side has a closed eye (`decisions_reliable` false) the Outer, Inner and Ratio labels gain "(unreliable)". A voice pair has the same rows as before. Voice RMS (dBFS), Under 300 Hz (%) and C2 energy rows appear when either side has a decoded voice.
 
 Browser checks: `tests/e2e/test_eye_panel.py`, `tests/e2e/test_dmr_card.py` (the DMR block, the Decode cell and the
-phone in light and dark) and `tests/test_web_eye.py` and `tests/test_web_dmr.py` (the pure text); screenshots with
-`scripts/demo_shot.py eye-take3`, `eye-preamble`, `eye-real`, `eye-closed` (the closed-eye state) and the `inspector-dmr` and `inspector-m17` scenes from committed captures; the Decoded voice row
+phone in light and dark) and `tests/test_web_eye.py`, `tests/test_web_eye_standard.py` (the 2400 Bd standard view) and `tests/test_web_dmr.py` (the pure text); screenshots with
+`scripts/demo_shot.py eye-take3`, `eye-preamble`, `eye-real`, `eye-closed` (the closed-eye state), `eye-2400` (a plain RRC pulse at 2400 Bd: four eyes, off standard) and `eye-nxdn48` (a standard pulse) and the `inspector-dmr` and `inspector-m17` scenes from committed captures; the Decoded voice row
 has `tests/e2e/test_voice_row.py` and the shots `eye-voice` (a healthy transmitter) and `eye-voice-fault` (the faulty DM-32UV slice, with its warning badges).
 
 ## Known gaps
 
 - Compare shows the eye figures, not the eyes side by side, and marks the Outer, Inner and Ratio rows "(unreliable)" when either side has a closed eye, but still shows the numbers.
-- No transmit-shaping class name beyond the raw-wider-than-matched note, and no occupied bandwidth.
+- No transmit-shaping class name beyond the raw-wider-than-matched note (and, at 2400 Bd, the standard or plain
+  RRC verdict), and no occupied bandwidth.
+- At 2400 Bd H(f) is still measured against the plain RRC pulse, not the standard one.
 - The DMR block does not show a talker alias or GPS from the embedded LC (the analyser does not read them). DMR voice needs a configured decoder.
 
 For an Expect result without frame sync, the mode card shows an amber **no frame sync** warning and any

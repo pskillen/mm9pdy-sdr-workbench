@@ -4,7 +4,9 @@ The built-in `fsk4` analyser measures the eye, deviation, preamble and FM path r
 four-level FSK key-up at **4800 symbols/s** (M17's rate) or **2400 symbols/s** (the 6.25 kHz rate of NXDN48 and
 dPMR). It provides the shared measurements used by [DMR](dmr.md), [M17](m17.md), [P25](p25.md) and
 [NXDN](nxdn.md), which each have their own gates and result files (they keep their own 4800 Bd or NXDN gates; only
-the generic analyser takes 2400 Bd). The workbench has no dPMR analyser, so this is its only measurement of dPMR.
+the generic analyser takes 2400 Bd). At 2400 Bd it judges the key-up against the **standard** dPMR and NXDN48
+pulse and says so when a plain pulse fits better. The workbench does not decode dPMR here, so this is its
+measurement of a dPMR signal's pulse and deviation.
 See [revision compatibility](mode-migration.md) for past combined results.
 
 ## Pipeline
@@ -15,6 +17,8 @@ See [revision compatibility](mode-migration.md) for past combined results.
    two-level clock (the 5RM, K5 and other 2FSK text), not 4FSK, and is skipped. `fsk4.json` records the reason for
    any skipped key-up, such as "no 2400 or 4800 Bd symbol clock (strongest line 5658 Hz)". The M17 preamble (a 2400 Hz
    tone at 4800 Bd) has its strongest line at 4800 Hz and so still reads as a preamble, never as 2400 Bd symbols.
+   A key-up that fails this raw check gets one more look through the receive filter: see
+   [A weak 2400 Bd clock](#a-weak-2400-bd-clock).
 2. **Front end.** The analyser centres the carrier, resamples to 192 kS/s and measures the discriminator after
    a 9 kHz low-pass filter. It removes the median and trims 50 ms from each end for the eye.
 3. **Three views.** The raw discriminator and two root-raised-cosine filters (α 0.5 and α 0.2) each supply
@@ -25,6 +29,8 @@ See [revision compatibility](mode-migration.md) for past combined results.
    against them. The fit follows clock drift through the key-up and adds a note when the reading is over 0.1 Hz off
    the rate. `symbol_rate_hz` is the measured rate ("reads 2399.80 Hz, not 2400"); it is left out when the clock line
    is under the gate (see Analyze as NXDN below), since a line that weak is not a reading of the rate.
+   At 2400 Bd a fourth view, **standard**, reads through the dPMR and NXDN48 receive filter and supplies the card's
+   headline: see [The 2400 Bd standard view](#the-2400-bd-standard-view).
 4. **Mode.** A steady 2400 Hz tone goes through the preamble path. Other signals with fewer than 10% inner
    symbols are skipped. At 2400 Bd a key-up whose eye SNR is under 6 dB and whose inner share falls outside
    25–75 % is skipped as "two-level or unknown 2400 Bd signal" (a 2FSK burst at 2400 Bd), unless Analyse as forces
@@ -48,16 +54,96 @@ stronger of the 2400 Bd and 4800 Bd lines, relative to the spectrum median, sets
 clock check reported, and a signal that is not four-level still gets a result carrying only its clock and eye SNR.
 Clearing the choice returns `fsk4` to its gate.
 
-## The 2400 Bd headline and the NXDN card
+## The 2400 Bd standard view
 
-The 2400 Bd headline reads through a plain root-raised-cosine filter with α 0.2. The [NXDN card](nxdn.md) reads
-through the NXDN receive filter, so the two can disagree on one key-up. A transmitter that follows NXDN's spec
-shaping reads about 13 % low on the headline (870 Hz against 1006 Hz through the NXDN filter on one D890 key-up),
-with a smaller eye; a transmitter that uses a plain RRC pulse reads at its true level. For a spec-shaped NXDN48
-transmitter the NXDN card is the reference and this headline is a measurement through one fixed filter.
+dPMR and NXDN48 send the same pulse: α 0.2 root-raised cosine times sinc on transmit, and the same root-raised
+cosine divided by sinc in the receiver ([pulse checks](pulse-checks.md) has the references). At 2400 Bd the
+analyser reads the key-up through both receive filters:
 
-The generic card also shows [corrected levels and opening](pulse-checks.md) beside the plain
-headline. This comparison alone cannot establish the transmitter’s pulse shape.
+| View | Filter | Stored as |
+| --- | --- | --- |
+| `standard` | RRC α 0.2 divided by sinc: the dPMR and NXDN48 receive filter, the same taps the [NXDN analyser](nxdn.md) uses | `shaped_outer_hz`, `shaped_inner_hz`, `shaped_ratio`, `shaped_eye_open`, `shaped_eye_snr_db`, `shaped_decisions_reliable`, `shaped_outer_vs_nominal_pct`, `shaped_inner_vs_nominal_pct`, the table's `standard` row, its density and the `histogram_standard` series |
+| `rrc0.2` | plain RRC α 0.2 | `outer_hz`, `inner_hz`, `ratio`, `eye_open`, `eye_snr_db`, `decisions_reliable`, `outer_vs_nominal_pct`, `inner_vs_nominal_pct`; `matched_view` stays `rrc0.2` |
+
+**The stored names keep their meaning.** `outer_hz` and the other unprefixed values are still the plain RRC
+reading, as they were before the standard view was added, so a stored revision, a project rule and a spreadsheet
+read the same number as before. The Eye card, the results list and Compare take their headline from the
+`shaped_*` values.
+
+**Which pulse fits** is `pulse_fit`, by the same rule the NXDN analyser uses for its own card
+(`workbench.analysis.pulse.fit`):
+
+| `pulse_fit` | When | What the card says |
+| --- | --- | --- |
+| `standard` | the standard eye is more open by over 0.03 | the standard pulse fits better |
+| `plain_rrc` | the plain eye is more open by over 0.03 | plain RRC fits better: this transmitter looks off standard, and the standard view overstates its deviation |
+| `uncertain` | the openings are within 0.03, or the better eye is under 6 dB or under 0.2 open | can't tell which pulse this transmitter uses |
+
+A more open eye compares two pulses only. It does not prove the transmitter uses either one. A transmitter that
+follows the standard reads about 13 % low through plain RRC, with a smaller eye; a plain RRC transmitter reads
+about 17 % high through the standard filter. That is why neither view is called "matched": which filter matches
+depends on the radio. On the owner's two dPMR radios (run `20261225-230547-free`, nominal ±1050 Hz outer):
+
+| Radio | Standard view | Plain RRC view | `pulse_fit` |
+| --- | --- | --- | --- |
+| Clean synthetic, standard pulse, 30 dB | open 0.93, 30 dB, 1044 Hz | open 0.38, 10.7 dB, 917 Hz | `standard` |
+| DM-32 (key-ups 3 to 9) | open 0.36 to 0.44, 12.4 to 13.0 dB, 1053 to 1056 Hz | open 0.16 to 0.19, 8.4 to 8.6 dB, 923 to 927 Hz | `standard` |
+| DM-1701 (key-ups 1 and 2) | open 0.18, 8.8 to 8.9 dB, 1158 to 1160 Hz | open 0.65 to 0.66, 16.7 dB, 991 Hz | `plain_rrc` |
+
+The DM-32 follows the standard pulse and sits on the nominal deviation, but its eye is well short of a clean
+transmitter's (0.4 open against 0.93). The DM-1701 fits plain RRC, and even through plain RRC it reads 6 % under
+nominal.
+
+Each of the two views is trusted on its own eye: `shaped_decisions_reliable` is false when the standard eye's SNR
+is under 6 dB, and a note says so; `decisions_reliable` does the same for the plain view. H(f) is still measured
+against the plain RRC pulse from the plain view's decisions (see Known gaps).
+
+The [NXDN card](nxdn.md) on an NXDN48 key-up reads through the same filter over the frames it synchronised, so its
+figures and the standard view's agree closely; the NXDN card remains the reference for NXDN.
+
+## A weak 2400 Bd clock
+
+The raw clock check looks for the symbol line in the unfiltered discriminator. A standard 2400 Bd transmitter has
+a weak line there: on the DM-32 it stands 5.7 to 18 times above the median, and under 10 the key-up used to be
+skipped as "no 2400 or 4800 Bd symbol clock" (key-up 3 of run `20261225-230547-free`, line 5.7).
+
+When the raw check finds no clock, the analyser looks again through the standard receive filter:
+
+1. **A clock through the filter.** The filtered 48 kHz discriminator's 2400 Hz line must stand at least 10 times
+   above the median of the spectrum between 0.9 and 1.1 times the rate. A filtered 1200 Hz line over half its
+   height is still a 1200 Bd two-level clock and is refused.
+2. **A stable four-level grid.** The standard and plain views are both fitted. The more open one must show all
+   four levels (each holding at least 10 % of the symbols, the inner pair 25 to 75 %) and an eye SNR of at least
+   6 dB in each half of the key-up.
+
+Both steps must pass, or the key-up keeps the raw check's skip reason. A rescued key-up carries
+`symbol_line_filtered` (48 on key-up 3), keeps the weak raw `symbol_line`, and a note says the raw clock was too
+weak and what the filter found. The harmonic veto of step 1 of the pipeline and a failed Expect are not rescued,
+and only 2400 Bd is: 4800 Bd keeps its gate exactly.
+
+Detection against signal level, synthetic 2 s key-ups at the nominal deviation, noise measured in 12.5 kHz, six
+seeds at each level:
+
+| SNR in 12.5 kHz | Standard pulse: measured before | now | standard view (median opening, eye SNR, outer) | Plain RRC pulse: measured before | now |
+| --- | --- | --- | --- | --- | --- |
+| 8 dB | 0 of 6 | 0 of 6 | | 0 of 6 | 2 of 6 |
+| 10 dB | 0 of 6 | 6 of 6 | 0.34, 10.8 dB, 1046 Hz | 0 of 6 | 6 of 6 |
+| 12 dB | 0 of 6 | 6 of 6 | 0.49, 13.3 dB, 1044 Hz | 0 of 6 | 6 of 6 |
+| 16 dB | 0 of 6 | 6 of 6 | 0.68, 17.4 dB, 1044 Hz | 0 of 6 | 6 of 6 |
+| 20 dB | 0 of 6 | 6 of 6 | 0.80, 21.3 dB, 1045 Hz | 0 of 6 | 6 of 6 |
+| 24 dB | 0 of 6 | 6 of 6 | 0.87, 25.1 dB, 1045 Hz | 0 of 6 | 6 of 6 |
+| 26 dB | 0 of 6 | 6 of 6 | 0.89, 26.9 dB, 1045 Hz | 6 of 6 | 6 of 6 |
+| 28 dB | 0 of 6 | 6 of 6 | 0.91, 28.6 dB, 1045 Hz | 6 of 6 | 6 of 6 |
+| 30 dB | 4 of 6 | 6 of 6 | 0.93, 30.1 dB, 1045 Hz | 6 of 6 | 6 of 6 |
+
+Every level between 10 and 30 dB was run in 2 dB steps and measured 6 of 6. Before this check a clean standard
+transmitter was skipped below 30 dB, because its raw clock line is weak however strong the signal. Every
+standard-pulse key-up read `pulse_fit` `standard` and every plain one `plain_rrc` (the standard view reads a plain
+pulse at about 1227 Hz, 0.10 to 0.26 open).
+
+The fixtures give no new detection: every FM, DMR, 2FSK and TEXT capture is still skipped by the raw check and
+never reaches step 2, the NXDN48 captures (the four D890 cuts among them) pass the raw check as before, and the
+4800 Bd captures read the same values.
 
 ## Reliability on a closed eye
 
@@ -121,7 +207,7 @@ See the analyser catalog for the emitted value keys.
 
 | Bound | Measured |
 | --- | --- |
-| A skipped key-up (4 s voice) | about 5 ms |
+| A skipped key-up (4 s voice) | about 5 ms for the raw clock checks; the receive-filter check adds about a third (17 ms to 23 ms on a loaded machine, where the test allows 50 ms) |
 | An analysed key-up | 0.22 s per second of key-up on the real fixtures (1.18 s for 5.3 s), 0.51 s per second on a 10 s synthetic burst |
 | Cap | nothing reads more than 10 s of a key-up (gate, eyes, H(f)); a note says so |
 | Memory (tracemalloc peak) | 166 MB for a 10 s burst at 240 kS/s; 67 MB for a 12 s burst at 1.024 MS/s with the cap at 2 s; 59 MB for 120 key-ups of 0.3 s |
@@ -139,6 +225,15 @@ inside the lane's three-minute stall limit.
   NXDN96. Its receive filter can recover a weak clock when the generic gate skips the signal. Choose
   **Analyse as → NXDN** to request the generic eye as well.
 - Other symbol rates (for example 1200 Bd or 3200 Bd) are not measured.
-- The plots can show differences in pulse shaping. They provide no transmit-shaping classification or occupied bandwidth.
+- The plots can show differences in pulse shaping. At 2400 Bd `pulse_fit` compares two pulses (standard and plain
+  RRC) and no others; there is no occupied bandwidth. At 4800 Bd there is no pulse comparison.
+- At 2400 Bd H(f) is measured against the plain RRC pulse from the plain view's decisions, so on a standard
+  transmitter the response includes the sinc difference and the plain view's weaker decisions. It is greyed when
+  the plain eye is under 6 dB, even if the standard eye is good.
+- The weak-clock rescue needs a 6 dB eye in each half of the key-up, so a 2400 Bd key-up that fades out half way
+  keeps its skip. Below about 10 dB in 12.5 kHz nothing is detected.
+- Summaries stored before fsk4 2.2.0 hold no standard figures, so the results list and Compare show the plain RRC
+  figures for those revisions. The Eye card works the verdict out from the stored 2.1.x values, and shows the
+  standard column without a picture. Re-analyse to get the whole card.
 - The 6 dB reliability rule uses the decisions the analyser made. A highly unbalanced symbol distribution can
   pass the rule with substantial symbol errors. Compare and the results list flag results under the threshold.

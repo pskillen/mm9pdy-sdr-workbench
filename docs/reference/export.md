@@ -65,15 +65,28 @@ The analyser columns are followed by `manual` if any row has a manual ID, then `
 has an applied choice, before any step, tag or input columns. These cells hold the manual ID and the
 analyser name respectively. They are empty on rows without the corresponding field.
 
-When any key-up has an `fsk4` result, thirty-four more columns follow, before any tag columns: `fsk4_mode,
+When any key-up has an `fsk4` result, forty more columns follow, before any tag columns: `fsk4_mode,
 fsk4_outer_hz,fsk4_inner_hz,fsk4_ratio,fsk4_eye_open,fsk4_eye_snr_db,fsk4_m17_src,fsk4_m17_dst,fsk4_ber_est,fsk4_ber_frames,
 fsk4_dmr_sync,fsk4_dmr_colour_code,fsk4_dmr_call,fsk4_dmr_src,fsk4_dmr_dst,fsk4_dmr_bursts,fsk4_dmr_bursts_expected,
 fsk4_dmr_superframes,fsk4_dmr_terminators,fsk4_dmr_lc_ok,fsk4_matched_view,
 fsk4_preamble_raw_peak_hz,fsk4_preamble_raw_rms_hz,fsk4_preamble_matched_hz,fsk4_decisions_reliable,
 fsk4_voice_decoded,fsk4_voice_rms_dbfs,fsk4_voice_low_share,fsk4_c2_energy_median,fsk4_c2_lsp1_min_share,
-fsk4_voice_active_share,fsk4_voice_silent,fsk4_voice_quiet,fsk4_voice_bass_heavy`. This is the original column
-group and order. Current generic results fill the eye and preamble fields and leave the legacy decode and
-voice fields blank.
+fsk4_voice_active_share,fsk4_voice_silent,fsk4_voice_quiet,fsk4_voice_bass_heavy,
+fsk4_shaped_outer_hz,fsk4_shaped_inner_hz,fsk4_shaped_ratio,fsk4_shaped_eye_open,fsk4_shaped_eye_snr_db,
+fsk4_pulse_fit`. The first thirty-four are the original column group and order. Current generic results fill
+the eye and preamble fields and leave the legacy decode and voice fields blank.
+
+The last six are the 2400 Bd [standard view](../features/analysis/fsk4.md#the-2400-bd-standard-view), added
+after the original group so no earlier column moves. They are blank at 4800 Bd.
+
+| Columns | Meaning at 2400 Bd |
+| --- | --- |
+| `fsk4_outer_hz`, `fsk4_inner_hz`, `fsk4_ratio`, `fsk4_eye_open`, `fsk4_eye_snr_db`, `fsk4_decisions_reliable` | The **plain RRC α 0.2** view, as before the standard view was added (`fsk4_matched_view` is `rrc0.2`) |
+| `fsk4_shaped_outer_hz`, `fsk4_shaped_inner_hz`, `fsk4_shaped_ratio`, `fsk4_shaped_eye_open`, `fsk4_shaped_eye_snr_db` | The **standard** dPMR and NXDN48 view (RRC α 0.2 divided by sinc): the figures the Eye card's headline shows. Nominal is ±1050 / ±350 Hz |
+| `fsk4_pulse_fit` | `standard`, `plain_rrc` (the transmitter looks off standard) or `uncertain` |
+
+A revision analysed before fsk4 2.2.0 has the two levels, the opening and the SNR of the standard view and
+leaves `fsk4_shaped_ratio` and `fsk4_pulse_fit` blank.
 
 If any key-up has a built-in `dmr` or `m17` result, its CSV group follows any `fsk4_*` columns, DMR first.
 Each group has a fixed order covering the eye figures, signalling, BER, reliability and voice readings.
