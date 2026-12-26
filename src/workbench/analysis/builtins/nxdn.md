@@ -1,4 +1,4 @@
-# nxdn 2.0.0
+# nxdn 2.1.0
 
 Key-up scope. Measures a key-up that is **NXDN**, at either rate: NXDN48 (2400 symbols/s in a 6.25 kHz channel,
 nominal +-1050 and +-350 Hz) or NXDN96 (4800 symbols/s, +-2400 and +-800 Hz). It reports the eye and the four levels
@@ -61,7 +61,7 @@ A result stored by nxdn 1.4.0 or earlier has `nxdn_decode_view` instead of `nxdn
 again for the standard figures. The CSV puts such a result's frames and BER in the `nxdn_plain_rrc_*` columns and
 leaves the standard ones empty.
 
-Frames: `nxdn_frames`, `nxdn_frames_expected` (the frame slots from the first frame found to the last),
+Frames: `nxdn_frames`, `nxdn_frames_expected` (complete slots supported by the signal),
 `nxdn_frame_share`, `nxdn_ran`, `nxdn_rans_seen`, `nxdn_rf_channel`, `nxdn_direction`, `nxdn_sacch_ok`,
 `nxdn_facch1_ok`, `nxdn_messages` (`{"VCALL": 2, "TX_REL": 2}`).
 
@@ -90,6 +90,19 @@ is read like M17 voice: `voice_decoded`, `voice_reason`, `voice_decoder`, `voice
 decoder: its file is still written, as cipher text, with a note, and with a decoder set `voice_decoded` is false with
 the reason. Extractable frames from a call with an unread cipher are handed over.
 
+## Frame share
+
+From 2.1.0 the card, list and CSV count the slots between decoded frames and include damaged edge slots.
+A CRC-checked FACCH1 VCALL at the start or TX_REL at the end confirms that edge (`nxdn_start_known`,
+`nxdn_end_known`). An adjacent frame with valid LICH and nonzero, CRC-checked SACCH can establish a slot
+even if sync failed. Outside those slots, an unconfirmed edge extends only over complete 192-symbol intervals
+inside the RF signal. Each must contain at least 12 decisions at each level and each quarter must have a median
+distance to the nearest level within a quarter of the level spacing. This excludes silence and repeating two-level
+preambles. A repeating one- or two-symbol pattern across the last 32 symbols and the next 16 marks
+a partial final frame. A whole quarter of repeating padding also stops the extension. Continuous four-level
+modulation alone cannot identify the call boundary, so the edge still says
+unknown. Lost slots reduce `nxdn_frame_share` and contribute no bits to BER. Older revisions lack the edge flags.
+
 ## Known gaps
 
 - A real half-rate NXDN96 capture from a DM-32UV matches the voice records from an independent extraction. The
@@ -99,8 +112,8 @@ the reason. Extractable frames from a call with an unread cipher are handed over
 - Trunking control channels (RCCH), UDCH and FACCH2 data and the call-type and cipher code points beyond those
   named above are not decoded.
 - The first 10 s only.
-- Frames lost before the first frame found or after the last are not counted: `nxdn_frames_expected` runs from the
-  first frame found to the last, so a call that lost its start or end still reads a full frame share.
+- Without a readable boundary or enough continuous four-level signal, an edge stays unknown. Loss beyond
+  the supported span cannot be measured. A full share then applies only to the observed span.
 
 Set `analysers.nxdn.mode` to `expect` or request a named re-run to attempt an eye measurement even when neither clock
 meets the Detect threshold. Expect reports the frame count if it could run the search. See

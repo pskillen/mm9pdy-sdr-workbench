@@ -255,11 +255,53 @@ def _read_frame(dibits: np.ndarray) -> dict:
     return out
 
 
+def _edge(dibits, frame, step, message):
+    """A control message can survive a ruined sync. Keep that evidence out of the decode and BER."""
+    at = frame["start"]
+    while True:
+        if any(m["ok"] and m["name"] == message for m in frame["facch1"]):
+            return at, True
+        adjacent = at + step
+        if adjacent < 0 or adjacent + FRAME_DIBITS > len(dibits):
+            break
+        frame = _read_frame(dibits[adjacent : adjacent + FRAME_DIBITS])
+        if not (frame["sacch"] and frame["sacch"]["ok"] and not frame["sacch"]["zero"]):
+            break
+        at = adjacent
+    return at, False
+
+
+def extend_span(found, samples, levels, lo, hi):
+    """Count contiguous complete slots of clocked four-level modulation inside the RF interval.
+    A slot of modulation establishes duration, but cannot confirm a header or release."""
+    width = FRAME_DIBITS
+    spacing = np.median(np.diff(levels))
+    for side, step in (("start", -width), ("end", width)):
+        if found[side + "_known"]:
+            continue
+        at = found["span_start"] - width if step < 0 else found["span_start"] + found["slots"] * width
+        while lo <= at and at + width <= hi:
+            distance = abs(samples[at : at + width, None] - levels)
+            # Require all four levels and an open eye throughout, excluding quiet context and repeated preambles.
+            decisions = distance.argmin(axis=1)
+            if np.min(np.bincount(decisions, minlength=4)) < 12:
+                break
+            quarters = decisions.reshape(4, -1)
+            if np.any(np.all(quarters[:, 2:] == quarters[:, :-2], axis=1)):
+                break
+            if np.any(np.median(distance.min(axis=1).reshape(4, -1), axis=1) > spacing / 4):
+                break
+            found["slots"] += 1
+            if step < 0:
+                found["span_start"] = at
+            at += step
+
+
 def inspect(dibits: np.ndarray) -> dict | None:
     """Every NXDN frame in a stream of dibits, or None when no frame grid is found.
 
     Returns `{"frames": [...], "slots", "ran", "rans_seen", "call", "ber": (errors, bits, frames)}`. `slots` is the
-    number of 192-symbol frame slots from the first frame to the last one found; each frame is `{"start", "index"
+    number of 192-symbol slots supported by the frame grid and edge signalling; each frame is `{"start", "index"
     (its slot), "fsw_errors", "lich", "sacch", "facch1", "voice"}`. `call` is the VCALL (or TX_REL) read from a
     FACCH1 or put together from four SACCHs of a superframe, with `from` saying which. `ber` counts the FSW, the
     LICH filler and the SACCH and FACCH1 blocks whose CRC passed."""
@@ -268,6 +310,13 @@ def inspect(dibits: np.ndarray) -> dict | None:
     if grid is None:
         return None
     first, fsw_errors = grid
+    # A partial last frame can still have a good sync, LICH and SACCH. A sustained
+    # one- or two-symbol pattern crossing its end is padding, not scrambled data.
+    aligned = np.flatnonzero(fsw_errors[first::FRAME_DIBITS] <= MAX_FSW_ERRORS)
+    stop = first + (int(aligned[-1]) + 1) * FRAME_DIBITS
+    tail = dibits[stop - 32 : stop + 16]
+    if len(tail) == 48 and np.array_equal(tail[2:], tail[:-2]):
+        dibits = dibits[: stop - 32]
     frames = []
     for index, at in enumerate(range(first, len(dibits) - FRAME_DIBITS + 1, FRAME_DIBITS)):
         if fsw_errors[at] > MAX_FSW_ERRORS:
@@ -277,6 +326,8 @@ def inspect(dibits: np.ndarray) -> dict | None:
             frames.append({"start": at, "index": index, "fsw_errors": int(fsw_errors[at]), **frame})
     if not frames:
         return None
+    start, start_known = _edge(dibits, frames[0], -FRAME_DIBITS, "VCALL")
+    end, end_known = _edge(dibits, frames[-1], FRAME_DIBITS, "TX_REL")
     sacchs = [f["sacch"] for f in frames if f["sacch"] and f["sacch"]["ok"]]
     rans = Counter(s["ran"] for s in sacchs)
     calls = [(m, "facch1") for f in frames for m in f["facch1"] if m["ok"] and "src" in m]
@@ -316,7 +367,10 @@ def inspect(dibits: np.ndarray) -> dict | None:
     bits = sum(part[1] for part in parts.values())
     return {
         "frames": frames,
-        "slots": frames[-1]["index"] + 1,
+        "slots": (end - start) // FRAME_DIBITS + 1,
+        "span_start": start,
+        "start_known": start_known,
+        "end_known": end_known,
         "first": first,
         "ran": rans.most_common(1)[0][0] if rans else None,
         "rans_seen": len(rans),

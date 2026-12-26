@@ -97,18 +97,27 @@ function unreadLines(v) {
   return { lines, ber: null, voice: null };
 }
 
+function frameText(v) {
+  const lost = num(v.nxdn_frames_expected) ? v.nxdn_frames_expected - v.nxdn_frames : 0;
+  const edges = ["start", "end"].filter((edge) => v[`nxdn_${edge}_known`] === false);
+  const count = lost > 0 ? `${v.nxdn_frames} of ${v.nxdn_frames_expected}` : v.nxdn_frames ?? 0;
+  const parts = [`Frames ${count}`];
+  if (lost > 0 && v.nxdn_start_known != null) parts.push(`${lost} lost`);
+  if (edges.length) parts.push(`${edges.join(" and ")} unknown`);
+  return parts.join(" · ");
+}
+
 export function nxdnLines(values, notes = []) {
   const v = values ?? {};
   if (v.nxdn_standard_read === false) return unreadLines(v);
   const rate = rateName(v);
   const ran = num(v.nxdn_ran) ? `RAN ${v.nxdn_ran}` : null;
   const head = [rate, ran, callText(v), cipherText(v)].filter(Boolean).join(" · ");
-  const expected = num(v.nxdn_frames_expected) && v.nxdn_frames_expected !== v.nxdn_frames ? ` of ${v.nxdn_frames_expected}` : "";
   const messages = Object.entries(v.nxdn_messages ?? {}).map(([name, count]) => `${name} ${count}`);
   const where = [v.nxdn_rf_channel, v.nxdn_direction].filter(Boolean).join(" ");
   const lines = [
     head,
-    `Frames ${v.nxdn_frames ?? 0}${expected}${where ? ` · ${where}` : ""}${messages.length ? ` (${messages.join(", ")})` : ""}`,
+    `${frameText(v)}${where ? ` · ${where}` : ""}${messages.length ? ` (${messages.join(", ")})` : ""}`,
   ];
   if ((v.nxdn_rans_seen ?? 1) > 1) lines.push(`${v.nxdn_rans_seen} different RANs were read in this key-up.`);
   const eye = eyeLine(v);
@@ -174,6 +183,7 @@ export function nxdnRowText(v) {
   if (v.nxdn_standard_read === false) return `${parts[0]} · ${NXDN_UNREAD}`;
   if (v.nxdn_ran != null) parts.push(`RAN ${v.nxdn_ran}`);
   if (v.nxdn_call) parts.push(`${v.nxdn_call} call to ${v.nxdn_call === "group" ? "group" : "unit"} ${v.nxdn_dst ?? "?"} from ${v.nxdn_src ?? "?"}`);
+  if (v.nxdn_start_known != null) parts.push(frameText(v));
   // Stored before nxdn 2.0.0: the RAN and IDs may have been read through plain RRC, and the row cannot say.
   if (v.nxdn_standard_read == null && parts.length > 1) parts.push(NXDN_ROW_OLD);
   return parts.join(" · ");

@@ -595,3 +595,49 @@ def test_a_run_writes_nxdn_json_the_whole_result_and_the_frames(tmp_path):
     assert light["series"] == [] and light["series_file"] == "nxdn/k01.json" and "density" not in light
     assert load(folder, "nxdn/k01.json")["values"]["nxdn_rate"] == 48
     assert (rev_dir(folder) / "nxdn" / "1.frames").is_file() and (rev_dir(folder) / "nxdn" / "1.json").is_file()
+
+
+@pytest.mark.parametrize("rate", [48, 96])
+@pytest.mark.parametrize("drop", [(0,), (9,), (0, 9), (0, 1, 8, 9)])
+def test_complete_modulated_slots_at_unreadable_edges_count_as_lost(tmp_path, rate, drop):
+    v = measure(tmp_path, synthetic.nxdn_voice(rate=rate, drop=drop))["values"]
+    assert (v["nxdn_frames"], v["nxdn_frames_expected"]) == (10 - len(drop), 10)
+    assert v["nxdn_frame_share"] == (10 - len(drop)) / 10
+    assert v["nxdn_start_known"] == (0 not in drop)
+    assert v["nxdn_end_known"] == (9 not in drop)
+
+
+def test_nxdn_edge_signalling_survives_sync_damage_but_padding_and_partial_slots_do_not_count():
+    frames = nxdn.build_call()
+    for i in (0, -1):
+        frames[i][1][:10] ^= 3
+    padding = np.zeros(500, dtype=int)
+    data = np.concatenate([padding, *(d for _, d in frames), padding])
+    found = nxdn.inspect(data)
+    assert len(found["frames"]) == 8 and found["slots"] == 10
+    assert found["start_known"] and found["end_known"]
+    cut = nxdn.inspect(data[500 + 192 : -501])
+    assert len(cut["frames"]) == cut["slots"] == 8
+    assert not cut["start_known"] and not cut["end_known"]
+
+
+def test_nxdn_csv_reports_lost_frames_and_unconfirmed_edges(tmp_path):
+    run = analyse_to(tmp_path, synthetic.nxdn_voice(drop=(0, 9)), only="nxdn")
+    summary = load(run, "summary.json")["keyups"][0]["decode_mode"]["values"]
+    assert (summary["nxdn_frames"], summary["nxdn_frames_expected"]) == (8, 10)
+    assert summary["nxdn_start_known"] is summary["nxdn_end_known"] is False
+    row = next(csv.DictReader(io.StringIO(keyups_csv(build_results(run, 1)))))
+    assert (row["nxdn_frames"], row["nxdn_frames_expected"], row["nxdn_frame_share"]) == ("8", "10", "0.8")
+    assert row["nxdn_start_known"] == row["nxdn_end_known"] == "false"
+
+
+@pytest.mark.parametrize("rate", [48, 96])
+def test_nxdn_unknown_edges_exclude_preamble_tail_and_partial_last_frame(tmp_path, rate):
+    frames = synthetic.nxdn_frames(header=False, release=False)
+    preamble = np.tile([1, 3], 240)
+    tail = np.tile([3, 1], 125)
+    partial = frames[-1][1][:72]
+    padded = [("lead", preamble), *frames, ("partial", partial), ("tail", tail)]
+    v = measure(tmp_path, synthetic.nxdn_voice(rate=rate, frames=padded))["values"]
+    assert not v["nxdn_start_known"] and not v["nxdn_end_known"]
+    assert v["nxdn_frames"] == v["nxdn_frames_expected"] == 8

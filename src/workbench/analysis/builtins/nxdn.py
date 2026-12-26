@@ -28,7 +28,7 @@ from workbench.dsp import nxdn
 from workbench.dsp.fm import clock_line
 
 NAME = "nxdn"
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 
@@ -84,7 +84,7 @@ VALUES = {
     "plain_rrc_eye_open": value("fraction", "Eye opening through the plain root-raised cosine (alpha 0.2) view."),
     "plain_rrc_frames": value("frames", "Comparison only: frames found through the plain RRC filter."),
     "plain_rrc_frames_expected": value(
-        "frames", "Comparison only: frame slots from its first frame to its last.", _PLAIN
+        "frames", "Comparison only: complete frame slots supported by this view.", _PLAIN
     ),
     "plain_rrc_sacch_ok": value("blocks", "Comparison only: SACCH blocks whose CRC passed.", _PLAIN),
     "plain_rrc_facch1_ok": value("blocks", "Comparison only: FACCH1 blocks whose CRC passed.", _PLAIN),
@@ -103,7 +103,9 @@ VALUES = {
     "outer_vs_nominal_pct": value("%", "Outer deviation against the nominal, in percent.", _TRUSTED),
     "inner_vs_nominal_pct": value("%", "Inner deviation against the nominal, in percent.", _TRUSTED),
     "nxdn_frames": value("frames", "Frames found: a frame sync word on the frame grid with a LICH that passes."),
-    "nxdn_frames_expected": value("frames", "Frame slots from the first frame found to the last."),
+    "nxdn_frames_expected": value("frames", "Complete frame slots supported by the signal."),
+    "nxdn_start_known": value(None, "A VCALL confirms the start of the frame span."),
+    "nxdn_end_known": value(None, "A TX_REL confirms the end of the frame span."),
     "nxdn_frame_share": value("fraction", "Frames found over frames expected."),
     "nxdn_ran": value(None, "The radio access number (0-63) most SACCHs carry, or null when none passed its CRC."),
     "nxdn_rans_seen": value(None, "How many different RANs were read: 1 on a healthy over."),
@@ -282,6 +284,8 @@ class NxdnAnalyser(FramedFskAnalyser):
         values.update(
             nxdn_frames=len(frames),
             nxdn_frames_expected=found["slots"],
+            nxdn_start_known=found["start_known"],
+            nxdn_end_known=found["end_known"],
             nxdn_frame_share=_clean(len(frames) / found["slots"], 3),
             nxdn_ran=found["ran"],
             nxdn_rans_seen=found["rans_seen"],
@@ -325,6 +329,10 @@ class NxdnAnalyser(FramedFskAnalyser):
                 if view is not None:
                     levels, instants = dsp.slice_symbols(full, rx, view[0]["slope"], sps, fit=fit)
                     found = nxdn.inspect(nxdn.to_dibits(levels))
+                    if found and not (found["start_known"] and found["end_known"]):
+                        lo, hi = np.searchsorted(instants, [fit.start, fit.stop]) if fit else (0, len(instants))
+                        samples = signal.fftconvolve(full, rx, "same")[instants]
+                        nxdn.extend_span(found, samples, view[0]["levels_hz"], lo, hi)
                     tried[name] = {"view": view, "instants": instants, "levels": levels, "found": found}
             if "spec" not in tried:
                 continue

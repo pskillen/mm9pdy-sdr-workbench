@@ -103,6 +103,8 @@ The generic `fsk4` result holds eye and preamble measurements. Current DMR and M
   the key-up: it is NXDN, with no standard frames and no BER. `nxdn_standard_read` empty means the revision was
   analysed before nxdn 2.0.0: what it read through plain RRC is in the `nxdn_plain_rrc_*` columns and the standard
   BER and frame cells are empty unless it read them through the standard filter. Analyse the run again.
+  Compare `nxdn_frames` with `nxdn_frames_expected`. If `nxdn_start_known` or `nxdn_end_known` is false,
+  `nxdn_frame_share` covers only the supported span. Empty flags mean the edges were not assessed.
 - `m17_outer_hz` and `m17_inner_hz` are matched deviations (ideal ±2400 / ±800 Hz). The opening near
   1 means a clean eye. `m17_src` and `m17_dst` give the callsigns. CSV prefixes formula-like text with
   an apostrophe, so `@ALL` appears as `'@ALL`. JSON keeps the original text.
