@@ -480,47 +480,75 @@ const EYE_ROWS = [
   { key: "preamble_matched_hz", from: "preamble_matched_hz", mode: "preamble", label: "Preamble matched", unit: "Hz", digits: 0 },
 ];
 
-// The rows for the standard dPMR/NXDN48 view, after Eye SNR, when either side is a 2400 Bd generic eye.
-const STANDARD_ROWS = [
-  { key: "eye_standard_outer_hz", from: "outer_hz", levels: true, label: "Outer (standard)", unit: "Hz", digits: 0 },
-  { key: "eye_standard_inner_hz", from: "inner_hz", levels: true, label: "Inner (standard)", unit: "Hz", digits: 0 },
-  { key: "eye_standard_open", from: "eye_open", label: "Eye opening (standard)", unit: "", digits: 2 },
-  { key: "eye_standard_snr_db", from: "eye_snr_db", label: "Eye SNR (standard)", unit: "dB", digits: 1 },
+// The five figures a filter gives. At 2400 Bd they are shown once per filter, so a plain RRC figure is never in a row
+// called "matched" and never subtracted from a standard-filter one.
+const FILTER_ROWS = [
+  { from: "outer_hz", levels: true, label: "Outer", unit: "Hz", digits: 0 },
+  { from: "inner_hz", levels: true, label: "Inner", unit: "Hz", digits: 0 },
+  { from: "ratio", levels: true, label: "Ratio", unit: "", digits: 3 },
+  { from: "eye_open", label: "Eye opening", unit: "", digits: 2 },
+  { from: "eye_snr_db", label: "Eye SNR", unit: "dB", digits: 1 },
 ];
+const FILTER_KEYS = new Set(["eye_outer_hz", "eye_inner_hz", "eye_ratio", "eye_open", "eye_snr_db"]);
 
-// A side's figures through the standard filter (a 2400 Bd generic eye's `shaped_` values), else null.
+// True for a generic 2400 Bd eye, whose unprefixed figures are the plain RRC view. A summary stored before fsk4 2.2.0
+// has no `baud`: it is known by its NXDN48/dPMR protocol with the plain alpha 0.2 headline and no mode of its own.
+export function plainAt2400(eye) {
+  if (!eye || eye.mode !== "4fsk" || eye.eye_mode) return false;
+  return eye.baud === 2400 || (eye.protocol === "nxdn48" && eye.matched_view === "rrc0.2");
+}
+
+// True for an NXDN48 key-up read by the NXDN analyser: its own figures are through the standard receive filter.
+function nxdn48(eye) {
+  return eye?.mode === "4fsk" && eye.eye_mode === "nxdn" && eye.nxdn_rate === 48;
+}
+
+// A side's figures through the standard filter: a generic 2400 Bd eye's `shaped_` values or an NXDN48 key-up's own.
 function standardFigures(eye) {
+  if (nxdn48(eye)) return { ...eye, doubtful: eye.decisions_reliable === false };
   if (!standardJudged(eye)) return null;
-  return { outer_hz: eye.shaped_outer_hz, inner_hz: eye.shaped_inner_hz, eye_open: eye.shaped_eye_open, eye_snr_db: eye.shaped_eye_snr_db, doubtful: standardUnreliable(eye) };
+  return { outer_hz: eye.shaped_outer_hz, inner_hz: eye.shaped_inner_hz, ratio: eye.shaped_ratio, eye_open: eye.shaped_eye_open, eye_snr_db: eye.shaped_eye_snr_db, doubtful: standardUnreliable(eye) };
+}
+
+// A side's figures through plain RRC: a generic 2400 Bd eye's unprefixed values.
+function plainFigures(eye) {
+  return plainAt2400(eye) ? { ...eye, doubtful: eye.decisions_reliable === false } : null;
+}
+
+// The results list's label for a 2400 Bd summary stored without standard figures: `{text, title}`, else null.
+export const PLAIN_STORED = { text: "plain RRC: re-analyse", title: "These figures are read through plain RRC. This revision was analysed before the standard dPMR/NXDN48 view: re-analyse to judge it against the standard pulse." };
+export function eyePlainNote(eye) {
+  return plainAt2400(eye) && !standardJudged(eye) && num(eye.outer_hz) ? PLAIN_STORED : null;
 }
 
 export function eyeMetrics(eyeA, eyeB) {
+  // Once a side is a generic 2400 Bd eye the figures are shown per filter: its own under "(plain RRC)" and
+  // "(standard)", and an NXDN48 side's (read through the standard filter) under "(standard)" beside them.
+  const perFilter = plainAt2400(eyeA) || plainAt2400(eyeB);
+  const moved = (eye) => perFilter && (plainAt2400(eye) || nxdn48(eye));
   const pick = (eye, row) => {
-    const value = eye?.mode === row.mode ? eye[row.from] : null;
+    const value = eye?.mode === row.mode && !(FILTER_KEYS.has(row.key) && moved(eye)) ? eye[row.from] : null;
     return num(value) ? value * (row.scale ?? 1) : null;
   };
-  const judged = [eyeA, eyeB].filter(Boolean);
-  // "Matched" is the wrong word once a side is a 2400 Bd generic eye: those rows are its plain RRC view.
-  const plainRows = judged.length > 0 && judged.every((eye) => standardJudged(eye));
-  const relabel = (label) => (plainRows ? label.replace("(matched)", "(plain RRC)").replace(/^Eye (opening|SNR)$/, "Eye $1 (plain RRC)") : label);
   const rows = EYE_ROWS.filter((row) => eyeA?.mode === row.mode || eyeB?.mode === row.mode);
   // A voice row appears only when one side has a decoded voice reading.
   const made = rows.filter((row) => !row.optional || num(pick(eyeA, row)) || num(pick(eyeB, row))).map((row) => {
     const a = pick(eyeA, row);
     const b = pick(eyeB, row);
-    const doubtful = row.levels && (eyeA?.decisions_reliable === false || eyeB?.decisions_reliable === false);
-    const label = relabel(row.label);
-    return { key: row.key, label: doubtful ? `${label} (unreliable)` : label, unit: row.unit, digits: row.digits, a, b, delta: a == null || b == null ? null : b - a };
-  });
-  if (!judged.some((eye) => standardJudged(eye))) return made;
-  const [standardA, standardB] = [standardFigures(eyeA), standardFigures(eyeB)];
-  const extra = STANDARD_ROWS.map((row) => {
-    const [a, b] = [standardA, standardB].map((side) => (num(side?.[row.from]) ? side[row.from] : null));
-    const doubtful = row.levels && (standardA?.doubtful || standardB?.doubtful);
+    const doubtful = row.levels && [eyeA, eyeB].some((eye) => eye?.decisions_reliable === false && !moved(eye));
     return { key: row.key, label: doubtful ? `${row.label} (unreliable)` : row.label, unit: row.unit, digits: row.digits, a, b, delta: a == null || b == null ? null : b - a };
   });
-  const at = made.findIndex((row) => row.key === "eye_snr_db") + 1;
-  return [...made.slice(0, at), ...extra, ...made.slice(at)];
+  if (!perFilter) return made;
+  const group = (name, word, sides) => (sides.some(Boolean) ? FILTER_ROWS.map((row) => {
+    const [a, b] = sides.map((side) => (num(side?.[row.from]) ? side[row.from] : null));
+    const doubtful = row.levels && sides.some((side) => side?.doubtful);
+    return { key: `eye_${name}_${row.from}`, label: `${row.label} (${word})${doubtful ? " (unreliable)" : ""}`, unit: row.unit, digits: row.digits, a, b, delta: a == null || b == null ? null : b - a };
+  }).filter((row) => row.a != null || row.b != null) : []);
+  const extra = [...group("standard", "standard", [standardFigures(eyeA), standardFigures(eyeB)]), ...group("plain", "plain RRC", [plainFigures(eyeA), plainFigures(eyeB)])];
+  // The matched rows stay only for a side that has its own matched filter (M17, DMR, P25, NXDN96, generic 4800 Bd).
+  const kept = made.filter((row) => !FILTER_KEYS.has(row.key) || row.a != null || row.b != null);
+  const at = kept.findLastIndex((row) => FILTER_KEYS.has(row.key)) + 1;
+  return [...kept.slice(0, at), ...extra, ...kept.slice(at)];
 }
 
 // Why the fsk4 gate turned a key-up away: its `skipped` reason, capitalised, for the one line under the lanes.

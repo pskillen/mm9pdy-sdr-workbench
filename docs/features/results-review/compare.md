@@ -43,8 +43,9 @@ row is on screen at once. B minus A of Level means little across runs recorded w
 screen does not show either, so check the runs' `run.json` (`dongle`) before reading a level difference. A value either
 side lacks gives `—` and no difference. The **Decode** row shows each side's decode summary and **Dead carrier** says
 whether the key-up was marked silent. When either side has an eye result (a 4-level FSK key-up, including a synced P25
-or NXDN one) the table adds Outer (matched), Inner (matched), Ratio, Eye opening, Eye SNR (then, for a 2400 Bd
-generic eye, the four standard-view rows described in [eye-panel.md](eye-panel.md)) and BER est. rows (Preamble
+or NXDN one) the table adds Outer (matched), Inner (matched), Ratio, Eye opening, Eye SNR (for a generic 2400 Bd
+eye, the same five figures per filter, "(standard)" then "(plain RRC)", as described in
+[eye-panel.md](eye-panel.md)) and BER est. rows (Preamble
 RMS and Preamble matched for a preamble key-up), then Voice RMS, Under 300 Hz and C2 energy when either side has a
 decoded voice; a side without the value shows `—`. See [eye-panel.md](eye-panel.md). The table reads the revision
 summaries, not the lanes.

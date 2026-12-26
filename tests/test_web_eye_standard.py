@@ -166,48 +166,83 @@ console.log(JSON.stringify({
     assert result["at4800"] is False and result["list"] == ["", "closed eye, unreliable"]
 
 
-def test_the_results_list_and_compare_read_the_standard_figures():
+def test_the_results_list_reads_the_standard_figures_and_labels_a_stored_plain_reading():
     result = run_module(
         SETUP
         + """
 const [a, b] = [dm32.values, dm1701.values];
 const m17 = { mode: "4fsk", outer_hz: 2401.9, inner_hz: 802.6, ratio: 0.334, eye_open: 0.978, eye_snr_db: 40.2, ber_est: 0.0 };
-const stored = { mode: "4fsk", outer_hz: 923.1, inner_hz: 301.8, ratio: 0.327, eye_open: 0.158, eye_snr_db: 8.4, protocol: "nxdn48", matched_view: "rrc0.2" };
-const pair = model.eyeMetrics(a, b);
-const mixed = model.eyeMetrics(a, m17);
+const stored = { mode: "4fsk", outer_hz: 991.4, inner_hz: 330.8, ratio: 0.334, eye_open: 0.664, eye_snr_db: 16.7, protocol: "nxdn48", matched_view: "rrc0.2" };
+const nxdn = { ...stored, outer_hz: 1006.0, eye_mode: "nxdn", nxdn_rate: 48 };
 console.log(JSON.stringify({
-  list: [model.eyeFiguresText(a), model.eyeFiguresText(b), model.eyeFiguresText(stored), model.eyeFiguresText(m17)],
-  labels: pair.map((row) => row.label), outer: pair.find((row) => row.key === "eye_standard_outer_hz"),
-  plainOuter: pair.find((row) => row.key === "eye_outer_hz"),
-  mixed: mixed.map((row) => row.label), mixedOuter: mixed.find((row) => row.key === "eye_standard_outer_hz"),
-  storedPair: model.eyeMetrics(stored, stored).map((row) => row.label),
-  doubtful: model.eyeMetrics(a, { ...b, shaped_decisions_reliable: false }).map((row) => row.label).filter((label) => label.includes("standard")),
+  list: [a, b, stored, m17].map((eye) => model.eyeFiguresText(eye)),
+  plain: [a, b, stored, m17, nxdn, null, { ...stored, mode: "preamble" }].map((eye) => model.eyePlainNote(eye)?.text ?? null),
+  title: model.eyePlainNote(stored).title, badge: model.eyePulseNote(stored),
 }));
 """
     )
-    assert result["list"] == ["±1055 / ±349 · 0.44", "±1158 / ±392 · 0.18", "±923 / ±302 · 0.16", "±2402 / ±803 · 0.98"]
-    assert result["labels"] == [
-        "Outer (plain RRC)",
-        "Inner (plain RRC)",
-        "Ratio",
-        "Eye opening (plain RRC)",
-        "Eye SNR (plain RRC)",
+    assert result["list"] == ["±1055 / ±349 · 0.44", "±1158 / ±392 · 0.18", "±991 / ±331 · 0.66", "±2402 / ±803 · 0.98"]
+    # A summary stored before the standard view shows its plain figures, so the cell says what they are and what to do.
+    assert result["plain"] == [None, None, "plain RRC: re-analyse", None, None, None, None]
+    assert "read through plain RRC" in result["title"] and "re-analyse" in result["title"] and result["badge"] is None
+
+
+def test_compare_shows_a_2400_bd_eye_per_filter_and_never_calls_plain_rrc_matched():
+    result = run_module(
+        SETUP
+        + """
+const [a, b] = [dm32.values, dm1701.values];
+const m17 = { mode: "4fsk", outer_hz: 2401.9, inner_hz: 802.6, ratio: 0.334, eye_open: 0.978, eye_snr_db: 40.2, ber_est: 0.0 };
+const stored = { mode: "4fsk", outer_hz: 991.4, inner_hz: 330.8, ratio: 0.334, eye_open: 0.664, eye_snr_db: 16.7, protocol: "nxdn48", matched_view: "rrc0.2" };
+const nxdn = { mode: "4fsk", eye_mode: "nxdn", nxdn_rate: 48, outer_hz: 1006.0, inner_hz: 332.0, ratio: 0.33, eye_open: 0.44, eye_snr_db: 18.9, decisions_reliable: true };
+const nxdn96 = { ...m17, eye_mode: "nxdn", nxdn_rate: 96 };
+const labels = (x, y) => model.eyeMetrics(x, y).map((row) => row.label);
+const row = (x, y, key) => { const found = model.eyeMetrics(x, y).find((r) => r.key === key); return found ? [found.a, found.b, found.delta] : null; };
+console.log(JSON.stringify({
+  pair: labels(a, b), standard: row(a, b, "eye_standard_outer_hz"), plain: row(a, b, "eye_plain_outer_hz"),
+  mixed: labels(a, m17), mixedMatched: row(a, m17, "eye_outer_hz"), mixedStandard: row(a, m17, "eye_standard_outer_hz"),
+  nxdn: labels(b, nxdn), nxdnStandard: row(b, nxdn, "eye_standard_outer_hz"), nxdnOpen: row(b, nxdn, "eye_standard_eye_open"),
+  nxdnPlain: row(b, nxdn, "eye_plain_outer_hz"),
+  stored: labels(stored, stored), storedPlain: row(stored, stored, "eye_plain_outer_hz"),
+  storedNew: labels(b, stored), storedNewStandard: row(b, stored, "eye_standard_outer_hz"),
+  untouched: [labels(m17, m17), labels(nxdn, m17), labels(nxdn, nxdn96), labels(nxdn, null)],
+  doubtful: labels(a, { ...b, shaped_decisions_reliable: false, decisions_reliable: false }).filter((label) => label.includes("unreliable")),
+}));
+"""
+    )
+    per_filter = [
         "Outer (standard)",
         "Inner (standard)",
+        "Ratio (standard)",
         "Eye opening (standard)",
         "Eye SNR (standard)",
-        "BER est.",
+        "Outer (plain RRC)",
+        "Inner (plain RRC)",
+        "Ratio (plain RRC)",
+        "Eye opening (plain RRC)",
+        "Eye SNR (plain RRC)",
     ]
-    assert (result["outer"]["a"], result["outer"]["b"]) == (1054.6, 1157.8)
-    assert result["outer"]["delta"] == pytest.approx(103.2) and result["plainOuter"]["a"] == 923.1  # old meaning kept
-    # Against a 4800 Bd eye the shared rows keep their names and the standard rows have one side.
-    assert result["mixed"][:2] == ["Outer (matched)", "Inner (matched)"] and "Eye opening" in result["mixed"]
-    assert (result["mixedOuter"]["a"], result["mixedOuter"]["b"], result["mixedOuter"]["delta"]) == (1054.6, None, None)
-    # Summaries stored before the change compare exactly as they did.
-    assert result["storedPair"] == ["Outer (matched)", "Inner (matched)", "Ratio", "Eye opening", "Eye SNR", "BER est."]
+    assert result["pair"] == [*per_filter, "BER est."]
+    assert result["standard"][:2] == [1054.6, 1157.8] and result["standard"][2] == pytest.approx(103.2)
+    assert result["plain"][:2] == [923.1, 991.4]  # the stored names keep their meaning: the plain view
+    # Against M17 the matched rows hold only the M17 side, and nothing is subtracted across filters.
+    matched = ["Outer (matched)", "Inner (matched)", "Ratio", "Eye opening", "Eye SNR"]
+    assert result["mixed"] == [*matched, *per_filter, "BER est."]
+    assert result["mixedMatched"] == [None, 2401.9, None] and result["mixedStandard"] == [1054.6, None, None]
+    # Against an NXDN48 key-up read by the NXDN analyser, like is compared with like: both through the standard filter.
+    assert result["nxdn"] == [*per_filter, "BER est."] and all("matched" not in label for label in result["nxdn"])
+    assert result["nxdnStandard"][:2] == [1157.8, 1006.0] and result["nxdnStandard"][2] == pytest.approx(-151.8)
+    assert result["nxdnOpen"][:2] == [0.179, 0.44] and result["nxdnPlain"] == [991.4, None, None]
+    # Two summaries stored before the standard view: plain RRC rows only, named as such.
+    assert result["stored"] == [*per_filter[5:], "BER est."] and result["storedPlain"] == [991.4, 991.4, 0]
+    assert result["storedNew"] == [*per_filter, "BER est."] and result["storedNewStandard"] == [1157.8, None, None]
+    # Pairs with no generic 2400 Bd side compare exactly as they did.
+    assert result["untouched"] == [[*matched, "BER est."]] * 4
     assert result["doubtful"] == [
         "Outer (standard) (unreliable)",
         "Inner (standard) (unreliable)",
-        "Eye opening (standard)",
-        "Eye SNR (standard)",
+        "Ratio (standard) (unreliable)",
+        "Outer (plain RRC) (unreliable)",
+        "Inner (plain RRC) (unreliable)",
+        "Ratio (plain RRC) (unreliable)",
     ]

@@ -251,6 +251,7 @@ EYE_VALUES = (
     "shaped_eye_snr_db",
     "shaped_decisions_reliable",
     "pulse_fit",
+    "nxdn_rate",  # 48 marks an NXDN key-up whose own figures are through that same standard filter
 )
 
 

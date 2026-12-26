@@ -54,8 +54,8 @@ renderer is in `web/views/eye-panel.js`.
     NXDN card.
   - **A revision analysed before the standard view** (fsk4 2.1.x) stored the standard view's levels, opening and
     SNR but no picture. Its card shows the same four columns and headline, works the verdict out by the same rule,
-    and puts "This revision was analysed before the standard view had a picture. Re-analyse to draw it." where the
-    eye would be. A 2400 Bd result with no standard figures at all keeps the old three-eye card with the plain
+    and puts "Not drawn: this key-up was analysed before the standard view had a picture. Re-run the analysis to
+    draw it." where the eye would be. A 2400 Bd result with no standard figures at all keeps the old three-eye card with the plain
     view as its headline, titled "Plain RRC α 0.2".
 - **A closed eye is flagged.** When the analyser says the symbol decisions cannot be trusted (`decisions_reliable`
   false: the matched eye SNR is under 6 dB), an **Unreliable** line under the headline gives its reason in plain words
@@ -183,7 +183,8 @@ historical summaries keep their existing shape.
 - The list's **Eye** column (desktop) reads "±2402 / ±803 · 0.98" (matched outer, inner, opening; an amber "closed
   eye, unreliable" badge goes on its own line under the figures when the decisions are not trusted, and wraps rather
   than widen the table; at 2400 Bd the figures are the standard view's, with an amber "off standard" badge when
-  plain RRC fits better, and a summary stored before fsk4 2.2.0 shows the plain figures), "pre 2412" for a
+  plain RRC fits better; a 2400 Bd summary stored before fsk4 2.2.0 holds only plain RRC figures, so its cell
+  shows them with a "plain RRC: re-analyse" badge whose tooltip says why), "pre 2412" for a
   preamble key-up (its tooltip gives the raw peak, RMS and matched figures) and "—" with no result.
 - The **Decode** cell shows "M17 MM9PDY → @ALL · LSF ok" (green when the LSF CRC is ok, "LSF CRC fail" otherwise) when
   the M17 decode found sync and the FSK decoder found none, or "DMR 2357910 → TG 9 · CC 1" (green when a header or
@@ -192,10 +193,13 @@ historical summaries keep their existing shape.
   The phone keeps it.
 - [Compare](compare.md) appends Outer (matched), Inner (matched), Ratio, Eye opening, Eye SNR and BER est. rows when
   either side has an eye (Preamble RMS and Preamble matched for preamble key-ups). A side without a value shows "—"
-  and no difference. When either side is a 2400 Bd eye with standard figures, four more rows follow Eye SNR: Outer
-  (standard), Inner (standard), Eye opening (standard) and Eye SNR (standard); when both sides are, the first rows
-  are labelled Outer (plain RRC), Inner (plain RRC), Eye opening (plain RRC) and Eye SNR (plain RRC), since those
-  stored values are the plain view at 2400 Bd. When either side has a closed eye (`decisions_reliable` false) the Outer, Inner and Ratio labels gain "(unreliable)". A voice pair has the same rows as before. Voice RMS (dBFS), Under 300 Hz (%) and C2 energy rows appear when either side has a decoded voice.
+  and no difference. When either side is a generic 2400 Bd eye its figures are shown **per filter**: Outer, Inner,
+  Ratio, Eye opening and Eye SNR "(standard)", then the same five "(plain RRC)". A plain RRC figure is never in a
+  row called matched and never subtracted from a standard-filter one. An NXDN48 key-up read by the NXDN analyser
+  goes in the "(standard)" rows beside it (its own figures are through that filter; `nxdn_rate` 48 in the
+  summary). A side with its own matched filter (M17, DMR, P25, NXDN96, generic 4800 Bd) keeps the matched rows,
+  with "—" for the 2400 Bd side. A summary stored before fsk4 2.2.0 fills only the "(plain RRC)" rows. A group
+  with no values is left out. When either side has a closed eye (`decisions_reliable` false) the Outer, Inner and Ratio labels gain "(unreliable)". A voice pair has the same rows as before. Voice RMS (dBFS), Under 300 Hz (%) and C2 energy rows appear when either side has a decoded voice.
 
 Browser checks: `tests/e2e/test_eye_panel.py`, `tests/e2e/test_dmr_card.py` (the DMR block, the Decode cell and the
 phone in light and dark) and `tests/test_web_eye.py`, `tests/test_web_eye_standard.py` (the 2400 Bd standard view) and `tests/test_web_dmr.py` (the pure text); screenshots with
