@@ -25,7 +25,7 @@ def analyse(keyup, ctx):  # SCOPE = "capture": analyse(capture, ctx)
 
 The file needs a sidecar `analysers/<name>.md` (what it measures and what it returns). The name is the file name:
 lowercase letters, digits and `_`, starting with a letter, and never a built-in name (`detector`, `levels`, `spectra`,
-`audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `am`, `ssb`, `p25`, `nxdn`). Files starting with `_` and
+`audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `am`, `ssb`, `p25`, `nxdn`, `dpmr`). Files starting with `_` and
 `*_test.py` are not analysers. Nothing in `analysers/` is imported by anything but the analyser's own process:
 **import only the standard library, numpy, scipy and `workbench.sdk`**.
 Anything else is "missing module x". An analyser that needs its own environment is a results-writing action, not an
@@ -76,7 +76,7 @@ you.
   the workbench detects in the generated IQ.
   `make_keyup(iq, n=1, options=None, references=None, builtins=("levels", "fsk2"), builtin_options=None, ...)`:
   `builtins` names the built-in analysers whose values fill `keyup.values` (`levels`, `spectra`, `audio`, `fsk2`,
-  `fsk4`, `dmr`, `m17`, `fm`, `am`, `ssb`, `p25`, `nxdn`). A built-in with no result is left out.
+  `fsk4`, `dmr`, `m17`, `fm`, `am`, `ssb`, `p25`, `nxdn`, `dpmr`). A built-in with no result is left out.
   Selecting a mode by name requests Expect, as in a named rerun. With `builtins="all"`, project mode settings
   apply. Off modes are excluded in either form; `builtin_options` can override a mode setting unless it is Off.
   Conditional values appear only

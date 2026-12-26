@@ -28,7 +28,7 @@ def over_frames_dir(folder: Path, n: int) -> Path:
     return folder / "transmissions" / f"k{n:02d}"
 
 
-TIMELINE_MODES = ("dmr", "m17", "nxdn", "p25")
+TIMELINE_MODES = ("dmr", "dpmr", "m17", "nxdn", "p25")
 
 
 def listen_name(n: int) -> str:
@@ -179,7 +179,7 @@ def analyse_voice(
                     if decoder:
                         values.update(voice_decoded=False, voice_reason=reason)
             elif not decoder:
-                reason = f"No {mode.upper()} voice decoder is configured."
+                reason = f"No {decoders.MODES.get(mode, {}).get('label', mode.upper())} voice decoder is configured."
             elif frames_file is None:
                 reason = "The voice frames file was not written."
             else:

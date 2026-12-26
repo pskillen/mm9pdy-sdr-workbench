@@ -167,6 +167,14 @@ a tag's column. The renaming depends only on the data, so the same run exports t
 | `fsk4_mode` | `4fsk` (random 4-level data) or `preamble` (a steady 2400 Hz tone: the M17 preamble, or any such tone) |
 | `p25_outer_hz`, `p25_inner_hz`, `p25_ratio`, `p25_eye_open`, `p25_eye_snr_db`, `p25_decisions_reliable` | P25 C4FM headline levels in Hz, ratio, opening, SNR and decision reliability |
 | `nxdn_rate`, `nxdn_outer_hz`, `nxdn_inner_hz`, `nxdn_ratio`, `nxdn_eye_open`, `nxdn_eye_snr_db`, `nxdn_decisions_reliable` | NXDN rate (48 or 96) and the standard receive view. Each group appears when measured. Other modes and unsynchronised diagnostics leave the cells blank |
+| `dpmr_outer_hz`, `dpmr_inner_hz`, `dpmr_ratio`, `dpmr_eye_open`, `dpmr_eye_snr_db`, `dpmr_decisions_reliable` | dPMR levels and eye through the standard receive view |
+| `dpmr_frames`, `dpmr_frames_expected`, `dpmr_cch_ok` | dPMR payload frames found, the frame slots a frame was expected in (from the header to the end frame, where they were read), and control channels whose CRC passed |
+| `dpmr_start_known`, `dpmr_end_known` | Whether the header and the end frame were read. When one is false, frames lost at that edge are not in `dpmr_frames_expected` |
+| `dpmr_colour_code`, `dpmr_mode`, `dpmr_format` | The colour code's 24 bits in hex, the call mode (`voice`, ...) and format (`peer-to-peer` or `all call`) |
+| `dpmr_called_id`, `dpmr_called`, `dpmr_own_id`, `dpmr_own` | The called and own IDs: raw (`0x01FFFF`) and as the spec reads them (`Common ID 1`). Empty when no block that passed its CRC carried the ID |
+| `dpmr_standard_read`, `dpmr_shaping` | `true` when the frames were read through the standard receive filter, as every dPMR column but the `plain_rrc` ones is; `false` when only the plain RRC comparison found frames. The closer pulse match (`spec` or `plain_rrc`) |
+| `dpmr_ber_est`, `dpmr_ber_errors`, `dpmr_ber_bits`, `dpmr_voice_decoded` | The BER estimate over the signalling through the standard filter, its errors and the bits it covers, and whether your decoder decoded the voice |
+| `dpmr_plain_rrc_eye_open`, `dpmr_plain_rrc_eye_snr_db`, `dpmr_plain_rrc_frames`, `dpmr_plain_rrc_cch_ok`, `dpmr_plain_rrc_ber_est`, `dpmr_plain_rrc_ber_errors`, `dpmr_plain_rrc_ber_bits` | Comparison only: the eye, frames, control channel passes and signalling errors through a plain RRC filter |
 | `fsk4_outer_hz`, `fsk4_inner_hz`, `fsk4_ratio` | Outer and inner deviation read through the matched RRC filter, and inner over outer (0.333 for an ideal M17 signal). In `preamble` mode `fsk4_outer_hz` is the matched level and the other two are empty |
 | `fsk4_eye_open`, `fsk4_eye_snr_db` | How open the matched eye is (1 is fully open, 0 or below closed) and its SNR |
 | `fsk4_m17_src`, `fsk4_m17_dst` | Callsigns from the M17 link setup frame, when the decoder found one |

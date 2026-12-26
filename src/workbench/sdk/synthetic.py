@@ -628,6 +628,60 @@ def nxdn_voice(
     )
 
 
+def dpmr_frames(superframes: int = 2, *, seed: int = 1, **call) -> list[tuple[str, np.ndarray]]:
+    """The parts of one dPMR direct voice call as `(label, dibits)`, built from ETSI TS 102 490: a header (H), then
+    `superframes` of four 192-symbol payload frames (V) and an end frame (E). `call` is
+    `workbench.dsp.dpmr.build_call`'s options: `called`, `own`, `code` (the channel code number), `mode`, `version`,
+    `comms`, `header`, `end` and `preamble`."""
+    from workbench.dsp import dpmr
+
+    return dpmr.build_call(superframes, rng=np.random.default_rng(seed), **call)
+
+
+def dpmr_voice(
+    superframes: int = 2,
+    *,
+    frames: list[tuple[str, np.ndarray]] | None = None,
+    drop: tuple[int, ...] = (),
+    outer_hz: float | None = None,
+    pad: float = 0.5,
+    offset_hz: float = 0.0,
+    snr_db: float = 35.0,
+    fs: int = 240_000,
+    rf_hz: float = 50_000.0,
+    seed: int = 3,
+    plain_rrc: bool = False,
+    **call,
+) -> np.ndarray:
+    """A dPMR direct voice call (2400 symbols/s) as uint8 IQ: noise, the frames, noise. `frames` replaces the built
+    parts and `drop` lists part indexes sent as random symbols instead. Symbols go through the standard transmit
+    pulse (root-raised cosine times sin(x)/x, TS 102 490 clause 12.2.2.2), scaled so an outer symbol reads
+    `outer_hz` at the receive filter (1050 Hz by default). `plain_rrc` sends a plain root-raised cosine, as an
+    off-standard radio does."""
+    from workbench.dsp import dpmr, nxdn
+
+    if frames is None:
+        frames = dpmr_frames(superframes, **{"seed": seed, **call})
+    elif call:
+        raise ValueError("pass either frames or the options that build them")
+    rng = np.random.default_rng(seed)
+    sps = SPS * 4800 // dpmr.SYMBOL_RATE
+    parts = [rng.integers(0, 4, len(d)) if k in drop else d for k, (_, d) in enumerate(frames)]
+    dibits = np.concatenate([rng.integers(0, 4, 24), *parts, rng.integers(0, 4, 24)])
+    return _symbols_iq(
+        nxdn.DIBIT_SYMBOL[dibits],
+        nxdn.tx_taps(sps, plain=plain_rrc),
+        dpmr.NOMINAL_HZ[0] if outer_hz is None else outer_hz,
+        sps=sps,
+        pad=pad,
+        offset_hz=offset_hz,
+        snr_db=snr_db,
+        fs=fs,
+        rf_hz=rf_hz,
+        seed=seed,
+    )
+
+
 def text_packet(
     payload: bytes,
     *,
@@ -772,6 +826,7 @@ BUILTINS = (
     "fm",
     "p25",
     "nxdn",
+    "dpmr",
     "am",
     "ssb",
     *LORA_MODES,
@@ -836,6 +891,7 @@ def make_keyup(
         am,
         audio,
         dmr,
+        dpmr,
         dtmf,
         fm,
         fsk2,
@@ -882,7 +938,7 @@ def make_keyup(
             and "mode" in override
         ):
             intents[name] = intent(name, {name: override}, named=not automatic)
-    digital_modes = {"dmr": dmr, "m17": m17, "nxdn": nxdn, "p25": p25}
+    digital_modes = {"dmr": dmr, "m17": m17, "nxdn": nxdn, "dpmr": dpmr, "p25": p25}
     analog_modes = {"am": am, "ssb": ssb}
     lora_modes = {"lora": lora, "meshtastic": meshtastic, "meshcore": meshcore}
     text_modes = {"text5rm": text5rm, "textk5": textk5}

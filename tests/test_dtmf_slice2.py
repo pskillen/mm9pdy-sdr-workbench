@@ -71,6 +71,15 @@ def test_framed_protocol_priority_and_invalid_sequence():
     assert _preferred_decode(by_name, "1")["mode"] == "textk5"
     by_name["textk5"] = {}
     by_name["fsk2"] = {}
+    # A confirmed dPMR key-up is preferred over DTMF, after NXDN; a dPMR diagnostic without sync is not.
+    by_name["dpmr"] = {"1": {"status": "ok", "values": {"dpmr_frames": 4, "dpmr_colour_number": 1, "dpmr_cch_ok": 4}}}
+    assert _preferred_decode(by_name, "1") == {"mode": "dpmr", "values": {"dpmr_colour_number": 1}}
+    by_name["nxdn"]["1"] = {"status": "ok", "values": {"nxdn_frames": 2}}
+    assert _preferred_decode(by_name, "1")["mode"] == "nxdn"
+    by_name["nxdn"] = {}
+    by_name["dpmr"]["1"]["values"] = {"sync": False, "dpmr_frames": 0}
+    assert _preferred_decode(by_name, "1")["mode"] == "dtmf"
+    del by_name["dpmr"]  # a revision from before dPMR has no entry for it
     by_name["dtmf"]["1"]["values"]["dtmf_digits"] = "bogus"
     assert _preferred_decode(by_name, "1") is None
 

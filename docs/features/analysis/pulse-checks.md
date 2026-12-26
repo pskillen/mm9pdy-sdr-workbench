@@ -34,7 +34,8 @@ Two real dPMR radios, run `20261225-230547-free` (nine key-ups) and `20261225-22
 
 The DM-32 follows the standard pulse at the nominal deviation, with an eye well short of the
 synthetic one. The DM-1701 fits plain RRC and reads about 6 % under nominal through it.
-This checks the physical pulse only. The generic analyser does not decode dPMR signalling.
+This checks the physical pulse only. The generic analyser does not decode dPMR signalling: the [dpmr](dpmr.md)
+analyser does, through the same standard receive filter.
 
 ## P25 Phase 1 C4FM
 

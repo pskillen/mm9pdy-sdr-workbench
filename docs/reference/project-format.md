@@ -36,7 +36,7 @@ takes `VERSION` from the source with `ast` and nothing else.
 | `tags?` | `{name: {values: [...]} or {pattern: "regex"}}` | Names are `^[a-z][a-z0-9_]*$` and must not be a placeholder name. `bandwidth` is reserved: numeric Hz `values` only. |
 | `markers?` | `[{key: "1".."9", label, tags?: {name: value}}]` | Keys unique; marker tags must be declared. |
 | `decode_profiles?` | `["name@version"]` | Default `["bk4819-2fsk@1"]`. Resolved project, then shared, then built in. |
-| `analysers?` | `{name: {mode?, enabled?, options?, timeout_s?, references?}}` | `name` is a built-in (`detector`, `levels`, `spectra`, `audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `am`, `ssb`, `p25`, `nxdn`, `lora`, `meshtastic`, `meshcore`, `text5rm`, `textk5`, `dtmf`) or a file in `analysers/`. For FM, AM, SSB, M17, DMR, NXDN, P25, LoRa, Meshtastic MeshCore, 5RM, K5 and DTMF, `mode` selects `off`, `detect` or `expect` (default `detect`, except `text5rm`, `textk5` and `dtmf`, which default to `off` when absent). Other built-ins always run. Legacy `enabled` is ignored for built-ins and produces a warning; `enabled: false` on a mode means Detect, not Off. Custom analysers use `enabled`. `timeout_s` 1 to 600. |
+| `analysers?` | `{name: {mode?, enabled?, options?, timeout_s?, references?}}` | `name` is a built-in (`detector`, `levels`, `spectra`, `audio`, `fsk2`, `fsk4`, `dmr`, `m17`, `fm`, `am`, `ssb`, `p25`, `nxdn`, `dpmr`, `lora`, `meshtastic`, `meshcore`, `text5rm`, `textk5`, `dtmf`) or a file in `analysers/`. For FM, AM, SSB, M17, DMR, NXDN, dPMR, P25, LoRa, Meshtastic MeshCore, 5RM, K5 and DTMF, `mode` selects `off`, `detect` or `expect` (default `detect`, except `text5rm`, `textk5` and `dtmf`, which default to `off` when absent). Other built-ins always run. Legacy `enabled` is ignored for built-ins and produces a warning; `enabled: false` on a mode means Detect, not Off. Custom analysers use `enabled`. `timeout_s` 1 to 600. |
 | `tests?` | list | `{id, kind: "threshold", applies?, pass, warn?, why?}` or `{id, kind: "python", file, applies?}`. Expressions are parsed and evaluated: see [expressions](expressions.md) and [python tests](python-tests.md). |
 | `results_table?` | `{group_by: [tag...], columns: [...]}` | One table row per combination of the `group_by` tags. Columns: `sent`, `on_air`, `decoded`, `verdict`, or `{id, label, count}` where `count` is an [expression](expressions.md) counting the row's key-ups it holds for (`input.rx == "Good"`; a missing value does not count). Without it the table groups by every tag a key-up carries. See [results table](../features/timelines/results-table.md). |
 | `timelines?` | `{id: "timelines/x.json"}` | Paths stay inside the project folder. |
@@ -106,7 +106,7 @@ the run's frequency `bandwidth_hz` is used (12500 for the default project).
 
 #### Digital key-up duration
 
-Set `max_analysed_s` under `analysers.<mode>.options` for `m17`, `dmr`, `nxdn` or `p25`. Use a number
+Set `max_analysed_s` under `analysers.<mode>.options` for `m17`, `dmr`, `nxdn`, `dpmr` or `p25`. Use a number
 from 1 to 120 seconds inclusive. The default is 10 seconds for each mode. The shared key-up loader
 caps the input at 120 seconds. Both full and per-key-up analysis use the run's saved project settings.
 

@@ -32,7 +32,7 @@ def mixed(tmp_path_factory):
 def test_d890_detects_each_mode_and_rejects_fm(mixed):
     for mode in DIGITAL_MODES:
         results, _ = whole(mixed, analyser=mode)
-        assert sorted(results) == {"dmr": ["4"], "m17": [], "nxdn": ["2", "3"], "p25": ["5"]}[mode]
+        assert sorted(results) == {"dmr": ["4"], "dpmr": [], "m17": [], "nxdn": ["2", "3"], "p25": ["5"]}[mode]
     dmr = whole(mixed, analyser="dmr")[0]["4"]["values"]
     assert dmr["dmr_sync_found"] and dmr["dmr_lc_ok"] and dmr["ber_est"] == 0
     assert (dmr["outer_hz"], dmr["inner_hz"]) == pytest.approx((1817, 607), rel=0.03)

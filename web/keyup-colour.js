@@ -7,7 +7,7 @@ export const SLOTS = 8;
 export const OTHER = "--key-other";
 const VERDICT = { pass: "--connected", warn: "--warn-line", fail: "--danger" };
 // The decoded source of each mode that names one.
-const SOURCE = { text5rm: "text5rm_sender", m17: "m17_src", dmr: "dmr_src", nxdn: "nxdn_src", p25: "p25_src", meshtastic: "meshtastic_from", meshcore: "meshcore_advert_name" };
+const SOURCE = { text5rm: "text5rm_sender", m17: "m17_src", dmr: "dmr_src", nxdn: "nxdn_src", dpmr: "dpmr_own", p25: "p25_src", meshtastic: "meshtastic_from", meshcore: "meshcore_advert_name" };
 
 // The choices for a revision: Off, Table row (when it has a table), Step (when key-ups carry one), one per tag name,
 // Verdict, Mode and Source ID. `{ id, label }` each.

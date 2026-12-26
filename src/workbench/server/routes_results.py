@@ -318,7 +318,7 @@ def keyup(
     for path in sorted(root.glob("*.json")):
         body = _read(ref, rev, path.name)
         found = body.get("keyups") if isinstance(body, dict) else None
-        if path.stem in (*RRC_EYE_ANALYSERS, "fm", "nxdn", "p25", *ANALOG_MODES, *LORA_MODES) and isinstance(
+        if path.stem in (*RRC_EYE_ANALYSERS, "fm", "nxdn", "dpmr", "p25", *ANALOG_MODES, *LORA_MODES) and isinstance(
             body, dict
         ):
             gates[path.stem] = body
@@ -572,7 +572,7 @@ def detail_spectrogram_view(
     nfft: Annotated[int, Query()] = detail_spectrogram.NFFT_DEFAULT,
     project: str = "current",
     run: str | None = None,
-    analyser: Literal["am", "ssb", "fsk4", "p25", "nxdn", "dmr", "m17"] | None = None,
+    analyser: Literal["am", "ssb", "fsk4", "p25", "nxdn", "dpmr", "dmr", "m17"] | None = None,
     timeline: Literal["1"] | None = None,
 ):
     """A detailed spectrogram of one key-up, computed on request and never stored (see
@@ -626,8 +626,8 @@ def waterfall(
     return JSONResponse(body, headers=_NO_STORE if live else _headers(project))
 
 
-VOICE_FOLDERS = ("fsk4", "p25", "nxdn", "dmr", "m17")
-VoiceAnalyser = Literal["fsk4", "p25", "nxdn", "dmr", "m17"]
+VOICE_FOLDERS = ("fsk4", "p25", "nxdn", "dpmr", "dmr", "m17")
+VoiceAnalyser = Literal["fsk4", "p25", "nxdn", "dpmr", "dmr", "m17"]
 WavAnalyser = Literal[VoiceAnalyser, "am", "ssb"]
 
 
@@ -647,7 +647,7 @@ def _voice_file(
     if isinstance(ref, JSONResponse):
         return ref
     if timeline and analyser not in TIMELINE_MODES:
-        return _error("Choose DMR, M17, NXDN or P25 for the listen WAV", 422)
+        return _error("Choose DMR, dPMR, M17, NXDN or P25 for the listen WAV", 422)
     filename = listen_name(n) if timeline else f"k{n:02d}-voice.{ext}"
     for folder in (analyser,) if analyser else VOICE_FOLDERS:
         try:

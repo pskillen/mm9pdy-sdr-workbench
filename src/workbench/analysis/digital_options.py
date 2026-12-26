@@ -1,4 +1,4 @@
-"""Project options for the M17, DMR, NXDN and P25 analysers."""
+"""Project options for the M17, DMR, NXDN, dPMR and P25 analysers."""
 
 from workbench.analysis.declare import option, value
 from workbench.analysis.keyup_audio import MAX_KEYUP_S

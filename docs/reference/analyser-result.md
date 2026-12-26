@@ -53,13 +53,13 @@ Capture-scope results are stored as `analysis/rev-N/<name>.json`; key-up results
 `analysis/rev-N/<name>.json` holding `{"keyups": {"<n>": result}}`. See the
 [analysis feature](../features/analysis/README.md).
 
-For M17, DMR, NXDN and P25 in Expect, an unsynced diagnostic is still `status: "ok"` with
+For M17, DMR, NXDN, dPMR and P25 in Expect, an unsynced diagnostic is still `status: "ok"` with
 `values.sync: false`. It is a measurement, not confirmation of the mode; some values may be absent when the
 signal cannot support them. Detect instead records a skip when that mode's own sync is absent.
 
 ## Digital voice timing
 
-For DMR, P25, NXDN and M17, `values.voice_t0_s` is the capture time of sample zero of the primary over's 8 kHz PCM.
+For DMR, P25, NXDN, dPMR and M17, `values.voice_t0_s` is the capture time of sample zero of the primary over's 8 kHz PCM.
 It is available when decoding without writing a WAV. `values.voice_s` is that primary audio's duration. The
 primary WAV can cover discontinuous audio.
 

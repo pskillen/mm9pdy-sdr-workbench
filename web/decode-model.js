@@ -1,14 +1,15 @@
+import { dpmrRowText } from "./dpmr-model.js";
 import { dmrText, m17Text } from "./eye-model.js";
 
 // Matches TONE_SHARE in analysis/builtins/fm.py.
 const FM_TONE_SHARE = 0.8;
 
 export function decodeModeName(mode) {
-  return { meshtastic: "Meshtastic", meshcore: "MeshCore", text5rm: "5RM", textk5: "K5" }[mode] ?? mode.toUpperCase();
+  return { dpmr: "dPMR", meshtastic: "Meshtastic", meshcore: "MeshCore", text5rm: "5RM", textk5: "K5" }[mode] ?? mode.toUpperCase();
 }
 
 export function noFrameSync(result) {
-  return (result.status ?? "ok") === "ok" && ["m17", "dmr", "nxdn", "p25", "lora", "meshtastic", "meshcore", "text5rm", "textk5"].includes(result.name) && result.values?.sync === false;
+  return (result.status ?? "ok") === "ok" && ["m17", "dmr", "nxdn", "dpmr", "p25", "lora", "meshtastic", "meshcore", "text5rm", "textk5"].includes(result.name) && result.values?.sync === false;
 }
 
 export function decodeText(decode) {
@@ -61,6 +62,7 @@ export function rowDecodeText(row) {
     if (v.nxdn_call) parts.push(`${v.nxdn_call} call to ${v.nxdn_call === "group" ? "group" : "unit"} ${v.nxdn_dst ?? "?"} from ${v.nxdn_src ?? "?"}`);
     return parts.join(" · ");
   }
+  if (mode === "dpmr") return dpmrRowText(v);
   if (mode === "p25") {
     const parts = ["P25"];
     if (v.p25_nac != null) parts.push(`NAC 0x${v.p25_nac.toString(16).toUpperCase().padStart(3, "0")}`);
@@ -88,5 +90,5 @@ export function rowDecodeText(row) {
   }
   if (mode === "fm") return v.tone_share >= FM_TONE_SHARE ? "FM tone" : "FM voice";
   if (mode === "ssb") return v.sideband ? String(v.sideband).toUpperCase() : "SSB";
-  return mode.toUpperCase();
+  return decodeModeName(mode);
 }

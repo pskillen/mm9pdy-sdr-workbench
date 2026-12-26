@@ -17,7 +17,7 @@ The gate works on the key-up's 48 kHz discriminator signal and costs a few spect
 | the carrier comes in bursts | the power envelope's 5th and 95th percentiles are more than 10 dB apart (a DMR direct-mode over) |
 | dead carrier | the power from 30 Hz to 3 kHz is under three times what the noise between 4 and 8 kHz predicts for it (discriminator noise rises as the square of the frequency) |
 | too noisy to measure | there is more power between 4 and 8 kHz than from 30 Hz to 3 kHz: noise alone, or a signal under the FM threshold |
-| confirmed digital frame sync | Detect steps aside when M17, DMR, NXDN or P25 confirms its own sync on the key-up |
+| confirmed digital frame sync | Detect steps aside when M17, DMR, NXDN, dPMR or P25 confirms its own sync on the key-up |
 | a 4800 or 2400 Bd symbol clock | In Detect, a clock line at least 20 times the median is rejected; from 10 times up to 20 times it is rejected when tone share is below 0.10. A steady tone (at least 80 % of power within 30 Hz of one line) bypasses this clock check |
 
 Expect bypasses sync and clock classification, but still requires sufficient length and a measurable signal.

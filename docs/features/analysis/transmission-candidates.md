@@ -1,6 +1,6 @@
 # Transmission candidates
 
-The analysis worker makes RF candidates available to P25 and NXDN. Each candidate describes a stretch of detected
+The analysis worker makes RF candidates available to P25, NXDN and dPMR. Each candidate describes a stretch of detected
 signal and the samples available for filtering and sync acquisition within the key-up.
 
 ## Detector evidence

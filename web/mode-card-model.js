@@ -1,5 +1,5 @@
 // The shared digital mode card's pure parts (no DOM, so Node can test them): the eyes, figures table and histogram that
-// NXDN and P25 show up front. A mode supplies a spec (`views`, `matched`, `matchedTitle`, `stepHz`, ...); the rest is here.
+// NXDN, dPMR and P25 show up front. A mode supplies a spec (`views`, `matched`, `matchedTitle`, `stepHz`, ...); the rest is here.
 import { eyeCaption, fittedLevels, fixed, unreliable, viewFigureRows, viewRow } from "./eye-model.js";
 
 const num = (value) => typeof value === "number" && Number.isFinite(value);

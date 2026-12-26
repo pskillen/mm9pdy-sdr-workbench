@@ -512,7 +512,7 @@ class _Checker:
                         elif value == "auto":
                             fix = "Remove this option. The built-in mode analysers gate automatically"
                         else:
-                            fix = "Remove this option. Available mode analysers include `dmr`, `m17`, `nxdn` and `p25`"
+                            fix = "Remove this option. Available mode analysers include `dmr`, `m17`, `nxdn`, `dpmr` and `p25`"
                         self.warn(f"{where}.options.{key}", f"The fsk4 protocol option {value!r} is obsolete", fix)
                     else:
                         self.error(

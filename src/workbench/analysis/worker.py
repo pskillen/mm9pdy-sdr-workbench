@@ -1,7 +1,7 @@
 """Analysis worker: `python -I -m workbench.analysis.worker <run_dir> --rev N [--only NAME] [--upto-bytes B]`.
 
 Prints one JSON progress object per line (`{"phase", "frac"}`), then a last `{"phase": "done", ...}` line. Writes
-`analysis/rev-N/{detector,levels,spectra,audio,fsk2,fsk4,dmr,m17,fm,p25,nxdn,am,ssb,lora,meshtastic,meshcore,tests,table,summary}.json` and
+`analysis/rev-N/{detector,levels,spectra,audio,fsk2,fsk4,dmr,m17,fm,p25,nxdn,dpmr,am,ssb,lora,meshtastic,meshcore,tests,table,summary}.json` and
 `clips/` through `revs.write_rev`, then
 rewrites the run's `export/` folder. An analyser that raises gets
 `status: error` with the end of its traceback and never stops the others.
@@ -44,6 +44,7 @@ from workbench.analysis.builtins import (
     audio,
     detector,
     dmr,
+    dpmr,
     dtmf,
     fm,
     fsk2,
@@ -103,6 +104,7 @@ PER_KEYUP = (
     "fm",
     "p25",
     "nxdn",
+    "dpmr",
     *ANALOG_MODES,
     *LORA_MODES,
     *TEXT_MODES,
@@ -115,6 +117,7 @@ GATED = (
     "fm",
     "p25",
     "nxdn",
+    "dpmr",
     *ANALOG_MODES,
     *LORA_MODES,
     *TEXT_MODES,
@@ -131,6 +134,7 @@ _AUDIO_BASED = (
     "fm",
     "p25",
     "nxdn",
+    "dpmr",
     *ANALOG_MODES,
     *TEXT_MODES,
     "dtmf",
@@ -148,6 +152,7 @@ MODULES = {
     "fm": fm,
     "p25": p25,
     "nxdn": nxdn,
+    "dpmr": dpmr,
     "am": am,
     "ssb": ssb,
     "lora": lora,
@@ -169,8 +174,8 @@ DECODE_VALUES = (
     "text_stripped",
 )
 # Analysers that also run in expect mode when the key-up's "Analyze as" choice is the key: NXDN48's eye card is
-# the generic 4FSK eye at 2400 Bd, so forcing NXDN measures it as well.
-ALSO_EXPECTED = {"nxdn": ("fsk4",)}
+# the generic 4FSK eye at 2400 Bd, so forcing NXDN measures it as well; dPMR is the same signal class.
+ALSO_EXPECTED = {"nxdn": ("fsk4",), "dpmr": ("fsk4",)}
 _DETECT_SHARE = 0.6  # the rest of the progress bar belongs to the per-key-up analysers
 
 
@@ -286,7 +291,7 @@ def _preferred_eye(by_name: dict, n: str) -> dict | None:
         eye = _eye_summary(by_name[mode].get(n))
         if eye and eye[f"{mode}_sync_found"] is True:
             return eye
-    for mode in ("p25", "nxdn"):
+    for mode in ("p25", "nxdn", "dpmr"):
         eye = _own_eye(by_name.get(mode, {}).get(n), mode)
         if eye:
             return eye
@@ -306,6 +311,17 @@ def _preferred_decode(by_name: dict, n: str, choice: str | None = None) -> dict 
         "m17": ("m17_sync_found", "m17_src", "m17_dst", "m17_lsf_crc_ok"),
         "dmr": ("dmr_sync_found", "dmr_call", "dmr_src", "dmr_dst", "dmr_colour_code", "dmr_lc_ok"),
         "nxdn": ("nxdn_rate", "nxdn_ran", "nxdn_call", "nxdn_src", "nxdn_dst"),
+        "dpmr": (
+            "dpmr_standard_read",
+            "dpmr_colour_code",
+            "dpmr_colour_number",
+            "dpmr_mode",
+            "dpmr_format",
+            "dpmr_called",
+            "dpmr_called_id",
+            "dpmr_own",
+            "dpmr_own_id",
+        ),
         "p25": ("p25_nac", "p25_call", "p25_src", "p25_dst", "p25_tgid", "p25_lc_ok"),
         "meshtastic": ("meshtastic_from", "meshtastic_to", "meshtastic_port"),
         "meshcore": ("meshcore_payload", "meshcore_advert_name"),
@@ -315,13 +331,13 @@ def _preferred_decode(by_name: dict, n: str, choice: str | None = None) -> dict 
     }
 
     def result(mode):
-        item = by_name[mode].get(n)
+        item = by_name.get(mode, {}).get(n)
         return item.get("values", {}) if item and item.get("status") == "ok" else None
 
     def compact(mode, values):
         return {"mode": mode, "values": {key: values[key] for key in fields.get(mode, ()) if key in values}}
 
-    for mode in ("m17", "dmr", "nxdn", "p25", *MESH_MODES, "lora"):
+    for mode in ("m17", "dmr", "nxdn", "dpmr", "p25", *MESH_MODES, "lora"):
         values = result(mode)
         if values is None or values.get("sync") is False:
             continue
@@ -350,7 +366,7 @@ def _preferred_decode(by_name: dict, n: str, choice: str | None = None) -> dict 
         values = result(mode)
         if values is not None:
             return compact(mode, values)
-    diagnostics = ("m17", "dmr", "nxdn", "p25", *MESH_MODES, "lora")
+    diagnostics = ("m17", "dmr", "nxdn", "dpmr", "p25", *MESH_MODES, "lora")
     order = (choice, *(mode for mode in diagnostics if mode != choice)) if choice in diagnostics else diagnostics
     for mode in order:
         values = result(mode)
@@ -732,6 +748,20 @@ def _measure_keyup(
                 decoder=voice_decoders.get("nxdn"),
                 expect="nxdn" in expect,
                 **more_options.get("nxdn", {}),
+            ),
+        )
+    if "dpmr" in wanted:
+        attempt(
+            "dpmr",
+            lambda: dpmr.run(
+                loaded,
+                near_gap=keyup.near_gap,
+                n=keyup.n,
+                frames_dir=staging.path / "dpmr",
+                voice_dir=staging.path / "dpmr",
+                decoder=voice_decoders.get("dpmr"),
+                expect="dpmr" in expect,
+                **more_options.get("dpmr", {}),
             ),
         )
     if "fm" in wanted:
@@ -1132,7 +1162,7 @@ def _remove_artifacts(staging: Path, name: str, number: int) -> None:
         paths += [f"{key}-voice.wav", f"{key}-voice.mp3"]
     if name in TIMELINE_MODES:
         paths.append(listen_name(number))
-    if name in ("dmr", "nxdn", "p25"):
+    if name in ("dmr", "nxdn", "dpmr", "p25"):
         paths += [f"{number}.frames", f"{number}.json"]
     for path in paths:
         inside(staging, Path(folder) / path).unlink(missing_ok=True)
@@ -1645,6 +1675,7 @@ _FOLDERS = {
     "m17": "m17",
     "p25": "p25",
     "nxdn": "nxdn",
+    "dpmr": "dpmr",
     **{name: name for name in (*ANALOG_MODES, *LORA_MODES, *TEXT_MODES, "dtmf")},
 }
 # analysers whose whole result goes to `<folder>/k{n:02d}.json`
@@ -1656,6 +1687,7 @@ _OFFLOAD = {
     "m17": "m17",
     "p25": "p25",
     "nxdn": "nxdn",
+    "dpmr": "dpmr",
     **{name: name for name in (*ANALOG_MODES, *LORA_MODES, *TEXT_MODES, "dtmf")},
 }
 

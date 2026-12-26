@@ -197,7 +197,8 @@ historical summaries keep their existing shape.
   Ratio, Eye opening and Eye SNR "(standard)", then the same five "(plain RRC)". A plain RRC figure is never in a
   row called matched and never subtracted from a standard-filter one. An NXDN48 key-up read by the NXDN analyser
   goes in the "(standard)" rows beside it (its own figures are through that filter; `nxdn_rate` 48 in the
-  summary). A side with its own matched filter (M17, DMR, P25, NXDN96, generic 4800 Bd) keeps the matched rows,
+  summary). So does a dPMR key-up read by the dPMR analyser (`eye_mode` `dpmr`): all its figures are the standard
+  filter's, and its plain RRC comparison is never in these rows. A side with its own matched filter (M17, DMR, P25, NXDN96, generic 4800 Bd) keeps the matched rows,
   with "—" for the 2400 Bd side. A summary stored before fsk4 2.2.0 fills only the "(plain RRC)" rows. A group
   with no values is left out. When either side has a closed eye (`decisions_reliable` false) the Outer, Inner and Ratio labels gain "(unreliable)". A voice pair has the same rows as before. Voice RMS (dBFS), Under 300 Hz (%) and C2 energy rows appear when either side has a decoded voice.
 

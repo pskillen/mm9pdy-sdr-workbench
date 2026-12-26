@@ -14,6 +14,7 @@ NAMES = (
     "audio",
     "detector",
     "dmr",
+    "dpmr",
     "dtmf",
     "fm",
     "fsk2",
@@ -31,7 +32,7 @@ NAMES = (
     "textk5",
 )
 RRC_EYE_ANALYSERS = ("fsk4", "dmr", "m17")
-DIGITAL_MODES = ("dmr", "m17", "nxdn", "p25")
+DIGITAL_MODES = ("dmr", "m17", "nxdn", "dpmr", "p25")
 ANALOG_MODES = ("am", "ssb")
 MESH_MODES = ("meshtastic", "meshcore")
 LORA_MODES = ("lora", *MESH_MODES)

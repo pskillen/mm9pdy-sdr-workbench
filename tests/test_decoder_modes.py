@@ -1,4 +1,4 @@
-"""One owner voice decoder per mode (dmr, p25, nxdn): the table, validation, record sizes, the config, the CLI, the
+"""One owner voice decoder per mode (dmr, p25, nxdn, dpmr): the table, validation, record sizes, the config, the CLI, the
 shared voice hook and the voice route's folders. Fake decoders only: nothing here names or needs a real one."""
 
 import json
@@ -13,12 +13,13 @@ from workbench.cli import main
 from workbench.config import ConfigError, load_config
 from workbench.decoders import DecoderError
 
-RECORDS = {"dmr": 10, "p25": 19, "nxdn": 10}
-FORMATS = {"dmr": "dmr-ambe72-v1", "p25": "p25-imbe144-v1", "nxdn": "nxdn-ambe72-v1"}
+RECORDS = {"dmr": 10, "p25": 19, "nxdn": 10, "dpmr": 10}
+FORMATS = {"dmr": "dmr-ambe72-v1", "p25": "p25-imbe144-v1", "nxdn": "nxdn-ambe72-v1", "dpmr": "dpmr-ambe72-v1"}
 
 
 def test_the_mode_table():
-    assert list(decoders.MODES) == ["dmr", "p25", "nxdn"]
+    assert list(decoders.MODES) == ["dmr", "p25", "nxdn", "dpmr"]
+    assert decoders.MODES["dpmr"]["label"] == "dPMR"
     for mode, info in decoders.MODES.items():
         assert (info["record"], info["format"], info["folder"]) == (RECORDS[mode], FORMATS[mode], mode)
         assert decoders.mode_of_format(info["format"]) == mode
@@ -119,7 +120,7 @@ def describe(frames, mode):
     frames.with_suffix(".json").write_text(json.dumps({"format": FORMATS[mode]}), encoding="utf-8")
 
 
-@pytest.mark.parametrize("mode", ["p25", "nxdn"])
+@pytest.mark.parametrize("mode", ["p25", "nxdn", "dpmr"])
 def test_test_takes_the_mode_from_the_json_beside_the_frames(tmp_path, capsys, mode):
     script = fake_decoder(tmp_path, record=RECORDS[mode])
     assert cli(tmp_path, "set", mode, "--", str(script), "{frames}", "{wav}") == 0

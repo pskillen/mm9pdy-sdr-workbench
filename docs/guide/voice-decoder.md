@@ -1,7 +1,7 @@
-# Voice decoder: hear DMR, P25 and NXDN voice with your own decoder
+# Voice decoder: hear DMR, P25, NXDN and dPMR voice with your own decoder
 
-The workbench decodes M17 voice itself. It does **not** decode DMR, P25 or NXDN voice: that needs an AMBE+2 (DMR,
-NXDN) or IMBE (P25) decoder, and the workbench ships none, names none and links none. If you have one, you can plug it
+The workbench decodes M17 voice itself. It does **not** decode DMR, P25, NXDN or dPMR voice: that needs an AMBE+2 (DMR,
+NXDN, dPMR) or IMBE (P25) decoder, and the workbench ships none, names none and links none. If you have one, you can plug it
 in, one program per mode. The workbench then hands it each over's voice frames and treats the WAV it writes exactly
 like M17 voice: the **Decoded voice** row with a player and downloads, the level readings and warning badges, and the
 Results list.
@@ -10,16 +10,19 @@ With no decoder set for a mode, nothing changes: that mode's card says "Voice no
 
 ## The three modes
 
-All three work the same way: only the frames file differs.
+All four work the same way: only the frames file differs.
 
 | Mode | Frames | Record | Format name | Written by |
 | --- | --- | --- | --- | --- |
 | `dmr` | AMBE+2, 72 bits per 20 ms | 10 bytes | `dmr-ambe72-v1`, [DMR frames file](../reference/dmr-frames.md) | `dmr` |
 | `p25` | IMBE, 144 bits per 20 ms | 19 bytes | `p25-imbe144-v1`, [P25 frames file](../reference/p25-frames.md) | [`p25`](../features/analysis/p25.md) |
 | `nxdn` | AMBE+2, 72 bits per 20 ms | 10 bytes | `nxdn-ambe72-v1`, [NXDN frames file](../reference/nxdn-frames.md) | [`nxdn`](../features/analysis/nxdn.md) (NXDN48 and half-rate NXDN96) |
+| `dpmr` | AMBE+2, 72 bits per 20 ms | 10 bytes | `dpmr-ambe72-v1`, [dPMR frames file](../reference/dpmr-frames.md) | [`dpmr`](../features/analysis/dpmr.md) (direct voice) |
 
-DMR, P25 and NXDN frames are all produced today. An encrypted P25 call's or a ciphered NXDN call's frames are written
-but never handed to the decoder. Full-rate NXDN96 voice is unsupported.
+DMR, P25, NXDN and dPMR frames are all produced today. An encrypted P25 call's or a ciphered NXDN call's frames are
+written but never handed to the decoder; nor are those of a dPMR call that is not marked as standard content.
+Full-rate NXDN96 voice is unsupported. A decoder that reads the DMR frames file reads the NXDN and dPMR ones
+unchanged: the record is the same.
 
 ## What your decoder must do
 
@@ -27,7 +30,7 @@ It is a program that reads one file and writes one file.
 
 | | |
 | --- | --- |
-| **Input** | The mode's frames file for the over being decoded: one record per 20 ms voice frame (10 bytes for DMR and NXDN, 19 for P25), erasures marked. The formats are in the table above. |
+| **Input** | The mode's frames file for the over being decoded: one record per 20 ms voice frame (10 bytes for DMR, NXDN and dPMR, 19 for P25), erasures marked. The formats are in the table above. |
 | **Output** | A WAV file: **mono, 16-bit, 8000 Hz**. One 20 ms block (160 samples) per input record, in order, with silence for an erasure, so the audio lines up with the frames. A WAV of another length is cut or padded and a note says so. Any other format is refused with a plain reason. |
 | **Exit code** | 0 on success. Anything else is a failure. |
 | **Time** | 60 s by default. Slower is stopped (change it with `--timeout`). |
@@ -45,10 +48,11 @@ by the input path and the output path:
 sdr-workbench decoder set dmr -- /absolute/path/to/program {frames} {wav}
 sdr-workbench decoder set p25 --timeout 120 -- /absolute/path/to/program --in {frames} --out={wav}
 sdr-workbench decoder set nxdn -- /absolute/path/to/program {frames} {wav}
+sdr-workbench decoder set dpmr -- /absolute/path/to/program {frames} {wav}
 ```
 
-The setting goes in your workbench config (`~/.config/sdr-workbench/config.json`, key `decoders.dmr`, `decoders.p25` or
-`decoders.nxdn`), never in a project, and its other keys are kept. The three can be the same program or three. Each of the two placeholders must appear in an argument. Restart a running
+The setting goes in your workbench config (`~/.config/sdr-workbench/config.json`, key `decoders.dmr`, `decoders.p25`,
+`decoders.nxdn` or `decoders.dpmr`), never in a project, and its other keys are kept. They can be the same program or different ones. Each of the two placeholders must appear in an argument. Restart a running
 workbench to make it use a new setting.
 
 Check it before you rely on it. `test` takes a frames file, or a run folder (it picks the first key-up of the newest

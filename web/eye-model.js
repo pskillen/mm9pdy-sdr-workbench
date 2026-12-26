@@ -498,12 +498,15 @@ export function plainAt2400(eye) {
   return eye.baud === 2400 || (eye.protocol === "nxdn48" && eye.matched_view === "rrc0.2");
 }
 
-// True for an NXDN48 key-up read by the NXDN analyser: its own figures are through the standard receive filter.
+// True for an NXDN48 key-up read by the NXDN analyser or a dPMR key-up read by the dPMR analyser: its own figures are
+// through the standard receive filter (dPMR's always: its plain RRC comparison is not in the summary's eye).
 function nxdn48(eye) {
-  return eye?.mode === "4fsk" && eye.eye_mode === "nxdn" && eye.nxdn_rate === 48;
+  if (eye?.mode !== "4fsk") return false;
+  return eye.eye_mode === "dpmr" || (eye.eye_mode === "nxdn" && eye.nxdn_rate === 48);
 }
 
-// A side's figures through the standard filter: a generic 2400 Bd eye's `shaped_` values or an NXDN48 key-up's own.
+// A side's figures through the standard filter: a generic 2400 Bd eye's `shaped_` values or an NXDN48 or dPMR
+// key-up's own.
 function standardFigures(eye) {
   if (nxdn48(eye)) return { ...eye, doubtful: eye.decisions_reliable === false };
   if (!standardJudged(eye)) return null;
@@ -523,7 +526,7 @@ export function eyePlainNote(eye) {
 
 export function eyeMetrics(eyeA, eyeB) {
   // Once a side is a generic 2400 Bd eye the figures are shown per filter: its own under "(plain RRC)" and
-  // "(standard)", and an NXDN48 side's (read through the standard filter) under "(standard)" beside them.
+  // "(standard)", and an NXDN48 or dPMR side's (read through the standard filter) under "(standard)" beside them.
   const perFilter = plainAt2400(eyeA) || plainAt2400(eyeB);
   const moved = (eye) => perFilter && (plainAt2400(eye) || nxdn48(eye));
   const pick = (eye, row) => {

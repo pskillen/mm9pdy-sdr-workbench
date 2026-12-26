@@ -178,6 +178,7 @@ def _write_tone(path, rate: int, tone_hz: float, seconds: float = 2.0, amplitude
         ("m17", False, 8_000, 450.0),
         ("p25", False, 8_000, 2_100.0),
         ("nxdn", False, 8_000, 3_000.0),
+        ("dpmr", False, 8_000, 2_600.0),
         ("fsk4", False, 8_000, 800.0),
         ("dmr", True, 8_000, 1_500.0),
     ],

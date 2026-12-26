@@ -5,8 +5,9 @@ four-level FSK key-up at **4800 symbols/s** (M17's rate) or **2400 symbols/s** (
 dPMR). It provides the shared measurements used by [DMR](dmr.md), [M17](m17.md), [P25](p25.md) and
 [NXDN](nxdn.md), which each have their own gates and result files (they keep their own 4800 Bd or NXDN gates; only
 the generic analyser takes 2400 Bd). At 2400 Bd it judges the key-up against the **standard** dPMR and NXDN48
-pulse and says so when a plain pulse fits better. The workbench does not decode dPMR here, so this is its
-measurement of a dPMR signal's pulse and deviation.
+pulse and says so when a plain pulse fits better. dPMR has its own analyser, [dpmr](dpmr.md), which reads the frames,
+IDs and voice of a dPMR key-up through the standard filter; this one measures the pulse and deviation of any
+2400 Bd key-up, dPMR included, without decoding it.
 See [revision compatibility](mode-migration.md) for past combined results.
 
 ## Pipeline

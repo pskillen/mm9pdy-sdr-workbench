@@ -1,8 +1,8 @@
 """The owner's own voice decoders: one argv list per mode in the workbench config, run once per key-up.
 
-The workbench ships no decoder. `decoders.<mode>` in `config.json` (`MODES`: dmr, p25, nxdn) names a program (an
+The workbench ships no decoder. `decoders.<mode>` in `config.json` (`MODES`: dmr, p25, nxdn, dpmr) names a program (an
 absolute path) and its arguments; `{frames}` and `{wav}` inside any argument are replaced by the key-up's frames file
-(docs/reference/dmr-frames.md, p25-frames.md, nxdn-frames.md) and the WAV the program must write (mono, 16-bit,
+(docs/reference/dmr-frames.md, p25-frames.md, nxdn-frames.md, dpmr-frames.md) and the WAV the program must write (mono, 16-bit,
 8000 Hz). The program runs with `shell=False`, no stdin, its output
 kept to the last 4 KB of each stream, a timeout and a temporary directory as its working directory. Every failure is a
 `DecoderError` with a plain reason; the caller turns it into `voice_decoded: false` and never fails the analysis.
@@ -39,6 +39,7 @@ MODES = {
     "dmr": {"label": "DMR", "record": RECORD, "format": "dmr-ambe72-v1", "folder": "dmr"},
     "p25": {"label": "P25", "record": 19, "format": "p25-imbe144-v1", "folder": "p25"},
     "nxdn": {"label": "NXDN", "record": 10, "format": "nxdn-ambe72-v1", "folder": "nxdn"},
+    "dpmr": {"label": "dPMR", "record": 10, "format": "dpmr-ambe72-v1", "folder": "dpmr"},
 }
 
 

@@ -38,7 +38,7 @@ def test_first_hello_and_presence_updates(client, bearer):
         assert {"version", "git_sha", "runs_dir", "decoders"} == set(hello["server"])
         assert hello["server"]["decoders"] == {
             mode: {"label": label, "set": False, "program": None}
-            for mode, label in (("dmr", "DMR"), ("p25", "P25"), ("nxdn", "NXDN"))
+            for mode, label in (("dmr", "DMR"), ("p25", "P25"), ("nxdn", "NXDN"), ("dpmr", "dPMR"))
         }
         assert hello["state"]["server"]["value"]["demo"] is True
         # Where the runs live follows --data, so the page can write a run's folder for an agent.
