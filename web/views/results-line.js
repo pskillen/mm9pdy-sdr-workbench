@@ -5,6 +5,20 @@ import { useCapture } from "./freerun.js";
 
 const html = htm.bind(h);
 
+export function ResultsBand({ title, older, draft, onShow, onDismiss }) {
+  return html`<div class=${onDismiss ? "results-line" : "results-line viewer-newer"} role="status">
+    <div class="results-line-copy">
+      <strong>${title}</strong>
+      ${older && html`<span>The figures on screen are from the older analysis.</span>`}
+      ${draft && !draft.submitting && html`<span>Discard pending choices before showing newer results.</span>`}
+    </div>
+    <div class="results-line-actions">
+      <button type="button" class="primary" disabled=${Boolean(draft)} onClick=${onShow}>Show</button>
+      ${onDismiss && html`<button type="button" aria-label="Dismiss" onClick=${onDismiss}>✕</button>`}
+    </div>
+  </div>`;
+}
+
 // Announces a new analysis revision of the run on screen, as a line at the top of the Bench (not floating over it).
 // Nothing else on the page changes until Show is pressed.
 export function ResultsLine() {
@@ -15,13 +29,11 @@ export function ResultsLine() {
   if (!notice || !run || notice.run !== `${run.project}/${run.id}`) return null;
   if (shown?.run === notice.run && shown.rev === notice.rev) return null;
   const draft = pendingChoiceRun.value?.run === notice.run ? pendingChoiceRun.value : null;
-  return html`<div class="results-line" role="status">
-    <span>Results updated (rev ${notice.rev})${notice.provisional ? " · provisional" : ""}:</span>
-    <button type="button" class="primary" disabled=${Boolean(draft)} onClick=${() => {
+  const title = `Results updated (rev ${notice.rev})${notice.provisional ? " · provisional" : ""}`;
+  return html`<${ResultsBand} title=${title} older=${shown?.run === notice.run} draft=${draft}
+    onShow=${() => {
       shownResults.value = { run: notice.run, rev: notice.rev };
       resultsNotice.value = null;
-    }}>Show</button>
-    ${draft && !draft.submitting && "Discard pending choices before showing newer results."}
-    <button type="button" aria-label="Dismiss" onClick=${() => { resultsNotice.value = null; }}>✕</button>
-  </div>`;
+    }}
+    onDismiss=${() => { resultsNotice.value = null; }} />`;
 }

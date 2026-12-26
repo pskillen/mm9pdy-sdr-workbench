@@ -446,8 +446,7 @@ def _decode_rank(frame):
 def _frame_rank(frame):
     """Which frame a grid slot keeps when sync words at different alignments (or of different kinds) land in it:
     a passed CRC, then the fewest corrected bits of its decode, then the sync score. It mostly rejects a false sync
-    word found in the payload a few symbols off (a false packet sync has no error limit, and one can still be
-    kept in an empty slot)."""
+    word found in the payload a few symbols off."""
     return _decode_rank(frame)
 
 
@@ -462,6 +461,9 @@ def _grid_frames(candidates, anchor):
         if not _on_grid(frame["time_s"], anchor["time_s"]):
             continue
         if frame["kind"] == "LSF" and not frame.get("crc_ok"):
+            continue
+        # The CRC-checked setup fixes the mode for this grid. Packet sync can occur in voice data.
+        if frame["kind"] == "packet" and anchor.get("mode") == "stream":
             continue
         if frame["kind"] == "stream" and _decode_errors(frame) >= 15:
             continue

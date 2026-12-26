@@ -167,6 +167,22 @@ eye stays open enough to read cleanly. Frame counts and CRC passes were the same
 A transmitter that follows the spec reads about 13 % low through the plain 2400 Bd view of the `fsk4` analyser; this
 analyser reads it through the NXDN receive filter.
 
+## Frame share
+
+From 2.1.0 the card, list and CSV count the slots between decoded frames and include damaged edge slots.
+From 2.1.1 a known start (`nxdn_start_known`) requires a header (LICH function 0) preceded by a complete
+192-symbol slot of padding or preamble with at most two distinct levels. VCALL can repeat in several headers
+and during voice, so it never stops the search. A missing or inconclusive preceding slot leaves the start
+unknown. A CRC-checked FACCH1 TX_REL confirms the end (`nxdn_end_known`).
+An adjacent frame with valid LICH and nonzero, CRC-checked SACCH can establish a slot even if sync failed.
+Outside those slots, an unconfirmed edge extends only over complete 192-symbol intervals
+inside the RF signal. Each must contain at least 12 decisions at each level and each quarter must have a median
+distance to the nearest level within a quarter of the level spacing. This excludes silence and repeating two-level
+preambles. A repeating one- or two-symbol pattern across the last 32 symbols and the next 16 marks
+a partial final frame. A whole quarter of repeating padding also stops the extension. Continuous four-level
+modulation alone cannot identify the call boundary, so the edge still says
+unknown. Lost slots reduce `nxdn_frame_share` and contribute no bits to BER. Older revisions lack the edge flags.
+
 ## Known gaps
 
 - Full-rate NXDN96 voice is unsupported. Calls with an unread NXDN96 voice option retain their measurements
@@ -175,8 +191,10 @@ analyser reads it through the NXDN receive filter.
   above are not decoded.
 - Analysis covers the first 10 s of a key-up by default. The project can set a different cap.
 - The Inspector header’s voice badges come from `fsk4` only.
-- Frames lost before the first frame found or after the last are not counted: `nxdn_frames_expected` runs from the
-  first frame found to the last, so a call that lost its start or end still reads a full frame share.
+- Without a readable boundary or enough continuous four-level signal, an edge stays unknown. Loss beyond
+  the supported span cannot be measured. A full share then applies only to the observed span.
+- Another four-level transmission straight after a call whose release was not read can count as lost NXDN frames,
+  when almost no gap separates them and its symbols line up with the call's clock. The end still reads unknown.
 - A revision stored before nxdn 2.0.0 keeps its figures until the run is analysed again. The card and the CSV
   label them from the result's `nxdn_decode_view`. The summary does not record the filter, so the results list and
   Compare can only say "filter not recorded: re-analyse".

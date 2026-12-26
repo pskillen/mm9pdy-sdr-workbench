@@ -206,7 +206,9 @@ payload in hex (16 bytes a line) and the text. With no sync it says so with the 
 
 The list, the overview and the inspector take an immutable revision object as props and never read a live signal.
 
-- A new revision for the run on screen shows a toast, **Results updated (rev N): Show**. Until **Show** the list,
+- A full-width status band says **Results updated (rev N)** on the Bench or **Newer results (rev N) are ready**
+  in Runs. When older figures are on screen the band says so. Pending choices disable **Show** until resolved.
+  Dismissing the Bench notice leaves the current figures in place. Until **Show** the list,
   the open key-up, its lanes, the zoom and a **playing clip** stay exactly as they are.
 - **Show** swaps the list and the inspector to the new revision. The same transmission stays selected, matched by
   overlap in capture time (key-up numbers can change between revisions); if nothing overlaps, the selection clears.

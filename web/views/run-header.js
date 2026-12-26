@@ -7,6 +7,7 @@ import { nameParts } from "../run-name.js";
 import { analysisJob, conn, libraryNotice, pendingChoiceRun, resultsNotice, serverState } from "../state.js";
 import { switchProject } from "./project-chip.js";
 import { useCapture } from "./freerun.js";
+import { ResultsBand } from "./results-line.js";
 import { Progress } from "./runs.js";
 
 const html = htm.bind(h);
@@ -92,9 +93,6 @@ export function RunHeader({ run, mode, row: given, newer, onShowNewer }) {
       <${Progress} run=${run} />
     </div>
     <div class="run-header-actions">
-      ${newer && html`<span class="viewer-newer">Newer results (rev ${newer}) are ready.
-        <button type="button" class="primary" disabled=${Boolean(draft)} onClick=${onShowNewer}>Show</button>
-        ${draft && !draft.submitting && "Discard pending choices before showing newer results."}</span>`}
       ${!draft && html`<button type="button" disabled=${!connected || thisRecords || busy || !(row.bytes > 0)}
         onClick=${reanalyse}>${label}</button>`}
       ${row.bytes > 0 && html`<a class="button-link" href=${`#/waterfall?run=${run}${analysed ? `&rev=${row.current_rev}` : ""}`}
@@ -104,5 +102,7 @@ export function RunHeader({ run, mode, row: given, newer, onShowNewer }) {
         title=${recordingNow ? "Stop the current run first" : undefined}
         onClick=${() => switchProject(row.project)}>Switch to ${row.project_name || row.project}</button>`}
     </div>
+    ${newer && html`<${ResultsBand} title=${`Newer results (rev ${newer}) are ready.`} older=${true}
+      draft=${draft} onShow=${onShowNewer} />`}
   </section>`;
 }

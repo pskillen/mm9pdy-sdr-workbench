@@ -142,3 +142,43 @@ def test_vocoder_bits_are_the_burst_without_its_centre():
     assert len(voice) == len(sent) == 12
     for got, want in zip(voice, sent, strict=True):
         assert np.array_equal(got["vocoder"], want)
+
+
+def test_sync_errors_are_read_on_the_slot_clock_even_when_another_phase_decodes_cleanly():
+    from workbench.dsp import dmr
+
+    # A voice burst with a perfect payload eye at the grid instant. One SYNC dibit is
+    # wrong there, but three samples later the SYNC is perfect and the payload smeared.
+    g = np.zeros(140 * dmr.SPS)
+    first = 4 * dmr.SPS
+    at = first + np.arange(132) * dmr.SPS
+    payload = np.resize([-3, -1, 1, 3], 132)
+    sync = dmr.sync_symbols("ms_voice")
+    g[at] = payload
+    g[at + 3] = payload + np.resize([0.6, -0.4, -0.6], 132)
+    g[at[54:78] + 3] = g[at[54:78]] = sync
+    g[at[54]] = sync[0] / 3
+    hit = {"at": first + 54 * dmr.SPS, "sync": "ms_voice", "score": 1.0}
+    result = dmr._inspect_grid(g, [hit])
+    assert result["bursts"][0]["start"] == first + 3
+    assert result["ber_parts"]["sync"] == (1, 48)
+
+
+@pytest.mark.parametrize("usable", [True, False])
+def test_slot_clock_counts_sync_even_when_payload_and_decode_prefer_another_phase(usable):
+    from workbench.dsp import dmr
+
+    first = 4 * dmr.SPS
+    at = first + np.arange(132) * dmr.SPS
+    g = np.zeros(140 * dmr.SPS)
+    sync = dmr.sync_symbols("ms_voice")
+    g[at + 2] = np.resize([-3, -1, 1, 3], 132)
+    g[at[54:78] + 2] = sync
+    if usable:
+        # The slot line sees a different gain and DC and one outer level sent as an inner.
+        g[at[54:78]] = 5 + 2 * sync
+        g[at[54]] = 5 + 2 * sync[0] / 3
+    hit = {"at": first + 54 * dmr.SPS, "sync": "ms_voice", "score": 1.0}
+    result = dmr._inspect_grid(g, [hit])
+    assert result["bursts"][0]["start"] == first + 2
+    assert result["ber"] == ((1, 48, 1) if usable else (0, 0, 0))

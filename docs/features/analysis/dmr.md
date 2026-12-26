@@ -38,6 +38,15 @@ over with extractable frames.
   a voice LC header or terminator is checked by RS(12,9) under its Table B.21 mask, and a CSBK, PI header or data
   header by CRC-CCITT under its mask. The embedded LC of B to E is Hamming(16,11,4) rows, a column parity and the
   five-bit checksum.
+- **SYNC timing for BER.** DMR 1.1.1 reads the 48 SYNC bits at the fitted slot clock, with gain and
+  DC measured there. The decoder still searches seven phases to recover the burst. If the burst runs off
+  the samples at the slot clock or the fitted gain there is nonpositive, the estimate omits those 48 bits
+  and their errors. Other protected bits still count. A burst with no counted bits adds nothing to BER
+  coverage. Voice, IDs and burst acceptance keep their decode timing.
+  The line averages timing over the available SYNCs. With few hits it is less independent and can still
+  read low. With one hit the line passes through that SYNC's own best position. BERs from before 1.1.0
+  used the best per-burst SYNC fit and are not directly comparable. The interim 1.1.0 method used a noisy
+  payload eye estimate. Re-analyse both runs before comparing them.
 - **Identity.** The LC of the over comes from the first Reed-Solomon-good voice LC header, else a good terminator,
   else the most common checksum-good embedded group or private call; `dmr_lc_from` says which, and a note appears when
   an embedded LC and the header disagree. FLCO 0 is a group call (the destination is the talkgroup), FLCO 3 a private

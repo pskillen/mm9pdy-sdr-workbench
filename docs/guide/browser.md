@@ -82,7 +82,7 @@ the last marker set before it started. The live timing is provisional.
 
 ## Read the results of a run
 
-Stopping a run starts an analysis. When it finishes a line at the top of the Bench says "Results updated (rev N)". Choose **Show** (or **Show results** on the run's card) to
+Stopping a run starts an analysis. When it finishes a band at the top of the Bench says "Results updated (rev N)". Choose **Show** (or **Show results** on the run's card) to
 list the run's key-ups: time, length, level, SNR, offset, peak and RMS deviation. A **silent** badge marks a
 carrier whose audio deviation is under 10 Hz RMS (a transmitter sending no voice), and a **clip 5.2 %** badge
 marks a key-up where more than 1% of the samples clipped: lower the gain. The run's verdict card adds "3 key-ups
@@ -115,8 +115,8 @@ original** link. **Left** and **Right** step through that card's figures, **Esc*
 you were. On a phone, pinch to zoom in the window and drag to pan (the page behind does not move); double-tap toggles
 between fit and a closer look, and **Reset** returns. A plot is redrawn sharp at the zoomed size. The lanes themselves do not open this way; zoom them instead.
 
-The inspector stays as it is when a newer revision arrives: you get the **Results updated** line, and a clip
-that is playing keeps playing. **Show** swaps to the new revision and keeps the same transmission open.
+After **Re-analyse**, look for the **Results updated** band on the Bench or **Newer results** in Runs.
+The figures on screen still belong to the older analysis. A playing clip keeps playing. **Show** swaps to the new revision and keeps the same transmission open.
 See [results review](../features/results-review/README.md) for the details.
 
 In a finished run, **Analyse as** in the Inspector queues a choice. **Automatic** queues a return to

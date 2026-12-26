@@ -337,7 +337,10 @@ def _preferred_decode(by_name: dict, n: str, choice: str | None = None) -> dict 
         return item.get("values", {}) if item and item.get("status") == "ok" else None
 
     def compact(mode, values):
-        return {"mode": mode, "values": {key: values[key] for key in fields.get(mode, ()) if key in values}}
+        keys = fields.get(mode, ())
+        if mode == "nxdn" and "nxdn_start_known" in values:
+            keys += ("nxdn_frames", "nxdn_frames_expected", "nxdn_start_known", "nxdn_end_known")
+        return {"mode": mode, "values": {key: values[key] for key in keys if key in values}}
 
     for mode in ("m17", "dmr", "nxdn", "dpmr", "p25", *MESH_MODES, "lora"):
         values = result(mode)

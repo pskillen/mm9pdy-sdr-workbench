@@ -164,7 +164,7 @@ and `decisions_reason` to a plain sentence, which is also a note. Then:
 
 Why 6 dB and not the eye opening (about 0.3): the opening is a 1st-to-99th-percentile worst case. The lossy synthetic
 burst opens only 0.25 yet decides its symbols correctly and gives a true H(f) (-2.9 dB at 35 Hz against the channel's
--2.4); the real clipped `m17-154528` opens 0.31 with an eye SNR of 7.2 dB and decodes 77 frames. The eye SNR separates
+-2.4); the real clipped `m17-154528` opens 0.31 with an eye SNR of 7.2 dB and decodes 76 frames. The eye SNR separates
 the cases that mislead:
 
 | Case | Eye opening | Eye SNR | M17 frames | H(f) against the known channel |

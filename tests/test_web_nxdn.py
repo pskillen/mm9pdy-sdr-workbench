@@ -322,3 +322,9 @@ def test_d890_card_separates_crc_exclusions_from_disagreements():
     assert "FACCH1 126/126 passed · 0 excluded" in out["lines"]
     assert "FACCH1 first 280, second 0" in out["lines"][-1]
     assert "280 of 27,168 bits" in out["ber"] and "cannot isolate RF errors" in out["ber"]
+
+
+def test_card_and_list_show_nxdn_loss_and_unknown_edges():
+    v = "{...CLEAN, nxdn_frames_expected:20, nxdn_start_known:false, nxdn_end_known:false}"
+    for line in run(f"[nxdn.nxdnLines({v}).lines[1], nxdn.nxdnRowText({v})]"):
+        assert "18 of 20" in line and "2 lost" in line and "start and end unknown" in line
