@@ -546,22 +546,11 @@ def _grid(hits: list[dict]) -> tuple[list[dict], float, float]:
     return kept, float(a), float(b)
 
 
-def _payload_cost(y):
-    """Blind four-level eye cost outside SYNC. Equiprobable ±1 and ±3 have mean square 5."""
-    payload = np.concatenate((y[:SYNC_AT], y[SYNC_AT + 24 :]))
-    centred = payload - payload.mean()
-    scale = np.sqrt(np.mean(centred**2) / 5)
-    if not scale:
-        return np.inf
-    z = centred / scale
-    return float(np.mean(np.minimum((abs(z) - 1) ** 2, (abs(z) - 3) ** 2)))
-
-
 def _fit_burst(g: np.ndarray, start: float, known: np.ndarray | None, levels: dict | None):
     """132 symbol instants from `start` (the first symbol's sample) with a +-3 sample phase search. The levels (a gain
     and a DC) come from the burst's own SYNC when `known` is given, else from `levels`. Returns (symbols -3/-1/1/3,
-    levels, first sample, SYNC decisions at the payload eye or None) or None when the burst runs off the signal."""
-    best = eye = None
+    levels, first sample, SYNC decisions on the fitted slot line or None) or None when the burst runs off the signal."""
+    best = line_sync = None
     for shift in range(-3, 4):
         first = round(start) + shift
         at = first + np.arange(BURST_SYMBOLS) * SPS
@@ -584,18 +573,16 @@ def _fit_burst(g: np.ndarray, start: float, known: np.ndarray | None, levels: di
             if known is not None
             else float(np.mean((z - dec) ** 2))
         )
-        if known is not None:
-            # Keep the original decode and its timing. Only the SYNC contribution to BER
-            # uses this independent phase, with the same gain and DC fit at that phase.
-            rank = (_payload_cost(y), abs(first - start))
-            if eye is None or rank < eye[0]:
-                eye = rank, dec[SYNC_AT : SYNC_AT + 24].astype(int)
+        # Count SYNC on the slot clock, retaining this phase's own gain and DC.
+        # An unusable grid instant leaves SYNC out of BER even if the decode succeeds.
+        if known is not None and shift == 0:
+            line_sync = dec[SYNC_AT : SYNC_AT + 24].astype(int)
         if best is None or cost < best[0]:
             best = (cost, dec.astype(int), lv, first)
     if best is None:
         return None
     cost, symbols, lv, first = best
-    return symbols, {**lv, "cost": cost}, first, eye[1] if eye is not None else None
+    return symbols, {**lv, "cost": cost}, first, line_sync
 
 
 def _decode_data(bits: list[int]) -> dict | None:
@@ -757,16 +744,19 @@ def _inspect_grid(g: np.ndarray, candidates: list[dict], *, stop: int | None = N
         fitted = _fit_burst(g, a + b * h["slot"] - SYNC_AT * SPS, known, None)
         if fitted is None:
             continue
-        symbols, levels, first, eye_sync = fitted
+        symbols, levels, first, line_sync = fitted
         bits = symbols_to_bits(symbols)
-        centre = symbols_to_bits(eye_sync)
+        sync_errors = None
+        if line_sync is not None:
+            centre = symbols_to_bits(line_sync)
+            sync_errors = sum(x != y for x, y in zip(centre, int_bits(SYNC[h["sync"]], 48), strict=True))
         burst = {
             "slot": h["slot"],
             "start": first,
             "sync": h["sync"],
             "levels": levels,
             "score": h["score"],
-            "sync_errors": sum(x != y for x, y in zip(centre, int_bits(SYNC[h["sync"]], 48), strict=True)),
+            "sync_errors": sync_errors,
             "symbols": symbols,
         }
         if h["sync"].endswith("voice"):
@@ -897,10 +887,14 @@ def _identity(bursts: list[dict], result: dict) -> None:
 def _ber(bursts: list[dict], result: dict) -> None:
     """The estimate of 4.8: errors and bits over the parts the public spec protects (never the vocoder bits)."""
     parts = {name: [0, 0] for name in ("sync", "slot_type", "bptc", "emb", "embedded_lc", "null_f")}
+    counted = 0
     for bb in bursts:
-        if bb.get("sync"):
+        if bb.get("sync_errors") is not None:
             parts["sync"][0] += bb["sync_errors"]
             parts["sync"][1] += 48
+        elif bb.get("letter") == "A" and not bb.get("embedded"):
+            continue  # No other protected bits in this voice burst.
+        counted += 1
         if bb["kind"] == "data":
             parts["slot_type"][0] += bb["slot_errors"]
             parts["slot_type"][1] += 20
@@ -917,4 +911,4 @@ def _ber(bursts: list[dict], result: dict) -> None:
             parts["embedded_lc"][0] += bb["embedded"]["errors"]
             parts["embedded_lc"][1] += 128
     result["ber_parts"] = {name: tuple(v) for name, v in parts.items()}
-    result["ber"] = (sum(v[0] for v in parts.values()), sum(v[1] for v in parts.values()), len(bursts))
+    result["ber"] = (sum(v[0] for v in parts.values()), sum(v[1] for v in parts.values()), counted)
