@@ -29,6 +29,8 @@ export function waterfall(canvas, secondsPerPixel) {
   }
 
   return (frames, keyups, _run, themeChanged) => {
+    // A queued theme repaint can outlive the Bench canvas and read empty CSS colours.
+    if (!canvas.isConnected) return;
     if (!palette || themeChanged) setColors();
     pixels.fill(palette[0]);
     const newest = frames.at(-1);
