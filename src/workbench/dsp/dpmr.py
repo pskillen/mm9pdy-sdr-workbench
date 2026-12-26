@@ -418,8 +418,12 @@ def _majority(values) -> tuple[object, int]:
 def inspect(dibits: np.ndarray) -> dict | None:
     """Every dPMR frame in a stream of dibits, or None when there is no frame grid or nothing on it passes a CRC.
 
-    Returns `{"frames", "slots", "first", "header", "end", "colour", "colours_seen", "called", "own", "ids_from",
-    "mode", "version", "format", "emergency", "ber", "ber_parts"}`. Each frame is a payload frame found on the
+    Returns `{"frames", "slots", "span", "span_start", "start_known", "end_known", "first", "header", "end",
+    "colour", "colours_seen", "called", "own", "ids_from", "mode", "version", "format", "emergency", "ber",
+    "ber_parts"}`. `span` is the first and last slot a payload frame was expected in and `slots` their count: from
+    the slot after a header that passed its CRC (`start_known`) and up to the end frame (`end_known`), so frames
+    lost at either edge count as lost; an edge that was not read falls back to the first or last frame found.
+    `colours_seen` counts the channel codes read in at least two slots. Each frame is a payload frame found on the
     192-symbol grid: `{"start", "index" (its slot), "kind" ("fs2" or "cc"), "sync_errors", "cch", "voice"}`, where
     `voice` is the four 72-bit vocoder frames as they are on air (None each when the call or the frame carries
     data). `header` and `end` are the header and end frames on the same grid, or None. The IDs, mode, version and
@@ -454,19 +458,20 @@ def inspect(dibits: np.ndarray) -> dict | None:
         if distance[nearest] <= MAX_SYNC_ERRORS:
             codes[CHANNEL_CODES[nearest]] += 1
     code = codes.most_common(1)[0][0] if codes else None
+    seen = max(1, sum(times >= 2 for times in codes.values())) if codes else 0  # one misread slot is not a code
     code_bits = _bits(code, 24) if code is not None else None
 
-    frames, end = [], None
-    for index, at in enumerate(range(anchor % FRAME_DIBITS, count, FRAME_DIBITS)):
+    frames, ends = [], []
+    origin = anchor % FRAME_DIBITS
+    for index, at in enumerate(range(origin, count, FRAME_DIBITS)):
         start = 2 * at
         is_sync = (at - anchor) % span == 0
-        if end is None and at + END_DIBITS <= count and fs3_errors[at] <= MAX_SYNC_ERRORS:
+        if at + END_DIBITS <= count and fs3_errors[at] <= MAX_SYNC_ERRORS:
             blocks = [_read_end(bits[start + 24 : start + 60]), _read_end(bits[start + 60 : start + 96])]
             if any(block["ok"] for block in blocks):
-                end = {"start": at, "index": index, "fs3_errors": int(fs3_errors[at]), "blocks": blocks}
-                continue
+                ends.append({"start": at, "index": index, "fs3_errors": int(fs3_errors[at]), "blocks": blocks})
         if at + FRAME_DIBITS > count:
-            break
+            continue
         if header is not None and at < header["start"] + HEADER_DIBITS:
             continue
         if is_sync:
@@ -491,6 +496,12 @@ def inspect(dibits: np.ndarray) -> dict | None:
                 "voice": [np.packbits(chunk).tobytes() for chunk in tch],
             }
         )
+    # An end frame ends the call, so nothing readable follows it. Five channel codes are within the sync tolerance
+    # of FS3 and a control channel can pass an end block's CRC-7: such a slot has readable frames after it.
+    readable = [frame["start"] for frame in frames if frame["cch"]["ok"]]
+    after = [candidate for candidate in ends if not readable or candidate["start"] > readable[-1]]
+    at_last = [candidate for candidate in ends if readable and candidate["start"] == readable[-1]]
+    end = after[0] if after else (at_last[0] if at_last else None)
     if end is not None:
         frames = [frame for frame in frames if frame["start"] < end["start"]]
     good = [frame["cch"] for frame in frames if frame["cch"]["ok"]]
@@ -538,14 +549,26 @@ def inspect(dibits: np.ndarray) -> dict | None:
     ):
         passed = [block for block in blocks if block["ok"]]
         parts[name] = (sum(block["errors"] for block in passed), width * len(passed), len(blocks) - len(passed))
+    start_known, end_known = bool(heads), end is not None
+    first = (header["start"] + HEADER_DIBITS - origin) // FRAME_DIBITS if start_known else None
+    last = end["index"] - 1 if end_known else None
+    if first is None and frames:
+        first = frames[0]["index"]
+    if last is None and frames:
+        last = frames[-1]["index"]
+    slots = max(0, last - first + 1) if first is not None and last is not None else 0
     return {
         "frames": frames,
-        "slots": frames[-1]["index"] - frames[0]["index"] + 1 if frames else 0,
+        "slots": slots,
+        "span": (first, last) if slots else None,
+        "span_start": origin + first * FRAME_DIBITS if slots else None,
+        "start_known": start_known,
+        "end_known": end_known,
         "first": frames[0]["start"] if frames else (header["start"] if header else anchor),
         "header": header,
         "end": end,
         "colour": colour(code) if code is not None else None,
-        "colours_seen": len(codes),
+        "colours_seen": seen,
         "called": called,
         "own": own,
         "ids_from": ids_from,

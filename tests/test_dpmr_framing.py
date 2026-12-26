@@ -179,3 +179,79 @@ def test_build_call_agrees_with_the_independent_encoder():
     for (_, a), (_, b) in zip(ours, theirs, strict=True):
         assert a[:48].tolist() == b[:48].tolist()  # sync or colour code and the control channel (or the header's start)
     assert ours[0][1].tolist() == theirs[0][1].tolist() and ours[-1][1].tolist() == theirs[-1][1].tolist()
+
+
+# --- where a call starts and ends ----------------------------------------------------------------------------------
+
+NEAR_FS3 = ("77DFD5", "7FFFFD", "7D5FF5", "7DDDF7", "7DF7F7")  # the channel codes within 3 bits of FS3
+
+
+def lost(parts, indexes, seed=21):
+    """`parts` with the listed ones sent as random symbols: frames the receiver lost."""
+    rng = np.random.default_rng(seed)
+    return [(k, rng.integers(0, 4, len(d)) if i in indexes else d) for i, (k, d) in enumerate(parts)]
+
+
+@pytest.mark.parametrize("code", NEAR_FS3)
+def test_a_control_channel_is_not_taken_for_the_end_frame(code):
+    """These channel codes are within the sync tolerance of FS3, and a control channel can pass an end block's CRC-7.
+    An end frame has no readable frame after it, so such a slot is not the end and the call is not cut short."""
+    assert (int(code, 16) ^ dpmr.FS3).bit_count() <= dpmr.MAX_SYNC_ERRORS
+    pairs = [(ref.b2("1234567"), ref.b2("1000022"))]  # cut to 3 frames on 7D5FF5 before the fix
+    rng = np.random.default_rng(int(code, 16))
+    pairs += [tuple(int(x) for x in rng.integers(0, 0xDF6767, 2)) for _ in range(60)]
+    for called, own in pairs:
+        parts, _ = ref.call(rng, 24, called=called, own=own, code=code)
+        found = dpmr.inspect(stream(parts))
+        assert (len(found["frames"]), found["slots"]) == (96, 96), (code, hex(called), hex(own))
+        assert found["end"]["index"] == found["frames"][-1]["index"] + 1 and found["ber"][0] == 0
+        assert all(block["ok"] for block in found["end"]["blocks"])
+
+
+@pytest.mark.parametrize("code", ("577577", "7D5FF5"))
+def test_a_real_end_frame_followed_by_noise_still_ends_the_call(code):
+    parts, _ = ref.call(np.random.default_rng(4), 3, code=code)
+    for seed in range(20):
+        found = dpmr.inspect(stream(parts, tail=3000, seed=seed))
+        assert (len(found["frames"]), found["slots"], found["end_known"]) == (12, 12, True)
+        assert found["end"]["index"] == found["frames"][-1]["index"] + 1
+
+
+def test_frames_lost_at_the_start_or_the_end_of_a_call_count_as_lost():
+    """The header fixes where the first payload frame is and the end frame where the last one is, so frames lost at
+    either edge are expected frames that were not found, like frames lost in the middle."""
+    parts, _ = ref.call(np.random.default_rng(4), 10)  # H, 40 payload frames, E
+    for gone, kept in ((range(1, 21), range(20, 40)), (range(21, 41), range(20)), (range(2, 40), (0, 39))):
+        found = dpmr.inspect(stream(lost(parts, set(gone))))
+        assert (found["start_known"], found["end_known"]) == (True, True)
+        assert (len(found["frames"]), found["slots"]) == (len(kept), 40)
+        first = found["span"][0]
+        assert found["span"] == (first, first + 39) and [f["index"] - first for f in found["frames"]] == list(kept)
+    middle = dpmr.inspect(stream(lost(parts, set(range(11, 31)))))
+    assert (len(middle["frames"]), middle["slots"]) == (20, 40)
+
+
+def test_an_edge_that_was_not_read_is_unknown_and_counted_from_the_frames_found():
+    parts, _ = ref.call(np.random.default_rng(4), 10)
+    no_header = dpmr.inspect(stream(lost(parts, {0, *range(1, 9)})))  # header and the first 8 frames lost
+    assert (no_header["start_known"], no_header["end_known"]) == (False, True)
+    assert (len(no_header["frames"]), no_header["slots"]) == (32, 32)
+    no_end = dpmr.inspect(stream(lost(parts, {*range(33, 41), 41})))  # the last 8 frames and the end frame lost
+    assert (no_end["start_known"], no_end["end_known"]) == (True, False)
+    assert (len(no_end["frames"]), no_end["slots"]) == (32, 32)
+    neither = dpmr.inspect(stream(lost(parts, {0, *range(1, 5), *range(20, 24), *range(37, 41), 41})))
+    assert (neither["start_known"], neither["end_known"]) == (False, False)
+    assert (len(neither["frames"]), neither["slots"]) == (28, 32)  # the middle loss still counts
+    whole = dpmr.inspect(stream(parts))
+    assert (whole["start_known"], whole["end_known"], len(whole["frames"]), whole["slots"]) == (True, True, 40, 40)
+
+
+def test_one_misread_colour_code_slot_is_not_a_second_colour_code():
+    parts, _ = ref.call(np.random.default_rng(4), 6)  # 24 frames on 577577: 12 colour code slots and the header's
+    other = ref.dibits(ref.hexbits("F75757"))  # channel code 48
+    once = [(k, d.copy()) for k, d in parts]
+    once[2][1][:12] = other
+    assert dpmr.inspect(stream(once))["colours_seen"] == 1
+    twice = [(k, d.copy()) for k, d in once]
+    twice[6][1][:12] = other
+    assert dpmr.inspect(stream(twice))["colours_seen"] == 2
