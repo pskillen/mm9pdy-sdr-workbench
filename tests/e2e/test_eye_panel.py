@@ -44,9 +44,11 @@ def figure(page, key):
     return float(text.replace(",", "").replace("−", "-"))
 
 
-def figure_for(page, key, view):
-    """One row of the figures table in the column of the view named `view` (rrc0.2 is the third), as a number."""
-    column = {"raw": 1, "rrc0.5": 2, "rrc0.2": 3}[view]
+def figure_for(page, key, view, *, at_2400=False):
+    """One row of the figures table in the column of the view named `view` (rrc0.2 is the third at 4800 Bd; at
+    2400 Bd the standard view is first and plain RRC second), as a number."""
+    order = ("standard", "rrc0.2", "raw", "rrc0.5") if at_2400 else ("raw", "rrc0.5", "rrc0.2")
+    column = order.index(view) + 1
     text = card(page, "Eye diagram").locator(f"tr[data-figure={key}] td:nth-of-type({column})").inner_text()
     return float(text.replace(",", "").replace("−", "-"))
 
@@ -404,7 +406,8 @@ def test_a_closed_eye_is_flagged_with_its_reason_and_h_of_f_is_not_a_measurement
 @pytest.mark.parametrize("scene", ["eye-2400", "eye-nxdn48"])
 def test_a_2400_bd_key_up_gets_an_eye_card_in_nxdn48_dpmr_terms(browser, tmp_path, scene):
     """A clean 2400 Bd key-up gets the card on its own; the owner's weak NXDN48 key-up gets it from Analyse as NXDN.
-    Either way: 2400 Bd, the alpha 0.2 headline, nominal 1050 / 350, and an H(f) axis that stops at 1.4 kHz."""
+    Either way: 2400 Bd, four eyes with the standard view as the headline and none called matched, nominal
+    1050 / 350, the pulse verdict in plain words, and an H(f) axis that stops at 1.4 kHz."""
     from scripts import demo_shot
 
     with start_server(demo_iq=demo_shot._scene_iq(scene, tmp_path)) as server:
@@ -415,15 +418,65 @@ def test_a_2400_bd_key_up_gets_an_eye_card_in_nxdn48_dpmr_terms(browser, tmp_pat
             demo_shot.EYE_SCENES[scene](page, server)
             eye = card(page, "Eye diagram")
             expect(eye.locator(".eye-mode")).to_have_text("4FSK 2400 Bd · NXDN48/dPMR")
-            expect(eye.locator('figure[data-view="rrc0.2"]')).to_contain_text("(matched)")
+            expect(eye.locator("figure.eye-view")).to_have_count(4)
+            expect(eye.locator("figure.eye-view canvas")).to_have_count(4)
+            expect(eye.locator(".eye-view.is-matched")).to_have_attribute("data-view", "standard")
+            expect(eye.locator('figure[data-view="standard"] .eye-title')).to_have_text("Standard (dPMR/NXDN48)")
+            expect(eye.locator('figure[data-view="rrc0.2"] .eye-title')).to_have_text("Plain RRC α 0.2")
+            expect(eye.locator("th.is-matched")).to_have_text("Standard")
+            expect(eye).not_to_contain_text("matched")  # neither view is called matched, nor the histogram
+            expect(eye.locator(".eye-plot .eye-title").first).to_have_text("Symbol histogram (standard view)")
             expect(eye.locator(".eye-vs")).to_contain_text("vs NXDN48/dPMR nominal ±1050 / ±350")
             expect(eye.locator(".eye-carrier")).to_contain_text(re.compile(r"\bBd\b|carrier"))
             expect(eye.locator(".eye-help").first).to_contain_text("±1050 / ±350 Hz")
             expect(eye.locator(".eye-response")).not_to_contain_text("3 kHz")
             expect(eye.locator(".eye-help").filter(has_text="H(f) is measured")).to_contain_text("NXDN48/dPMR RRC")
-            if scene == "eye-2400":
-                assert abs(figure_for(page, "outer_hz", "rrc0.2") - 1050) <= 30
+            pulse = eye.locator(".eye-shaping")
+            headline = eye.locator(".eye-headline")
+            standard_outer = figure_for(page, "outer_hz", "standard", at_2400=True)
+            expect(headline).to_contain_text(f"±{standard_outer:.0f} /")  # the headline is the standard view's
+            if scene == "eye-2400":  # a plain RRC pulse: true through plain RRC, overstated through the standard
+                assert abs(figure_for(page, "outer_hz", "rrc0.2", at_2400=True) - 1050) <= 30
+                assert standard_outer > 1150
+                expect(pulse).to_have_attribute("data-pulse", "plain_rrc")
+                expect(pulse).to_contain_text("This transmitter looks off standard")
+                expect(eye.locator("[data-badge=off_standard]")).to_have_text("off standard")
                 expect(eye.locator(".eye-carrier")).to_contain_text("2400.0 Bd")
+                cell = page.locator(".results-list tbody tr").first.locator(".eye-cell")
+                expect(cell.locator(".eye-figures")).to_contain_text(f"±{standard_outer:.0f} /")
+                expect(cell.locator("[data-badge=off_standard]")).to_have_text("off standard")
+            else:  # the D890's NXDN48 follows the standard
+                expect(pulse).to_have_attribute("data-pulse", "standard")
+                expect(pulse).to_contain_text("The standard pulse fits better")
+                expect(eye.locator("[data-badge=off_standard]")).to_have_count(0)
+                assert figure_for(page, "eye_open", "standard", at_2400=True) > figure_for(
+                    page, "eye_open", "rrc0.2", at_2400=True
+                )
+            assert errors == []
+        finally:
+            page.close()
+
+
+def test_a_2400_bd_card_on_a_phone_opens_on_the_standard_eye_and_does_not_scroll_sideways(browser, tmp_path):
+    from scripts import demo_shot
+
+    with start_server(demo_iq=demo_shot._scene_iq("eye-2400", tmp_path)) as server:
+        page = browser.new_page(viewport=PHONE)
+        try:
+            errors = watch_errors(page)
+            open_shell(page, server)
+            demo_shot.EYE_SCENES["eye-2400"](page, server)
+            eye = card(page, "Eye diagram")
+            tabs = eye.locator(".eye-switch button")
+            expect(tabs).to_have_text(["Standard", "Plain RRC", "Raw", "α 0.5"])
+            expect(tabs.first).to_have_attribute("aria-checked", "true")
+            expect(eye.locator('figure[data-view="standard"]')).to_be_visible()
+            expect(eye.locator('figure[data-view="rrc0.2"]')).to_be_hidden()
+            tabs.nth(1).click()
+            expect(eye.locator('figure[data-view="rrc0.2"]')).to_be_visible()
+            expect(eye.locator('figure[data-view="standard"]')).to_be_hidden()
+            assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+            assert max(tab.bounding_box()["height"] for tab in tabs.all()) <= 48  # no label wraps to two lines
             assert errors == []
         finally:
             page.close()

@@ -1373,20 +1373,23 @@ def nxdn48_iq(path: Path, *, weak: bool = True) -> Path:
 
 
 def eye_2400_scene(page: Page, server: DemoServer) -> None:
-    """A clean synthetic 2400 Bd key-up gets the generic Eye card on its own: NXDN48/dPMR, alpha 0.2 matched."""
+    """A clean synthetic 2400 Bd key-up sent with a plain RRC pulse gets the generic Eye card on its own: NXDN48/dPMR,
+    four eyes, the headline from the standard view and the plain statement that it looks off standard."""
     results = record_and_show(page, server, max_s=3)
     inspect_keyup(page, results, results.locator("tbody tr").first)
     card = page.locator(".inspector .eye-panel[data-analyser=fsk4]")
     expect(card).to_be_visible(timeout=10_000)
-    wait_for_eyes(page, 5 if page.viewport_size["width"] > 700 else 3, "fsk4")
+    wait_for_eyes(page, 6 if page.viewport_size["width"] > 700 else 3, "fsk4")
     expect(card).to_contain_text("2400 Bd")
     expect(card).to_contain_text("NXDN48/dPMR")
+    expect(card).to_contain_text("looks off standard")
     card.evaluate("element => element.scrollIntoView({ block: 'start' })")
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
 def eye_nxdn48_scene(page: Page, server: DemoServer) -> None:
-    """The owner's weak NXDN48 key-up: Analyse as NXDN gives the Eye card at 2400 Bd, next to the NXDN card."""
+    """The owner's weak NXDN48 key-up (a standard pulse): Analyse as NXDN gives the Eye card at 2400 Bd, next to the
+    NXDN card. The standard view is the more open one."""
     results = record_and_show(page, server, max_s=5)
     inspect_keyup(page, results, results.locator("tbody tr").first)
     page.get_by_label("Analyse as", exact=True).select_option("nxdn")
@@ -1396,7 +1399,7 @@ def eye_nxdn48_scene(page: Page, server: DemoServer) -> None:
     toast.get_by_role("button", name="Show").click()
     card = page.locator(".inspector .eye-panel[data-analyser=fsk4]")
     expect(card).to_be_visible(timeout=10_000)
-    wait_for_eyes(page, 5 if page.viewport_size["width"] > 700 else 3, "fsk4")
+    wait_for_eyes(page, 6 if page.viewport_size["width"] > 700 else 3, "fsk4")
     expect(card).to_contain_text("4FSK 2400 Bd")
     expect(card).to_contain_text("vs NXDN48/dPMR nominal")
     card.evaluate("element => element.scrollIntoView({ block: 'start' })")

@@ -2,7 +2,7 @@ import htm from "htm";
 import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
-  BER_TITLE, DMR_BER_TITLE, DMR_UNITS_HELP, NXDN48_UNITS_HELP, RAW_WIDER, UNITS_HELP, VIEWS, dmrEyesLine, dmrLines, eyeDecodeMode, isDmr, legacyEye, matchedView, noNominalText, viewTitle, protocolText, carrierText, caveat, eyeCaption, eyeLabel, figureRows,
+  BER_TITLE, DMR_BER_TITLE, DMR_UNITS_HELP, NXDN48_PLAIN_HELP, NXDN48_UNITS_HELP, OFF_STANDARD, RAW_WIDER, STANDARD_NOT_DRAWN, UNITS_HELP, dmrEyesLine, dmrLines, eyeDecodeMode, eyeViews, fittedLevels, headlineUnreliable, isDmr, legacyEye, matchedView, noNominalText, pulseFit, pulseText, standardJudged, viewDoubtful, viewTitle, protocolText, carrierText, caveat, eyeCaption, eyeLabel, figureRows,
   REPLACED, fixed, headline, m17Lines, modeText, skipText, otherNotes, responseText, t5Text, unreliable, unreliableReason, voiceBadges, voiceRow, vsNominalText,
 } from "../eye-model.js";
 import { drawXY } from "../plots/xy.js";
@@ -96,14 +96,25 @@ export function EyeSkipped({ name, reason }) {
   return html`<p class="eye-skipped" role="status" data-analyser=${name}><strong>${label}:</strong> none. ${skipText(reason)}.</p>`;
 }
 
-// The eye card's canvas figures as `{name: draw(canvas, extra) -> mount}`: the three eyes, the symbol histogram and
-// H(f), each only where the result holds its data.
+// Which symbol histogram the card draws and what it is called. At 2400 Bd it is the standard view's when the result
+// holds one, else the plain RRC view's; no view is "matched" there.
+function histogramOf(result) {
+  const v = result.values ?? {};
+  if (v.baud !== 2400) return { name: "histogram", title: "Symbol histogram (matched)", words: "matched view" };
+  if (standardJudged(v) && named(result.series, "histogram_standard")) return { name: "histogram_standard", title: "Symbol histogram (standard view)", words: "standard view" };
+  return { name: "histogram", title: "Symbol histogram (plain RRC α 0.2)", words: "plain RRC view" };
+}
+
+// The eye card's canvas figures as `{name: draw(canvas, extra) -> mount}`: the eyes, the symbol histogram and
+// H(f), each only where the result holds its data. `closed` is the plain decisions' state, which H(f) depends on.
 function figureDraws(result, closed, preamble) {
   const v = result.values ?? {};
-  const draws = densityDraws(result, VIEWS, closed, (name) => eyeLabel(result, name));
+  // Each view draws its own fitted ticks unless its own levels are doubtful.
+  const draws = densityDraws(result, eyeViews(result), false, (name) => eyeLabel(result, name), (r, name) => (viewDoubtful(r, name) ? [] : fittedLevels(r, name)));
   const histogram = histogramDraw(result, {
+    name: histogramOf(result).name,
     xTicks: (h) => (v.baud === 2400 ? [-1500, -1000, -500, 0, 500, 1000, 1500] : [-3000, -2000, -1000, 0, 1000, 2000, 3000]).filter((t) => t >= h.x[0] && t <= h.x.at(-1)),
-    label: `Symbol histogram, matched view, ${preamble ? "two clusters" : "four clusters"}`,
+    label: `Symbol histogram, ${histogramOf(result).words}, ${preamble ? "two clusters" : "four clusters"}`,
   });
   if (histogram) draws.histogram = histogram;
   const response = named(result.series, "response");
@@ -127,23 +138,26 @@ export function EyePanel({ result, run, rev, n, onRerun }) {
   const failed = Boolean(result.status && result.status !== "ok");
   const usable = !failed && Boolean(v.mode);
   const preamble = v.mode === "preamble";
-  const closed = unreliable(v);
+  const closed = headlineUnreliable(v); // the headline's levels; H(f) follows the plain decisions (`unreliable`)
+  const responseClosed = unreliable(v);
+  const views = eyeViews(result);
+  const judged = standardJudged(v);
   const [view, setView] = useState(matchedView(result.values));
   const canvases = useRef({});
   const onSwitchKey = (event) => {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
     if (!step) return;
     event.preventDefault();
-    const at = VIEWS.findIndex(({ name }) => name === view);
-    const next = VIEWS[(at + step + VIEWS.length) % VIEWS.length].name;
+    const at = views.findIndex(({ name }) => name === view);
+    const next = views[(at + step + views.length) % views.length].name;
     setView(next);
     const buttons = event.currentTarget.querySelectorAll("button");
-    requestAnimationFrame(() => buttons[VIEWS.findIndex(({ name }) => name === next)]?.focus());
+    requestAnimationFrame(() => buttons[views.findIndex(({ name }) => name === next)]?.focus());
   };
   const bind = (name) => (element) => { canvases.current[name] = element; };
 
   // One draw function per figure: the card's canvas and the enlarged modal both call it (`extra` adds a larger font).
-  const draws = usable ? figureDraws(result, closed, preamble) : {};
+  const draws = usable ? figureDraws(result, responseClosed, preamble) : {};
   useEffect(() => {
     if (!usable) return undefined;
     const mounts = Object.entries(draws).filter(([name]) => canvases.current[name]).map(([name, draw]) => draw(canvases.current[name]));
@@ -172,18 +186,17 @@ export function EyePanel({ result, run, rev, n, onRerun }) {
   const matched = matchedView(v);
   const mode = eyeDecodeMode(result);
   const voiceAnalyser = result.name === "fsk4" ? undefined : result.name;
-  const rawWider = !preamble && v.eye_open_raw > v.eye_open;
+  const rawWider = !preamble && v.baud !== 2400 && v.eye_open_raw > v.eye_open; // at 2400 Bd the pulse line says it
+  const fit = pulseFit(v);
+  const histogram = histogramOf(result);
+  const four = views.length === 4;
   return card(html`<span class="eye-mode">${preamble ? "Preamble" : modeText(v)}${v.protocol ? ` · ${protocolText(v)}` : ""}</span>
+    ${fit === "plain_rrc" && html`<span class="badge badge-warn" data-badge="off_standard" title=${OFF_STANDARD.title}>${OFF_STANDARD.text}</span>`}
     ${voiceBadges(v).map((badge) => html`<span key=${badge.key} class="badge badge-warn" data-badge=${badge.key} title=${badge.title}>${badge.text}</span>`)}`, html`
     ${result.status && result.status !== "ok" && html`<p class="live-muted" role="alert">This analyser reported: ${result.status}.</p>`}
     ${v.sync === false && html`<${ValuesTable} values=${v} units=${result.units} />`}
     ${!preamble && html`<p class=${"eye-headline" + (closed ? " is-unreliable" : "")}>${headline(v)}</p>`}
-    ${v.shaped_eye_open != null && html`<p class="eye-shaping">NXDN48/dPMR corrected view ·
-      ${v.shaped_eye_snr_db >= 6 ? `±${fixed(v.shaped_outer_hz)} / ±${fixed(v.shaped_inner_hz)} Hz` : "levels unreliable"}
-      · opening ${fixed(v.shaped_eye_open, 3)} · ${fixed(v.shaped_eye_snr_db, 1)} dB ·
-      ${Math.max(v.shaped_eye_open, v.eye_open) < 0.2 || Math.abs(v.shaped_eye_open - v.eye_open) <= 0.03 ?
-        "pulse uncertain" : v.shaped_eye_open > v.eye_open ? "standard pulse fits better" : "plain RRC fits better"}
-    </p>`}
+    ${fit && html`<p class="eye-shaping" data-pulse=${fit}>${pulseText(v)}</p>`}
     ${dmr && !preamble && html`<p class="eye-help eye-dmr-eyes">${dmrEyesLine(v)}</p>`}
     ${closed && html`<p class="eye-unreliable" role="note"><strong>Unreliable.</strong> ${unreliableReason(result)}</p>`}
     ${preamble && html`<div class="eye-preamble">
@@ -195,33 +208,33 @@ export function EyePanel({ result, run, rev, n, onRerun }) {
       <p class="eye-rule">${t5Text(v)}</p>
     </div>`}
     ${!preamble && result.density && html`
-      <div class="eye-switch" role="radiogroup" aria-label="Eye view" onKeyDown=${onSwitchKey}>
-        ${VIEWS.map(({ name, short }) => html`<button type="button" role="radio" key=${name} aria-checked=${view === name} tabindex=${view === name ? 0 : -1}
+      <div class=${"eye-switch" + (four ? " eye-switch-four" : "")} role="radiogroup" aria-label="Eye view" onKeyDown=${onSwitchKey}>
+        ${views.map(({ name, short }) => html`<button type="button" role="radio" key=${name} aria-checked=${view === name} tabindex=${view === name ? 0 : -1}
           class=${view === name ? "is-on" : ""} onClick=${() => setView(name)}>${short}</button>`)}
       </div>
-      <div class="eye-views">
-        ${VIEWS.map(({ name }) => html`<figure key=${name} class=${"eye-view" + (draws[name] ? " enlargeable" : "") + (name === matched ? " is-matched" : "")} data-view=${name} data-active=${view === name} ...${enlarge(name, viewTitle(name, v), 8 / 7)}>
+      <div class=${"eye-views" + (four ? " eye-views-four" : views.length === 2 ? " eye-views-two" : "")}>
+        ${views.map(({ name }) => html`<figure key=${name} class=${"eye-view" + (draws[name] ? " enlargeable" : "") + (name === matched ? " is-matched" : "")} data-view=${name} data-active=${view === name} ...${enlarge(name, viewTitle(name, v), 8 / 7)}>
           <figcaption class="eye-title">${viewTitle(name, v)}</figcaption>
-          <canvas ref=${bind(name)} role="img"></canvas>
+          ${draws[name] ? html`<canvas ref=${bind(name)} role="img"></canvas>` : html`<p class="eye-view-missing" role="note">${STANDARD_NOT_DRAWN}</p>`}
           ${button(name, viewTitle(name, v))}
           <figcaption class="eye-caption">${eyeCaption(result, name)}</figcaption>
         </figure>`)}
       </div>`}
     ${figures && html`<table class="eye-figures">
       <thead><tr><th scope="col"></th>${figures.views.map(({ name, short }) => html`<th scope="col" key=${name} class=${name === matched ? "is-matched" : ""}>${short}</th>`)}</tr></thead>
-      <tbody>${figures.rows.map((row) => html`<tr key=${row.key} data-figure=${row.key} class=${closed && ["outer_hz", "inner_hz", "ratio"].includes(row.key) ? "is-unreliable" : ""}>
+      <tbody>${figures.rows.map((row) => html`<tr key=${row.key} data-figure=${row.key} class=${closed && v.baud !== 2400 && ["outer_hz", "inner_hz", "ratio"].includes(row.key) ? "is-unreliable" : ""}>
         <th scope="row">${row.label}${row.unit && html` <span class="unit">${row.unit}</span>`}</th>
-        ${row.cells.map((cell, i) => html`<td key=${i} class=${VIEWS[i].name === matched ? "is-matched" : ""}>${cell}</td>`)}
+        ${row.cells.map((cell, i) => html`<td key=${i} class=${(views[i].name === matched ? "is-matched" : "") + (v.baud === 2400 && ["outer_hz", "inner_hz", "ratio"].includes(row.key) && viewDoubtful(result, views[i].name) ? " is-unreliable" : "")}>${cell}</td>`)}
       </tr>`)}</tbody>
     </table>`}
     ${!preamble && vs && html`<p class="eye-vs">${vs}</p>`}
     ${!preamble && !vs && html`<p class="eye-vs live-muted">${noNominalText(v)}</p>`}
-    ${figures && html`<p class="eye-help">${mode === "dmr" ? DMR_UNITS_HELP : v.baud === 2400 ? NXDN48_UNITS_HELP : UNITS_HELP}</p>`}
+    ${figures && html`<p class="eye-help">${mode === "dmr" ? DMR_UNITS_HELP : v.baud === 2400 ? (judged ? NXDN48_UNITS_HELP : NXDN48_PLAIN_HELP) : UNITS_HELP}</p>`}
     ${rawWider && html`<p class="eye-help">${RAW_WIDER}</p>`}
     <p class="eye-carrier">${carrierText(v)}</p>
     ${(hasHistogram || hasResponse) && html`<div class="eye-plots">
-      ${hasHistogram && html`<figure class=${"eye-plot" + (draws.histogram ? " enlargeable" : "")} ...${enlarge("histogram", "Symbol histogram (matched)", 4 / 3, true)}><figcaption class="eye-title">Symbol histogram (matched)</figcaption><canvas ref=${bind("histogram")} role="img"></canvas>${button("histogram", "Symbol histogram (matched)")}${preamble && html`<figcaption class="eye-caption">Bars depend on the sampling phase; read the figures above.</figcaption>`}</figure>`}
-      ${hasResponse && html`<figure class=${"eye-plot" + (draws.response ? " enlargeable" : "")} ...${enlarge("response", "H(f), the FM path" + (closed ? " · not a measurement" : ""), 4 / 3, true)}><figcaption class="eye-title">H(f), the FM path${closed ? " · not a measurement" : ""}</figcaption><canvas ref=${bind("response")} role="img"></canvas>${button("response", "H(f), the FM path")}</figure>`}
+      ${hasHistogram && html`<figure class=${"eye-plot" + (draws.histogram ? " enlargeable" : "")} ...${enlarge("histogram", histogram.title, 4 / 3, true)}><figcaption class="eye-title">${histogram.title}</figcaption><canvas ref=${bind("histogram")} role="img"></canvas>${button("histogram", histogram.title)}${preamble && html`<figcaption class="eye-caption">Bars depend on the sampling phase; read the figures above.</figcaption>`}</figure>`}
+      ${hasResponse && html`<figure class=${"eye-plot" + (draws.response ? " enlargeable" : "")} ...${enlarge("response", "H(f), the FM path" + (responseClosed ? " · not a measurement" : ""), 4 / 3, true)}><figcaption class="eye-title">H(f), the FM path${responseClosed ? " · not a measurement" : ""}</figcaption><canvas ref=${bind("response")} role="img"></canvas>${button("response", "H(f), the FM path")}</figure>`}
     </div>`}
     ${hasResponse && html`<p class="eye-response">${responseText(v)}</p>`}
     ${hasResponse && caveat(result) && html`<p class="eye-help">${caveat(result)}</p>`}
