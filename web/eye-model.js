@@ -355,9 +355,18 @@ export function responseText(values) {
   return parts.join(" · ");
 }
 
-// The M17 block's lines: `{found, lines, ber, berTitle}`. Plain words, no markup.
+// True for an M17 BER stored before m17 1.2.0: its errors are those of each frame's best-decoding sample phase, which
+// reads a little low. From 1.2.0 on `ber_timing` is "eye" and they are counted at the eye's timing.
+export function berTimingOld(values) {
+  return Boolean(values?.m17_sync_found) && num(values.ber_est) && values.ber_timing !== "eye";
+}
+export const M17_BER_OLD = "This older result (m17 before 1.2.0) counted each frame's errors at the sample timing that decoded best, so its BER reads a little low. Analyse the run again for the figure at the eye's timing.";
+export const BER_TIMING_OLD = "BER est. (M17 before 1.2.0 reads low: re-analyse)";
+
+// The M17 block's lines: `{found, lines, ber, old}`. Plain words, no markup. `old` is the note for a BER stored
+// before m17 1.2.0, else null.
 export function m17Lines(values) {
-  if (!values.m17_sync_found) return { found: false, lines: ["No M17 sync."], ber: null };
+  if (!values.m17_sync_found) return { found: false, lines: ["No M17 sync."], ber: null, old: null };
   const lines = [];
   const crc = values.m17_lsf_crc_ok === true ? "LSF CRC ok" : values.m17_lsf_crc_ok === false ? "LSF CRC failed" : "no LSF";
   const type = values.m17_type_hex ? ` · type ${values.m17_type_hex}` : "";
@@ -376,7 +385,7 @@ export function m17Lines(values) {
     const covered = num(values.ber_frames) ? `, ${values.ber_frames} frames` : "";
     ber = `Pre-FEC BER ≈ ${fixed(values.ber_est * 100, 2)} % (${fixed(Math.round(values.ber_est * values.ber_bits), 0, true)} of ${fixed(values.ber_bits, 0, true)} bits${covered}, decoder estimate, a lower bound)`;
   }
-  return { found: true, lines, ber };
+  return { found: true, lines, ber, old: ber && berTimingOld(values) ? M17_BER_OLD : null };
 }
 
 export const BER_TITLE = "Counted from the bits the decoder corrected. Frames it could not decode are left out, so a poor link reads low: compare the frame count with the expected.";
@@ -526,10 +535,15 @@ export function eyePlainNote(eye) {
 
 // True for an NXDN summary stored before nxdn 2.0.0: its BER was read through whichever filter had the more open eye,
 // and the summary never recorded which. From 2.0.0 on `nxdn_standard_read` is there and the BER is the standard's.
+export function filterUnknown(eye) {
+  return eye?.eye_mode === "nxdn" && eye.nxdn_standard_read == null;
+}
 export function berFilterUnknown(eye) {
-  return eye?.eye_mode === "nxdn" && num(eye.ber_est) && eye.nxdn_standard_read == null;
+  return filterUnknown(eye) && num(eye.ber_est);
 }
 export const BER_FILTER_UNKNOWN = "BER est. (NXDN filter not recorded: re-analyse)";
+// The voice of such a result was decoded from frames read through that unrecorded filter.
+const VOICE_KEYS = new Set(["voice_rms_dbfs", "voice_low_share"]);
 
 export function eyeMetrics(eyeA, eyeB) {
   // Once a side is a generic 2400 Bd eye the figures are shown per filter: its own under "(plain RRC)" and
@@ -548,8 +562,12 @@ export function eyeMetrics(eyeA, eyeB) {
     const doubtful = row.levels && [eyeA, eyeB].some((eye) => eye?.decisions_reliable === false && !moved(eye));
     // An older NXDN side's BER may be plain RRC's: it is shown, and never subtracted from another side's.
     const unknown = row.key === "ber_est" && [eyeA, eyeB].some(berFilterUnknown);
-    const label = unknown ? BER_FILTER_UNKNOWN : doubtful ? `${row.label} (unreliable)` : row.label;
-    return { key: row.key, label, unit: row.unit, digits: row.digits, a, b, delta: unknown || a == null || b == null ? null : b - a };
+    // An M17 BER from before 1.2.0 reads low: no difference against a side that is not the same kind of figure.
+    const older = row.key === "ber_est" && a != null && b != null && berTimingOld(eyeA) !== berTimingOld(eyeB);
+    // An older NXDN side's voice came from frames read through a filter nobody recorded: shown, not subtracted.
+    const voice = VOICE_KEYS.has(row.key) && [eyeA, eyeB].some(filterUnknown);
+    const label = unknown ? BER_FILTER_UNKNOWN : older ? BER_TIMING_OLD : doubtful ? `${row.label} (unreliable)` : row.label;
+    return { key: row.key, label, unit: row.unit, digits: row.digits, a, b, delta: unknown || older || voice || a == null || b == null ? null : b - a };
   });
   if (!perFilter) return made;
   const group = (name, word, sides) => (sides.some(Boolean) ? FILTER_ROWS.map((row) => {

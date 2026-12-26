@@ -248,7 +248,7 @@ def test_no_sync_reads_plainly():
     result = run_module("""
 console.log(JSON.stringify(model.m17Lines({ m17_sync_found: false })));
 """)
-    assert result == {"found": False, "lines": ["No M17 sync."], "ber": None}
+    assert result == {"found": False, "lines": ["No M17 sync."], "ber": None, "old": None}
 
 
 def test_compare_eye_rows_with_one_side_missing_and_for_a_voice_pair():
@@ -491,3 +491,17 @@ def test_voice_urls_select_the_new_cards_own_files_and_keep_legacy_urls():
 def test_density_axis_labels_read_sub_kilohertz_nominals_to_two_decimals():
     labels = run_module("console.log(JSON.stringify([1050, 350, -1050, 2400, 800, 0, 12000].map(kilo)))")
     assert labels == ["1.05", "0.35", "−1.05", "2.4", "0.8", "0", "12"]
+
+
+def test_an_m17_ber_from_before_1_2_0_is_labelled_on_the_card():
+    result = run_module("""
+const v = SAMPLE.values;
+console.log(JSON.stringify({
+  old: model.m17Lines({ ...v, ber_timing: undefined }), now: model.m17Lines({ ...v, ber_timing: "eye" }),
+  none: model.m17Lines({ ...v, ber_est: null, ber_timing: undefined }), note: model.M17_BER_OLD,
+}));
+""")
+    assert result["old"]["ber"] == result["now"]["ber"] and result["old"]["ber"].startswith("Pre-FEC BER")
+    assert result["old"]["old"] == result["note"] and "m17 before 1.2.0" in result["note"]
+    assert "reads a little low" in result["note"] and "Analyse the run again" in result["note"]
+    assert result["now"]["old"] is None and result["none"]["old"] is None

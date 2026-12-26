@@ -150,6 +150,14 @@ def test_a_key_up_only_plain_rrc_read_says_so_and_shows_no_ids_error_estimate_or
     assert all("through plain RRC" in part for part in out["lines"][1].split(" · ")[2:])
     assert run(f"nxdn.nxdnRowText({json.dumps(unread)})") == "NXDN48 · not readable through the standard receive filter"
     assert run("nxdn.nxdnRowText(CLEAN)") == "NXDN48 · RAN 1 · group call to group 100 from 1234"
+    # A row stored before nxdn 2.0.0 never recorded the filter its RAN and IDs were read through: it says so.
+    old = {key: value for key, value in CLEAN.items() if key != "nxdn_standard_read"}
+    old_row = run(f"nxdn.nxdnRowText({json.dumps(old)})")
+    assert old_row == "NXDN48 · RAN 1 · group call to group 100 from 1234 · filter not recorded: re-analyse"
+    # The transmitter is called off standard only when the pulse fit says so.
+    assert "looks off standard" not in " ".join(out["lines"])
+    fitted = run(f"nxdn.nxdnLines({json.dumps({**unread, 'nxdn_shaping': 'plain_rrc'})})")
+    assert fitted["lines"][2].endswith("standard filter. This transmitter looks off standard.")
 
 
 def test_an_older_result_read_through_plain_rrc_still_displays_and_says_which_filter_its_figures_used():

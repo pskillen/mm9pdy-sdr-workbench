@@ -136,7 +136,7 @@ const rows = [
   {{decode: {{sync_found: false}}}},
   {{decode_mode: {{mode: "fm", values: {{}}}}}},
   {{decode_mode: {{mode: "nxdn", sync: false, values: {{}}}}}},
-  {{decode_mode: {{mode: "nxdn", values: {{nxdn_rate: 96, nxdn_ran: 1, nxdn_call: "group", nxdn_dst: 10, nxdn_src: 42}}}}}},
+  {{decode_mode: {{mode: "nxdn", values: {{nxdn_rate: 96, nxdn_standard_read: true, nxdn_ran: 1, nxdn_call: "group", nxdn_dst: 10, nxdn_src: 42}}}}}},
   {{decode_mode: {{mode: "nxdn", values: {{nxdn_rate: 48, nxdn_standard_read: false}}}}}},
   {{decode_mode: {{mode: "p25", values: {{p25_nac: 659, p25_call: "group", p25_tgid: 1, p25_src: 42, p25_lc_ok: false}}}}}},
   {{decode_mode: {{mode: "ssb", values: {{sideband: "lsb"}}}}}}

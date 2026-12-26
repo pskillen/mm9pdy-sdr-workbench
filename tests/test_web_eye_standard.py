@@ -198,6 +198,9 @@ const nxdn = { mode: "4fsk", eye_mode: "nxdn", nxdn_rate: 48, outer_hz: 1006.0, 
 const nxdn96 = { ...m17, eye_mode: "nxdn", nxdn_rate: 96, nxdn_standard_read: true };
 const nxdnOld = { ...nxdn96, nxdn_standard_read: null, ber_est: 0.0 };
 const nxdnNew = { ...nxdn96, ber_est: 0.0106 };
+const m17Old = { mode: "4fsk", m17_sync_found: true, outer_hz: 2400, inner_hz: 800, ber_est: 0.0041 };
+const m17New = { ...m17Old, ber_est: 0.0046, ber_timing: "eye" };
+const voiced = (eye) => ({ ...eye, voice_decoded: true, voice_rms_dbfs: -26.8, voice_low_share: 0.2 });
 const ber = (x, y) => { const found = model.eyeMetrics(x, y).find((r) => r.key === "ber_est"); return [found.label, found.a, found.b, found.delta]; };
 const labels = (x, y) => model.eyeMetrics(x, y).map((row) => row.label);
 const row = (x, y, key) => { const found = model.eyeMetrics(x, y).find((r) => r.key === key); return found ? [found.a, found.b, found.delta] : null; };
@@ -211,6 +214,10 @@ console.log(JSON.stringify({
   untouched: [labels(m17, m17), labels(nxdn, m17), labels(nxdn, nxdn96), labels(nxdn, null)],
   berNew: ber(nxdn96, nxdnNew), berOld: ber(nxdnOld, nxdnNew), berOldM17: ber(m17, nxdnOld), berUnread: ber({ ...nxdnNew, ber_est: null, nxdn_standard_read: false }, nxdnNew),
   doubtful: labels(a, { ...b, shaped_decisions_reliable: false, decisions_reliable: false }).filter((label) => label.includes("unreliable")),
+  m17OldNew: ber(m17Old, m17New), m17NewOld: ber(m17New, m17Old), m17OldOld: ber(m17Old, m17Old), m17NewNew: ber(m17New, { ...m17New, ber_est: 0.005 }),
+  m17OldDmr: ber(m17Old, { mode: "4fsk", dmr_sync_found: true, ber_est: 0.002 }), m17NewNone: ber(m17New, { ...m17Old, ber_est: null }),
+  voiceOld: [row(voiced(nxdnOld), voiced(nxdnNew), "voice_rms_dbfs"), row(voiced(nxdnOld), voiced(nxdnNew), "voice_low_share")],
+  voiceNew: row(voiced(nxdnNew), voiced(nxdnNew), "voice_rms_dbfs"), voiceUnread: row(voiced({ ...nxdn96, nxdn_standard_read: null, ber_est: null }), voiced(nxdnNew), "voice_rms_dbfs"),
 }));
 """
     )
@@ -249,6 +256,19 @@ console.log(JSON.stringify({
     assert result["berOld"] == [unknown, 0, 1.06, None] and result["berOldM17"] == [unknown, 0, 0, None]
     # A key-up the standard filter could not read has no BER at all.
     assert result["berUnread"] == ["BER est.", None, 1.06, None]
+    # An M17 BER stored before 1.2.0 reads low: shown beside a newer one, never subtracted from it.
+    older = "BER est. (M17 before 1.2.0 reads low: re-analyse)"
+    approx = lambda row: [row[0], *(pytest.approx(x) if x is not None else None for x in row[1:])]
+    assert result["m17OldNew"] == approx([older, 0.41, 0.46, None])
+    assert result["m17NewOld"] == approx([older, 0.46, 0.41, None])
+    assert result["m17OldDmr"] == approx([older, 0.41, 0.2, None])
+    # Two of the same kind are compared as before; a side with no BER changes nothing.
+    assert result["m17OldOld"] == approx(["BER est.", 0.41, 0.41, 0])
+    assert result["m17NewNew"] == approx(["BER est.", 0.46, 0.5, 0.04])
+    assert result["m17NewNone"] == approx(["BER est.", 0.46, None, None])
+    # An older NXDN side's voice came from frames read through a filter its summary never recorded: no difference.
+    assert result["voiceOld"] == [[-26.8, -26.8, None], [20, 20, None]] and result["voiceNew"] == [-26.8, -26.8, 0]
+    assert result["voiceUnread"] == [-26.8, -26.8, None]
     assert result["doubtful"] == [
         "Outer (standard) (unreliable)",
         "Inner (standard) (unreliable)",

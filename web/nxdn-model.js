@@ -89,7 +89,7 @@ function unreadLines(v) {
   const seen = [`plain RRC found ${v.plain_rrc_frames ?? 0} frames (comparison only)`];
   if (num(v.plain_rrc_ran)) seen.push(`RAN ${v.plain_rrc_ran} through plain RRC`);
   if (num(v.plain_rrc_src) || num(v.plain_rrc_dst)) seen.push(`to ${v.plain_rrc_dst ?? "ID not read"} from ${v.plain_rrc_src ?? "ID not read"} through plain RRC`);
-  const lines = [`${rateName(v)} · ${NXDN_UNREAD}`, `Frames 0 through the standard filter · ${seen.join(" · ")}`, "No IDs, no error estimate and no voice: none was read through the standard filter. This transmitter looks off standard."];
+  const lines = [`${rateName(v)} · ${NXDN_UNREAD}`, `Frames 0 through the standard filter · ${seen.join(" · ")}`, `No IDs, no error estimate and no voice: none was read through the standard filter.${v.nxdn_shaping === "plain_rrc" ? " This transmitter looks off standard." : ""}`];
   const eye = eyeLine(v);
   if (eye) lines.push(eye);
   const comparison = comparisonLine(v);
@@ -174,5 +174,8 @@ export function nxdnRowText(v) {
   if (v.nxdn_standard_read === false) return `${parts[0]} · ${NXDN_UNREAD}`;
   if (v.nxdn_ran != null) parts.push(`RAN ${v.nxdn_ran}`);
   if (v.nxdn_call) parts.push(`${v.nxdn_call} call to ${v.nxdn_call === "group" ? "group" : "unit"} ${v.nxdn_dst ?? "?"} from ${v.nxdn_src ?? "?"}`);
+  // Stored before nxdn 2.0.0: the RAN and IDs may have been read through plain RRC, and the row cannot say.
+  if (v.nxdn_standard_read == null) parts.push(NXDN_ROW_OLD);
   return parts.join(" · ");
 }
+export const NXDN_ROW_OLD = "filter not recorded: re-analyse";
