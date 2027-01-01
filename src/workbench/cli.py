@@ -383,6 +383,11 @@ def _frames_of(target: Path, mode: str | None) -> Path:
             found = sorted((p for p in frames.glob("*.frames") if p.stem.isdecimal()), key=lambda p: int(p.stem))
             if found:
                 return found[0]
+        # Fusion uses either decoder contract. Check the sidecar before selecting a file.
+        fusion = (p for p in (folder / "ysf").glob("*.frames") if p.stem.isdecimal())
+        for path in sorted(fusion, key=lambda p: int(p.stem)):
+            if _mode_of(path, None) in modes:
+                return path
     label = decoders.MODES[mode]["label"] + " " if mode else ""
     raise ServerError(f"{target} has no {label}frames file in any analysis revision")
 

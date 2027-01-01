@@ -87,15 +87,17 @@ def sym_rate(f: np.ndarray, fs: float) -> tuple[float, float]:
     return float(k * fs / n), float(spec[int(k)] / median) if median > 0 else 0.0
 
 
-def clock_reading(f: np.ndarray, fs: float, baud: float, tolerance_hz: float) -> tuple[float, float]:
+def clock_reading(
+    f: np.ndarray, fs: float, baud: float, tolerance_hz: float, *, band: tuple[float, float] = (1500, 12000)
+) -> tuple[float, float]:
     """The clock line within `tolerance_hz` of `baud` in the spectrum of the squared derivative: (its refined
-    frequency in Hz, its prominence over the 1.5 to 12 kHz median, as in `sym_rate`)."""
+    frequency in Hz, its prominence over the band median). Use a local band for filtered signals."""
     d = np.diff(f) ** 2
     d -= d.mean()
     n = 1 << int(np.ceil(np.log2(max(len(d), 2))))
     spec = np.abs(np.fft.rfft(d * np.hanning(len(d)), n))
     fr = np.fft.rfftfreq(n, 1 / fs)
-    median = float(np.median(spec[(fr > 1500) & (fr < 12000)]))
+    median = float(np.median(spec[(fr > band[0]) & (fr < band[1])]))
     near = np.flatnonzero(np.abs(fr - baud) <= tolerance_hz)
     if not len(near) or median <= 0:
         return float(baud), 0.0

@@ -49,6 +49,7 @@ BUILTIN_ANALYSERS = (
     "p25",
     "nxdn",
     "dpmr",
+    "ysf",
     *ANALOG_MODES,
     *LORA_MODES,
     *TEXT_MODES,

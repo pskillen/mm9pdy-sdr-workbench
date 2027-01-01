@@ -30,9 +30,10 @@ NAMES = (
     "ssb",
     "text5rm",
     "textk5",
+    "ysf",
 )
 RRC_EYE_ANALYSERS = ("fsk4", "dmr", "m17")
-DIGITAL_MODES = ("dmr", "m17", "nxdn", "dpmr", "p25")
+DIGITAL_MODES = ("dmr", "m17", "nxdn", "dpmr", "p25", "ysf")
 ANALOG_MODES = ("am", "ssb")
 MESH_MODES = ("meshtastic", "meshcore")
 LORA_MODES = ("lora", *MESH_MODES)

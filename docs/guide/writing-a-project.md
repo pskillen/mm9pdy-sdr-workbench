@@ -379,6 +379,10 @@ any other key-up has none, so each test's `warn` line keeps it out of the verdic
 | The right group and radio | `nxdn.nxdn_dst == 100 and nxdn.nxdn_src == 1234` |
 | In the clear | `nxdn.nxdn_cipher == "none"` |
 
+**Grading YSF.** For a confirmed [Fusion](../features/analysis/ysf.md) signal, check the digital group with
+`ysf.ysf_dg_id == 23`. To assess reception, check both `ysf.ysf_frame_share >= 0.95` and `ysf.ber_est <= 0.01`.
+The share measures only the span between checked frames.
+
 <a id="grading-dpmr"></a>**Grading dPMR.** A dPMR key-up has `dpmr` values (see [dpmr](../features/analysis/dpmr.md));
 any other key-up has none, so each test's `warn` line keeps it out of the verdict.
 

@@ -1,3 +1,4 @@
+import { ysfRowText } from "./ysf-model.js";
 import { dpmrRowText } from "./dpmr-model.js";
 import { dmrText, m17Text } from "./eye-model.js";
 import { nxdnRowText } from "./nxdn-model.js";
@@ -10,7 +11,7 @@ export function decodeModeName(mode) {
 }
 
 export function noFrameSync(result) {
-  return (result.status ?? "ok") === "ok" && ["m17", "dmr", "nxdn", "dpmr", "p25", "lora", "meshtastic", "meshcore", "text5rm", "textk5"].includes(result.name) && result.values?.sync === false;
+  return (result.status ?? "ok") === "ok" && ["m17", "dmr", "nxdn", "dpmr", "p25", "ysf", "lora", "meshtastic", "meshcore", "text5rm", "textk5"].includes(result.name) && result.values?.sync === false;
 }
 
 export function decodeText(decode) {
@@ -59,6 +60,7 @@ export function rowDecodeText(row) {
   if (mode === "dmr") return dmrText(v) ?? "DMR";
   if (mode === "nxdn") return nxdnRowText(v);
   if (mode === "dpmr") return dpmrRowText(v);
+  if (mode === "ysf") return ysfRowText(v);
   if (mode === "p25") {
     const parts = ["P25"];
     if (v.p25_nac != null) parts.push(`NAC 0x${v.p25_nac.toString(16).toUpperCase().padStart(3, "0")}`);
