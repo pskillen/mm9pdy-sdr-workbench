@@ -93,3 +93,33 @@ def test_sdk_off_and_duration_limit():
     assert key.values["ysf"]["analysed_s"] == 1 and key.values["ysf"]["ysf_frames"] == 10
     key, _ = synthetic.make_keyup(iq, builtins=("ysf",), builtin_options={"ysf": {"mode": "off"}})
     assert "ysf" not in key.values
+
+
+@pytest.mark.parametrize("outer", [1350, 1800, 2700])
+def test_clock_recovery_in_noise(tmp_path, outer):
+    frames = [reference_ysf.frame(0), *(reference_ysf.frame(fn=i % 6) for i in range(12)), reference_ysf.frame(2)]
+    iq = reference_modulation.signal("ysf", frames, "rrc", scale=outer / 2700, db=18)
+    audio = heard(tmp_path, iq)
+    v = ysf.run(audio)["values"]
+    assert v["ysf_frames"] == 14 and v["ysf_src"] == "MM9PDY"
+    assert v["outer_hz"] == pytest.approx(outer, rel=0.02)
+    assert v["symbol_rate_hz"] == pytest.approx(4800, abs=0.5)
+
+
+@pytest.mark.parametrize(("dst", "label"), [("**********", "Group/CQ"), ("1234567890", "Radio ID or group")])
+def test_cm1_group_or_legacy_ids(tmp_path, dst, label):
+    v = ysf.run(heard(tmp_path, reference_ysf.capture(cm=1, dst=dst)))["values"]
+    assert v["ysf_call"] == label and v["ysf_dst"] == dst
+
+
+def test_joined_overs_keep_calls_and_capture_times_separate(tmp_path):
+    path = tmp_path / "joined.u8"
+    iq = np.concatenate([reference_ysf.capture(src="MM9PDY"), reference_ysf.capture(src="GM0XYZ", dg=9)])
+    iq.tofile(path)
+    det = detect(path, 240000, 50000, whole_capture=True)
+    audio = keyup_audio.load(det, det.keyups[0], path)
+    result = ysf.run(audio)
+    first, second = result["ysf_overs"]
+    assert result["values"]["ysf_src"] == first[0]["src"] == "MM9PDY"
+    assert (second[0]["src"], second[0]["dg_id"]) == ("GM0XYZ", 9)
+    assert second[0]["t0_s"] == pytest.approx(1.58, abs=0.001)

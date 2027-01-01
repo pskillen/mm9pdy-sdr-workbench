@@ -14,9 +14,8 @@ from workbench.dsp import m17, p25
 FRAME = 480
 SYNC = np.array([(0xD471C9634D >> i) & 3 for i in range(38, -1, -2)], np.uint8)
 WHITEN = bytes.fromhex("93d751219c2f6cd0ef0ff83df1732094ed1e7cd8")
-KINDS = ("Header", "Communication", "Terminator", "Test")
 MODES = ("V/D 1", "Data FR", "V/D 2", "Voice FR")
-CALLS = ("Group/CQ", "Radio ID", "Reserved", "Individual")
+CALLS = ("Group/CQ", "Radio ID or group", "Reserved", "Individual")
 
 
 def _bits(dibits):
@@ -87,9 +86,8 @@ def _addresses(frame, payload):
         for offset in range(0, len(data), 10):
             field = fields[first + offset // 10]
             chunk = data[offset : offset + 10]
-            if field == "dst" and frame["cm"] == 1:
-                # Two radio IDs occupy the destination field, never a callsign.
-                chunk = chunk[:5]
+            # Preserve all ten characters. CM=1 can carry two five-character
+            # radio IDs or a group destination in repeater traffic.
             if all(32 <= ch < 127 for ch in chunk) and chunk.strip():
                 frame[field] = chunk.decode("ascii").strip()
 

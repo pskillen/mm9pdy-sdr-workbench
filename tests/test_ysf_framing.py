@@ -48,4 +48,4 @@ def test_late_entry_and_slot_types():
     assert ysf.inspect(frame(dt=0))[0]["src"] == "MM9PDY"
     assert ysf.inspect(frame(dt=1))[0]["src"] == "MM9PDY"
     assert not ysf.inspect(frame(dt=3))[0]["csd_ok"]
-    assert ysf.inspect(frame(cm=1, dst="1234567890"))[0]["dst"] == "12345"
+    assert ysf.inspect(frame(cm=1, dst="1234567890"))[0]["dst"] == "1234567890"

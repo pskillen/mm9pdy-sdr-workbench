@@ -2,8 +2,10 @@
 
 from collections import Counter
 
+from scipy import signal
+
 from workbench.analysis import digital_options
-from workbench.analysis.builtins.fsk4 import NO_EYE, SYNC_VALUE, Skipped
+from workbench.analysis.builtins.fsk4 import MIN_LINE, NO_EYE, RATE_TOLERANCE_HZ, SYNC_VALUE, Skipped
 from workbench.analysis.declare import units, value
 from workbench.analysis.framed_fsk import FramedFskAnalyser, FrameSync
 from workbench.analysis.keyup_audio import KeyAudio
@@ -21,7 +23,9 @@ _CSD = "a callsign data block passed its CRC and the field contained printable t
 VALUES = {
     "sync": SYNC_VALUE,
     "symbol_rate_hz": value("Hz", "Measured symbol clock near 4800 Bd."),
-    "symbol_line": value("x median", "Clock line relative to the spectrum median."),
+    "symbol_line": value(
+        "x median", "Clock line over the spectrum median, or over the local median on filtered recovery."
+    ),
     "carrier_offset_hz": value("Hz", "Carrier offset from the spectral centroid."),
     "symbols": value("symbols", "Symbols used to fit the eye."),
     "analysed_s": digital_options.ANALYSED_S,
@@ -56,7 +60,7 @@ VALUES = {
     "ber_errors": value("bits", "Differences from sync and the re-encoded, checked FICH."),
     "ber_bits": value("bits", "Bits checked, 240 for each valid frame header."),
     "ber_frames": value("frames", "Frames covered by the signalling error estimate."),
-    "ber_est": value("fraction", "Lower-bound signalling error estimate excluding payload and missing frames."),
+    "ber_est": value("fraction", "Signalling error estimate on checked frames, excluding payload and missing frames."),
 }
 
 
@@ -91,6 +95,8 @@ def _measure(frames, values, notes):
             values[f"ysf_{field}"] = seen.pop()
         elif seen:
             notes.append(f"Conflicting {field} values were read. See the individual frames.")
+    if first["cm"] == 1 and values.get("ysf_dst") == "**********":
+        values["ysf_call"] = "Group/CQ"
     if expected > count:
         notes.append(
             f"{expected - count} frame slots inside the over have no checked FICH. The error rate excludes them."
@@ -102,6 +108,19 @@ def _measure(frames, values, notes):
 class YsfAnalyser(FramedFskAnalyser):
     name, version, sha256, scope = NAME, VERSION, SHA256, SCOPE
     units = units(VALUES)
+
+    def clock_candidates(self, x, sample_rate, *, expect=False):
+        skipped, readings = super().clock_candidates(x, sample_rate, expect=expect)
+        if skipped is None:
+            return None, readings
+        # Noise above the channel can hide the clock in the raw derivative.
+        # Judge the filtered line against its neighbourhood, not the stopband.
+        baud = fsk4.BAUD
+        filtered = signal.fftconvolve(x, fsk4.rrc_taps(0.2, sample_rate // baud), mode="same")
+        rate, line = fsk4.clock_reading(filtered, sample_rate, baud, RATE_TOLERANCE_HZ, band=(0.9 * baud, 1.1 * baud))
+        if line >= MIN_LINE:
+            return None, [(rate, line)]
+        return skipped, readings
 
     def sync_eye(self, full, core, clocks, *, fit):
         taps = fsk4.rrc_taps(0.2)

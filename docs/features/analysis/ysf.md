@@ -7,6 +7,8 @@ frame is enough to identify the mode, even without the header or a callsign.
 ## Detection and measurements
 
 Detect applies the shared 4800 Bd clock check to each RF candidate in the first 10 s of a key-up by default.
+If the raw clock is weak, it tests again through the matched filter, using the median from 4320 to 5280 Hz.
+The reported clock rate and prominence come from the check that passed.
 Set `analysers.ysf.options.max_analysed_s` to change the cap. Expect attempts a fit even after a rejected clock and
 can return `sync: false` with a diagnostic. Off excludes the analyser. Confirmed YSF suppresses automatic FM.
 
@@ -25,12 +27,16 @@ Fusion practice. The original specification describes a squelch code there. Head
 and the appropriate communication slots can provide callsigns. Each block must pass its own CRC before
 whitening is removed. Empty, non-printable or conflicting fields are omitted from the summary.
 
+Call mode 1 has two interpretations. Yaesu v1.02 assigns two five-character radio IDs to the destination
+field. Some repeaters use it for a second group mode. Ten asterisks are shown as a group destination.
+For other values the receiver keeps all ten characters and labels the mode as ambiguous.
+
 ## Reading the results
 
 The first confirmed over supplies the card, summary and export values. `ysf_frames_expected` counts 100 ms slots
 spanned by the first and last checked FICH. It cannot reveal losses at either edge. A checked FICH counts even
 when the payload is cut short. `ber_est` compares the received sync and coded FICH with their expected bits,
-240 bits per accepted frame. Read this lower bound alongside `ysf_frame_share`. Neither missing frames nor
+240 bits per accepted frame. Read this estimate alongside `ysf_frame_share`. Neither missing frames nor
 payload bits contribute to it.
 
 The light result in `ysf.json` points to `ysf/kNN.json`. Its `ysf_overs` array contains a list of checked frames
