@@ -11,7 +11,7 @@ the page reads the displayed revision and submits edits as requests for a new re
 | --- | --- |
 | This page | Results list, overview, Inspector mode selection, source-matched audio and mode lanes, the detailed spectrogram, decode panel, revision behaviour |
 | [Inspector Listen](listen.md) | Bounded over playback, gap modes, Voice strip, audio spectrum and phone scrub |
-| [Key-up editing](keyup-edits.md) | Analyse as, manual spans, suppression and selection after Show |
+| [Key-up editing](keyup-edits.md) | Analyse as, staged manual spans, run detection preview, suppression and selection after Show |
 | [library.md](library.md) | **Runs**: every run in one list, search, labels and notes, open a past run, re-analyse, downloads, delete |
 | [Tests and verdicts](../tests-and-verdicts/README.md) | The verdict chip per key-up, the verdict block at the top of the Inspector, the run verdict card and your override |
 | [Analyser cards](../plugins/cards.md) | The card every analyser result is shown as, error in place, the stale badge, Re-run, plug-in lanes |

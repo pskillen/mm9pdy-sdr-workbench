@@ -80,9 +80,11 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   tone or a spur, and **Waterfall** opens the run's whole capture (full width, any time window, a lockable colour scale,
   dBFS and dBc readouts) to hunt for one. A strip above the
   list shows the whole capture; **Colour by** colours it and the list by table row, step, tag, verdict, mode or decoded source ID. Nothing on screen changes when a new analysis arrives until you press **Show**.
-- Edit a finished run's key-ups. Queue **Analyse as** choices across key-ups and press **Re-analyse** once, or
-  **Discard** the changes. Use **Mark key-up** to add a span on the capture plots. Use the Inspector to edit or remove a manual span. Press **Show** to open
-  the new revision. See [Review results](docs/guide/review-results.md).
+- Use **Run details** to edit the name and notes or check the recording settings without leaving Results.
+  The wheel scrolls over plots. Use Ctrl+wheel to zoom.
+- In **Detection settings**, preview key-up boundaries as you adjust the gap for this run.
+  Stage **Mark key-up** spans together with **Analyse as** choices, including built-in modes switched off in the project.
+  **Review** the changes, **Re-analyse** once, then **Show** the new revision. See [Review results](docs/guide/review-results.md).
 - Keep and find your runs: **Runs** lists every run with its label, notes, length, key-ups and size, with a gauge
   against the disk cap. Search, rename, open a past run in Results and the Inspector, re-analyse it with progress,
   download its files, and delete one (asked first) or clear all (type `delete all`).

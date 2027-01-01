@@ -55,7 +55,8 @@ The bounds use that segment's 10 ms window grid.
 
 A manual identity is `{kind: "manual", id}`. The ID stays the same when the span moves. A detected
 identity is `{kind: "detected", span}`, anchored to the capture bounds when the choice was made.
-The block is present while at least one manual span or choice is saved. A successful edit publishes
+The optional `detector` override stores `gap_ms`, `minimum_ms`, `threshold_db` and `whole_capture`.
+The block is present while at least one manual span, choice or detector override is saved. A successful edit publishes
 the block and new revision pointer in the same atomic `run.json` update.
 
 New analysis history entries can carry `geometry` in `analysis.revs[]`: `sample_rate`, `segments` (pairs
@@ -64,7 +65,9 @@ to sample spans). This lets a targeted pass recover the exact bounds of a key-up
 
 ## Revision summary
 
-`analysis/rev-N/summary.json` holds the results list. Its key-up rows can include these fields:
+`analysis/rev-N/summary.json` holds the results list. New analyses include the effective `detector` settings.
+Automatic detection also writes `hot.bin`, one packed bit per complete 10 ms window, most significant
+bit first, with each recorder segment padded to a byte boundary. Its key-up rows can include these fields:
 
 | Field | Meaning |
 | --- | --- |

@@ -100,7 +100,7 @@ return to the list.
 
 The inspector shows the key-up's numbers, then lanes that share one time axis: RF spectrogram, audio
 spectrogram, deviation, SNR and clipping. Dashed lines mark where the key-up starts and ends. On a **silent**
-key-up the deviation trace stays inside the shaded **dead carrier** band (±100 Hz). Scroll or pinch to zoom,
+key-up the deviation trace stays inside the shaded **dead carrier** band (±100 Hz). Use Ctrl+wheel, the zoom buttons or a pinch to zoom,
 drag to pan, double-click or **Reset zoom** to go back. **Play** (or **Space**) plays the audio clip from the
 start of the key-up and a playhead moves across every lane; click or tap a lane to jump there. The decode
 panel under the lanes lists tones, bit rate, CRC, the decoded fields, the payload and the text, or why no
@@ -118,6 +118,10 @@ between fit and a closer look, and **Reset** returns. A plot is redrawn sharp at
 After **Re-analyse**, look for the **Results updated** band on the Bench or **Newer results** in Runs.
 The figures on screen still belong to the older analysis. A playing clip keeps playing. **Show** swaps to the new revision and keeps the same transmission open.
 See [results review](../features/results-review/README.md) for the details.
+
+**Run details** shows the recording settings and downloads and lets you edit the run name and notes.
+**Detection settings** previews the gap, minimum signal duration and threshold for this run.
+Manual spans, detector settings and mode choices share one draft until **Re-analyse**.
 
 In a finished run, **Analyse as** in the Inspector queues a choice. **Automatic** queues a return to
 the project's settings. Choose **Re-analyse** in the changes bar to apply all choices in one revision
@@ -162,7 +166,7 @@ selected: press Ctrl+C, or long-press and Copy. See [copy-reference](../features
 
 In the Inspector choose **Compare with...**; the open key-up becomes **A**. In **B** choose a run and a key-up.
 Both sides use the same time scale (from each key-up's start), the same dB range and the same deviation range, and
-the **Numbers** table shows A, B and **B - A**. Scroll or drag on one side and the other follows. **Swap A ↔ B**
+the **Numbers** table shows A, B and **B - A**. Use Ctrl+wheel or drag on one side and the other follows. **Swap A ↔ B**
 exchanges the sides, and the address of the page reopens the same comparison. On a phone A sits above B.
 See [compare](../features/results-review/compare.md), and the [bench quick start](bench-quick-start.md) for a walk
 through from set-up to export.

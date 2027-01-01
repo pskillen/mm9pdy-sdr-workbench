@@ -66,7 +66,8 @@ Playback spectrograms use the quantized samples of the selected WAV and are stor
 result. LoRa and mesh tables carry per-packet preamble starts and airtime. See the
 [Inspector lanes](../results-review/README.md#lanes-and-the-shared-axis).
 
-The detector reads `analysers.detector.options` from the run's project snapshot, including on re-analysis.
+The detector starts with `analysers.detector.options` from the run's project snapshot. Saved
+[run overrides](keyup-edits.md#combined-edits) take precedence on subsequent analyses.
 `hang_s` joins nearby hot runs and defaults to 0.06 s. `whole_capture` measures one key-up over all complete
 windows in each recorder segment, including silence. Changes to these settings take effect on new runs.
 See the [project format](../../reference/project-format.md).
