@@ -84,6 +84,16 @@ When the new results are ready, press **Show** to open them. A saved choice show
 an **analysed as** badge with the analyser name and follows the transmission through later re-analysis
 when the workbench can match it.
 
+## Inspect a Yaesu System Fusion call
+
+Select a **YSF** row to see the data type, DG-ID and any checked callsigns. For a short transmission with just a
+generic eye, choose **Analyse as → ysf** and apply the change. A **no frame sync** warning means no FICH passed
+its checks. Read the matched C4FM eye against the width the radio signalled.
+
+Open **ysf values**, then **YSF frame log**. Expand a frame to see its sync and FICH errors and, when complete,
+the received bytes. Times are seconds from the start of the capture. A low error estimate can coexist with missing
+frames, so check the frame count too. The [YSF analyser](../features/analysis/ysf.md) reads signalling only.
+
 ## Mark a missed key-up
 
 1. Open the latest results for a finished run and choose **Mark key-up** above the capture overview.
