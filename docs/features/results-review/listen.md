@@ -13,6 +13,7 @@ or NXDN analyser's saved [voice map](../../reference/analyser-result.md#digital-
 | **Play** in **Skip gaps** | Seeks between playable overs and stops at the last one's end. Silence inside a playable over keeps its original timing. |
 | **▶** beside an over | Starts at the over's first time in the WAV and stops at its last time in the WAV. An unavailable over displays its saved reason. |
 | Lane click or phone scrub | Seeks on the capture clock, including while paused. In **Skip gaps**, a gap seek goes to the next playable over or the last playable end. |
+| **Filtered** / **Original** | FM starts on the filtered WAV when available. Switch without losing the current playback position or pause state. **WAV** saves the selected version. |
 | **Play raw FM** | When the selected audio is unavailable, plays the saved FM clip using its capture start. |
 
 Over starts are relative to the key-up start. Each row shows its RF duration and uses the stable ID from the saved map.

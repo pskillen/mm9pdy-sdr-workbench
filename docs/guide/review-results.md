@@ -43,7 +43,7 @@ against the cap.
 ## Find a tone or a spur
 
 The RF and audio lanes are drawn coarse (about 156 Hz a column on RF) to fit beside the other lanes. To name a
-frequency, press **Expand** (⤢ on a phone) on the **RF** lane, or on the audio lane for the audio it shows: the FM
+frequency, press **Expand** (⤢ on a phone) on the **RF** lane, or on the audio lane for the audio it shows: filtered FM, the original FM
 discriminator, AM or SSB demodulated audio, or a digital mode's decoded voice. A detailed spectrogram of the key-up
 opens, with 11.7 Hz bins (15.6 Hz for AM, SSB and decoded voice; decoded voice stops at 4 kHz), a Hz scale and a dB colour bar. Point at a line, or
 touch it on a phone, to read its time, frequency and level under the plot. It takes a moment to compute the first
@@ -110,6 +110,15 @@ change the count. Saved spans and analyser choices survive **Re-analyse**. See
 in the revision. Use **Play** for FM, AM or SSB audio or for decoded DMR, M17, P25, NXDN or dPMR voice with capture
 timing. On a 2-FSK key-up, **Play** uses the FM-demodulated clip. Click or tap a lane to seek on the same
 capture clock. On a phone, tap or drag the strip in the player above the tabs, or focus it and use the arrow keys.
+
+On FM, look for the detected tone or code in **Decode** and beside **Analyse as**. For example, **CTCSS 88.5 Hz**
+is a standard tone. **DCS 023N / 047I** means the same signal reads as 023 with normal polarity or 047 with
+inverted polarity. **Tone** followed by a frequency means a steady tone fell outside the standard CTCSS matches.
+
+FM playback starts on **Filtered**. Select **Original** to hear the signalling or inspect it with **Expand**.
+Switching keeps your place. **WAV** downloads the selected version. Filtering suppresses frequencies below
+the 300 Hz voice band, including low rumble. Some higher DCS harmonics can remain. The FM measurements always
+use the unfiltered signal. If an older revision has only the original clip, re-analyse to get both versions.
 
 For a digital key-up with a saved transmission list, each row shows the over's start, duration and any reason
 voice is missing. Press **▶** beside an over to play just that over. **Real time** plays through gaps as silence.

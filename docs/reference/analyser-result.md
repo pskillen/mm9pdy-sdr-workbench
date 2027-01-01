@@ -30,8 +30,8 @@ Every analyser returns one JSON object. `workbench.analysis.result.validate` che
 | `notes` | Plain-words remarks (a clipped key-up, a truncated measurement) |
 | `images`, `source`, `rev`, `profiles`, `references` | Only on a project's own analyser's result, with `source: "plugin"`: its images (`{file, caption, path}`, `path` inside the revision), the revision, the decode profiles and the SHA-256 of each reference file. Its `verdict` is `{status, reason, refs?}`. A read of a result may also show status `stale` with a `stale` reason. See the [analyser contract](analyser-contract.md) |
 
-AM and SSB WAVs can carry `values.voice_t0_s`, the capture time in seconds of sample zero. Their duration is
-`values.voice_seconds`. The FM clip uses `values.start_s` and `values.duration_s`. See
+Filtered FM, AM and SSB WAVs can carry `values.voice_t0_s`, the capture time in seconds of sample zero. Their duration is
+`values.voice_seconds`. The original FM clip uses `values.start_s` and `values.duration_s`. See
 [digital voice timing](#digital-voice-timing) for primary and listen WAVs.
 
 The optional spectrogram named `playback audio` is computed from the quantized PCM of the WAV selected by the
