@@ -1,4 +1,4 @@
-# fm 1.1.0
+# fm 1.2.0
 
 Key-up scope. Measures a key-up that looks like **analog FM voice**: the carrier offset, the deviation, the CTCSS
 tone or DCS code under the voice, and the audio's bandwidth, hum and signal-to-noise ratio. It casts no verdict: the
@@ -37,6 +37,13 @@ in the speech: it is null on a steady tone. `hum_share` is the share of the audi
 
 Series: `deviation` (the peak in blocks of at least 20 ms, against capture time) and `audio spectrum` (0 to 8 kHz).
 
+## Playback
+
+The worker writes a 48 kHz mono WAV with a 300 Hz high-pass filter. The `voice_file` basename is relative
+to the revision's `fm/` folder. `voice_t0_s` and `voice_seconds` give its capture start and duration including
+context. The `playback audio` spectrogram uses this WAV. Choose **Original** in the Inspector for the
+unfiltered clip from `audio`. Filtering affects playback only. DCS harmonics above 300 Hz can remain.
+
 ## Options
 
 `channel` (`12.5k` or `25k`, default `12.5k`) and `ctcss_hz` (the tone the transmitter should send), under
@@ -46,7 +53,7 @@ Series: `deviation` (the peak in blocks of at least 20 ms, against capture time)
 
 - The voice boundary has been checked on a small number of real voice captures; more recordings are needed.
 - Unconfirmed digital signals may pass the clock and tone checks and be measured as voice.
-- The key-up's audio is the `audio` analyser's clip; fm writes no de-emphasised copy.
+- Neither WAV applies de-emphasis.
 
 The observed peak and percent of the limit include noise. The warning uses `sine_peak_hz` when a single
 steady tone fits within the noise. Otherwise it allows 2.5 times the estimated RMS noise below 4 kHz.

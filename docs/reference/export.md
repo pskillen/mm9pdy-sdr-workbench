@@ -103,6 +103,14 @@ the complete scalar key inside the analyser result.
 Missing values are blank and booleans use `true` and `false`. Stored combined revisions retain their
 original `fsk4_*` data.
 
+### FM audio
+
+The FM readings stay in `results.json` under `keyups[].values.fm.values`. There are no FM-specific CSV columns.
+When present, `voice_file` names the filtered WAV in the revision's `fm/` folder. The capture start is
+`voice_t0_s` and the duration is `voice_seconds`. The original clip remains in `clips/`. Both use 48 kHz mono
+16-bit PCM. Under `/api/runs/{project}/{run}/revs/{rev}/`, use the authenticated `voice/{n}.wav?analyser=fm`
+for filtered audio or `clips/{n}.wav` for the original.
+
 ### AM and SSB
 
 A successful built-in AM or SSB result on any key-up adds that mode's CSV group after the earlier mode groups,

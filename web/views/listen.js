@@ -1,6 +1,6 @@
 import htm from "htm";
 import { h } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { captureToMedia, playbackPosition, seekPosition, spectrumModel } from "../listen-model.js";
 import { drawXY } from "../plots/xy.js";
 import { REPLACED } from "../eye-model.js";
@@ -50,6 +50,7 @@ export function ListenPlayer({ player, activeAudio, row, axis, runs, windows, sk
   onRaw, zoomed }) {
   const audio = useRef(null);
   const selected = useRef(null);
+  const switching = useRef(null);
   const toggleRef = useRef(null);
   const [playing, setPlaying] = useState(false);
   const [position, setPosition] = useState(null);
@@ -88,6 +89,24 @@ export function ListenPlayer({ player, activeAudio, row, axis, runs, windows, sk
     });
   }
 
+  // Both FM clips have the same clock. Restore the position on the new element
+  // before playback, including when the listener has paused or scrubbed.
+  function switchFm(original) {
+    const element = audio.current;
+    switching.current = { time: element.currentTime, resume: !element.paused };
+    element.pause();
+    onRaw(original);
+  }
+
+  useLayoutEffect(() => {
+    const pending = switching.current;
+    if (!pending) return;
+    switching.current = null;
+    setError("");
+    audio.current.currentTime = pending.time;
+    if (pending.resume) play(audio.current);
+  }, [media?.src]);
+
   function toggle(raw = false) {
     const element = audio.current;
     if (!element || (!activeAudio && !raw)) return;
@@ -95,7 +114,7 @@ export function ListenPlayer({ player, activeAudio, row, axis, runs, windows, sk
       element.pause();
       return;
     }
-    if (raw) onRaw();
+    if (raw) onRaw(true);
     selected.current = null;
     // Ordinary FM starts at the key-up, after the receiver's noise click in the leading context.
     const start = Math.max(row.t0, media.start);
@@ -154,14 +173,22 @@ export function ListenPlayer({ player, activeAudio, row, axis, runs, windows, sk
     ${!player.packet && html`<button type="button" class="primary" disabled=${!activeAudio} aria-label=${playing ? "Pause" : "Play"}
       onClick=${() => toggle()}>${playing ? "❚❚ Pause" : "▶ Play"}</button>`}
     ${activeAudio && html`<span class="player-time" aria-label="Playback position">${elapsed.toFixed(2)} / ${row.length_s.toFixed(2)} s</span>
-      <span class="player-source">${activeAudio.label}</span>
+      ${player.original ? html`
+        <select aria-label="FM audio" value=${activeAudio === player ? "filtered" : "original"}
+          onChange=${(event) => switchFm(event.currentTarget.value === "original")}>
+          <option value="filtered">Filtered</option>
+          <option value="original">Original</option>
+        </select>` : html`<span class="player-source">${activeAudio.label}</span>`}
+      ${player.mode === "fm" && html`<a class="fm-download" href=${activeAudio.src}
+        download=${`k${String(row.n).padStart(2, "0")}-${activeAudio.detail ? "filtered" : "original"}.wav`}
+        aria-label=${`Download ${activeAudio.detail ? "filtered" : "original"} FM WAV`}>WAV</a>`}
       <span class="player-hint">Space plays and pauses. Click a lane to seek.</span>
       <${Scrub} row=${row} runs=${runs} position=${position ?? row.t0} seek=${seek} />`}
     ${!activeAudio && html`<span class="player-reason">${player.reason}</span>`}
     ${!activeAudio && player.raw && html`<button type="button" onClick=${() => toggle(true)}>Play raw FM</button>`}
     ${zoomed && html`<button type="button" onClick=${() => axis.reset()}>Reset zoom</button>`}
     ${error && html`<span class="badge badge-silent" role="alert">${error}</span>`}
-    ${media && html`<audio ref=${audio} src=${media.src} preload=${activeAudio ? "auto" : "none"}
+    ${media && html`<audio key=${media.src} ref=${audio} src=${media.src} preload=${activeAudio ? "auto" : "none"}
       onError=${() => setError(REPLACED)} onPlay=${() => setPlaying(true)}
       onPause=${(event) => {
         show(media.start + event.currentTarget.currentTime);

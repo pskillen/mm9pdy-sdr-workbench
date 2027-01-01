@@ -318,10 +318,15 @@ def test_expand_opens_a_detailed_spectrogram_with_a_readout(browser, fixture_ser
             inspect_keyup(page, results, rows.nth(0))
         panel = inspector(page)
         wait_for_lanes(page)
+        selector = panel.get_by_role("combobox", name="FM audio", exact=True)
+        expect(selector).to_have_value("filtered")
         for name, unit, title in (
             ("RF", "dBFS", "RF spectrogram (detailed)"),
+            ("FM audio", "dBFS", "Filtered FM audio spectrogram (detailed)"),
             ("FM audio", "dB re 1 Hz", "FM audio spectrogram (detailed)"),
         ):
+            if unit == "dB re 1 Hz":
+                selector.select_option("original")
             panel.get_by_role("button", name=f"Expand the {name} spectrogram").click()
             dialog = page.get_by_role("dialog")
             expect(dialog.get_by_role("heading", name=title)).to_be_visible()
@@ -345,3 +350,53 @@ def test_expand_opens_a_detailed_spectrogram_with_a_readout(browser, fixture_ser
         assert not errors, errors
     finally:
         page.close()
+
+
+def test_fm_squelch_playback_switches_in_place_and_resets_on_next_keyup(browser, tmp_path):
+    import numpy as np
+
+    from workbench.sdk import synthetic
+
+    iq = tmp_path / "fm.u8"
+    np.concatenate([synthetic.fm_voice(3, ctcss_hz=88.5), synthetic.fm_voice(2, dcs=0o023)]).tofile(iq)
+    with start_server(demo_iq=iq) as server:
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        try:
+            errors = watch_errors(page)
+            open_shell(page, server)
+            results = record_and_show(page, server, max_s=7)
+            rows = results.locator("tbody tr")
+            expect(rows).to_have_count(2)
+            expect(rows.first).to_contain_text("CTCSS 88.5 Hz")
+            expect(rows.last).to_contain_text("DCS 023N / 047I")
+            inspect_keyup(page, results, rows.first)
+            panel = inspector(page)
+            expect(panel.locator(".analyse-as")).to_contain_text("CTCSS 88.5 Hz")
+            player = panel.get_by_role("group", name="Audio player")
+            selector = player.get_by_role("combobox", name="FM audio")
+            audio = player.locator("audio")
+            expect(selector).to_have_value("filtered")
+            expect(audio).to_have_attribute("src", re.compile(r"/revs/1/voice/1\.wav\?analyser=fm$"))
+            expect(player.get_by_role("link", name="Download filtered FM WAV")).to_be_visible()
+            player.get_by_role("button", name="Play", exact=True).click()
+            page.wait_for_function("a => a.currentTime > 0.5", arg=audio.element_handle())
+            selector.select_option("original")
+            expect(audio).to_have_attribute("src", re.compile(r"/revs/1/clips/1\.wav$"))
+            expect(player.get_by_role("link", name="Download original FM WAV")).to_be_visible()
+            page.wait_for_function("a => !a.seeking && a.readyState >= 2", arg=audio.element_handle())
+            assert audio.evaluate("a => !a.paused && a.currentTime >= 0.5")
+            player.get_by_role("button", name="Pause", exact=True).click()
+            at = audio.evaluate("a => a.currentTime")
+            selector.select_option("filtered")
+            expect(audio).to_have_attribute("src", re.compile(r"/revs/1/voice/1\.wav\?analyser=fm$"))
+            page.wait_for_function("a => !a.seeking && a.readyState >= 2", arg=audio.element_handle())
+            assert audio.evaluate("a => a.paused")
+            assert audio.evaluate("a => a.currentTime") == pytest.approx(at, abs=0.02)
+            selector.select_option("original")
+            rows.last.click()
+            expect(panel.locator(".analyse-as")).to_contain_text("DCS 023N / 047I")
+            expect(selector).to_have_value("filtered")
+            expect(audio).to_have_attribute("src", re.compile(r"/revs/1/voice/2\.wav\?analyser=fm$"))
+            assert not errors, errors
+        finally:
+            page.close()

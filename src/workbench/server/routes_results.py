@@ -579,7 +579,7 @@ def detail_spectrogram_view(
     nfft: Annotated[int, Query()] = detail_spectrogram.NFFT_DEFAULT,
     project: str = "current",
     run: str | None = None,
-    analyser: Literal["am", "ssb", "fsk4", "p25", "nxdn", "dpmr", "dmr", "m17", "ysf"] | None = None,
+    analyser: Literal["fm", "am", "ssb", "fsk4", "p25", "nxdn", "dpmr", "dmr", "m17", "ysf"] | None = None,
     timeline: Literal["1"] | None = None,
 ):
     """A detailed spectrogram of one key-up, computed on request and never stored (see
@@ -635,7 +635,7 @@ def waterfall(
 
 VOICE_FOLDERS = ("fsk4", "p25", "nxdn", "dpmr", "dmr", "m17", "ysf")
 VoiceAnalyser = Literal["fsk4", "p25", "nxdn", "dpmr", "dmr", "m17", "ysf"]
-WavAnalyser = Literal[VoiceAnalyser, "am", "ssb"]
+WavAnalyser = Literal[VoiceAnalyser, "fm", "am", "ssb"]
 
 
 def _voice_file(

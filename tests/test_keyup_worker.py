@@ -299,8 +299,10 @@ def test_targeted_fm_detect_uses_carried_digital_sync(tmp_path):
     assert "M17 frame sync" in original
     _edit(folder, 1, 2, "fm")
     assert load(folder, "fm.json", 2)["keyups"]["2"]["status"] == "ok"
+    assert (rev_dir(folder, 2) / "fm/k02-voice.wav").is_file()
     _edit(folder, 2, 3, None)
     assert load(folder, "fm.json", 3)["skipped"]["2"] == original
+    assert not (rev_dir(folder, 3) / "fm/k02-voice.wav").exists()
 
 
 def test_changed_pin_after_measurement_discards_staging_and_leaves_exports_untouched(scene, monkeypatch):

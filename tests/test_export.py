@@ -585,3 +585,48 @@ def test_protocol_eye_exports_skip_diagnostics_and_keep_older_plugin_data_separa
         assert [row[f"{mode}_outer_hz"] for row in data] == ["", "", "", "1800"]
         assert [row[f"{mode}_outer_hz_2"] for row in data] == ["42", "", "", ""]
         assert data[-1][f"{mode}_decisions_reliable"] == "false"
+
+
+def test_fm_filtered_playback_and_original_stay_aligned_across_revisions(tmp_path):
+    client = make_client(tmp_path)
+    store = client.app.state.wb.recording.store
+    ref = store.create("default", "free", {"dongle": {"sample_rate": 240_000, "offset_hz": 50_000}})
+    np.concatenate([synthetic.fm_voice(1.5, ctcss_hz=254.1), synthetic.fm_voice(1.5, dcs=0o023)]).tofile(
+        ref.dir / "iq.u8"
+    )
+    store.update(ref, state="stopped")
+    analyse_run(ref.dir, 1)
+    analyse_run(ref.dir, 2, only="levels")
+    base = f"/api/runs/{ref.project}/{ref.id}/revs"
+
+    def samples(content):
+        with wave.open(io.BytesIO(content)) as wav:
+            assert (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) == (48_000, 1, 2)
+            return np.frombuffer(wav.readframes(wav.getnframes()), "<i2")
+
+    with client:
+        assert client.get(f"{base}/1/voice/1.wav?analyser=fm").status_code == 401
+        authorize(client)
+        assert client.get(f"{base}/1/voice/1.mp3?analyser=fm").status_code == 422
+        rows = client.get(f"{base}/1/summary").json()["keyups"]
+        assert rows[0]["decode_mode"]["values"]["ctcss_hz"] == 254.1
+        assert rows[1]["decode_mode"]["values"]["dcs_code"] == "023"
+        for n in (1, 2):
+            result = client.get(f"{base}/1/keyups/{n}").json()["results"]
+            fm, original = result["fm"]["values"], result["audio"]["values"]
+            assert fm["voice_t0_s"] == original["start_s"]
+            assert fm["voice_seconds"] == pytest.approx(original["duration_s"], abs=0.001)
+            assert result["fm"]["series"][-1]["name"] == "playback audio"
+            detail = client.get(f"{base}/1/keyups/{n}/spectrogram?src=af&analyser=fm").json()
+            assert detail["clock"] == "wav" and detail["rate"] == 48_000
+            path = f"voice/{n}.wav?analyser=fm"
+            filtered = client.get(f"{base}/1/{path}").content
+            assert client.get(f"{base}/2/{path}").content == filtered
+            raw, clean = samples(client.get(f"{base}/1/clips/{n}.wav").content), samples(filtered)
+            assert len(raw) == len(clean)
+            # Compare the same second inside the signal, clear of receiver noise in the context.
+            start = len(raw) // 2 - 24_000
+            spectra = [np.abs(np.fft.rfft(x[start : start + 48_000] * np.hanning(48_000))) for x in (raw, clean)]
+            before, after = spectra
+            assert np.linalg.norm(after[:261]) < 0.002 * np.linalg.norm(before[:261])
+            assert np.linalg.norm(after[350:3000] - before[350:3000]) < 0.02 * np.linalg.norm(before[350:3000])

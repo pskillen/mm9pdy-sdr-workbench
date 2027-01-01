@@ -90,7 +90,8 @@ pointed at. Revisions are immutable.
 | `am.json`, `ssb.json` | Per-key-up results in `keyups`, gate reasons in `skipped` and `explicit: true` when that mode was named in a rerun. |
 | `am/kNN.json`, `ssb/kNN.json` | Offloaded AM or SSB plots, when present. |
 | `am/kNN-voice.wav`, `ssb/kNN-voice.wav` | Demodulated 16-bit, 16 kHz mono PCM, when available. |
-| `fm.json` | `{keyups: {"1": result, ...}, skipped: {"2": "dead carrier (no modulation above the noise)", ...}}`: whole results for the key-ups that pass the `fm` gate, and the reason for each one that does not |
+| `fm.json` | `{keyups: {"1": result, ...}, skipped: {"2": "dead carrier (no modulation above the noise)", ...}}`: light results with a `series_file` for each FM key-up and a reason for each skip |
+| `fm/kNN.json`, `fm/kNN-voice.wav` | Full FM result with the playback spectrogram and a filtered 48 kHz mono WAV. The original is in `clips/kNN.wav`. |
 | `p25.json` | Like `fsk4.json`: light results for the key-ups that pass the `p25` gate (no `density` or `table`; `series_file` names the whole one) and the reason for each one under `skipped` |
 | `lora.json` | Light LoRa results and skip reasons |
 | `lora/k01.json` | A key-up's complete LoRa result, including its frame table and symbol series |
@@ -139,7 +140,7 @@ is never cut off; `--only` copies the previous clips over when it keeps the prev
 | `nxdn` | key-up | 2.0.0 | NXDN48 and NXDN96, every figure through the standard receive filter with plain RRC as a labelled comparison: eye and levels against the rate's nominal, RAN, frame counts, call type and IDs, cipher type, BER estimate, AMBE+2 frames for NXDN48 and half-rate NXDN96 and, with your own decoder set, decoded voice. [Details](nxdn.md) |
 | `ysf` | key-up | 1.0.0 | [Yaesu System Fusion](ysf.md) C4FM eye, FICH, DG-ID, callsigns, frame log, signalling errors and voice through the DMR or P25 decoder |
 | `dpmr` | key-up | 1.0.0 | dPMR direct voice (dPMR446, Mode 1): eye and levels against the nominal, everything read through the standard receive filter with a plain RRC comparison beside it, colour code, called and own IDs, call mode and format, frame counts, BER estimate over the signalling, AMBE+2 frames and, with your own decoder set, decoded voice. [Details](dpmr.md) |
-| `fm` | key-up | 1.0.0 | analog FM voice: carrier offset, peak and RMS deviation, CTCSS tone or DCS code, audio bandwidth, hum and SNR, with over-deviation and missing-tone flags; [details](fm.md) |
+| `fm` | key-up | 1.2.0 | Filtered playback and analog FM measurements including carrier offset, peak and RMS deviation, CTCSS tone or DCS code, audio bandwidth, hum and SNR, with over-deviation and missing-tone flags; [details](fm.md) |
 | `am` | key-up | 1.0.0 | Full-carrier AM level, offset, depth, over-modulation and demodulated audio. [Details](am.md) |
 | `ssb` | key-up | 1.0.0 | USB and LSB selection, occupied band edges, leakage, wanted power and demodulated audio. [Details](ssb.md) |
 

@@ -6,6 +6,16 @@ import { nxdnRowText } from "./nxdn-model.js";
 // Matches TONE_SHARE in analysis/builtins/fm.py.
 const FM_TONE_SHARE = 0.8;
 
+export function fmSquelch(v) {
+  if (v?.dcs_code) {
+    const code = v.dcs_code + (v.dcs_inverted ? "I" : "N");
+    return v.dcs_alias ? `DCS ${code} / ${v.dcs_alias}I` : `DCS ${code}`;
+  }
+  if (Number.isFinite(v?.ctcss_hz)) return `CTCSS ${v.ctcss_hz.toFixed(1)} Hz`;
+  if (Number.isFinite(v?.ctcss_measured_hz)) return `Tone ${v.ctcss_measured_hz} Hz`;
+  return null;
+}
+
 export function decodeModeName(mode) {
   return { dpmr: "dPMR", meshtastic: "Meshtastic", meshcore: "MeshCore", text5rm: "5RM", textk5: "K5" }[mode] ?? mode.toUpperCase();
 }
@@ -86,7 +96,11 @@ export function rowDecodeText(row) {
     if (v.lora_frames > 1) parts.push(`${v.lora_frames} frames`);
     return parts.join(" · ");
   }
-  if (mode === "fm") return v.tone_share >= FM_TONE_SHARE ? "FM tone" : "FM voice";
+  if (mode === "fm") {
+    const label = v.tone_share >= FM_TONE_SHARE ? "FM tone" : "FM voice";
+    const squelch = fmSquelch(v);
+    return squelch ? `${label} · ${squelch}` : label;
+  }
   if (mode === "ssb") return v.sideband ? String(v.sideband).toUpperCase() : "SSB";
   return decodeModeName(mode);
 }

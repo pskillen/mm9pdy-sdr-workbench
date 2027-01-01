@@ -95,6 +95,8 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   [updating a project that used the combined Eye card](docs/features/analysis/mode-migration.md).
 - Measure analog FM voice: each FM voice key-up gets its carrier offset, peak and RMS deviation, the CTCSS tone or
   DCS code it carries, and the audio's bandwidth, hum and SNR, with warnings for over-deviation and a missing tone.
+  The results list shows the tone or code. In the Inspector, play or download **Filtered** FM audio (the
+  default) or choose **Original** to hear the signalling. Re-analyse older recordings to get both versions.
   Digital key-ups, dead carriers and noise get no FM result. See [fm](docs/features/analysis/fm.md).
 - Measure full-carrier AM and USB or LSB. The Inspector shows AM modulation depth and over-modulation,
   or SSB sideband, occupied bandwidth and leakage when measurable. Play the demodulated audio in the main

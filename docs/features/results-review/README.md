@@ -123,7 +123,7 @@ plus 200 ms either side; the dashed lines mark the key-up's start and end on eve
 | Lane | Source | Drawn as |
 | --- | --- | --- |
 | RF | `spectra` series `rf` | Spectrogram, roughly −12.5 to +9.9 kHz around the marked frequency |
-| Audio | `playback audio` from the active WAV's analyser | Spectrogram on the WAV's capture clock. FM and raw FM use `audio`, with the historical `spectra.af` as a fallback |
+| Audio | `playback audio` from the active WAV's analyser | Spectrogram on the WAV's capture clock. Filtered FM uses `fm`. Original and raw FM use `audio`, with the historical `spectra.af` as a fallback |
 | FM deviation | `levels` series `deviation` | Symmetric trace with the ±100 Hz dead-carrier zone |
 | Signed envelope | AM series `signed envelope` | Irregular capture-time samples, with zero marked and negative excursions highlighted |
 | Envelope power | SSB series `envelope power` | Capture-time peaks and a guide at the measured PEP |
@@ -149,7 +149,7 @@ therefore sits inside the shaded zone.
   after a 20 ms trim. WAV sample zero sets the capture origin for the audio lane and cursor. Older AM and SSB
   results use the historical 20 ms offset. Joined DMR, M17, P25, NXDN and dPMR key-ups use the listen WAV, which begins
   at the analysed span edge and runs through silence. Single overs use the primary WAV at its stored `voice_t0_s`.
-- **Playback** starts at the key-up edge or at WAV sample zero if voice starts later. On a 2-FSK key-up,
+- **Playback** starts at the key-up edge or at WAV sample zero if voice starts later. FM starts on **Filtered** when available. **Original** switches back to the unfiltered clip at the same position. On a 2-FSK key-up,
   the player uses the FM-demodulated clip. When the selected voice
   is unavailable, **Play raw FM** starts the FM clip on the same axis. Older digital WAVs without capture timing
   play in the analyser card. LoRa, Meshtastic and MeshCore show packet readings without playback controls.
@@ -167,7 +167,8 @@ shows audio, opens a detailed spectrogram of the key-up in the figure modal. The
 shows:
 
 - **RF**: the 48 kHz channel baseband from −12.5 to +12.5 kHz, in dBFS of the dongle's 8-bit samples.
-- **FM audio** (FM, the 2-FSK profile, and **Play raw FM** on any mode): the FM discriminator output from 0 to 8 kHz,
+- **Filtered FM audio** uses the 48 kHz playback WAV from the FM analyser.
+- **Original FM audio** (the 2-FSK profile, and **Play raw FM** on any mode): the FM discriminator output from 0 to 8 kHz,
   in dB re 1 Hz deviation (a 1 kHz-deviation tone reads 60 dB).
 - **AM and SSB demodulated audio**: the mode's 16 kHz WAV, 0 to 8 kHz.
 - **DMR, M17, NXDN, dPMR, P25 and 4-FSK decoded voice**: the 8 kHz WAV the lane plays (the capture-timed listen WAV when the

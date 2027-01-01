@@ -215,3 +215,13 @@ def test_worker_fm_expect_and_named_rerun_bypass_clock(tmp_path, monkeypatch):
         tmp_path, synthetic.fm_voice(0.7), name="expect", manifest={"analysers": {"fm": {"mode": "expect"}}}
     )
     assert "1" in load(folder2, "fm.json")["keyups"]
+
+
+@pytest.mark.parametrize("hz", [67.0, 88.5, 254.1, 260.0, 300.0, 1000.0, 3000.0])
+def test_fm_playback_filter_response(hz):
+    x = np.sin(2 * np.pi * hz * np.arange(2 * dsp.RATE) / dsp.RATE)
+    y = dsp.filtered_audio(x)
+    middle = slice(dsp.RATE // 4, -dsp.RATE // 4)
+    # Include phase error in the passband comparison.
+    target = x if hz >= 300 else np.zeros_like(x)
+    assert np.max(np.abs((y - target)[middle])) < (0.012 if hz >= 300 else 0.0004)
