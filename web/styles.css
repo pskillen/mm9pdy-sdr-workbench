@@ -2279,3 +2279,19 @@ dialog.cap-sheet[open] { display: flex; flex-direction: column; }
   .plot-zoom span { display: none; }
   .plot-zoom button { min-width: 44px; min-height: 44px; }
 }
+
+.run-drawer {
+  width: min(440px, 100vw); max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0 0 0 auto;
+  border-radius: 0; padding: 18px; overflow: auto; overscroll-behavior: contain; font-size: 14px;
+}
+.drawer-head { display: flex; gap: 10px; align-items: center; }
+.drawer-head h2 { margin-right: auto; }
+.run-drawer form, .run-drawer label { display: grid; gap: 6px; min-width: 0; }
+.run-drawer form { margin: 18px 0; gap: 12px; }
+.run-drawer form button { justify-self: end; }
+.run-drawer textarea, .run-drawer input { width: 100%; min-width: 0; background: var(--panel-alt); color: var(--ink); font: inherit; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; }
+.run-drawer dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; }
+.run-drawer dt { color: var(--muted); }
+.run-drawer dd { margin: 0; overflow-wrap: anywhere; text-align: right; }
+.run-drawer h3, .run-drawer .run-files { border-top: 1px solid var(--line); padding-top: 14px; font-size: 14px; }
+.run-drawer .run-files ul { display: flex; flex-wrap: wrap; gap: 4px 12px; }

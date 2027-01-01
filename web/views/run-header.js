@@ -1,3 +1,5 @@
+import { RunDetails } from "./run-details.js";
+import { formatFrequency, formatLength } from "../format.js";
 import htm from "htm";
 import { h } from "preact";
 import { useEffect, useState } from "preact/hooks";
@@ -56,6 +58,7 @@ export function useRunRow(run) {
 // Names the run on screen and holds what acts on it. Mode "bench" is the Bench's own run (Re-analyse, New run);
 // mode "viewer" is a run opened from Runs, framed in amber when it belongs to another project.
 export function RunHeader({ run, mode, row: given, newer, onShowNewer }) {
+  const [details, setDetails] = useState(null);
   const fetched = useRunRow(given ? null : run);
   const { bench } = useCapture();
   const project = serverState.value.project?.value;
@@ -88,11 +91,16 @@ export function RunHeader({ run, mode, row: given, newer, onShowNewer }) {
     </div>
     <div class="run-header-meta">
       <span>${day(row.started)}</span>
+      ${row.frequency_hz && html`<span>${formatFrequency(row.frequency_hz)}</span>`}
+      ${row.seconds != null && html`<span>${formatLength(row.seconds)}</span>`}
+      ${row.keyups != null && html`<span>${row.keyups} ${row.keyups === 1 ? "key-up" : "key-ups"}</span>`}
       <span>${analysed ? `rev ${row.current_rev}` : "not analysed"}</span>
       ${analysed && row.provisional && html`<span class="run-badge">provisional</span>`}
       <${Progress} run=${run} />
     </div>
     <div class="run-header-actions">
+      <button type="button" disabled=${!given && !own} onClick=${() => setDetails(run)}>Run details</button>
+      ${details === run && html`<${RunDetails} key=${run} row=${row} run=${run} onClose=${() => setDetails(null)} />`}
       ${!draft && html`<button type="button" disabled=${!connected || thisRecords || busy || !(row.bytes > 0)}
         onClick=${reanalyse}>${label}</button>`}
       ${row.bytes > 0 && html`<a class="button-link" href=${`#/waterfall?run=${run}${analysed ? `&rev=${row.current_rev}` : ""}`}
