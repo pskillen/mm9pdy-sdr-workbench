@@ -158,6 +158,14 @@ def split(freq: np.ndarray, rate: int = RATE) -> tuple[float, np.ndarray, np.nda
     return offset, low, voice, sub
 
 
+def filtered_audio(centred: np.ndarray, rate: int = RATE) -> np.ndarray:
+    """Suppress the sub-audible band on the playback copy, with no delay or gain normalisation."""
+    # Two passes give >= 70 dB rejection through 260 Hz (including 254.1 Hz CTCSS)
+    # and <= 0.1 dB ripple from 300 Hz up. Keep the original sample clock for A/B playback.
+    sos = signal.iirdesign(VOICE_BAND[0], CTCSS_SEARCH_HZ[1], 0.05, 35, fs=rate, output="sos")
+    return signal.sosfiltfilt(sos, centred)
+
+
 def find_ctcss(sub: np.ndarray, rate: int = SUB_RATE) -> dict | None:
     """A steady sub-audible tone in `sub`, or None. `{"measured_hz", "tone_hz" (the standard tone within 1 Hz, or
     None), "dev_hz" (its peak deviation), "share", "prominence"}`."""

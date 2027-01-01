@@ -329,7 +329,7 @@ def _preferred_decode(by_name: dict, n: str, choice: str | None = None) -> dict 
         "meshcore": ("meshcore_payload", "meshcore_advert_name"),
         "lora": ("lora_sf", "lora_bw_hz", "lora_crc_ok", "lora_frames"),
         "ssb": ("sideband",),
-        "fm": ("tone_share",),
+        "fm": ("tone_share", "ctcss_hz", "ctcss_measured_hz", "dcs_code", "dcs_inverted", "dcs_alias"),
     }
 
     def result(mode):
@@ -776,6 +776,8 @@ def _measure_keyup(
                 loaded,
                 near_gap=keyup.near_gap,
                 expect="fm" in expect,
+                n=keyup.n,
+                voice_dir=staging.path / "fm",
                 synced_modes=fm.confirmed_sync_modes((retained or {}) | made),
                 **more_options.get("fm", {}),
             ),
@@ -942,7 +944,7 @@ def analyse_run(
                 if isinstance(result, fsk4.Skipped):
                     skipped[name][str(keyup.n)] = result.reason
                     continue
-                if name in TIMELINE_MODES and result["status"] != "ok":
+                if name in ("fm", *TIMELINE_MODES) and result["status"] != "ok":
                     _remove_artifacts(staging.path, name, keyup.n)
                 if name in _OFFLOAD:
                     result = _offload_series(result, staging, keyup.n, _OFFLOAD[name])
@@ -1163,7 +1165,7 @@ def _remove_artifacts(staging: Path, name: str, number: int) -> None:
     if name == "audio":
         inside(staging, Path(_OFFLOAD[name]) / f"{key}.json").unlink(missing_ok=True)
     paths = [audio.clip_name(number)] if name == "audio" else [f"{key}.json"]
-    if name in (*TIMELINE_MODES, *ANALOG_MODES):
+    if name in ("fm", *TIMELINE_MODES, *ANALOG_MODES):
         paths += [f"{key}-voice.wav", f"{key}-voice.mp3"]
     if name in TIMELINE_MODES:
         paths.append(listen_name(number))
@@ -1675,6 +1677,7 @@ def retest_run(
 _FOLDERS = {
     "audio": "clips",
     "spectra": "spectra",
+    "fm": "fm",
     "fsk4": "fsk4",
     "dmr": "dmr",
     "m17": "m17",
@@ -1687,6 +1690,7 @@ _FOLDERS = {
 _OFFLOAD = {
     "audio": "audio",
     "spectra": "spectra",
+    "fm": "fm",
     "fsk4": "fsk4",
     "dmr": "dmr",
     "m17": "m17",

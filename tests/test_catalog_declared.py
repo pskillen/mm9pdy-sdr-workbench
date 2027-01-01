@@ -146,7 +146,7 @@ def _emitted(tmp_path: Path) -> dict[str, set[str]]:
             seen["spectra"] |= set(spectra.run(heard)["values"])
             seen["audio"] |= set(audio.run(keyup.n, heard, tmp_path / "clips")["values"])
             seen["fsk2"] |= set(fsk2.run(heard, profiles)["values"])
-            result = fm.run(heard, ctcss_hz=88.5)
+            result = fm.run(heard, ctcss_hz=88.5, n=keyup.n, voice_dir=tmp_path / "fm")
             if not isinstance(result, fsk4.Skipped):
                 seen["fm"] |= set(result["values"])
             if path.stem in ("am", "ssb"):
