@@ -101,7 +101,7 @@ deviation, the decode and flags.
   sync"). **inferred** means the frame format has not been checked against a real capture yet.
 
 Click a row to open the **Inspector**: the numbers, the RF and audio spectrograms, deviation, SNR and clipping on one
-time axis, and **Play** for the audio. Scroll to zoom, drag to pan, double-click to go back.
+time axis, and **Play** for the audio. Ctrl+wheel to zoom, drag to pan, double-click to go back.
 
 ## 5. Compare two key-ups
 

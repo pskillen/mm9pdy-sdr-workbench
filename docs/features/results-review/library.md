@@ -31,6 +31,12 @@ match says so.
 The gauge under the search box shows the disk used by runs against the cap (`disk_cap_bytes`, 10 GiB by default),
 one colour per project, and how much room the disk itself has left.
 
+## Run details
+
+Both the Bench and the open run header show **Run details**. The drawer uses the library row and the saved
+run metadata. The latest analysis can be newer than the measurements on screen. Only changed name and notes
+fields are sent to the existing PATCH route. The same downloads are available in the drawer and the library.
+
 ## Actions
 
 - **Opening** (the title link or the row) loads the run's current revision into the same Results and Inspector panels the Bench uses, under the run

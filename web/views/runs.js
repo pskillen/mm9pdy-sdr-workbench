@@ -1,3 +1,4 @@
+import { RunFiles } from "./run-details.js";
 import htm from "htm";
 import { h } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
@@ -14,15 +15,6 @@ import { VerdictChip } from "./verdicts.js";
 const html = htm.bind(h);
 const CLEAR_PHRASE = "delete all";
 const PROJECT_COLOURS = ["var(--accent)", "var(--wf-signal)", "var(--band-on-air)", "var(--muted)"];
-const DOWNLOADS = [
-  ["results.json", "results.json", true],
-  ["keyups.csv", "keyups.csv", true],
-  ["power_snr.csv", "power_snr.csv", true],
-  ["table.csv", "table.csv", true],
-  ["iq.u8", "IQ capture (iq.u8)", false],
-  ["run.json", "run.json", false],
-];
-
 function when(started) {
   const date = new Date(started);
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
@@ -162,8 +154,6 @@ function Details({ row, onSave }) {
   }
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
-  const base = `api/runs/${runKey(row)}/export`;
-  const links = DOWNLOADS.filter(([name, , needsResults]) => !(needsResults && row.current_rev == null) && !(name === "iq.u8" && row.state === "recording"));
   const save = async () => {
     setError("");
     const failure = await onSave({ notes });
@@ -179,11 +169,7 @@ function Details({ row, onSave }) {
       ${saved && notes === row.notes && html`<span class="minor-text" role="status">Saved</span>`}
       ${error && html`<span class="field-error" role="alert">${error}</span>`}
     </div>
-    <div class="run-files">
-      <strong>Downloads</strong>
-      <ul>${links.map(([name, label]) => html`<li key=${name}><a href=${`${base}/${name}`} download>${label}</a></li>`)}</ul>
-      ${row.current_rev == null && html`<p class="minor-text">Analyse this run to get results.json and the CSV files.</p>`}
-    </div>
+    <${RunFiles} row=${row} />
   </div>`;
 }
 

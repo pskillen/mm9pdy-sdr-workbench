@@ -65,7 +65,9 @@ def test_the_waterfall_opens_from_a_keyup_and_zooms_reads_out_and_locks(browser,
         box = canvas.bounding_box()
         page.mouse.move(box["x"] + box["width"] * 0.5, box["y"] + box["height"] * 0.5)
         with page.expect_request(lambda request: "/waterfall?" in request.url and "rows=16" not in request.url):
+            page.keyboard.down("Control")
             page.mouse.wheel(0, -300)
+            page.keyboard.up("Control")
         page.keyboard.down("Shift")
         for _ in range(5):
             page.mouse.wheel(0, -300)

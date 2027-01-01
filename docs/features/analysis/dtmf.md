@@ -1,6 +1,6 @@
 # DTMF analysis
 
-The opt-in `dtmf` analyser reads dual-tone digits from the shared FM discriminator for each key-up. Set `"dtmf": {"mode": "detect"}` in the project's `analysers`, or choose **Analyse as → dtmf** for one key-up. An absent entry is off; an explicit `off` also blocks named requests. `expect` reports an empty observation when no digit is found. DTMF does not have a checksum and a detected sequence is not proof of its meaning.
+The opt-in `dtmf` analyser reads dual-tone digits from the shared FM discriminator for each key-up. Set `"dtmf": {"mode": "detect"}` in the project's `analysers`, or choose **Analyse as → dtmf** for one key-up. An absent entry is off; an explicit `off` blocks a whole-run named request but allows an individual key-up choice. `expect` reports an empty observation when no digit is found. DTMF does not have a checksum and a detected sequence is not proof of its meaning.
 
 The Inspector displays the sequence, a link to the FM player, and expandable digit measurements: capture-relative start and exclusive end, duration, each tone's RMS deviation in Hz, high/low twist in dB, and cut-off or uncertain flags. The analysis result stores `dtmf_digits`, `dtmf_count` and a per-digit table in the revision. It reports an empty string and zero count when no DTMF is found. The Decode column shows a detected sequence unless a framed protocol has already claimed that key-up. Analysis errors are shown separately in the card. A key-up over 120 seconds is cut at the analysis limit and noted.
 

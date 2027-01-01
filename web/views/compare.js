@@ -1,3 +1,4 @@
+import { PlotZoom } from "./plot-zoom.js";
 import htm from "htm";
 import { h } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -161,7 +162,8 @@ function Lanes({ data, axis, scales }) {
     };
   }, [data, axis, scales]);
 
-  return html`<div class="lanes" ref=${plots} aria-label="Lanes. Scroll to zoom, drag to pan. The other side follows.">
+  return html`<${PlotZoom} axis=${axis} />
+    <div class="lanes" ref=${plots} aria-label="Lanes. Ctrl+wheel to zoom, drag to pan. The other side follows.">
     ${rf && html`<${Lane} kind="rf" name="RF" sub=${`${range(rf, "rf")}\n${dbText(scales.rf)}`} canvasRef=${canvases.rf} />`}
     ${af && html`<${Lane} kind="af" name="Audio" sub=${`${range(af, "af")}\n${dbText(scales.af)}`} canvasRef=${canvases.af} />`}
     ${deviation && html`<${Lane} kind="deviation" name="Deviation" sub=${`±${scales.deviation.hi} Hz · red = dead carrier`} canvasRef=${canvases.deviation} />`}

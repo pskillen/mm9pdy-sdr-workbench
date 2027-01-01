@@ -11,7 +11,7 @@ from fastapi import Path as PathParam
 from pydantic import BaseModel, Field, ValidationError
 from starlette.responses import FileResponse, JSONResponse, StreamingResponse
 
-from workbench.analysis import detail_spectrogram, external, plugins, revs, waterfall_view, worker
+from workbench.analysis import detail_spectrogram, external, plugins, review, revs, waterfall_view, worker
 from workbench.analysis.builtins import (
     ANALOG_MODES,
     LORA_MODES,
@@ -111,7 +111,12 @@ def _analyse(request: Request, body: AnalyseRequest, project: str, run: str | No
     try:
         if not wb.recording.store.path(ref, "iq.u8").stat().st_size:
             return _error("This run has no samples to analyse", 409)
-        job = wb.analysis.request(ref, now=body.now, threshold_db=body.threshold_db, only=body.only)
+        threshold = body.threshold_db
+        if not recording and "threshold_db" not in body.model_fields_set:
+            record = wb.recording.store.read(ref)
+            if (record.get("keyup_edits") or {}).get("detector"):
+                threshold = (record.get("analysis") or {}).get("threshold_db", threshold)
+        job = wb.analysis.request(ref, now=body.now, threshold_db=threshold, only=body.only)
     except (OSError, RuntimeError):
         return _error("Could not start the analysis", 409)
     return JSONResponse({"queued": True, "provisional": job.provisional}, status_code=202)
@@ -134,10 +139,23 @@ def _edit_context(request: Request, project: str, run: str | None, base_rev: int
 
 def _available(record: dict) -> list[str]:
     settings = snapshot_analyser_settings(record)
-    names = [name for name in MODES if intent(name, settings, named=True) != "off"]
+    names = list(MODES)  # An explicit key-up choice can override Off for this row alone.
     _, folder, _ = worker._project_settings(record)
     names.extend(name for name in worker._custom_names(folder) if worker._choice_plugin(folder, [name], settings, name))
     return names
+
+
+def _analyser_menu(record: dict) -> dict:
+    settings = snapshot_analyser_settings(record)
+    options = _available(record)
+    return {
+        "analysers": options,
+        "groups": {
+            "Project analysers": [n for n in MODES if n in settings and intent(n, settings) != "off"],
+            "Other built-ins": [n for n in MODES if n not in settings or intent(n, settings) == "off"],
+            "Custom analysers": [n for n in options if n not in MODES],
+        },
+    }
 
 
 def _submitted(call):
@@ -159,7 +177,7 @@ def keyup_analysers(
     _, record, summary = context
     if not any(row.get("n") == n for row in summary.get("keyups", [])):
         return _error("That key-up does not exist", 404)
-    return JSONResponse({"analysers": _available(record)}, headers=_NO_STORE)
+    return JSONResponse(_analyser_menu(record), headers=_NO_STORE)
 
 
 @router.put("/api/runs/current/keyups/{n}/analyse-as", status_code=202)
@@ -185,7 +203,11 @@ def choice_status(request: Request, project: str = "current", run: str | None = 
     wb = request.app.state.wb
     busy = wb.analysis.is_busy(ref)
     record = wb.recording.store.read(ref)
-    return JSONResponse({"busy": busy, "rev": (record.get("analysis") or {}).get("current_rev")}, headers=_NO_STORE)
+    analysis = record.get("analysis") or {}
+    status = {"busy": busy, "rev": analysis.get("current_rev")}
+    if "draft_id" in analysis:
+        status["draft_id"] = analysis["draft_id"]
+    return JSONResponse(status, headers=_NO_STORE)
 
 
 @router.put("/api/runs/current/keyups/analyse-as", status_code=202)
@@ -202,6 +224,35 @@ def choose_keyups(request: Request, body: KeyupChoiceJob, project: str = "curren
     if requested and requested.difference(_available(record)):
         return _error("That analyser is not available for this key-up.", 422)
     return _submitted(lambda: request.app.state.wb.analysis.submit_keyup_choices(ref, body))
+
+
+@router.post("/api/runs/current/keyups/preview")
+@router.post("/api/runs/{project}/{run}/keyups/preview")
+@router.put("/api/runs/current/keyups/edits", status_code=202)
+@router.put("/api/runs/{project}/{run}/keyups/edits", status_code=202)
+def review_keyups(request: Request, body: review.Draft, project: str = "current", run: str | None = None):
+    context = _edit_context(request, project, run, body.base_rev)
+    if isinstance(context, JSONResponse):
+        return context
+    ref, record, summary = context
+    menu = _analyser_menu(record)
+    try:
+        edits, preview = review.resolve(ref.dir, record, summary, body, menu["analysers"])
+    except EditError as error:
+        return _error(str(error), 422)
+    except ValidationError:
+        return _error("Check for overlapping manual spans or invalid key-up choices.", 422)
+    except (OSError, KeyError, ValueError):
+        return _error("Could not read the capture. Re-analyse the run first.", 422)
+    if request.method == "POST":
+        return JSONResponse({**preview, **menu}, headers=_NO_STORE)
+    if not (body.marks or body.remove or body.changes or body.detector or body.detected):
+        return _error("Choose at least one change.", 422)
+    return _submitted(
+        lambda: request.app.state.wb.analysis.submit_manual_edits(
+            ref, base_rev=body.base_rev, edits=edits, draft_id=body.draft_id
+        )
+    )
 
 
 def _manual(request: Request, body: EditBase, project: str, run: str | None, manual_id: str | None, remove: bool):

@@ -40,7 +40,7 @@ The page is **`#/waterfall`**, a full page rather than a modal, opened from thre
 | **Colour** | **Auto**, or two dBFS fields; **Lock** pins the scale (below). |
 | **Flip time** | Oldest at the top. |
 
-Mouse and touch: the wheel zooms time round the pointer, **Shift+wheel** zooms frequency, a drag pans both, a
+Mouse and touch: Ctrl+wheel zooms time round the pointer, **Shift+wheel** zooms frequency, a drag pans both, a
 two-finger pinch zooms both, a tap reads out, a double click returns to the view the page opened on. Keys: `+` and
 `-` zoom time, the arrows pan, `[` and `]` step to the previous or next key-up (the Key-up + gap window, with the
 frequency kept). Pointer gestures are sent 150 ms after the last one; the picture is stretched meanwhile and

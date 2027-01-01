@@ -53,3 +53,24 @@ An unauthenticated request returns 401. Route errors use `{"error":"…"}`, with
 (`busy`, `stale`, `unfinished`) or 503 (`unavailable`). Typed request validation uses the framework's
 422 `detail` response. A 202 means the job is queued. Follow the run's job status on the socket and fetch
 the new revision after its results notification.
+
+## Combined edits
+
+Authenticated `POST .../keyups/preview` and `PUT .../keyups/edits` take the same draft under either run prefix.
+Send `base_rev`, a 32-character lowercase hexadecimal `draft_id`, and the relevant fields below.
+
+| Field | Contents |
+| --- | --- |
+| `changes` | Existing row choices as for Analyse as |
+| `marks` | Array of `{id, new, t0, t1, analyser?}`. New marks use fresh 32-character lowercase hex IDs. |
+| `remove` | Array of saved manual IDs |
+| `detector` | `{gap_ms, minimum_ms, whole_capture, threshold_db}` for this run |
+| `detected` | Array of `{span, analyser}` using exact sample spans returned by the preview |
+
+Preview returns capture seconds, proposed bounds, notices, available modes and current and default settings.
+It groups the original hot flags using the worker's grouping function. For old revisions, changed thresholds
+or a switch away from whole capture, a detector-only pass supplies missing evidence. The server keeps up to
+three such packed traces in memory. No preview writes files. PUT validates the draft again, then queues one
+full worker pass (202). Publication records `analysis.draft_id` alongside the new pointer, also available from
+the Analyse as status route. A stale draft gets 409. Invalid marks or choices get 422. Choices alone continue
+to use the targeted batch route. Explicit built-in choices can override Off on one key-up only.

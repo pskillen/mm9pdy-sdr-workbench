@@ -1,20 +1,19 @@
 # Edit key-ups in Results
 
-Open the latest finished revision in the Bench or from **Runs**. Key-up edits queue an analysis job.
+Open the latest finished revision in the Bench or from **Runs**. Key-up edits stay in a draft until **Re-analyse** queues one job.
 The displayed results stay in place until you press **Show** on the “Results updated (rev N):” notice.
 
 ## Analyse as
 
-Choose an analyser in the Inspector's **Analyse as** selector. The list comes from the run's saved mode
-settings and the currently installed, enabled key-up plug-ins. Modes set to Off are excluded. Choosing
-**Automatic** queues the removal of a saved choice. The **analysed as** badge gives the applied analyser name.
+Choose a built-in mode from **Project analysers** or **Other built-ins**, or an available enabled key-up
+plug-in. The choice overrides the snapshot's Off setting for that key-up alone. **Automatic** removes the choice.
 
 A **Pending** badge marks each changed key-up in the Inspector and list. The bar counts distinct changed
 key-ups across the whole revision, including rows outside the current filter. A correction replaces the
 pending choice. Picking the saved value again removes the change. **Discard** restores all saved values
 without submitting a job. **Re-analyse** in the bar sends one request for all changes. The results,
 audio and applied badges stay on the displayed revision until **Show**. While choices are pending,
-the bar replaces the full-run Re-analyse action. Manual span edits, **Test again**, **Restore** and
+the bar replaces the full-run Re-analyse action. **Test again**, **Restore** and
 individual analyser re-runs are unavailable. If another device publishes new results first, discard the
 old draft before pressing **Show** and make any needed choices on the new revision.
 
@@ -25,7 +24,7 @@ available for correction or discard. If a job notification is missed, the bar ch
 status and the choices in the published revision. An interrupted job leaves the draft available for retry.
 A different revision never inherits the draft.
 
-**Show** opens the selected key-up in the new revision. A manual key-up's choice follows its saved ID
+**Show** opens the last marked span after marking, or the selected key-up after changing modes. A manual key-up's choice follows its saved ID
 even if its span moves. An automatic key-up's choice follows its capture bounds when they can be matched.
 See [analysis of saved edits](../analysis/keyup-edits.md) for the matching rules and API.
 
@@ -33,16 +32,20 @@ See [analysis of saved edits](../analysis/keyup-edits.md) for the matching rules
 
 **Mark key-up** shows the capture lanes beside the Results panel on desktop and below the list on a phone.
 The overview remains above the Results tabs. The instruction is “Drag or tap twice on a plot, or enter the
-start and end in seconds.” Both plots show the draft. Press **Add key-up** to submit it, then **Show** to open
-the resulting row with its **manual** badge.
+start and end in seconds.” Both plots show the draft. **Add key-up**, **Save span** and **Remove key-up** stage changes.
+**Review** allows individual undo. A manual mark can be assigned a mode using **Analyse preview as**.
 
-In that row's Inspector, **Edit span** opens the saved bounds for adjustment. **Save span** submits the new
-bounds and **Show** reopens the edited row. **Remove key-up** queues removal and **Show** clears the selection.
-**Cancel** closes the span form.
+## Detection settings
+
+The aligned tracks compare measured and preview bounds. Dashed preview spans are manual. The server
+regroups after 150 ms without a change. **Automatic** uses a minimum gap and a minimum amount of hot
+time, each 10–10,000 ms in 10 ms steps. Threshold is 1–40 dB. **Whole capture** takes all complete
+windows in each recorder segment. Preview never measures modes or replaces the results on screen.
+The [results guide](../../guide/review-results.md#separate-closely-spaced-key-ups) explains the controls.
 
 | Where | Text |
 | --- | --- |
-| Capture lanes while marking | `Capture lanes. Scroll to zoom. Drag or tap twice to mark a span.` |
+| Capture lanes while marking | `Capture lanes. Ctrl+wheel to zoom. Drag or tap twice to mark a span.` |
 | Add and edit form names | `Mark key-up span`, `Edit key-up span` |
 | Fields | `Start (s)`, `End (s)` |
 | Bounds and duration example | `0.600–1.200 s · Length 0.600 s` |
@@ -60,25 +63,10 @@ by number. The revision records suppressed bounds in [`summary.json`](../../refe
 
 ## Feedback
 
-| When | Manual span | Analyse as |
-| --- | --- | --- |
-| Submitting | `Submitting key-up change…` | |
-| Queued | `Analysis queued. Press Show when results are ready.` | `Analysis queued. Press Show when results are ready.` |
-| Busy | `An analysis is already running. Wait for it to finish.` | `An analysis is already running. Wait for it to finish.` |
-| Stale | `Results changed. Show the latest results and try again.` | `Results changed. Show the latest results and try again.` |
-| Unfinished | `Wait for the recording and analysis to finish before editing key-ups.` | `Wait for the analysis to finish before choosing a mode.` |
-| Other conflict | `Results are not ready. Show the latest results and try again.` | `Results are not ready. Show the latest results and try again.` |
-| Request failed | `Could not save the key-up change. Try again.` | `Could not change the analyser. Try again.` |
-| Analysis failed | `Analysis failed. Try again.` | `Analysis failed. Try again.` |
-
-The manual editor shows the server's span error for a 422 response with an `error` field. Examples include
-`Choose a start and an end in capture time.`, `The marked span is outside the capture.`,
-`The marked span must cover whole 10 ms windows within the recorder segment.`,
-`The marked span crosses a recorder gap.` and `The marked span overlaps a manual key-up.`
-The route uses `Could not read the capture.` if it catches an exception with an empty message.
-The pending bar shows `That analyser is not available for this key-up.` for a 422.
-A network failure while listing analysers shows `Could not load analysers. Try again.`
+Invalid spans, unknown modes, and stale or busy revisions leave the draft intact. The editor shows
+the error beside the preview or pending bar. A failed worker leaves the previous revision current.
+If another device publishes first, discard the stale draft and show the new results before editing.
 
 The review panel in `web/views/results.js` owns the marking and the selection after **Show**.
-`web/views/analyse-as.js` manages the pending choices and bar. `web/views/span-editor.js` supplies the shared fields. `web/views/inspector.js` owns the selector and manual
+`web/views/analyse-as.js` manages the draft and bar. `web/views/review-preview.js` displays the proposed spans. `web/views/span-editor.js` supplies the shared fields. `web/views/inspector.js` owns the selector and manual
 edit controls. See the [results guide](../../guide/review-results.md#mark-a-missed-key-up) for the walkthrough.

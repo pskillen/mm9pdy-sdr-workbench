@@ -18,12 +18,15 @@ against the cap.
 
    ![A run opened from Runs: its header with Re-analyse, the verdict card and one key-up row](img/runs-open-own.png)
 
+   **Run details** shows recording and receiver settings, the latest analysis, sizes and downloads. Change
+   **Run name** or **Notes**, then choose **Save details**. This keeps your key-up open and does not run analysis.
+
    A run from another project opens in an amber frame with **Switch to ...**.
 
    ![A run of another project: the amber header with Switch to Default project](img/viewer-other.png)
 
 3. Click a key-up row to open it in the Inspector. RF, clipping, mode measurements and the selected audio plot
-   share one time axis. Scroll to zoom, drag to pan or double-click to reset. **◀ ▶** beside **Mark key-up**, or the
+   share one time axis. Ctrl+wheel to zoom, drag to pan or double-click to reset. **◀ ▶** beside **Mark key-up**, or the
    **Left** and **Right** keys, step through the key-ups on screen; on a phone they move the highlight and keep the
    list in view. **Colour by** colours the strip and the list by table row (the default for a timeline run), step,
    tag, verdict, mode or decoded source ID, so you can match key-ups up at a glance.
@@ -32,7 +35,7 @@ against the cap.
 
    ![A timeline run coloured by table row: the strip, the By tag rows and the chosen row's tiles share colours](img/results-colour-by.png)
 4. **Re-analyse** in the run header repeats the analysis; the list only changes when you press **Show** on the new
-   revision. Re-analysis uses the run's saved project settings. Changes to the project settings apply to new runs.
+   revision. Re-analysis uses the run's saved settings, including any detection changes. Changes to the project settings apply to new runs.
 5. To compare, choose **Compare...** in the verdict card or the Inspector: the open key-up becomes **A**; pick a run
    and a key-up for **B**. The Numbers table shows A, B and **B - A** on shared scales.
 
@@ -58,7 +61,7 @@ time: up to a few seconds for a long key-up.
 time up the side with the newest at the top, a spectrum strip under it and a readout for the point you hover or tap:
 "+4.21 s from key-up 8 start · +17.42 kHz from carrier (433.417 838 MHz) · −71.5 dBFS · −49.8 dBc".
 
-- The wheel zooms time, **Shift** and the wheel zoom frequency, a drag pans, a double click goes back. **[** and **]**
+- Ctrl+wheel zooms time, **Shift** and the wheel zoom frequency, a drag pans, a double click goes back. **[** and **]**
   step between key-ups. On a phone a pinch zooms, a finger pans and a tap reads out.
 - The presets **Whole run**, **Key-up + gap**, **±35 kHz** and **Full width** set the window. Every zoom is
   recomputed from the capture, so the detail is real, not stretched.
@@ -72,7 +75,9 @@ See [Spur hunting](spur-hunting.md) for what to look for.
 
 ## Choose an analyser for one key-up
 
-Open the key-up in the Inspector and choose a mode from **Analyse as**. Choose **Automatic** to clear the
+Open the key-up in the Inspector and choose a mode from **Analyse as**. **Other built-ins** includes modes
+that were absent or switched off when you recorded the run. For example, picking M17 requests diagnostics
+for this transmission even without frame sync. Other key-ups keep their own settings. Choose **Automatic** to clear the
 choice and restore the project's mode setting. Pick other key-ups or correct a pick before applying.
 The **Pending** badges mark the changes. The bar counts changed key-ups, so picking twice for one
 key-up counts once. Returning to the saved setting removes that change.
@@ -101,10 +106,12 @@ all the frames even without a decoder.
 1. Open the latest results for a finished run and choose **Mark key-up** above the capture overview.
 2. “Drag or tap twice on a plot, or enter the start and end in seconds.” Use the capture lanes or overview,
    or enter **Start (s)** and **End (s)**. The span must fit inside one recorder segment.
-3. Press **Add key-up**, then **Show** when the results are ready. The new key-up opens in the Inspector
-   with a **manual** badge.
-4. To move its edges, open the manual key-up, choose **Edit span**, change the times and press **Save span**.
-   **Show** reopens the edited key-up. **Remove key-up** removes the span. Press **Show** to see the updated list.
+3. Press **Add key-up**. Check the dashed span on the preview strip. Mark as many transmissions as you need.
+   Select a preview span and use **Analyse preview as** to assign a mode before measurement.
+4. **Adjust span** changes a pending mark. On a saved manual row use **Edit span** and **Save span**, or
+   **Remove key-up**. These actions all wait for the same **Re-analyse** button.
+5. **Review** lists pending changes with **Undo** beside each one. Choose **Discard** to drop all changes
+   or **Re-analyse** to apply them together. Press **Show** to open the results.
 
 A manual span replaces every automatic detection it overlaps, even partly. Results show a notice and leave
 the automatic key-up's number vacant. Removing the manual span lets the next analysis restore detections
@@ -115,6 +122,23 @@ The editor shows “Replaces 1 detected key-up” or “Replaces N detected key-
 server snaps the saved edges to the segment's 10 ms grid, so a detection within one window of an edge can
 change the count. Saved spans and analyser choices survive **Re-analyse**. See
 [key-up editing](../features/results-review/keyup-edits.md).
+
+## Separate closely spaced key-ups
+
+Open **Detection settings** beside **Mark key-up**. Select **Automatic** to find transmissions even if the
+project used **Whole capture**. Move **Minimum gap** or enter a value in milliseconds. For example, a
+100 ms gap splits at a setting of 100 ms and joins at 110 ms. Compare the aligned **Current** and **Preview**
+strips. Select a span to read its bounds. Preview does no decoding.
+
+The slider has 10 ms steps up to 200 ms and larger steps above that. Type either duration for 10 ms
+precision across the full range. Below 60 ms, DMR bursts may split and then fall
+below the default 50 ms of signal. If this happens, increase the gap or reduce **Minimum signal**.
+Changing the threshold or opening an older run can take longer while the workbench reads the recording.
+
+Changes join the pending bar automatically, including **Reset to project settings**, which uses the snapshot
+from recording time. **Re-analyse** saves the settings for this run. Other runs and the project stay unchanged.
+A manual span still replaces any automatic detection it overlaps. Check the detection notices for mode choices
+that no longer match a single transmission.
 
 ## Listen to the selected mode
 

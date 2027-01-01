@@ -14,7 +14,7 @@ def run_model(script):
     source = (
         'import assert from "node:assert/strict";\n'
         f'import * as model from "{WEB / "waterfall-model.js"}";\n'
-        f'import {{ createAxis, attachGestures2d }} from "{WEB / "plots" / "axis.js"}";\n' + script
+        f'import {{ createAxis, attachWheelZoom, attachGestures2d }} from "{WEB / "plots" / "axis.js"}";\n' + script
     )
     result = subprocess.run(
         ["node", "--input-type=module", "-e", source], capture_output=True, text=True, timeout=30, check=False
@@ -185,8 +185,10 @@ let flipped = false;
 let tapped = null;
 let reset = 0;
 attachGestures2d(el, time, freq, { plot, flip: () => flipped, onTap: (t, f) => (tapped = [t, f]), onReset: () => reset++ });
-// Wheel up at the top (newest, t = 100) zooms time round t = 100 and leaves frequency alone.
-listeners.wheel({ deltaY: -1, shiftKey: false, clientX: 50, clientY: 0, preventDefault() {} });
+// Ctrl+wheel up at the top (newest, t = 100) zooms time round t = 100 and leaves frequency alone.
+listeners.wheel({ deltaY: -1, preventDefault() { assert.fail("Plain wheel belongs to the panel"); } });
+assert.deepEqual(time.view, time.domain);
+listeners.wheel({ deltaY: -1, ctrlKey: true, shiftKey: false, clientX: 50, clientY: 0, preventDefault() {} });
 assert.ok(Math.abs(time.view.t1 - 100) < 1e-9 && time.view.t0 > 0);
 assert.deepEqual([freq.view.t0, freq.view.t1], [-1000, 1000]);
 listeners.wheel({ deltaY: -1, shiftKey: true, clientX: 50, clientY: 0, preventDefault() {} });
@@ -212,4 +214,20 @@ listeners.pointerup({ pointerId: 1, type: "pointerup", clientX: 40, clientY: 40 
 assert.equal(tapped, null);
 listeners.dblclick();
 assert.equal(reset, 1);
+""")
+
+
+def test_plain_wheel_scrolls_over_lanes_and_ctrl_zooms():
+    run_model("""
+let wheel;
+const axis = createAxis(0, 10);
+attachWheelZoom({addEventListener: (_, f) => { wheel = f; }, getBoundingClientRect: () => ({left:0, width:100})}, axis);
+let blocked = false;
+const event = {clientX: 50, deltaY: -1, preventDefault() {blocked = true;}};
+wheel(event);
+assert.equal(blocked, false);
+assert.deepEqual(axis.view, axis.domain);
+wheel({...event, ctrlKey:true});
+assert.equal(blocked, true);
+assert.deepEqual(axis.view, {t0:1,t1:9});
 """)

@@ -268,6 +268,6 @@ hashtags; a matching packet is labelled `#scotland (hashtag)`.
 
 ### TEXT options
 
-`analysers.text5rm.options.rates` and `analysers.textk5.options.rates` are lists of baud rates from 150 to 4800, default `[450, 1200]`. Enabled modes share a scan using the union of their rates. Both modes are off when absent; Analyse as or `--only` can request an absent mode, while an explicit `off` refuses it.
+`analysers.text5rm.options.rates` and `analysers.textk5.options.rates` are lists of baud rates from 150 to 4800, default `[450, 1200]`. Enabled modes share a scan using the union of their rates. Both modes are off when absent; Analyse as or `--only` can request an absent mode, while an explicit `off` refuses `--only` and allows a per-key-up choice.
 
-`analysers.dtmf` has no options. It is off when absent; set `{"mode": "detect"}` to enable it, or request it with Analyse as or `--only`. An explicit `off` refuses even a named request. DTMF uses FM discriminator audio.
+`analysers.dtmf` has no options. It is off when absent; set `{"mode": "detect"}` to enable it, or request it with Analyse as or `--only`. An explicit `off` refuses `--only` and permits a per-key-up choice. DTMF uses FM discriminator audio.

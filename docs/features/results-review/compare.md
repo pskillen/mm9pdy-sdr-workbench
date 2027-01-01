@@ -31,7 +31,7 @@ Lanes per side: RF, Audio, Deviation, SNR and a time scale. The clip lane and th
 
 ## Linked zoom
 
-Scroll to zoom, drag to pan and double-click to reset, on either side: the other follows, because the two axes are
+Ctrl+wheel to zoom, drag to pan and double-click to reset, on either side: the other follows, because the two axes are
 linked (`linkAxes` in `web/plots/axis.js`). Each axis keeps its own capture times; what is mirrored is the view's
 offset from the start of its domain. **Reset zoom** appears in the bar while either is zoomed.
 

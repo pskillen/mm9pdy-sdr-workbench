@@ -248,3 +248,26 @@ def test_cover_five_detections_and_restore_when_moved_or_removed():
     moved, _ = edits.mark(grid, 0.3, 1.0, manual_id=manual.id)
     assert [row.n for row in merge_keyups(raw, moved).detection.keyups] == [1, 6]
     assert [row.n for row in merge_keyups(raw, edits.remove(manual.identity)).detection.keyups] == [1, 2, 3, 4, 5]
+
+
+def test_explicit_m17_choice_overrides_off_on_one_row_only(tmp_path):
+    import json
+
+    from tests.fsk4_helpers import analyse_to, lab_capture, load
+    from workbench.analysis.worker import analyse_keyup, analyse_run
+    from workbench.server.routes_results import _analyser_menu
+
+    manifest = {"analysers": {"m17": {"mode": "off"}, "dmr": {"mode": "detect"}}}
+    folder = analyse_to(tmp_path, lab_capture(), manifest=manifest, export=False)
+    menu = _analyser_menu(json.loads((folder / "run.json").read_text()))
+    assert "m17" in menu["groups"]["Other built-ins"]
+    assert "dmr" in menu["groups"]["Project analysers"]
+    assert len(load(folder, "summary.json", 1)["keyups"]) > 1
+    analyse_keyup(folder, 2, base_rev=1, number=2, analyser="m17", export=False)
+    analyse_run(folder, 3, export=False)
+    for rev in (2, 3):
+        assert set(load(folder, "m17.json", rev)["keyups"]) == {"2"}
+        assert load(folder, "summary.json", rev)["keyups"][1]["analyse_as"]["analyser"] == "m17"
+    analyse_keyup(folder, 4, base_rev=3, number=2, analyser=None, export=False)
+    assert not load(folder, "m17.json", 4)["keyups"]
+    assert json.loads((folder / "run.json").read_text())["project_snapshot"]["manifest"] == manifest

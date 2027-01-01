@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, TypeAdapter, ValidationError, model_validator
 
+from workbench.analysis.detector_options import RunDetector
 from workbench.analysis.stream import WINDOW_S, Detection, KeyUp, window_keyup, window_raw
 
 
@@ -69,6 +70,7 @@ class Choice(_Stored):
 
 class KeyupEdits(_Stored):
     version: Literal[1] = 1
+    detector: RunDetector | None = None
     manual: tuple[ManualKeyup, ...] = ()
     choices: tuple[Choice, ...] = ()
 
@@ -102,7 +104,7 @@ class KeyupEdits(_Stored):
 
     def write_to(self, record: dict) -> None:
         """Update the record within the same RunStore.modify call as revision publication."""
-        if self.manual or self.choices:
+        if self.manual or self.choices or self.detector:
             record["keyup_edits"] = self.model_dump(mode="json")
         else:
             record.pop("keyup_edits", None)
@@ -111,7 +113,7 @@ class KeyupEdits(_Stored):
         choices = tuple(choice for choice in self.choices if choice.identity != identity)
         if analyser is not None:
             choices += (Choice(identity=identity, analyser=analyser),)
-        return KeyupEdits(manual=self.manual, choices=choices)
+        return KeyupEdits(detector=self.detector, manual=self.manual, choices=choices)
 
     def mark(
         self,
@@ -132,14 +134,14 @@ class KeyupEdits(_Stored):
             if manual_id is None
             else tuple(saved if item.id == manual_id else item for item in self.manual)
         )
-        return KeyupEdits(manual=manual, choices=self.choices), saved
+        return KeyupEdits(detector=self.detector, manual=manual, choices=self.choices), saved
 
     def remove(self, identity: ManualIdentity) -> KeyupEdits:
         manual = tuple(item for item in self.manual if item.id != identity.id)
         if len(manual) == len(self.manual):
             raise EditError("This manual key-up no longer exists.")
         choices = tuple(choice for choice in self.choices if choice.identity != identity)
-        return KeyupEdits(manual=manual, choices=choices)
+        return KeyupEdits(detector=self.detector, manual=manual, choices=choices)
 
 
 class KeyupChange(_Stored):
@@ -163,6 +165,7 @@ class ManualEditsJob(_Stored):
     kind: Literal["manual"] = "manual"
     base_rev: StrictInt = Field(ge=1)
     edits: KeyupEdits
+    draft_id: str | None = None
 
 
 KeyupEditJob = Annotated[KeyupChoiceJob | ManualEditsJob, Field(discriminator="kind")]

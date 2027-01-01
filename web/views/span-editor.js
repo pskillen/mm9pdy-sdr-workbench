@@ -27,9 +27,3 @@ export function SpanEditor({ fields, onFields, onSave, onCancel, revision, disab
     </div>
   </form>`;
 }
-
-export function SpanFeedback({ request }) {
-  if (request?.error) return html`<p class="field-error" role="alert">${request.error}</p>`;
-  if (request?.pending) return html`<p class="live-muted" role="status">${request.pending === "sending" ? "Submitting key-up change…" : "Analysis queued. Press Show when results are ready."}</p>`;
-  return null;
-}

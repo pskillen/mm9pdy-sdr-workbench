@@ -18,6 +18,8 @@ import sys
 import traceback
 from pathlib import Path
 
+import numpy as np
+
 from workbench.analysis import (
     analog_options,
     bind,
@@ -823,7 +825,7 @@ def analyse_run(
     *,
     only: str | None = None,
     upto_bytes: int | None = None,
-    threshold_db: float = 10.0,
+    threshold_db: float | None = None,
     point: bool = True,
     profiles: tuple[str, ...] | None = None,
     project_dir: Path | None = None,
@@ -857,6 +859,9 @@ def analyse_run(
         if edits is not None:
             raise EditError("Finish the recording before editing key-ups.")
         saved_edits = KeyupEdits()
+    detector_settings = saved_edits.detector or detector_options.RunDetector.project(_options(settings, "detector"))
+    if threshold_db is None:
+        threshold_db = detector_settings.threshold_db
     previous_rev = revs.current(run_dir)
     if base_rev is not None:
         _pinned_summary(run_dir, base_rev)
@@ -880,7 +885,7 @@ def analyse_run(
             offset_hz,
             threshold_db=threshold_db,
             wide_bws=more_options["lora"]["bws"] if any(name not in off for name in LORA_MODES) else (),
-            **detector_options.normalize(_options(settings, "detector")),
+            **detector_settings.grouping(),
             upto_bytes=upto_bytes,
             gaps=gaps,
             progress=lambda frac: emit("detect", _DETECT_SHARE * frac),
@@ -892,6 +897,9 @@ def analyse_run(
     geometry, notices = None, []
     suppressed_keyups = []
     if det is not None:
+        if not provisional and not detector_settings.whole_capture and det.hot:
+            # Exact pre-join evidence. Never infer detections from rounded display traces.
+            (staging.path / "hot.bin").write_bytes(b"".join(np.packbits(segment).tobytes() for segment in det.hot))
         merged = merge_keyups(det, saved_edits)
         if saved_edits.manual:
             suppressed_keyups = [
@@ -917,13 +925,15 @@ def analyse_run(
         for number, choice in merged.choices.items():
             if (
                 choice.analyser in PER_KEYUP
-                and choice.analyser not in off
                 or _choice_plugin(project_dir, custom, settings, choice.analyser) is not None
             ):
                 choices[number] = choice
             else:
                 notices.append(f"The {choice.analyser} analyser is unavailable for key-up #{number}.")
-        results: dict[str, dict[str, dict]] = {name: {} for name in chosen}
+        # A forced mode that is off in the snapshot gets results only for the selected rows.
+        forced = {choice.analyser for choice in choices.values()} & off
+        measured = [*chosen, *sorted(forced)]
+        results: dict[str, dict[str, dict]] = {name: {} for name in measured}
         # key-ups an analyser's gate turned away, with the reason
         skipped: dict[str, dict[str, str]] = {name: {} for name in GATED}
         profile_list, profile_error = ([], None)
@@ -947,7 +957,7 @@ def analyse_run(
                 det,
                 keyup,
                 iq,
-                chosen,
+                [*chosen, choice.analyser] if choice and choice.analyser in forced else chosen,
                 staging,
                 profile_list,
                 profile_error,
@@ -969,7 +979,7 @@ def analyse_run(
                     result = _offload_series(result, staging, keyup.n, _OFFLOAD[name])
                 results[name][str(keyup.n)] = result
                 errors += result["status"] != "ok"
-        for name in chosen:
+        for name in measured:
             files[f"{name}.json"] = {"keyups": results[name]}
             if name in GATED:
                 files[f"{name}.json"]["skipped"] = skipped[name]
@@ -1115,7 +1125,10 @@ def _finalize_analysis(
         for name in _expected_with(row["analyse_as"]["analyser"])
         if name in GATED and f"{name}.json" in files
     )
+    effective = edits if edits is not None else KeyupEdits.from_record(record)
+    detector_settings = effective.detector or detector_options.RunDetector.project(_options(settings, "detector"))
     files["summary.json"] = {
+        "detector": {**detector_settings.model_dump(), "threshold_db": threshold_db},
         "rev": rev,
         "provisional": provisional,
         "upto_bytes": upto_bytes,
@@ -1318,7 +1331,7 @@ def analyse_keyups(
                     for name in (chosen_analyser, *ALSO_EXPECTED.get(chosen_analyser, ()))
                 )
             )
-            off = {name for name in MODES if intent(name, settings, named=name == analyser) == "off"}
+            off = {name for name in MODES if name != analyser and intent(name, settings) == "off"}
             blocks = {
                 name: _choice_plugin(project_dir, custom, settings, name) for name in names if name not in PER_KEYUP
             }
@@ -2001,7 +2014,7 @@ def main(argv: list[str] | None = None) -> int:
         help="carry the current revision's analyser results forward and only re-run the tests",
     )
     parser.add_argument("--upto-bytes", type=int)
-    parser.add_argument("--threshold-db", type=float, default=10.0)
+    parser.add_argument("--threshold-db", type=float)
     parser.add_argument("--keyup-edit", metavar="JSON", help=argparse.SUPPRESS)
     parser.add_argument(
         "--no-point", action="store_true", help="write the revision but leave run.json to the caller (the server)"

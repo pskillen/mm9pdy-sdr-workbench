@@ -107,7 +107,9 @@ def test_zoom_on_one_side_moves_the_other(browser, fixture_server):
         box = lanes_a.locator("canvas").nth(2).bounding_box()
         page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
         for _ in range(4):
+            page.keyboard.down("Control")
             page.mouse.wheel(0, -120)
+            page.keyboard.up("Control")
         expect(lanes_a).not_to_have_attribute("data-view", f"{whole[0]:.3f} {whole[1]:.3f}")
         zoomed = view(lanes_a)
         assert zoomed[1] - zoomed[0] < (whole[1] - whole[0]) * 0.6

@@ -11,7 +11,7 @@ the page reads the displayed revision and submits edits as requests for a new re
 | --- | --- |
 | This page | Results list, overview, Inspector mode selection, source-matched audio and mode lanes, the detailed spectrogram, decode panel, revision behaviour |
 | [Inspector Listen](listen.md) | Bounded over playback, gap modes, Voice strip, audio spectrum and phone scrub |
-| [Key-up editing](keyup-edits.md) | Analyse as, manual spans, suppression and selection after Show |
+| [Key-up editing](keyup-edits.md) | Analyse as, staged manual spans, run detection preview, suppression and selection after Show |
 | [library.md](library.md) | **Runs**: every run in one list, search, labels and notes, open a past run, re-analyse, downloads, delete |
 | [Tests and verdicts](../tests-and-verdicts/README.md) | The verdict chip per key-up, the verdict block at the top of the Inspector, the run verdict card and your override |
 | [Analyser cards](../plugins/cards.md) | The card every analyser result is shown as, error in place, the stale badge, Re-run, plug-in lanes |
@@ -93,7 +93,7 @@ remembered in the browser for that project and kind of run. The kind is known on
 
 When a revision has no key-ups, the Inspector (on a phone, the Results tab under the list) shows the whole capture
 from the detector's own series instead: tiles for the floor, the threshold, the peak SNR and the length, where the
-floor came from, and SNR, in-channel power, power and clip lanes on one time axis (scroll to zoom, drag to pan). The
+floor came from, and SNR, in-channel power, power and clip lanes on one time axis (Ctrl+wheel to zoom, drag to pan). The
 power lanes are scaled to their own range. There is no audio or spectrogram, as those are made per key-up.
 
 ## Inspector
@@ -227,7 +227,7 @@ The list, the overview and the inspector take an immutable revision object as pr
 | Left / Right | Step to the previous / next key-up on screen (not in fields, dialogs or the phone's Inspector) |
 | Space | Play or pause the clip |
 | Browser Back (phone) | Close the inspector and return to the list |
-| Wheel, pinch, drag, double-click | Zoom, pan, reset on the lanes |
+| Ctrl+wheel, pinch, drag, double-click | Zoom, pan, reset on the lanes |
 | Expand (RF or audio lane) | Open the detailed spectrogram; Esc closes it |
 
 ## Code
