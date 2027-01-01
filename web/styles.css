@@ -2272,3 +2272,10 @@ dialog.cap-sheet[open] { display: flex; flex-direction: column; }
     & td::before { content: attr(data-label); color: var(--muted); }
   }
 }
+
+.plot-zoom { display: flex; gap: 4px; justify-content: flex-end; align-items: center; color: var(--muted); font-size: 12px; margin: 4px 0; }
+.plot-zoom button { min-width: 32px; padding: 2px 8px; }
+@media (pointer: coarse) {
+  .plot-zoom span { display: none; }
+  .plot-zoom button { min-width: 44px; min-height: 44px; }
+}

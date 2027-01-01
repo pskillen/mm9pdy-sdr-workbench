@@ -1,3 +1,4 @@
+import { PlotZoom } from "./plot-zoom.js";
 import htm from "htm";
 import { h } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -393,7 +394,8 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
       <${ListenPlayer} key=${key} player=${player} activeAudio=${activeAudio} axis=${axis} row=${row} runs=${runs}
         windows=${playable} skip=${skip} seekRef=${seekRef} playOverRef=${playOverRef}
         onRaw=${() => setRawKey(key)} zoomed=${zoomed} />
-      <div class="lanes" ref=${plots} aria-label="Lanes on one time axis. Scroll to zoom, drag to pan.">
+      <${PlotZoom} axis=${axis} />
+    <div class="lanes" ref=${plots} aria-label="Lanes on one time axis. Ctrl+wheel to zoom, drag to pan.">
         <${Lane} kind="rf" name="RF" sub=${rf && range(rf)} canvasRef=${canvases.rf} missing=${!rf && "No RF plot saved."}
           onExpand=${rf && ((opener) => openDetail({ run, rev, n, src: "rf", row, opener }))}
           extra=${rf && html`<a class="lane-expand lane-waterfall" href=${`#/waterfall?run=${run}&rev=${rev}&k=${n}`}

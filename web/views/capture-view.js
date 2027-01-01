@@ -1,3 +1,4 @@
+import { PlotZoom } from "./plot-zoom.js";
 import htm from "htm";
 import { h } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -100,7 +101,8 @@ export function CaptureView({ revision, run, marking, span, onPreview, onComplet
       ].map(([label, value, unit]) => html`<div class="tile" key=${label}><span class="tile-label">${label}</span><strong>${value}</strong><span class="tile-unit">${unit}</span></div>`)}
     </div>
     <p class="live-muted">${FLOOR_FROM[v.floor_from] ?? FLOOR_FROM.capture}</p>
-    <div class=${marking ? "lanes is-marking" : "lanes"} ref=${plots} aria-label=${marking ? "Capture lanes. Scroll to zoom. Drag or tap twice to mark a span." : "Capture lanes on one time axis. Scroll to zoom, drag to pan."}>
+    <${PlotZoom} axis=${axis} />
+    <div class=${marking ? "lanes is-marking" : "lanes"} ref=${plots} aria-label=${marking ? "Capture lanes. Ctrl+wheel to zoom. Drag or tap twice to mark a span." : "Capture lanes on one time axis. Ctrl+wheel to zoom, drag to pan."}>
       ${snr && html`<${Lane} kind="snr" name="SNR" sub=${`${Math.round(traceScale(snr).lo)} … ${traceScale(snr).hi} dB`} canvasRef=${canvases.snr} />`}
       ${channel && html`<${Lane} kind="snr" name="In-channel" sub=${`${fitted(channel).lo} … ${fitted(channel).hi} dB`} canvasRef=${canvases.channel} />`}
       ${power && html`<${Lane} kind="snr" name="Power" sub=${`${fitted(power).lo} … ${fitted(power).hi} dB`} canvasRef=${canvases.power} />`}

@@ -23,7 +23,7 @@ against the cap.
    ![A run of another project: the amber header with Switch to Default project](img/viewer-other.png)
 
 3. Click a key-up row to open it in the Inspector. RF, clipping, mode measurements and the selected audio plot
-   share one time axis. Scroll to zoom, drag to pan or double-click to reset. **◀ ▶** beside **Mark key-up**, or the
+   share one time axis. Ctrl+wheel to zoom, drag to pan or double-click to reset. **◀ ▶** beside **Mark key-up**, or the
    **Left** and **Right** keys, step through the key-ups on screen; on a phone they move the highlight and keep the
    list in view. **Colour by** colours the strip and the list by table row (the default for a timeline run), step,
    tag, verdict, mode or decoded source ID, so you can match key-ups up at a glance.
@@ -58,7 +58,7 @@ time: up to a few seconds for a long key-up.
 time up the side with the newest at the top, a spectrum strip under it and a readout for the point you hover or tap:
 "+4.21 s from key-up 8 start · +17.42 kHz from carrier (433.417 838 MHz) · −71.5 dBFS · −49.8 dBc".
 
-- The wheel zooms time, **Shift** and the wheel zoom frequency, a drag pans, a double click goes back. **[** and **]**
+- Ctrl+wheel zooms time, **Shift** and the wheel zoom frequency, a drag pans, a double click goes back. **[** and **]**
   step between key-ups. On a phone a pinch zooms, a finger pans and a tap reads out.
 - The presets **Whole run**, **Key-up + gap**, **±35 kHz** and **Full width** set the window. Every zoom is
   recomputed from the capture, so the detail is real, not stretched.

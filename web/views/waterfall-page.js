@@ -1,6 +1,6 @@
 // The Waterfall explorer (#/waterfall): one run's iq.u8 as captured, recomputed by the server for whatever window and
 // width is on screen (api/runs/{project}/{run}/waterfall). Time runs up the side with the newest at the top, frequency
-// along the bottom; the wheel zooms time, Shift+wheel frequency, a drag pans, a pinch zooms both. The view, FFT size,
+// along the bottom; Ctrl+wheel zooms time, Shift+wheel frequency, a drag pans, a pinch zooms both. The view, FFT size,
 // row mode and colour scale live in the address, so a link reopens the same picture. Nothing is written to the run.
 import htm from "htm";
 import { h } from "preact";
@@ -399,7 +399,7 @@ function Board({ address, phone, setup }) {
         ${flip}
       </div>`}
     ${phone && readoutLine}
-    <canvas class="wf-canvas" ref=${canvasRef} aria-label="Waterfall of the run"></canvas>
+    <canvas class="wf-canvas" ref=${canvasRef} aria-label="Waterfall of the run" title="Ctrl+wheel zooms time · Shift+wheel zooms frequency"></canvas>
     <canvas class="wf-strip" ref=${stripRef} aria-label="Spectrum of the rows on screen"></canvas>
     ${!phone && readoutLine}
     <p class="wf-note" role="status">${ui.note}${locked && ui.binHz ? html`${ui.note ? " · " : ""}<strong class="wf-lock-label">${lockLabel(ui.shown, ui.binHz)}</strong>` : ""}</p>

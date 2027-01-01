@@ -97,6 +97,7 @@ export function linkAxes(first, second) {
 
 export function attachWheelZoom(el, axis, plot = el) {
   function onWheel(event) {
+    if (!event.ctrlKey) return;
     const { left, width } = plot.getBoundingClientRect();
     if (!width) return;
     event.preventDefault();
@@ -106,7 +107,7 @@ export function attachWheelZoom(el, axis, plot = el) {
   return () => el.removeEventListener("wheel", onWheel);
 }
 
-// Wheel zooms around the cursor, a drag pans, two fingers pinch, a click (no movement) calls onSeek(time), a double
+// Ctrl+wheel zooms around the cursor, a drag pans, two fingers pinch, a click (no movement) calls onSeek(time), a double
 // click resets the zoom. Returns a function that removes the listeners. Events come from `el`; `plot` is the element
 // whose box maps to the axis (the canvas column, without the label gutter).
 export function attachGestures(el, axis, onSeek, plot = el) {
@@ -171,7 +172,7 @@ export function attachGestures(el, axis, onSeek, plot = el) {
   };
 }
 
-// Gestures for a picture with two axes: time down the side and frequency across. The wheel zooms time round the
+// Gestures for a picture with two axes: time down the side and frequency across. Ctrl+wheel zooms time round the
 // pointer, Shift+wheel zooms frequency, a drag pans both, two fingers pinch both, a tap calls `onTap(t, f)` and a
 // double click calls `onReset`. Time runs bottom to top (newest at the top) unless `flip()` is true. `plot` is the
 // element whose box maps to the axes. Returns a function that removes the listeners.
@@ -202,7 +203,7 @@ export function attachGestures2d(el, timeAxis, freqAxis, { flip = () => false, o
   };
 
   function onWheel(event) {
-    if (!box().width) return;
+    if ((!event.ctrlKey && !event.shiftKey) || !box().width) return;
     event.preventDefault();
     const factor = event.deltaY < 0 ? 1.25 : 0.8;
     if (event.shiftKey) freqAxis.zoom(factor, freqAt(event.clientX));

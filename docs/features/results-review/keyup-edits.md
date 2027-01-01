@@ -42,7 +42,7 @@ bounds and **Show** reopens the edited row. **Remove key-up** queues removal and
 
 | Where | Text |
 | --- | --- |
-| Capture lanes while marking | `Capture lanes. Scroll to zoom. Drag or tap twice to mark a span.` |
+| Capture lanes while marking | `Capture lanes. Ctrl+wheel to zoom. Drag or tap twice to mark a span.` |
 | Add and edit form names | `Mark key-up span`, `Edit key-up span` |
 | Fields | `Start (s)`, `End (s)` |
 | Bounds and duration example | `0.600–1.200 s · Length 0.600 s` |

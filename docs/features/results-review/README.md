@@ -93,7 +93,7 @@ remembered in the browser for that project and kind of run. The kind is known on
 
 When a revision has no key-ups, the Inspector (on a phone, the Results tab under the list) shows the whole capture
 from the detector's own series instead: tiles for the floor, the threshold, the peak SNR and the length, where the
-floor came from, and SNR, in-channel power, power and clip lanes on one time axis (scroll to zoom, drag to pan). The
+floor came from, and SNR, in-channel power, power and clip lanes on one time axis (Ctrl+wheel to zoom, drag to pan). The
 power lanes are scaled to their own range. There is no audio or spectrogram, as those are made per key-up.
 
 ## Inspector
@@ -226,7 +226,7 @@ The list, the overview and the inspector take an immutable revision object as pr
 | Left / Right | Step to the previous / next key-up on screen (not in fields, dialogs or the phone's Inspector) |
 | Space | Play or pause the clip |
 | Browser Back (phone) | Close the inspector and return to the list |
-| Wheel, pinch, drag, double-click | Zoom, pan, reset on the lanes |
+| Ctrl+wheel, pinch, drag, double-click | Zoom, pan, reset on the lanes |
 | Expand (RF or audio lane) | Open the detailed spectrogram; Esc closes it |
 
 ## Code
