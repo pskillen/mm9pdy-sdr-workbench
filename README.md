@@ -14,7 +14,7 @@ does the audio come through, does the data burst decode, and is the second key-u
 
 > **Status:** version 1.1, in daily use on the bench. Recording, the live view, analysis, the Inspector, the runs
 > library, Compare, projects and guided runs are all available, with measurements for FM, AM, SSB, 2-FSK data,
-> M17, DMR, P25, NXDN, dPMR, LoRa and Meshtastic and MeshCore packets, and opt-in DTMF and text-message decoders. Start with the
+> M17, DMR, P25, NXDN, dPMR, YSF, LoRa and Meshtastic and MeshCore packets, and opt-in DTMF and text-message decoders. Start with the
 > [user guide](docs/guide/README.md), or the [bench quick start](docs/guide/bench-quick-start.md) for real hardware.
 
 ## Principles
@@ -97,11 +97,16 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   [updating a project that used the combined Eye card](docs/features/analysis/mode-migration.md).
 - Measure analog FM voice: each FM voice key-up gets its carrier offset, peak and RMS deviation, the CTCSS tone or
   DCS code it carries, and the audio's bandwidth, hum and SNR, with warnings for over-deviation and a missing tone.
+  The results list shows the tone or code. In the Inspector, play or download **Filtered** FM audio (the
+  default) or choose **Original** to hear the signalling. Re-analyse older recordings to get both versions.
   Digital key-ups, dead carriers and noise get no FM result. See [fm](docs/features/analysis/fm.md).
 - Measure full-carrier AM and USB or LSB. The Inspector shows AM modulation depth and over-modulation,
   or SSB sideband, occupied bandwidth and leakage when measurable. Play the demodulated audio in the main
   Inspector player or download the WAV from the mode card. See [AM](docs/features/analysis/am.md) and
   [SSB](docs/features/analysis/ssb.md).
+- Inspect [Yaesu System Fusion](docs/features/analysis/ysf.md) key-ups. Read the C4FM eye, mode, DG-ID,
+  checked callsigns and signalling errors. Expand the frame log for the received bytes. Listen to V/D 1 and V/D 2 with your
+  [DMR decoder](docs/guide/voice-decoder.md) and Voice FR with your P25 decoder.
 - Measure P25 Phase 1: each P25 key-up gets its C4FM eye and levels against the nominal ±1800 / ±600 Hz, the NAC,
   frame counts, talkgroup and unit IDs, encryption fields and a BER estimate. The IMBE voice frames are written
   undecoded ([P25 frames file](docs/reference/p25-frames.md)) and hand to your own decoder when you set one

@@ -272,7 +272,7 @@ def test_zoom_chips_set_the_camera_zoom_and_the_choice_is_remembered(browser, se
         assert page.evaluate("localStorage.getItem('sdr-workbench.camera.zoom:chrome')") == "3"
         sheet.get_by_role("button", name="Step").click()  # the camera stops with the sheet
         expect(sheet).to_have_count(0)
-        page.wait_for_function("window.__fakeCam.stops >= 1")
+        page.wait_for_function("() => window.__fakeCam.stops >= 1")
         page.get_by_role("region", name="Run steps").get_by_role("button", name="Open camera", exact=True).click()
         wait_ready(page)
         expect(page.locator(".cap-readout")).to_have_text("3.0×")  # this browser starts where it left off
@@ -645,7 +645,7 @@ def test_a_step_finished_on_the_desktop_closes_the_sheet_and_says_where_the_scre
         expect(sheet).to_have_count(0, timeout=10_000)
         notice = page.get_by_role("region", name="Run steps").locator(".cap-notice")
         expect(notice).to_contain_text(KEPT)
-        page.wait_for_function("window.__fakeCam.stops >= 1")
+        page.wait_for_function("() => window.__fakeCam.stops >= 1")
         assert not [e for e in errors if "409" not in e], errors
     finally:
         page.close()

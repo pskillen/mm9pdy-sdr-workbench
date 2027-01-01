@@ -219,3 +219,38 @@ assert.equal(as("lora", {})[1], null);
 """
     )
     subprocess.run(["node", "--input-type=module", "-e", script], check=True)
+
+
+def test_filtered_fm_uses_its_own_audio_and_original_keeps_the_discriminator():
+    script = (
+        f'import {{ detailSource, inspectorAudio, playbackPlot }} from "{WEB / "inspector-audio.js"}";\n'
+        f'import {{ rowDecodeText }} from "{WEB / "decode-model.js"}";\n'
+        + """
+import assert from "node:assert/strict";
+const ok = (values, t0) => ({ status: "ok", values, series: [{ name: "playback audio", t0 }] });
+const audio = ok({ clip: "k01.wav", start_s: 0.8, duration_s: 2.4 }, 1);
+const fm = ok({ voice_file: "k01-voice.wav", voice_t0_s: 0.8, voice_seconds: 2.4 }, 2);
+const results = { fm, audio };
+const choose = (mode, data = results) => inspectorAudio(data, { t0: 1, decode_mode: { mode } }, "p/r", 7, 1);
+const player = choose("fm");
+assert.equal(player.src, "api/runs/p/r/revs/7/voice/1.wav?analyser=fm");
+assert.equal(player.original.src, "api/runs/p/r/revs/7/clips/1.wav");
+assert.equal(player.start, player.original.start);
+assert.equal(player.duration, player.original.duration);
+assert.equal(playbackPlot(results, player, player), fm.series[0]);
+assert.equal(playbackPlot(results, player, player.original), audio.series[0]);
+assert.equal(detailSource(player, player).analyser, "fm");
+assert.deepEqual(detailSource(player, player.original), { fm: true });
+assert.equal(choose("fm", { fm }).src, player.src);
+for (const other of [ok({}), { ...fm, source: "plugin" }, { ...fm, status: "error" }]) {
+  assert.equal(choose("fm", { fm: other, audio }).src, player.original.src);
+}
+for (const mode of ["dtmf", "fsk2", "text5rm", "textk5"]) assert.equal(choose(mode).src, player.original.src);
+const label = (values) => rowDecodeText({ decode_mode: { mode: "fm", values } });
+assert.equal(label({ ctcss_hz: 100 }), "FM voice · CTCSS 100.0 Hz");
+assert.equal(label({ ctcss_hz: null, ctcss_measured_hz: 86.8 }), "FM voice · Tone 86.8 Hz");
+assert.equal(label({ dcs_code: "023", dcs_alias: "047" }), "FM voice · DCS 023N / 047I");
+assert.equal(label({ dcs_code: "025", dcs_inverted: true }), "FM voice · DCS 025I");
+"""
+    )
+    subprocess.run(["node", "--input-type=module", "-e", script], check=True)

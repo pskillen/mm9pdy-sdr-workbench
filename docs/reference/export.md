@@ -103,6 +103,14 @@ the complete scalar key inside the analyser result.
 Missing values are blank and booleans use `true` and `false`. Stored combined revisions retain their
 original `fsk4_*` data.
 
+### FM audio
+
+The FM readings stay in `results.json` under `keyups[].values.fm.values`. There are no FM-specific CSV columns.
+When present, `voice_file` names the filtered WAV in the revision's `fm/` folder. The capture start is
+`voice_t0_s` and the duration is `voice_seconds`. The original clip remains in `clips/`. Both use 48 kHz mono
+16-bit PCM. Under `/api/runs/{project}/{run}/revs/{rev}/`, use the authenticated `voice/{n}.wav?analyser=fm`
+for filtered audio or `clips/{n}.wav` for the original.
+
 ### AM and SSB
 
 A successful built-in AM or SSB result on any key-up adds that mode's CSV group after the earlier mode groups,
@@ -172,6 +180,12 @@ a tag's column. The renaming depends only on the data, so the same run exports t
 | `nxdn_ber_est`, `nxdn_ber_errors`, `nxdn_ber_bits` | The BER estimate over the signalling through the standard filter, its errors and the bits it covers |
 | `nxdn_plain_rrc_eye_open`, `nxdn_plain_rrc_eye_snr_db`, `nxdn_plain_rrc_frames`, `nxdn_plain_rrc_sacch_ok`, `nxdn_plain_rrc_ber_est`, `nxdn_plain_rrc_ber_errors`, `nxdn_plain_rrc_ber_bits` | Comparison only: the eye, frames, SACCH passes and signalling errors through a plain RRC filter. Never report these in place of the standard ones |
 | `m17_ber_timing` | `eye` when the M17 BER (`m17_ber_est`) counts each frame's errors at its most open eye, as m17 1.2.0 on does. Empty on a revision analysed before that: its BER is each frame's best-decoding timing and reads a little low |
+| `ysf_outer_hz`, `ysf_inner_hz`, `ysf_ratio`, `ysf_eye_open`, `ysf_eye_snr_db`, `ysf_decisions_reliable` | Matched YSF eye and trust flag |
+| `ysf_mode`, `ysf_call`, `ysf_dg_id`, `ysf_narrow` | FICH data type, call mode, digital group and deviation flag |
+| `ysf_src`, `ysf_dst`, `ysf_uplink`, `ysf_downlink` | Checked callsign fields, blank when unavailable |
+| `ysf_voice_frames`, `ysf_decoder_mode`, `ysf_voice_decoded` | Primary voice record count including erasures, decoder setting (dmr or p25) and outcome when a decoder ran |
+| `ysf_frames`, `ysf_frames_expected`, `ysf_frame_share`, `ysf_headers`, `ysf_communications`, `ysf_terminators` | Frames and 100 ms slots between checked endpoints |
+| `ysf_csd_ok`, `ysf_csd_failed`, `ysf_ber_est`, `ysf_ber_errors`, `ysf_ber_bits` | Callsign block checks and sync plus FICH error estimate |
 | `dpmr_outer_hz`, `dpmr_inner_hz`, `dpmr_ratio`, `dpmr_eye_open`, `dpmr_eye_snr_db`, `dpmr_decisions_reliable` | dPMR levels and eye through the standard receive view |
 | `dpmr_frames`, `dpmr_frames_expected`, `dpmr_cch_ok` | dPMR payload frames found, the frame slots a frame was expected in (from the header to the end frame, where they were read), and control channels whose CRC passed |
 | `dpmr_start_known`, `dpmr_end_known` | Whether the header and the end frame were read. When one is false, frames lost at that edge are not in `dpmr_frames_expected` |

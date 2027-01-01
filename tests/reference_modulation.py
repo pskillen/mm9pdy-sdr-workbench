@@ -8,7 +8,7 @@ from workbench.sdk import synthetic
 
 FS = 240000
 IF = 50000
-NOM = {"nx48": 1050, "nx96": 2400, "dmr": 1944, "m17": 2400, "p25": 1800}
+NOM = {"nx48": 1050, "nx96": 2400, "dmr": 1944, "m17": 2400, "p25": 1800, "ysf": 2700}
 STANDARD = {"nx48": "sinc", "nx96": "sinc", "dmr": "rrc", "m17": "rrc50", "p25": "c4fm"}
 
 

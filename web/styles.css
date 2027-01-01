@@ -798,6 +798,8 @@ dialog form { margin: 0; }
 .player { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
 .player button.primary { min-width: 92px; padding: 6px 12px; }
 .player-time { font: 12px var(--mono); }
+.player select { padding: 5px; font-size: 13px; }
+.fm-download { display: inline-flex; align-items: center; justify-content: center; font-size: 13px; }
 .player-hint { color: var(--muted); font-size: 12px; }
 .player-reason { color: var(--muted); font-size: 12px; }
 
@@ -1084,6 +1086,8 @@ dialog form { margin: 0; }
   .inspector { padding-bottom: 120px; }
   .listen .listen-mode button, .listen-overs button { min-height: 44px; }
   .player-source { font-size: 12px; }
+  .player:has(.fm-download) { column-gap: 6px; }
+  .player select, .fm-download { min-height: 44px; min-width: 44px; }
   .listen-scrub {
     --scrub-height: 32px;
     position: relative;
@@ -2317,3 +2321,8 @@ dialog.cap-sheet[open] { display: flex; flex-direction: column; }
 @media (max-width: 700px) {
   .preview-choice select, .detector-fields select, .detector-fields input, .detection-preview button:not(.detection-track button) { min-height: 44px; }
 }
+.ysf-log { margin-bottom: 10px; overflow-wrap: anywhere; }
+.ysf-log section { max-height: 24rem; overflow: auto; }
+.ysf-log summary { padding: 7px 0; cursor: pointer; }
+.ysf-log details { border-top: 1px solid var(--line); }
+.ysf-log code { font: 12px var(--mono); }

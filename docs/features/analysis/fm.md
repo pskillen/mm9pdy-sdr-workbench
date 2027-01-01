@@ -40,9 +40,22 @@ The flags (`over_deviation`, `tone_missing`, `voice_present` false) are warnings
 A project grades them with threshold tests: see
 [writing a project](../../guide/writing-a-project.md#grading-fm).
 
+## Filtered playback
+
+For each key-up that passes the gate, the worker saves a second 48 kHz mono WAV in `fm/kNN-voice.wav`.
+It uses the original clip's 16-bit scale, capture start and sample count, including up to 200 ms of context
+at each end and up to 120 s of key-up. The 60 s measurement cap applies only to the measurements.
+
+A forward and reverse elliptic high-pass filter on the centred discriminator suppresses the band through
+260 Hz by at least 70 dB and keeps ripple from 300 Hz upwards within 0.1 dB. Filtering every FM result also
+suppresses weak signalling that did not pass detection. The filter removes low rumble and leaves the sample
+clock unchanged. Neither clip uses de-emphasis. DCS harmonics in the voice band can remain.
+
 ## Where it shows
 
-The Inspector draws the result as a plain analyser card: the values, the deviation over the key-up and the audio
+The Decode column and Inspector show the detected CTCSS frequency or DCS code and polarity alias when
+available. A non-standard tone is labelled **Tone**. The player defaults to **Filtered** and offers
+**Original** when both WAVs exist. The analyser card shows the values, the deviation over the key-up and the audio
 spectrum. `results.json` holds the values under `keyups[].values.fm`, and expressions read them as `fm.<value>`.
 `keyups.csv` has no fm columns.
 
@@ -55,7 +68,6 @@ spectrum. `results.json` holds the values under `keyups[].values.fm`, and expres
 - The standard lists the tone and code are named from (50 CTCSS tones, 104 DCS codes) have not been checked
   against a published source. A tone missing from the list is still measured (`ctcss_measured_hz`) but
   `ctcss_hz` is null, with a note; a DCS code missing from it is not found at all.
-- No audio is written: the `audio` analyser's clip is the key-up's sound, without de-emphasis.
 - The results list has no FM column and the CSV no FM columns.
 
 The observed peak and percent of the limit include noise. The warning uses `sine_peak_hz` when a single

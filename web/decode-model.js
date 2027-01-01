@@ -1,3 +1,4 @@
+import { ysfRowText } from "./ysf-model.js";
 import { dpmrRowText } from "./dpmr-model.js";
 import { dmrText, m17Text } from "./eye-model.js";
 import { nxdnRowText } from "./nxdn-model.js";
@@ -5,12 +6,22 @@ import { nxdnRowText } from "./nxdn-model.js";
 // Matches TONE_SHARE in analysis/builtins/fm.py.
 const FM_TONE_SHARE = 0.8;
 
+export function fmSquelch(v) {
+  if (v?.dcs_code) {
+    const code = v.dcs_code + (v.dcs_inverted ? "I" : "N");
+    return v.dcs_alias ? `DCS ${code} / ${v.dcs_alias}I` : `DCS ${code}`;
+  }
+  if (Number.isFinite(v?.ctcss_hz)) return `CTCSS ${v.ctcss_hz.toFixed(1)} Hz`;
+  if (Number.isFinite(v?.ctcss_measured_hz)) return `Tone ${v.ctcss_measured_hz} Hz`;
+  return null;
+}
+
 export function decodeModeName(mode) {
   return { dpmr: "dPMR", meshtastic: "Meshtastic", meshcore: "MeshCore", text5rm: "5RM", textk5: "K5" }[mode] ?? mode.toUpperCase();
 }
 
 export function noFrameSync(result) {
-  return (result.status ?? "ok") === "ok" && ["m17", "dmr", "nxdn", "dpmr", "p25", "lora", "meshtastic", "meshcore", "text5rm", "textk5"].includes(result.name) && result.values?.sync === false;
+  return (result.status ?? "ok") === "ok" && ["m17", "dmr", "nxdn", "dpmr", "p25", "ysf", "lora", "meshtastic", "meshcore", "text5rm", "textk5"].includes(result.name) && result.values?.sync === false;
 }
 
 export function decodeText(decode) {
@@ -59,6 +70,7 @@ export function rowDecodeText(row) {
   if (mode === "dmr") return dmrText(v) ?? "DMR";
   if (mode === "nxdn") return nxdnRowText(v);
   if (mode === "dpmr") return dpmrRowText(v);
+  if (mode === "ysf") return ysfRowText(v);
   if (mode === "p25") {
     const parts = ["P25"];
     if (v.p25_nac != null) parts.push(`NAC 0x${v.p25_nac.toString(16).toUpperCase().padStart(3, "0")}`);
@@ -84,7 +96,11 @@ export function rowDecodeText(row) {
     if (v.lora_frames > 1) parts.push(`${v.lora_frames} frames`);
     return parts.join(" · ");
   }
-  if (mode === "fm") return v.tone_share >= FM_TONE_SHARE ? "FM tone" : "FM voice";
+  if (mode === "fm") {
+    const label = v.tone_share >= FM_TONE_SHARE ? "FM tone" : "FM voice";
+    const squelch = fmSquelch(v);
+    return squelch ? `${label} · ${squelch}` : label;
+  }
   if (mode === "ssb") return v.sideband ? String(v.sideband).toUpperCase() : "SSB";
   return decodeModeName(mode);
 }

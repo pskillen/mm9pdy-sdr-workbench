@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 import numpy as np
 
 from workbench.analysis.builtins.fsk4 import Skipped
+from workbench.analysis.builtins.spectra import playback_audio
 from workbench.analysis.declare import option, units, value
 from workbench.analysis.keyup_audio import KeyAudio
 from workbench.analysis.result import make_result, make_series, source_sha256
 from workbench.dsp import fm as dsp
 from workbench.dsp import fsk4
+from workbench.store import wav
 
 NAME = "fm"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 SCOPE = "keyup"
 SHA256 = source_sha256(__file__)
 
@@ -22,7 +25,7 @@ SHA256 = source_sha256(__file__)
 def confirmed_sync_modes(results: dict) -> tuple[str, ...]:
     """Return digital modes with confirmed frame sync in gate priority order."""
     synced = []
-    for name in ("m17", "dmr", "nxdn", "dpmr", "p25"):
+    for name in ("m17", "dmr", "nxdn", "dpmr", "p25", "ysf"):
         result = results.get(name)
         if not isinstance(result, dict) or result.get("status") != "ok":
             continue
@@ -51,7 +54,7 @@ NO_VOICE_RMS_HZ = 30.0
 OVER_MARGIN = 1.02  # the peak must be this far over the maximum to be flagged: the reading itself is good to 1 %
 SUMMARY = (
     "Measures an analog FM voice key-up: carrier offset, peak and RMS deviation, the CTCSS tone or DCS code, and "
-    "the audio's bandwidth, hum and SNR."
+    "the audio's bandwidth, hum and SNR. Saves a filtered WAV for listening."
 )
 OPTIONS = (
     option(
@@ -70,6 +73,7 @@ OPTIONS = (
         "tone is flagged.",
     ),
 )
+_WAV = "a filtered WAV was written"
 _TONE = "a CTCSS tone was found"
 _DCS = "a DCS code was found"
 _EXPECTED = "the project sets ctcss_hz"
@@ -112,6 +116,9 @@ VALUES = {
         _DCS,
     ),
     "dcs_dev_hz": value("Hz", "The DCS deviation: the median magnitude at the bit centres.", _DCS),
+    "voice_file": value(None, "Name of the FM WAV with sub-audible signalling filtered out.", _WAV),
+    "voice_seconds": value("s", "Duration of the filtered WAV, including context.", _WAV),
+    "voice_t0_s": value("s", "Capture time of the first sample of the filtered WAV.", _WAV),
     "audio_bw_hz": value("Hz", "The frequency under which 99 % of the audio power between 300 Hz and 6 kHz lies."),
     "audio_above_3k_share": value("fraction", "Share of the audio power between 300 Hz and 6 kHz that is above 3 kHz."),
     "audio_snr_db": value(
@@ -187,6 +194,8 @@ def run(
     synced_modes: tuple[str, ...] = (),
     channel: str = "12.5k",
     ctcss_hz: float | None = None,
+    n: int | None = None,
+    voice_dir: Path | None = None,
 ) -> dict | Skipped:
     """Gate the key-up, then measure it. Returns `Skipped` (no result) or the result."""
     skipped, x = gate(audio, expect=expect, synced_modes=synced_modes)
@@ -281,6 +290,14 @@ def run(
             "y": [_clean(v, 2) for v in db],
         },
     ]
+    if voice_dir is not None and n is not None:
+        # Match the original clip including context, even beyond the measurement cap.
+        pcm = wav.to_pcm(dsp.filtered_audio(audio.centred, rate))
+        filename = f"k{n:02d}-voice.wav"
+        series.extend(playback_audio(pcm, rate, audio.t0))
+        voice_dir.mkdir(parents=True, exist_ok=True)
+        wav.write_wav(voice_dir / filename, pcm, rate)
+        values.update(voice_file=filename, voice_seconds=len(pcm) / rate, voice_t0_s=audio.t0)
     return make_result(
         NAME,
         VERSION,

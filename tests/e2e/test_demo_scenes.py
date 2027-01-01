@@ -22,7 +22,7 @@ def test_the_runs_open_scene_runs_to_the_end_on_both_layouts(browser):
                 page.close()
 
 
-@pytest.mark.parametrize("scene", ["inspector-dmr", "inspector-m17"])
+@pytest.mark.parametrize("scene", ["inspector-dmr", "inspector-m17", "inspector-ysf"])
 def test_the_mode_inspector_scenes_run_on_both_layouts(browser, tmp_path, scene):
     with start_server(demo_iq=demo_shot._scene_iq(scene, tmp_path)) as server:
         for viewport in ({"width": 1440, "height": 900}, {"width": 390, "height": 844}):
@@ -37,7 +37,7 @@ def test_the_mode_inspector_scenes_run_on_both_layouts(browser, tmp_path, scene)
                 page.close()
 
 
-@pytest.mark.parametrize("mode", ["m17", "dmr", "nxdn", "p25"])
+@pytest.mark.parametrize("mode", ["m17", "dmr", "nxdn", "p25", "ysf"])
 @pytest.mark.parametrize("viewport", [{"width": 1440, "height": 900}, {"width": 390, "height": 844}])
 def test_expect_without_sync_shows_one_warning_and_measurements(browser, tmp_path, mode, viewport):
     import json

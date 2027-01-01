@@ -1,7 +1,7 @@
 """Analysis worker: `python -I -m workbench.analysis.worker <run_dir> --rev N [--only NAME] [--upto-bytes B]`.
 
 Prints one JSON progress object per line (`{"phase", "frac"}`), then a last `{"phase": "done", ...}` line. Writes
-`analysis/rev-N/{detector,levels,spectra,audio,fsk2,fsk4,dmr,m17,fm,p25,nxdn,dpmr,am,ssb,lora,meshtastic,meshcore,tests,table,summary}.json` and
+`analysis/rev-N/{detector,levels,spectra,audio,fsk2,fsk4,dmr,m17,fm,p25,nxdn,dpmr,ysf,am,ssb,lora,meshtastic,meshcore,tests,table,summary}.json` and
 `clips/` through `revs.write_rev`, then
 rewrites the run's `export/` folder. An analyser that raises gets
 `status: error` with the end of its traceback and never stops the others.
@@ -65,6 +65,7 @@ from workbench.analysis.builtins import (
     ssb,
     text5rm,
     textk5,
+    ysf,
 )
 from workbench.analysis.framed_voice import TIMELINE_MODES, listen_name, over_frames_dir
 from workbench.analysis.keyup_edits import (
@@ -107,6 +108,7 @@ PER_KEYUP = (
     "p25",
     "nxdn",
     "dpmr",
+    "ysf",
     *ANALOG_MODES,
     *LORA_MODES,
     *TEXT_MODES,
@@ -120,6 +122,7 @@ GATED = (
     "p25",
     "nxdn",
     "dpmr",
+    "ysf",
     *ANALOG_MODES,
     *LORA_MODES,
     *TEXT_MODES,
@@ -137,6 +140,7 @@ _AUDIO_BASED = (
     "p25",
     "nxdn",
     "dpmr",
+    "ysf",
     *ANALOG_MODES,
     *TEXT_MODES,
     "dtmf",
@@ -155,6 +159,7 @@ MODULES = {
     "p25": p25,
     "nxdn": nxdn,
     "dpmr": dpmr,
+    "ysf": ysf,
     "am": am,
     "ssb": ssb,
     "lora": lora,
@@ -295,7 +300,7 @@ def _preferred_eye(by_name: dict, n: str) -> dict | None:
         eye = _eye_summary(by_name[mode].get(n))
         if eye and eye[f"{mode}_sync_found"] is True:
             return eye
-    for mode in ("p25", "nxdn", "dpmr"):
+    for mode in ("p25", "nxdn", "dpmr", "ysf"):
         eye = _own_eye(by_name.get(mode, {}).get(n), mode)
         if eye:
             return eye
@@ -326,12 +331,13 @@ def _preferred_decode(by_name: dict, n: str, choice: str | None = None) -> dict 
             "dpmr_own",
             "dpmr_own_id",
         ),
+        "ysf": ("ysf_mode", "ysf_call", "ysf_dg_id", "ysf_src", "ysf_dst"),
         "p25": ("p25_nac", "p25_call", "p25_src", "p25_dst", "p25_tgid", "p25_lc_ok"),
         "meshtastic": ("meshtastic_from", "meshtastic_to", "meshtastic_port"),
         "meshcore": ("meshcore_payload", "meshcore_advert_name"),
         "lora": ("lora_sf", "lora_bw_hz", "lora_crc_ok", "lora_frames"),
         "ssb": ("sideband",),
-        "fm": ("tone_share",),
+        "fm": ("tone_share", "ctcss_hz", "ctcss_measured_hz", "dcs_code", "dcs_inverted", "dcs_alias"),
     }
 
     def result(mode):
@@ -344,7 +350,7 @@ def _preferred_decode(by_name: dict, n: str, choice: str | None = None) -> dict 
             keys += ("nxdn_frames", "nxdn_frames_expected", "nxdn_start_known", "nxdn_end_known")
         return {"mode": mode, "values": {key: values[key] for key in keys if key in values}}
 
-    for mode in ("m17", "dmr", "nxdn", "dpmr", "p25", *MESH_MODES, "lora"):
+    for mode in ("m17", "dmr", "nxdn", "dpmr", "p25", "ysf", *MESH_MODES, "lora"):
         values = result(mode)
         if values is None or values.get("sync") is False:
             continue
@@ -373,7 +379,7 @@ def _preferred_decode(by_name: dict, n: str, choice: str | None = None) -> dict 
         values = result(mode)
         if values is not None:
             return compact(mode, values)
-    diagnostics = ("m17", "dmr", "nxdn", "dpmr", "p25", *MESH_MODES, "lora")
+    diagnostics = ("m17", "dmr", "nxdn", "dpmr", "p25", "ysf", *MESH_MODES, "lora")
     order = (choice, *(mode for mode in diagnostics if mode != choice)) if choice in diagnostics else diagnostics
     for mode in order:
         values = result(mode)
@@ -771,6 +777,19 @@ def _measure_keyup(
                 **more_options.get("dpmr", {}),
             ),
         )
+    if "ysf" in wanted:
+        attempt(
+            "ysf",
+            ysf.run,
+            loaded,
+            near_gap=keyup.near_gap,
+            expect="ysf" in expect,
+            n=keyup.n,
+            frames_dir=staging.path / "ysf",
+            voice_dir=staging.path / "ysf",
+            voice_decoders=voice_decoders,
+            **more_options.get("ysf", {}),
+        )
     if "fm" in wanted:
         attempt(
             "fm",
@@ -778,6 +797,8 @@ def _measure_keyup(
                 loaded,
                 near_gap=keyup.near_gap,
                 expect="fm" in expect,
+                n=keyup.n,
+                voice_dir=staging.path / "fm",
                 synced_modes=fm.confirmed_sync_modes((retained or {}) | made),
                 **more_options.get("fm", {}),
             ),
@@ -952,7 +973,7 @@ def analyse_run(
                 if isinstance(result, fsk4.Skipped):
                     skipped[name][str(keyup.n)] = result.reason
                     continue
-                if name in TIMELINE_MODES and result["status"] != "ok":
+                if name in ("fm", *TIMELINE_MODES) and result["status"] != "ok":
                     _remove_artifacts(staging.path, name, keyup.n)
                 if name in _OFFLOAD:
                     result = _offload_series(result, staging, keyup.n, _OFFLOAD[name])
@@ -1176,11 +1197,11 @@ def _remove_artifacts(staging: Path, name: str, number: int) -> None:
     if name == "audio":
         inside(staging, Path(_OFFLOAD[name]) / f"{key}.json").unlink(missing_ok=True)
     paths = [audio.clip_name(number)] if name == "audio" else [f"{key}.json"]
-    if name in (*TIMELINE_MODES, *ANALOG_MODES):
+    if name in ("fm", *TIMELINE_MODES, *ANALOG_MODES):
         paths += [f"{key}-voice.wav", f"{key}-voice.mp3"]
     if name in TIMELINE_MODES:
         paths.append(listen_name(number))
-    if name in ("dmr", "nxdn", "dpmr", "p25"):
+    if name in ("dmr", "nxdn", "dpmr", "p25", "ysf"):
         paths += [f"{number}.frames", f"{number}.json"]
     for path in paths:
         inside(staging, Path(folder) / path).unlink(missing_ok=True)
@@ -1688,24 +1709,28 @@ def retest_run(
 _FOLDERS = {
     "audio": "clips",
     "spectra": "spectra",
+    "fm": "fm",
     "fsk4": "fsk4",
     "dmr": "dmr",
     "m17": "m17",
     "p25": "p25",
     "nxdn": "nxdn",
     "dpmr": "dpmr",
+    "ysf": "ysf",
     **{name: name for name in (*ANALOG_MODES, *LORA_MODES, *TEXT_MODES, "dtmf")},
 }
 # analysers whose whole result goes to `<folder>/k{n:02d}.json`
 _OFFLOAD = {
     "audio": "audio",
     "spectra": "spectra",
+    "fm": "fm",
     "fsk4": "fsk4",
     "dmr": "dmr",
     "m17": "m17",
     "p25": "p25",
     "nxdn": "nxdn",
     "dpmr": "dpmr",
+    "ysf": "ysf",
     **{name: name for name in (*ANALOG_MODES, *LORA_MODES, *TEXT_MODES, "dtmf")},
 }
 
@@ -1725,7 +1750,11 @@ def _offload_series(result: dict, staging: revs.Staging, n: int, folder: str = "
     (staging.path / folder).mkdir(exist_ok=True)
     name = f"{folder}/k{n:02d}.json"
     (staging.path / name).write_text(json.dumps(result), encoding="utf-8")
-    light = {key: value for key, value in result.items() if key not in ("density", "table", "packets", "voice_map")}
+    light = {
+        key: value
+        for key, value in result.items()
+        if key not in ("density", "table", "packets", "voice_map", "ysf_overs")
+    }
     if folder in ("fsk4", "dmr", "m17"):
         light["units"] = {}  # the whole result has them; this keeps the light copy under 2.5 KB
     return {**light, "series": [], "series_file": name}

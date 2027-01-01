@@ -243,7 +243,7 @@ def test_wav_requests_that_cannot_be_served(tone_run, monkeypatch):
     record = json.loads((tone_run / "run.json").read_text())
     for kwargs, status in (
         ({"src": "rf", "analyser": "am"}, 400),
-        ({"src": "af", "analyser": "fm"}, 400),
+        ({"src": "af", "analyser": "unknown"}, 400),
         ({"src": "af", "analyser": "am", "timeline": True}, 400),
         ({"src": "af", "analyser": "am"}, 404),  # this FM run has no AM audio
     ):

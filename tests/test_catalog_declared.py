@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests import reference_modulation
+from tests import reference_modulation, reference_ysf
 from tests.decoder_helpers import fake_decoder, setting
 from tests.fsk4_helpers import analyse_to, lab_capture, load, rev_dir
 from tests.test_fsk4_trust import CLOSED, capture
@@ -39,6 +39,7 @@ from workbench.analysis.builtins import (
     p25,
     spectra,
     ssb,
+    ysf,
 )
 from workbench.analysis.declare import OPTION_TYPES
 from workbench.analysis.result import SCOPES
@@ -49,7 +50,7 @@ from workbench.project.schema import BUILTIN_ANALYSERS
 from workbench.sdk import synthetic
 
 FS = 240_000
-DIGITAL = [(m17, "m17_frames"), (dmr, "dmr_bursts"), (nxdn, "nxdn_frames"), (p25, "p25_frames")]
+DIGITAL = [(m17, "m17_frames"), (dmr, "dmr_bursts"), (nxdn, "nxdn_frames"), (p25, "p25_frames"), (ysf, "ysf_frames")]
 # dPMR runs at 2400 Bd only, so the 4800 Bd unframed scene does not pass its clock test: it has its own.
 FRAMED = [*DIGITAL, (dpmr, "dpmr_frames")]
 MODULES = {
@@ -70,6 +71,7 @@ MODULES = {
     "p25": p25,
     "spectra": spectra,
     "ssb": ssb,
+    "ysf": ysf,
 }
 # Declared values no scene here can make an analyser emit, and why. Empty means every declared value was seen.
 NOT_REACHED: dict[str, set[str]] = {}
@@ -96,6 +98,7 @@ def _scenes(tmp_path: Path) -> list[Path]:
     dead = synthetic.dead_carrier(1.0, 0.5, 300.0, amp=50, seed=4)
     frame = synthetic.fsk_frame(profile, 44, 7, 1200)
     return [
+        _write(tmp_path, "ysf", reference_ysf.capture()),
         _write(tmp_path, "voice", np.concatenate([voice, dead, frame])),
         _write(tmp_path, "ideal", lab_capture("ideal")),
         _write(tmp_path, "lossy", lab_capture("lossy")),
@@ -146,7 +149,7 @@ def _emitted(tmp_path: Path) -> dict[str, set[str]]:
             seen["spectra"] |= set(spectra.run(heard)["values"])
             seen["audio"] |= set(audio.run(keyup.n, heard, tmp_path / "clips")["values"])
             seen["fsk2"] |= set(fsk2.run(heard, profiles)["values"])
-            result = fm.run(heard, ctcss_hz=88.5)
+            result = fm.run(heard, ctcss_hz=88.5, n=keyup.n, voice_dir=tmp_path / "fm")
             if not isinstance(result, fsk4.Skipped):
                 seen["fm"] |= set(result["values"])
             if path.stem in ("am", "ssb"):
@@ -163,6 +166,13 @@ def _emitted(tmp_path: Path) -> dict[str, set[str]]:
                 result = dmr.run(heard, expect=True)
                 if not isinstance(result, fsk4.Skipped):
                     seen["dmr"] |= set(result["values"])
+            if path.stem in ("ysf", "closed"):
+                folder = tmp_path / "ysf"
+                decoder = decoders.validate_dmr(setting(fake_decoder(tmp_path, name="fake-ysf"), 30))
+                result = ysf.run(
+                    heard, expect=True, n=keyup.n, frames_dir=folder, voice_dir=folder, voice_decoders={"dmr": decoder}
+                )
+                seen["ysf"] |= set(result["values"])
             if path.stem == "unframed":
                 for analyser, _ in DIGITAL:
                     result = analyser.run(heard, expect=True)
@@ -233,7 +243,8 @@ def test_detect_needs_frame_sync_and_expect_reports_the_completed_search(tmp_pat
     assert isinstance(skipped, fsk4.Skipped) and "sync" in skipped.reason
     artifacts = tmp_path / "artifacts"
     options = {"frames_dir": artifacts} if analyser is not m17 else {}
-    result = analyser.run(unframed_audio, expect=True, n=1, voice_dir=artifacts, **options)
+    options.update(n=1, voice_dir=artifacts)
+    result = analyser.run(unframed_audio, expect=True, **options)
     values = result["values"]
     assert result["status"] == "ok" and values["sync"] is False
     assert values[count] == 0 and values["symbol_line"] >= fsk4.MIN_LINE
@@ -249,6 +260,7 @@ def test_detect_needs_frame_sync_and_expect_reports_the_completed_search(tmp_pat
         pytest.param(dmr, synthetic.dmr_voice, id="dmr"),
         pytest.param(nxdn, synthetic.nxdn_voice, id="nxdn"),
         pytest.param(dpmr, synthetic.dpmr_voice, id="dpmr"),
+        pytest.param(ysf, reference_ysf.capture, id="ysf"),
         pytest.param(p25, synthetic.p25_voice, id="p25"),
     ],
 )

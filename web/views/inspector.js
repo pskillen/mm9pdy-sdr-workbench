@@ -2,6 +2,7 @@ import { PlotZoom } from "./plot-zoom.js";
 import htm from "htm";
 import { h } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { fmSquelch } from "../decode-model.js";
 import { compareHash } from "../compare-model.js";
 import { analyseAsRequest } from "../analyse-as-model.js";
 import { spanFields } from "../manual-keyup-model.js";
@@ -19,6 +20,7 @@ import { DecodePanel } from "./decode-panel.js";
 import { MessageCard } from "./message-card.js";
 import { EyePanel, EyeSkipped, VoiceRow } from "./eye-panel.js";
 import { P25Card } from "./p25-card.js";
+import { YsfCard } from "./ysf-card.js";
 import { DpmrCard } from "./dpmr-card.js";
 import { NxdnCard } from "./nxdn-card.js";
 import { AnalyserCard, rerunAnalyser } from "./analyser-card.js";
@@ -77,7 +79,9 @@ function MeasurementTiles({ player, levels, results }) {
       am: [["+ Depth", number(v.positive_depth_pct), "%"], ["− Depth", number(v.negative_depth_pct), "%"]],
       ssb: [["PEP", number(v.peak_envelope_dbfs), "dBFS"], ["Crest", number(v.crest_factor_db), "dB"]],
     };
-    const digitalReadings = [["Outer", number(v.outer_hz, 0), "Hz dev"], ["Voice", number(decodedVoiceSeconds(player, v)), "s"]];
+    const digitalReadings = mode === "ysf"
+      ? [["Outer", number(v.outer_hz, 0), "Hz dev"], ["Frames", number(v.ysf_frames, 0), ""]]
+      : [["Outer", number(v.outer_hz, 0), "Hz dev"], ["Voice", number(decodedVoiceSeconds(player, v)), "s"]];
     const fmReadings = [["Peak", number(levels.peak_dev_hz, 0), "Hz dev"], ["RMS", number(levels.rms_dev_audio_hz), "Hz dev"]];
     modeTiles = [...signal, ...(digital ? digitalReadings : readings[mode] ?? fmReadings)];
   }
@@ -179,7 +183,7 @@ export function ModeOptions({ menu }) {
   </optgroup>`);
 }
 
-function AnalyseAs({ row, run, rev, disabled, pending, onChoose }) {
+function AnalyseAs({ row, run, rev, disabled, pending, onChoose, squelch }) {
   const [menu, setMenu] = useState(null);
   const options = menu?.analysers;
   const [message, setMessage] = useState("");
@@ -204,6 +208,7 @@ function AnalyseAs({ row, run, rev, disabled, pending, onChoose }) {
       <${ModeOptions} menu=${menu} />
     </select></label>
     ${pending !== undefined && html`<span class="badge badge-pending">Pending</span>`}
+    ${squelch && html`<span class="badge">${squelch}</span>`}
     ${message && html`<span class="live-muted" role="status">${message}</span>`}
   </div>`;
 }
@@ -265,12 +270,11 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
   const clip = series(capture, "clip_frac");
   const skipped = ready ? loaded.data.skipped : null;
   const player = useMemo(() => row ? inspectorAudio(results, row, run, rev, n, skipped) : {}, [results, row, key, skipped]);
-  const activeAudio = player.available ? player : (rawKey === key ? player.raw : null);
+  const activeAudio = rawKey === key ? player.original ?? player.raw : player.available ? player : null;
   const af = playbackPlot(results, player, activeAudio);
-  // The detailed audio view is of the audio the lane shows: the FM discriminator, or the WAV AM, SSB or a voice mode
-  // plays. With no audio selected there is no Expand.
+  // Expand follows the original FM discriminator or the selected playback WAV.
   const detail = detailSource(player, activeAudio);
-  const fmAudio = Boolean(af && detail?.fm);
+  const fmAudio = Boolean(af && (detail?.fm || detail?.analyser === "fm"));
   const measured = builtinResult(results, player.mode);
   const analogue = player.mode === "am" || player.mode === "ssb";
   const envelope = series(measured, player.mode === "am" ? "signed envelope" : "envelope power");
@@ -390,7 +394,8 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
         <button type="button" aria-label="Next key-up" disabled=${!canStep(1)} onClick=${() => onStep(1)}>▶</button>
       </span>`}
     </header>
-    <${AnalyseAs} key=${key} row=${row} run=${run} rev=${rev} disabled=${editDisabled || manualChange?.remove} pending=${pending} onChoose=${onChoose} />
+    <${AnalyseAs} key=${key} row=${row} run=${run} rev=${rev} disabled=${editDisabled || manualChange?.remove} pending=${pending} onChoose=${onChoose}
+      squelch=${player.mode === "fm" && fmSquelch(measured?.values)} />
     ${row.manual && onManualSubmit && html`<${ManualSpanControls} key=${key} row=${row} revision=${revision} disabled=${manualDisabled || manualChange?.remove}
       change=${manualChange} onSubmit=${onManualSubmit} />`}
     <${KeyupVerdict} run=${run} rev=${rev} n=${n} onSelect=${onSelect} />
@@ -400,9 +405,9 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
     ${ready && html`
       <${ListenPlayer} key=${key} player=${player} activeAudio=${activeAudio} axis=${axis} row=${row} runs=${runs}
         windows=${playable} skip=${skip} seekRef=${seekRef} playOverRef=${playOverRef}
-        onRaw=${() => setRawKey(key)} zoomed=${zoomed} />
+        onRaw=${(enabled) => setRawKey(enabled ? key : null)} zoomed=${zoomed} />
       <${PlotZoom} axis=${axis} />
-    <div class="lanes" ref=${plots} aria-label="Lanes on one time axis. Ctrl+wheel to zoom, drag to pan.">
+      <div class="lanes" ref=${plots} aria-label="Lanes on one time axis. Ctrl+wheel to zoom, drag to pan.">
         <${Lane} kind="rf" name="RF" sub=${rf && range(rf)} canvasRef=${canvases.rf} missing=${!rf && "No RF plot saved."}
           onExpand=${rf && ((opener) => openDetail({ run, rev, n, src: "rf", row, opener }))}
           extra=${rf && html`<a class="lane-expand lane-waterfall" href=${`#/waterfall?run=${run}&rev=${rev}&k=${n}`}
@@ -437,6 +442,7 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
       ${results.p25 && html`<${P25Card} result=${results.p25} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`}
       ${results.nxdn && html`<${NxdnCard} result=${results.nxdn} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`}
       ${results.dpmr && html`<${DpmrCard} result=${results.dpmr} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`}
+      ${results.ysf && results.ysf.source !== "plugin" && html`<${YsfCard} key=${key} result=${results.ysf} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`}
       <section class="analysers" aria-label="Analysers">
         ${results.dtmf && html`<${MessageCard} mode="dtmf" result=${results.dtmf} run=${run} rev=${rev} onRerun=${rerun} />`}
         ${ANALOG_CARDS.map((name) => {
@@ -457,7 +463,7 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
             return html`<${PacketCard} key=${`${key}/${name}${selectedPacket ? "/selected" : ""}`} result=${results[name]} open=${selectedPacket} run=${run} rev=${rev} onRerun=${rerun} />`;
           }
           return html`<${AnalyserCard} key=${name} result=${results[name]} builtin compact
-            spectrograms=${name !== "spectra"} run=${run} rev=${rev} onRerun=${rerun} />`;
+            spectrograms=${name !== "spectra" && name !== "fm"} run=${run} rev=${rev} onRerun=${rerun} />`;
         })}
         ${own.map((result) => html`<${AnalyserCard} key=${result.name} result=${result} run=${run} rev=${rev} lanes=${laneNames(result)} onRerun=${rerun} />`)}
         ${Object.entries(row.external ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([name, values]) => html`<${AnalyserCard} key=${"action:" + name} compact

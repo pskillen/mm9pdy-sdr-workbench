@@ -46,7 +46,7 @@ against the cap.
 ## Find a tone or a spur
 
 The RF and audio lanes are drawn coarse (about 156 Hz a column on RF) to fit beside the other lanes. To name a
-frequency, press **Expand** (⤢ on a phone) on the **RF** lane, or on the audio lane for the audio it shows: the FM
+frequency, press **Expand** (⤢ on a phone) on the **RF** lane, or on the audio lane for the audio it shows: filtered FM, the original FM
 discriminator, AM or SSB demodulated audio, or a digital mode's decoded voice. A detailed spectrogram of the key-up
 opens, with 11.7 Hz bins (15.6 Hz for AM, SSB and decoded voice; decoded voice stops at 4 kHz), a Hz scale and a dB colour bar. Point at a line, or
 touch it on a phone, to read its time, frequency and level under the plot. It takes a moment to compute the first
@@ -88,6 +88,18 @@ A reload in the same tab keeps the choices for that run and revision. Closing th
 When the new results are ready, press **Show** to open them. A saved choice shows
 an **analysed as** badge with the analyser name and follows the transmission through later re-analysis
 when the workbench can match it.
+
+## Inspect a Yaesu System Fusion call
+
+Select a **YSF** row to see the data type, DG-ID and any checked callsigns. For a short transmission with just a
+generic eye, choose **Analyse as → ysf** and apply the change. A **no frame sync** warning means no FICH passed
+its checks. Read the matched C4FM eye against the width the radio signalled.
+
+Open the **ysf** disclosure below the histogram, then **YSF frame log**. Expand a frame to see its sync and FICH errors and, when complete,
+the received bytes. Times are seconds from the start of the capture. A low error estimate can coexist with missing
+frames, so check the frame count too. For **Decoded voice**, use the [DMR decoder](voice-decoder.md) for V/D 1 or V/D 2
+and the P25 decoder for Voice FR. Data FR has no speech. The [YSF analyser](../features/analysis/ysf.md) keeps
+all the frames even without a decoder.
 
 ## Mark a missed key-up
 
@@ -131,9 +143,18 @@ that no longer match a single transmission.
 ## Listen to the selected mode
 
 **Analyse as** selects the mode for the Inspector. In automatic mode the Inspector follows the mode saved
-in the revision. Use **Play** for FM, AM or SSB audio or for decoded DMR, M17, P25, NXDN or dPMR voice with capture
+in the revision. Use **Play** for FM, AM or SSB audio or for decoded DMR, M17, P25, NXDN, YSF or dPMR voice with capture
 timing. On a 2-FSK key-up, **Play** uses the FM-demodulated clip. Click or tap a lane to seek on the same
 capture clock. On a phone, tap or drag the strip in the player above the tabs, or focus it and use the arrow keys.
+
+On FM, look for the detected tone or code in **Decode** and beside **Analyse as**. For example, **CTCSS 88.5 Hz**
+is a standard tone. **DCS 023N / 047I** means the same signal reads as 023 with normal polarity or 047 with
+inverted polarity. **Tone** followed by a frequency means a steady tone fell outside the standard CTCSS matches.
+
+FM playback starts on **Filtered**. Select **Original** to hear the signalling or inspect it with **Expand**.
+Switching keeps your place. **WAV** downloads the selected version. Filtering suppresses frequencies below
+the 300 Hz voice band, including low rumble. Some higher DCS harmonics can remain. The FM measurements always
+use the unfiltered signal. If an older revision has only the original clip, re-analyse to get both versions.
 
 For a digital key-up with a saved transmission list, each row shows the over's start, duration and any reason
 voice is missing. Press **▶** beside an over to play just that over. **Real time** plays through gaps as silence.
