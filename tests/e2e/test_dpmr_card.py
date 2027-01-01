@@ -54,8 +54,8 @@ def test_with_a_decoder_the_card_has_the_ids_the_filter_and_the_voice_row(browse
             audio = page.get_by_role("region", name="Inspector", exact=True).get_by_role("group", name="Audio player")
             expect(audio.locator("audio")).to_have_attribute("src", re.compile(r"/voice/1\.wav\?analyser=dpmr"))
             # Analyse as offers dpmr.
-            choices = page.get_by_label("Analyse as", exact=True).locator("option")
-            expect(choices.filter(has_text=re.compile("^dpmr$"))).to_have_count(1)
+            choices = page.get_by_label("Analyse as", exact=True).locator('option[value="dpmr"]')
+            expect(choices).to_have_count(1)
             assert not errors, errors
         finally:
             page.close()

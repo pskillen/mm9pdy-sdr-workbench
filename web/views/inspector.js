@@ -406,7 +406,6 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
       <${ListenPlayer} key=${key} player=${player} activeAudio=${activeAudio} axis=${axis} row=${row} runs=${runs}
         windows=${playable} skip=${skip} seekRef=${seekRef} playOverRef=${playOverRef}
         onRaw=${(enabled) => setRawKey(enabled ? key : null)} zoomed=${zoomed} />
-      <${PlotZoom} axis=${axis} />
       <div class="lanes" ref=${plots} aria-label="Lanes on one time axis. Ctrl+wheel to zoom, drag to pan.">
         <${Lane} kind="rf" name="RF" sub=${rf && range(rf)} canvasRef=${canvases.rf} missing=${!rf && "No RF plot saved."}
           onExpand=${rf && ((opener) => openDetail({ run, rev, n, src: "rf", row, opener }))}
@@ -432,6 +431,7 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
         <div class="lane lane-axis"><div class="lane-label"><span>s from start</span></div><canvas ref=${canvases.axis} aria-label="Time axis"></canvas></div>
         <div class="playhead-layer" aria-hidden="true"><div class="playhead" ref=${playhead} hidden></div></div>
       </div>
+      <${PlotZoom} axis=${axis} />
       <div id="inspector-fm-player"><${Listen} row=${row} axis=${axis} overs=${overs} windows=${windows} skip=${skip}
         onSkip=${(enabled) => setSkipKey(enabled ? key : null)} onPlayOver=${(window) => playOverRef.current?.(window)}
         series=${af} coverage=${coverage} /></div>
