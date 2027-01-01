@@ -3,6 +3,7 @@ import { fixed, unreliable } from "./eye-model.js";
 export const YSF_MODE = {
   id: "ysf",
   name: "YSF",
+  voiceAnalyser: "ysf",
   views: [
     { name: "raw", title: "Raw", short: "Raw" },
     { name: "ysf", title: "RRC α 0.2 (matched)", short: "RRC α 0.2" },
@@ -34,7 +35,10 @@ export function ysfLines(v) {
     lines.push(join([v.ysf_narrow ? "Narrow C4FM" : "Wide C4FM", actual, `nominal ±${v.nominal_outer_hz} / ±${v.nominal_inner_hz} Hz`]));
   }
   const ber = v.ber_bits > 0 ? `Signalling BER ≈ ${fixed(v.ber_est * 100, 2)} % (${v.ber_errors} of ${v.ber_bits} sync and FICH bits)` : null;
-  return { lines, ber };
+  const voice = v.ysf_voice_frames && v.voice_decoded === undefined
+    ? `Set up the ${v.ysf_decoder_mode === "p25" ? "P25" : "DMR"} voice decoder to hear these ${v.ysf_voice_frames} voice frames.`
+    : null;
+  return { lines, ber, voice };
 }
 
 export function frameLabel(f) {

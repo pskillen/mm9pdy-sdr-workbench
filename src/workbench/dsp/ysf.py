@@ -116,3 +116,40 @@ def inspect(dibits: np.ndarray) -> list[dict]:
             frame["air_hex"] = np.packbits(_bits(symbols)).tobytes().hex()
         frames.append(frame)
     return frames
+
+
+def _vd2_ambe(block: bytes) -> bytes:
+    """Yaesu §4.5. Recover 49 voice bits and apply the DMR 72-bit channel coding."""
+    air = np.unpackbits(np.frombuffer(block, np.uint8))
+    bits = air.reshape(26, 4).T.ravel() ^ np.unpackbits(np.frombuffer(WHITEN[:13], np.uint8))
+    votes = bits[:81].reshape(27, 3).sum(axis=1) >= 2
+    # Words A and B are protected in DMR. C is sent as 25 uncoded bits.
+    info = int.from_bytes(np.packbits(votes[:24]), "big")
+    a, b = info >> 12, info & 4095
+    c = int.from_bytes(np.packbits(np.r_[votes[24:], bits[81:103]]), "big") >> 7
+    # The pseudo-random mask on B is determined by A (DMR AMBE channel code).
+    state, mask = a << 4, 0
+    for _ in range(23):
+        state = (173 * state + 13849) & 0xFFFF
+        mask = (mask << 1) | (state >> 15)
+    coded_a = int(p25.GOLAY24[a])
+    coded_b = (int(p25.GOLAY24[b]) >> 1) ^ mask
+    words = (coded_a << 48) | (coded_b << 25) | c
+    # Interleave by reading down each of 18 columns of four bits.
+    return np.packbits(np.unpackbits(np.frombuffer(words.to_bytes(9, "big"), np.uint8)).reshape(4, 18).T).tobytes()
+
+
+def voice_blocks(frame: dict) -> list[bytes | None]:
+    """20 ms codec blocks in a checked communication frame. None marks a signalling slot."""
+    if frame["fi"] != 1 or frame["dt"] == 1 or not frame["complete"]:
+        return []
+    payload = bytes.fromhex(frame["air_hex"])[30:]
+    chunks = [payload[i : i + 18] for i in range(0, 90, 18)]
+    if frame["dt"] == 0:
+        return [chunk[9:] for chunk in chunks]
+    if frame["dt"] == 2:
+        return [_vd2_ambe(chunk[5:]) for chunk in chunks]
+    # Voice FR uses the P25 IMBE channel layout. The sub-header carries only the last two.
+    if frame["fn"] == 0 and frame["ft"] == 1:
+        return [None, None, None, *chunks[3:]]
+    return chunks

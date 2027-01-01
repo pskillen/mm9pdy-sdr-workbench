@@ -41,10 +41,12 @@ VOICE_ORIGIN = value("s", "Capture time at sample zero of the decoded voice, whe
 
 def values_declared(mode: str) -> dict:
     """The `voice_*` values an analyser declares when it hands its frames to `decoders.<mode>`."""
+    setting = "decoders.dmr or decoders.p25" if mode == "ysf" else f"decoders.{mode}"
+    codec = "AMBE+2 or IMBE" if mode == "ysf" else CODECS[mode]
     return {
         "voice_decoded": value(
             None,
-            f"True when the voice was decoded to audio by the owner's own decoder (decoders.{mode}) and written.",
+            f"True when the voice was decoded to audio by the owner's own decoder ({setting}) and written.",
             DECODER,
         ),
         "voice_reason": value(None, "The plain reason the voice was not decoded, or null when it was.", DECODER),
@@ -54,7 +56,7 @@ def values_declared(mode: str) -> dict:
         "voice_decoder_sha256": value(
             None, "SHA-256 of that program's file. Null when the file could not be read.", DECODER
         ),
-        "voice_codec": value("bit/s", f"The voice's codec rate ({CODECS[mode]}).", VOICE),
+        "voice_codec": value("bit/s", f"The voice's codec rate ({codec}).", VOICE),
         "voice_t0_s": VOICE_ORIGIN,
         "voice_s": value("s", "Length of the decoded audio, the silence for erasure frames included.", VOICE),
         "voice_frames": value("frames", "Frames received (not erasures) the voice was decoded from.", VOICE),

@@ -33,7 +33,7 @@ For other values the receiver keeps all ten characters and labels the mode as am
 
 ## Reading the results
 
-The first confirmed over supplies the card, summary and export values. `ysf_frames_expected` counts 100 ms slots
+The first over with voice supplies the card, summary and export values. Without voice, they describe the first confirmed over. `ysf_frames_expected` counts 100 ms slots
 spanned by the first and last checked FICH. It cannot reveal losses at either edge. A checked FICH counts even
 when the payload is cut short. `ber_est` compares the received sync and coded FICH with their expected bits,
 240 bits per accepted frame. Read this estimate alongside `ysf_frame_share`. Neither missing frames nor
@@ -45,14 +45,38 @@ for each confirmed RF candidate, in time order. Each frame includes its capture 
 callsign checks and any addresses read. A complete frame includes `air_hex`, the 120 received bytes in on-air
 order, MSB first, before correction. The Inspector shows them under **YSF frame log**.
 
+## Voice
+
+The analyser keeps voice from complete communication frames with a checked FICH. The owner's existing
+[voice decoder settings](../../guide/voice-decoder.md) provide speech. No extra decoder setting is needed.
+
+| YSF mode | Setting | What goes to the decoder |
+| --- | --- | --- |
+| V/D 1 | `decoders.dmr` | Five 72-bit AMBE+2 blocks in [DMR order](../../reference/dmr-frames.md) |
+| V/D 2 | `decoders.dmr` | Five 104-bit blocks. Undo the interleave and whitening, vote on 27 triplets, keep the 22 remaining speech bits and apply DMR channel coding to the resulting 49 bits |
+| Voice FR | `decoders.p25` | Five 144-bit blocks in [P25 order](../../reference/p25-frames.md). The subheader (FN 0, FT 1) has speech in the final two slots only |
+| Data FR | None | No speech |
+
+Each revision stores `ysf/{n}.frames` and `ysf/{n}.json` for the primary voice segment, and a pair per segment
+under `ysf/transmissions/kNN/over-NN/`. The sidecar identifies the decoder format and gives key-up-relative
+playback times in `record_t0_s`. Each 100 ms frame starts its five nominal 20 ms audio slots at frame sync.
+These times describe speech playback. The RF payload occupies only the final 75 ms of the frame.
+Missing slots between received blocks become erasures. Signalling and lost slots remain distinct in the voice map.
+
+The card plays the primary segment and offers a WAV and, when available, MP3. Use the Inspector timeline
+to hear all decoded segments at their capture times. A change between V/D and Voice FR starts a fresh
+decoder even if the carrier stays up. Missing decoders and decoder failures leave the signalling results intact.
+
 ## References
 
 - [Yaesu Amateur Radio Digital Standards v1.02](https://yaesu.com/Files/4CB893D7-1018-01AF-FA97E9E9AD48B50C/Yaesu_Amateur%20Radio%20Digital%20Specs_1V02_EN-GB.pdf), sections 3 and 4
 - [MMDVM-Host FICH fields](https://github.com/g4klx/MMDVM-Host/blob/master/YSFFICH.cpp) and [payload layout](https://github.com/g4klx/MMDVM-Host/blob/master/YSFPayload.cpp)
 
+- [YSF interoperability notes and V/D 2 silence vector](https://github.com/va3bpf/OpenDMR/blob/develop/ysf/facts.md)
+
 ## Known gaps
 
 - Tested with an independent synthetic encoder and IQ modulator. No off-air YSF recording has been verified.
-- No vocoder playback, WIRES-X application data or position decoding. A raw FM clip can still be inspected.
+- No WIRES-X application data or position decoding. A raw FM clip can still be inspected.
 - Detect skips very short bursts and weak clocks. Try **Analyse as → ysf** for these.
 - Contiguous calls with no RF break can share an over. Check the frame log for changes in sender or mode.

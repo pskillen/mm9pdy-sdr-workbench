@@ -34,9 +34,18 @@ assert.match(card.lines.join(" "), /Frames 6 of 7.*3\\/4 passed.*±2680/);
 assert.match(card.ber, /0 of 1440/);
 assert.match(ysfLines({...values, decisions_reliable:false}).lines.join(" "), /levels unreliable/);
 assert.match(frameLabel({fi:1, dt:2, fn:0, ft:5, dg_id:0, t0_s:1.5, complete:false}), /1.500 s.*V\\/D 2.*cut short/);
-const player = inspectorAudio({ysf:{status:"ok",values}}, row, {}, 1, 1);
+const player = inspectorAudio({ysf:{status:"ok",values}}, row, "p/r", 1, 1);
 assert.equal(player.mode, "ysf");
 assert(player.digital && !player.available);
+assert.match(ysfLines({...values,ysf_voice_frames:5,ysf_decoder_mode:"p25"}).voice, /P25/);
+const voiced = {...values, voice_file:"ysf/k01-voice.wav", voice_s:0.6, voice_t0_s:0.36, voice_decoded:true};
+const play = (voice_map) => inspectorAudio({ysf:{status:"ok",values:voiced,voice_map}}, row, "p/r", 1, 1);
+assert(play().available);
+assert.match(play().src, /analyser=ysf/);
+assert.equal(play().start, 0.36);
+const joined = play({transmissions:[{},{}],voice_timeline_file:"ysf/k01-listen.wav",voice_timeline_s:2,voice_timeline_t0_s:0});
+assert.match(joined.src, /timeline=1/);
+assert.equal(joined.start, 0);
 """,
         ],
         cwd=Path(__file__).resolve().parents[1] / "web",

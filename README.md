@@ -101,7 +101,8 @@ See the [browser guide](docs/guide/browser.md) for pairing and device controls.
   Inspector player or download the WAV from the mode card. See [AM](docs/features/analysis/am.md) and
   [SSB](docs/features/analysis/ssb.md).
 - Inspect [Yaesu System Fusion](docs/features/analysis/ysf.md) key-ups. Read the C4FM eye, mode, DG-ID,
-  checked callsigns and signalling errors. Expand the frame log for the received bytes. YSF voice is not decoded.
+  checked callsigns and signalling errors. Expand the frame log for the received bytes. Listen to V/D 1 and V/D 2 with your
+  [DMR decoder](docs/guide/voice-decoder.md) and Voice FR with your P25 decoder.
 - Measure P25 Phase 1: each P25 key-up gets its C4FM eye and levels against the nominal ±1800 / ±600 Hz, the NAC,
   frame counts, talkgroup and unit IDs, encryption fields and a BER estimate. The IMBE voice frames are written
   undecoded ([P25 frames file](docs/reference/p25-frames.md)) and hand to your own decoder when you set one

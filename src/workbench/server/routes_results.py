@@ -579,7 +579,7 @@ def detail_spectrogram_view(
     nfft: Annotated[int, Query()] = detail_spectrogram.NFFT_DEFAULT,
     project: str = "current",
     run: str | None = None,
-    analyser: Literal["am", "ssb", "fsk4", "p25", "nxdn", "dpmr", "dmr", "m17"] | None = None,
+    analyser: Literal["am", "ssb", "fsk4", "p25", "nxdn", "dpmr", "dmr", "m17", "ysf"] | None = None,
     timeline: Literal["1"] | None = None,
 ):
     """A detailed spectrogram of one key-up, computed on request and never stored (see
@@ -633,8 +633,8 @@ def waterfall(
     return JSONResponse(body, headers=_NO_STORE if live else _headers(project))
 
 
-VOICE_FOLDERS = ("fsk4", "p25", "nxdn", "dpmr", "dmr", "m17")
-VoiceAnalyser = Literal["fsk4", "p25", "nxdn", "dpmr", "dmr", "m17"]
+VOICE_FOLDERS = ("fsk4", "p25", "nxdn", "dpmr", "dmr", "m17", "ysf")
+VoiceAnalyser = Literal["fsk4", "p25", "nxdn", "dpmr", "dmr", "m17", "ysf"]
 WavAnalyser = Literal[VoiceAnalyser, "am", "ssb"]
 
 
@@ -654,7 +654,7 @@ def _voice_file(
     if isinstance(ref, JSONResponse):
         return ref
     if timeline and analyser not in TIMELINE_MODES:
-        return _error("Choose DMR, dPMR, M17, NXDN or P25 for the listen WAV", 422)
+        return _error("Choose DMR, dPMR, M17, NXDN, P25 or YSF for the listen WAV", 422)
     filename = listen_name(n) if timeline else f"k{n:02d}-voice.{ext}"
     for folder in (analyser,) if analyser else VOICE_FOLDERS:
         try:

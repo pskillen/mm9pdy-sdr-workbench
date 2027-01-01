@@ -105,6 +105,7 @@ pointed at. Revisions are immutable.
 | `dmr/kNN-voice.wav`, `m17/kNN-voice.wav` | Decoded 8 kHz mono WAV, with an MP3 alongside when made. The selected voice URL uses `?analyser=dmr` or `?analyser=m17`. |
 | `dmr/2.frames`, `dmr/2.json` | The primary DMR over's AMBE+2 voice frames and description. Layout: [DMR frames file](../../reference/dmr-frames.md) |
 | `ysf.json`, `ysf/k01.json` | Light results and skip reasons, then full YSF eyes, figures and per-over frame logs |
+| `ysf/1.frames`, `ysf/1.json`, `ysf/k01-voice.wav`, `ysf/k01-listen.wav` | [YSF voice](ysf.md#voice) records and timing, with decoded audio and the capture-timed timeline when available |
 | `dpmr.json` | Like `p25.json`: light results for the key-ups that pass the `dpmr` gate and the reason for each one under `skipped` |
 | `dpmr/k01.json`, `dpmr/1.frames`, `dpmr/1.json`, `dpmr/k01-voice.wav` | A key-up's whole `dpmr` result, its AMBE+2 frames and description ([dPMR frames file](../../reference/dpmr-frames.md)) and, with a dPMR voice decoder set, decoded audio |
 | `<mode>/transmissions/kNN/over-NN/` | Available per-over frame records and timing for DMR, P25, NXDN and dPMR, or stream descriptions and slot times for M17. |
@@ -136,7 +137,7 @@ is never cut off; `--only` copies the previous clips over when it keeps the prev
 | `meshtastic` | key-up | 1.0.0 | Meshtastic headers and public-channel contents. [Details](meshtastic.md) |
 | `meshcore` | key-up | 1.0.0 | MeshCore routes, paths, adverts and Public channel contents. [Details](meshcore.md) |
 | `nxdn` | key-up | 2.0.0 | NXDN48 and NXDN96, every figure through the standard receive filter with plain RRC as a labelled comparison: eye and levels against the rate's nominal, RAN, frame counts, call type and IDs, cipher type, BER estimate, AMBE+2 frames for NXDN48 and half-rate NXDN96 and, with your own decoder set, decoded voice. [Details](nxdn.md) |
-| `ysf` | key-up | 1.0.0 | [Yaesu System Fusion](ysf.md) C4FM eye, FICH, DG-ID, callsigns, frame log and signalling errors |
+| `ysf` | key-up | 1.0.0 | [Yaesu System Fusion](ysf.md) C4FM eye, FICH, DG-ID, callsigns, frame log, signalling errors and voice through the DMR or P25 decoder |
 | `dpmr` | key-up | 1.0.0 | dPMR direct voice (dPMR446, Mode 1): eye and levels against the nominal, everything read through the standard receive filter with a plain RRC comparison beside it, colour code, called and own IDs, call mode and format, frame counts, BER estimate over the signalling, AMBE+2 frames and, with your own decoder set, decoded voice. [Details](dpmr.md) |
 | `fm` | key-up | 1.0.0 | analog FM voice: carrier offset, peak and RMS deviation, CTCSS tone or DCS code, audio bandwidth, hum and SNR, with over-deviation and missing-tone flags; [details](fm.md) |
 | `am` | key-up | 1.0.0 | Full-carrier AM level, offset, depth, over-modulation and demodulated audio. [Details](am.md) |

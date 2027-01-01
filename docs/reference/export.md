@@ -175,6 +175,7 @@ a tag's column. The renaming depends only on the data, so the same run exports t
 | `ysf_outer_hz`, `ysf_inner_hz`, `ysf_ratio`, `ysf_eye_open`, `ysf_eye_snr_db`, `ysf_decisions_reliable` | Matched YSF eye and trust flag |
 | `ysf_mode`, `ysf_call`, `ysf_dg_id`, `ysf_narrow` | FICH data type, call mode, digital group and deviation flag |
 | `ysf_src`, `ysf_dst`, `ysf_uplink`, `ysf_downlink` | Checked callsign fields, blank when unavailable |
+| `ysf_voice_frames`, `ysf_decoder_mode`, `ysf_voice_decoded` | Primary voice record count including erasures, decoder setting (dmr or p25) and outcome when a decoder ran |
 | `ysf_frames`, `ysf_frames_expected`, `ysf_frame_share`, `ysf_headers`, `ysf_communications`, `ysf_terminators` | Frames and 100 ms slots between checked endpoints |
 | `ysf_csd_ok`, `ysf_csd_failed`, `ysf_ber_est`, `ysf_ber_errors`, `ysf_ber_bits` | Callsign block checks and sync plus FICH error estimate |
 | `dpmr_outer_hz`, `dpmr_inner_hz`, `dpmr_ratio`, `dpmr_eye_open`, `dpmr_eye_snr_db`, `dpmr_decisions_reliable` | dPMR levels and eye through the standard receive view |

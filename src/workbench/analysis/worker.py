@@ -776,7 +776,18 @@ def _measure_keyup(
             ),
         )
     if "ysf" in wanted:
-        attempt("ysf", ysf.run, loaded, near_gap=keyup.near_gap, expect="ysf" in expect, **more_options.get("ysf", {}))
+        attempt(
+            "ysf",
+            ysf.run,
+            loaded,
+            near_gap=keyup.near_gap,
+            expect="ysf" in expect,
+            n=keyup.n,
+            frames_dir=staging.path / "ysf",
+            voice_dir=staging.path / "ysf",
+            voice_decoders=voice_decoders,
+            **more_options.get("ysf", {}),
+        )
     if "fm" in wanted:
         attempt(
             "fm",
@@ -1175,7 +1186,7 @@ def _remove_artifacts(staging: Path, name: str, number: int) -> None:
         paths += [f"{key}-voice.wav", f"{key}-voice.mp3"]
     if name in TIMELINE_MODES:
         paths.append(listen_name(number))
-    if name in ("dmr", "nxdn", "dpmr", "p25"):
+    if name in ("dmr", "nxdn", "dpmr", "p25", "ysf"):
         paths += [f"{number}.frames", f"{number}.json"]
     for path in paths:
         inside(staging, Path(folder) / path).unlink(missing_ok=True)

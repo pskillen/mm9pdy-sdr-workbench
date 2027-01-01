@@ -167,7 +167,12 @@ def _emitted(tmp_path: Path) -> dict[str, set[str]]:
                 if not isinstance(result, fsk4.Skipped):
                     seen["dmr"] |= set(result["values"])
             if path.stem in ("ysf", "closed"):
-                seen["ysf"] |= set(ysf.run(heard, expect=True)["values"])
+                folder = tmp_path / "ysf"
+                decoder = decoders.validate_dmr(setting(fake_decoder(tmp_path, name="fake-ysf"), 30))
+                result = ysf.run(
+                    heard, expect=True, n=keyup.n, frames_dir=folder, voice_dir=folder, voice_decoders={"dmr": decoder}
+                )
+                seen["ysf"] |= set(result["values"])
             if path.stem == "unframed":
                 for analyser, _ in DIGITAL:
                     result = analyser.run(heard, expect=True)
@@ -238,10 +243,7 @@ def test_detect_needs_frame_sync_and_expect_reports_the_completed_search(tmp_pat
     assert isinstance(skipped, fsk4.Skipped) and "sync" in skipped.reason
     artifacts = tmp_path / "artifacts"
     options = {"frames_dir": artifacts} if analyser is not m17 else {}
-    if analyser is not ysf:
-        options.update(n=1, voice_dir=artifacts)
-    else:
-        options = {}
+    options.update(n=1, voice_dir=artifacts)
     result = analyser.run(unframed_audio, expect=True, **options)
     values = result["values"]
     assert result["status"] == "ok" and values["sync"] is False
