@@ -173,8 +173,15 @@ function AnalogCard({ result, run, rev, n, onRerun }) {
     spectrograms=${false} label=${`${name.toUpperCase()} analyser`} onRerun=${onRerun} beforeValues=${audio} />`;
 }
 
+export function ModeOptions({ menu }) {
+  return Object.entries(menu?.groups ?? {}).map(([group, names]) => names.length > 0 && html`<optgroup key=${group} label=${group}>
+    ${names.map((name) => html`<option key=${name} value=${name}>${name.toUpperCase()}</option>`)}
+  </optgroup>`);
+}
+
 function AnalyseAs({ row, run, rev, disabled, pending, onChoose }) {
-  const [options, setOptions] = useState(null);
+  const [menu, setMenu] = useState(null);
+  const options = menu?.analysers;
   const [message, setMessage] = useState("");
   const alive = useRef(true);
   useEffect(() => {
@@ -182,7 +189,7 @@ function AnalyseAs({ row, run, rev, disabled, pending, onChoose }) {
     analyseAsRequest(fetch, `api/runs/${run}/revs/${rev}/keyups/${row.n}/analysers`).then((result) => {
       if (!alive.current) return;
       if (result.error) setMessage(result.error);
-      else setOptions(result.data.analysers);
+      else setMenu(result.data);
     });
     return () => { alive.current = false; };
   }, [run, rev, row.n]);
@@ -194,7 +201,7 @@ function AnalyseAs({ row, run, rev, disabled, pending, onChoose }) {
       <option value="">Automatic</option>
       ${saved && !options?.includes(saved) && html`<option value=${saved}>${saved}</option>`}
       ${pending && pending !== saved && !options?.includes(pending) && html`<option value=${pending}>${pending}</option>`}
-      ${(options ?? []).map((name) => html`<option key=${name} value=${name}>${name}</option>`)}
+      <${ModeOptions} menu=${menu} />
     </select></label>
     ${pending !== undefined && html`<span class="badge badge-pending">Pending</span>`}
     ${message && html`<span class="live-muted" role="status">${message}</span>`}

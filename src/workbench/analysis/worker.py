@@ -896,13 +896,15 @@ def analyse_run(
         for number, choice in merged.choices.items():
             if (
                 choice.analyser in PER_KEYUP
-                and choice.analyser not in off
                 or _choice_plugin(project_dir, custom, settings, choice.analyser) is not None
             ):
                 choices[number] = choice
             else:
                 notices.append(f"The {choice.analyser} analyser is unavailable for key-up #{number}.")
-        results: dict[str, dict[str, dict]] = {name: {} for name in chosen}
+        # A forced mode that is off in the snapshot gets results only for the selected rows.
+        forced = {choice.analyser for choice in choices.values()} & off
+        measured = [*chosen, *sorted(forced)]
+        results: dict[str, dict[str, dict]] = {name: {} for name in measured}
         # key-ups an analyser's gate turned away, with the reason
         skipped: dict[str, dict[str, str]] = {name: {} for name in GATED}
         profile_list, profile_error = ([], None)
@@ -926,7 +928,7 @@ def analyse_run(
                 det,
                 keyup,
                 iq,
-                chosen,
+                [*chosen, choice.analyser] if choice and choice.analyser in forced else chosen,
                 staging,
                 profile_list,
                 profile_error,
@@ -948,7 +950,7 @@ def analyse_run(
                     result = _offload_series(result, staging, keyup.n, _OFFLOAD[name])
                 results[name][str(keyup.n)] = result
                 errors += result["status"] != "ok"
-        for name in chosen:
+        for name in measured:
             files[f"{name}.json"] = {"keyups": results[name]}
             if name in GATED:
                 files[f"{name}.json"]["skipped"] = skipped[name]
@@ -1297,7 +1299,7 @@ def analyse_keyups(
                     for name in (chosen_analyser, *ALSO_EXPECTED.get(chosen_analyser, ()))
                 )
             )
-            off = {name for name in MODES if intent(name, settings, named=name == analyser) == "off"}
+            off = {name for name in MODES if name != analyser and intent(name, settings) == "off"}
             blocks = {
                 name: _choice_plugin(project_dir, custom, settings, name) for name in names if name not in PER_KEYUP
             }

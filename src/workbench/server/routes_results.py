@@ -134,10 +134,23 @@ def _edit_context(request: Request, project: str, run: str | None, base_rev: int
 
 def _available(record: dict) -> list[str]:
     settings = snapshot_analyser_settings(record)
-    names = [name for name in MODES if intent(name, settings, named=True) != "off"]
+    names = list(MODES)  # An explicit key-up choice can override Off for this row alone.
     _, folder, _ = worker._project_settings(record)
     names.extend(name for name in worker._custom_names(folder) if worker._choice_plugin(folder, [name], settings, name))
     return names
+
+
+def _analyser_menu(record: dict) -> dict:
+    settings = snapshot_analyser_settings(record)
+    options = _available(record)
+    return {
+        "analysers": options,
+        "groups": {
+            "Project analysers": [n for n in MODES if n in settings and intent(n, settings) != "off"],
+            "Other built-ins": [n for n in MODES if n not in settings or intent(n, settings) == "off"],
+            "Custom analysers": [n for n in options if n not in MODES],
+        },
+    }
 
 
 def _submitted(call):
@@ -159,7 +172,7 @@ def keyup_analysers(
     _, record, summary = context
     if not any(row.get("n") == n for row in summary.get("keyups", [])):
         return _error("That key-up does not exist", 404)
-    return JSONResponse({"analysers": _available(record)}, headers=_NO_STORE)
+    return JSONResponse(_analyser_menu(record), headers=_NO_STORE)
 
 
 @router.put("/api/runs/current/keyups/{n}/analyse-as", status_code=202)

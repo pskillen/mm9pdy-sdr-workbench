@@ -47,12 +47,12 @@ def test_real_fixtures():
         assert key.values[mode][f"{mode}_ok"] is True
 
 
-def test_available_named_modes_respect_off():
+def test_per_keyup_choices_can_override_off():
     from workbench.server.routes_results import _available
 
     assert {"text5rm", "textk5"} <= set(_available({}))
     record = {"project_snapshot": {"manifest": {"analysers": {"text5rm": {"mode": "off"}}}}}
-    assert "text5rm" not in _available(record)
+    assert "text5rm" in _available(record)
     assert "textk5" in _available(record)
 
 

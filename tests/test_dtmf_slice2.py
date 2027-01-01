@@ -23,7 +23,7 @@ def test_intent_catalog_schema_and_export():
     assert intent("dtmf", {"dtmf": {"mode": "off"}}, named=True) == "off"
     assert intent("dtmf", {"dtmf": {"mode": "detect"}}) == "detect"
     assert "dtmf" in _available({})
-    assert "dtmf" not in _available({"project_snapshot": {"manifest": {"analysers": {"dtmf": {"mode": "off"}}}}})
+    assert "dtmf" in _available({"project_snapshot": {"manifest": {"analysers": {"dtmf": {"mode": "off"}}}}})
     row = next(row for row in declared() if row["name"] == "dtmf")
     assert {v["name"] for v in row["values"]} == {"dtmf_digits", "dtmf_count"}
     assert _MODE_COLUMN_VALUES["dtmf"] == ("dtmf_digits", "dtmf_count")
