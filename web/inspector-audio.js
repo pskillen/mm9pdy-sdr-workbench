@@ -3,7 +3,7 @@ import { clipUrl, voiceUrl } from "./results-cache.js";
 
 const ANALOGUE = ["am", "ssb"];
 const TIMELINE_MODES = ["dmr", "p25", "nxdn", "dpmr", "m17"];
-const DIGITAL = [...TIMELINE_MODES, "fsk4", "fsk2", "text5rm", "textk5"];
+const DIGITAL = [...TIMELINE_MODES, "ysf", "fsk4", "fsk2", "text5rm", "textk5"];
 const PACKETS = { lora: "LoRa", meshtastic: "Meshtastic", meshcore: "MeshCore" };
 const SUPPORTED = new Set(["fm", "dtmf", ...ANALOGUE, ...DIGITAL, ...Object.keys(PACKETS)]);
 
@@ -34,6 +34,7 @@ export function inspectorAudio(results, row, run, rev, n, skipped) {
   } : null;
   const voiceMap = TIMELINE_MODES.includes(mode) ? result?.voice_map : undefined;
   const model = { mode, digital, packet, genericClip: Boolean(raw), available: false, voiceMap };
+  if (mode === "ysf") return { ...model, reason: skipped?.ysf || "YSF voice decoding is unavailable.", raw };
   if (packet) return { ...model, reason: `${PACKETS[mode]} carries packets.` };
   // The 2-FSK profile decodes frames from the FM discriminator, which is also its listening source.
   if (mode === "fm" || ["fsk2", "text5rm", "textk5", "dtmf"].includes(mode)) {

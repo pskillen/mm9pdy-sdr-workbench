@@ -2272,3 +2272,9 @@ dialog.cap-sheet[open] { display: flex; flex-direction: column; }
     & td::before { content: attr(data-label); color: var(--muted); }
   }
 }
+
+.ysf-log { margin-bottom: 10px; overflow-wrap: anywhere; }
+.ysf-log section { max-height: 24rem; overflow: auto; }
+.ysf-log summary { padding: 7px 0; cursor: pointer; }
+.ysf-log details { border-top: 1px solid var(--line); }
+.ysf-log code { font: 12px var(--mono); }
