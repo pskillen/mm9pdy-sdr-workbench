@@ -1,7 +1,7 @@
 import htm from "htm";
 import { h } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { previewKey, reviewBody } from "../review-model.js";
+import { gapPosition, gapStops, previewKey, reviewBody } from "../review-model.js";
 import { ModeOptions } from "./inspector.js";
 import { SpanEditor } from "./span-editor.js";
 import { spanFields } from "../manual-keyup-model.js";
@@ -27,8 +27,9 @@ function DetectionControls({ value, initial, defaults, onChange, disabled }) {
     </label>
     ${!value.whole_capture && html`
       ${number("gap_ms", "Minimum gap (ms)", 10, 10000, 10)}
-      <input class="gap-slider" type="range" aria-label="Minimum gap slider" min="10" max="10000" step="10"
-        value=${value.gap_ms} onInput=${(event) => change("gap_ms", event.currentTarget.valueAsNumber)} />
+      <input class="gap-slider" type="range" aria-label="Minimum gap slider" min="0" max=${gapStops.length - 1}
+        aria-valuetext=${`${value.gap_ms} ms`} value=${gapPosition(value.gap_ms)}
+        onInput=${(event) => change("gap_ms", gapStops[event.currentTarget.valueAsNumber])} />
       <p class="minor-text">Join gaps shorter than ${value.gap_ms} ms. Recorder gaps always split key-ups.</p>
       ${value.gap_ms < 60 && html`<p class="gap-warning">Below 60 ms, DMR bursts can split or disappear.</p>`}
       ${number("minimum_ms", "Minimum signal (ms)", 10, 10000, 10)}

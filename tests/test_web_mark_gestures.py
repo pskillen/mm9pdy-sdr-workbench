@@ -55,7 +55,12 @@ for (const fields of [{{start: "", end: "2"}}, {{start: "2", end: "2"}}, {{start
 const revision = {{keyups: [{{t0: 0, t1: 1}}, {{t0: 1, t1: 2, manual: "other"}}, {{t0: 2.5, t1: 3}}],
   suppressed_keyups: [{{t0: 1.3, t1: 1.6}}]}};
 assert.equal(replacedDetections(revision, span), 2);
-import {{ changeMark, changePreviewMode, previewKey, reviewBody, reviewItems }} from "{WEB / "review-model.js"}";
+import {{ changeMark, changePreviewMode, gapPosition, gapStops, previewKey, reviewBody, reviewItems }} from "{WEB / "review-model.js"}";
+assert.deepEqual(gapStops.slice(0,6), [10,20,30,40,50,60]);
+assert.equal(gapStops.at(-1),10000);
+gapStops.forEach((stop,i) => assert.equal(gapPosition(stop),i));
+assert.equal(gapStops[gapPosition(520)],500);
+assert.equal(gapStops[gapPosition(530)],550);
 const base = {{keyups: [{{n:1,t0:0,t1:1,manual:"id"}}]}};
 let edits = changeMark({{id:"draft",choices:{{2:"m17"}}}},base,"new",span);
 edits = changeMark(edits,base,"id",null);

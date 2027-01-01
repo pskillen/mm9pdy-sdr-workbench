@@ -118,7 +118,8 @@ project used **Whole capture**. Move **Minimum gap** or enter a value in millise
 100 ms gap splits at a setting of 100 ms and joins at 110 ms. Compare the aligned **Current** and **Preview**
 strips. Select a span to read its bounds. Preview does no decoding.
 
-The gap and minimum signal duration use 10 ms steps. Below 60 ms, DMR bursts may split and then fall
+The slider has 10 ms steps up to 200 ms and larger steps above that. Type either duration for 10 ms
+precision across the full range. Below 60 ms, DMR bursts may split and then fall
 below the default 50 ms of signal. If this happens, increase the gap or reduce **Minimum signal**.
 Changing the threshold or opening an older run can take longer while the workbench reads the recording.
 

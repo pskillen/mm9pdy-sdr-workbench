@@ -2,6 +2,18 @@
 // never the numbers the detector will assign after a split or merge.
 import { changeChoice, choiceBatch } from "./analyse-as-model.js";
 
+// Give every 10 ms step up to 200 ms room on a phone. The number input still
+// accepts exact 10 ms multiples between the coarser stops on the rest of the track.
+export const gapStops = [
+  ...Array.from({ length: 20 }, (_, i) => (i + 1) * 10),
+  ...Array.from({ length: 16 }, (_, i) => 250 + i * 50),
+  ...Array.from({ length: 18 }, (_, i) => 1500 + i * 500),
+];
+
+export function gapPosition(ms) {
+  return gapStops.reduce((best, stop, i) => Math.abs(stop - ms) < Math.abs(gapStops[best] - ms) ? i : best, 0);
+}
+
 export function newId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 }
