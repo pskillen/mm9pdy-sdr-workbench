@@ -1,4 +1,4 @@
-# Voice decoder: hear DMR, P25, NXDN and dPMR voice with your own decoder
+# Hear DMR, P25, NXDN, dPMR and YSF with your own voice decoder
 
 The workbench decodes M17 voice itself. It does **not** decode DMR, P25, NXDN or dPMR voice: that needs an AMBE+2 (DMR,
 NXDN, dPMR) or IMBE (P25) decoder, and the workbench ships none, names none and links none. If you have one, you can plug it
@@ -6,20 +6,21 @@ in, one program per mode. The workbench then hands it each over's voice frames a
 like M17 voice: the **Decoded voice** row with a player and downloads, the level readings and warning badges, and the
 Results list.
 
-With no decoder set for a mode, nothing changes: that mode's card says "Voice not decoded".
+[Yaesu System Fusion](../features/analysis/ysf.md) uses two of those settings. Set **dmr** for V/D 1 and V/D 2
+(DN), and **p25** for Voice FR (VW). If you already use those decoders, re-analyse your YSF recording.
+The Inspector shows **Decoded voice** with playback and WAV and MP3 downloads. Data FR carries no speech.
+With no matching decoder, the frame files are still saved and the YSF card names the setting you need.
 
-## The three modes
-
-All four work the same way: only the frames file differs.
+## Decoder settings and frame formats
 
 | Mode | Frames | Record | Format name | Written by |
 | --- | --- | --- | --- | --- |
-| `dmr` | AMBE+2, 72 bits per 20 ms | 10 bytes | `dmr-ambe72-v1`, [DMR frames file](../reference/dmr-frames.md) | `dmr` |
-| `p25` | IMBE, 144 bits per 20 ms | 19 bytes | `p25-imbe144-v1`, [P25 frames file](../reference/p25-frames.md) | [`p25`](../features/analysis/p25.md) |
+| `dmr` | AMBE+2, 72 bits per 20 ms | 10 bytes | `dmr-ambe72-v1`, [DMR frames file](../reference/dmr-frames.md) | `dmr`, YSF V/D 1 and V/D 2 |
+| `p25` | IMBE, 144 bits per 20 ms | 19 bytes | `p25-imbe144-v1`, [P25 frames file](../reference/p25-frames.md) | [`p25`](../features/analysis/p25.md), YSF Voice FR |
 | `nxdn` | AMBE+2, 72 bits per 20 ms | 10 bytes | `nxdn-ambe72-v1`, [NXDN frames file](../reference/nxdn-frames.md) | [`nxdn`](../features/analysis/nxdn.md) (NXDN48 and half-rate NXDN96) |
 | `dpmr` | AMBE+2, 72 bits per 20 ms | 10 bytes | `dpmr-ambe72-v1`, [dPMR frames file](../reference/dpmr-frames.md) | [`dpmr`](../features/analysis/dpmr.md) (direct voice) |
 
-DMR, P25, NXDN and dPMR frames are all produced today. An encrypted P25 call's or a ciphered NXDN call's frames are
+An encrypted P25 call's or a ciphered NXDN call's frames are
 written but never handed to the decoder; nor are those of a dPMR call that is not marked as standard content.
 Full-rate NXDN96 voice is unsupported. A decoder that reads the DMR frames file reads the NXDN and dPMR ones
 unchanged: the record is the same.

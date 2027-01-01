@@ -28,7 +28,7 @@ def over_frames_dir(folder: Path, n: int) -> Path:
     return folder / "transmissions" / f"k{n:02d}"
 
 
-TIMELINE_MODES = ("dmr", "dpmr", "m17", "nxdn", "p25")
+TIMELINE_MODES = ("dmr", "dpmr", "m17", "nxdn", "p25", "ysf")
 
 
 def listen_name(n: int) -> str:
@@ -164,6 +164,9 @@ def analyse_voice(
         values, notes = {}, []
         reason = over.reason
         if over.voice is not None:
+            # Fusion reuses two existing owner-configured decoders, selected per over.
+            codec = over.voice["decoder_mode"] if mode == "ysf" else mode
+            setting = (decoder or {}).get(codec) if mode == "ysf" else decoder
             frames_file = None
             if frames_dir is not None and n:
                 folder = over_frames_dir(frames_dir, n) / ident
@@ -176,16 +179,16 @@ def analyse_voice(
                 if frames_file is not None:
                     if over.note:
                         notes.append(over.note)
-                    if decoder:
+                    if setting:
                         values.update(voice_decoded=False, voice_reason=reason)
-            elif not decoder:
-                reason = f"No {decoders.MODES.get(mode, {}).get('label', mode.upper())} voice decoder is configured."
+            elif not setting:
+                reason = f"No {decoders.MODES.get(codec, {}).get('label', codec.upper())} voice decoder is configured."
             elif frames_file is None:
                 reason = "The voice frames file was not written."
             else:
                 values, voice_notes = voice_hook.decode(
-                    mode,
-                    decoder,
+                    codec,
+                    setting,
                     frames_file,
                     n,
                     voice_dir if is_primary else None,

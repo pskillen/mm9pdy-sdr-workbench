@@ -1201,6 +1201,26 @@ def inspector_nxdn_scene(page: Page, server: DemoServer) -> None:
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
+def inspector_ysf_scene(page: Page, server: DemoServer) -> None:
+    """A synthetic Fusion V/D 2 call, with a checked header, six communication frames and a terminator."""
+    results = record_and_show(page, server, max_s=2)
+    row = results.locator("tbody tr").first
+    expect(row.locator("td.decode")).to_contain_text("YSF · V/D 2 · DG-ID 23", timeout=15_000)
+    inspect_keyup(page, results, row)
+    card = page.get_by_role("region", name="YSF", exact=True)
+    expect(card).to_contain_text("from MM9PDY", timeout=15_000)
+    expect(card).to_contain_text("Frames 8 of 8")
+    expect(card.locator(".eye-view canvas")).to_have_count(2)
+    card.locator(".acard-compact summary").first.click()
+    card.locator(".ysf-log > summary").click()
+    expect(card.locator(".ysf-log details")).to_have_count(8)
+    card.locator(".ysf-log details summary").first.click()
+    expect(card.locator(".ysf-log")).to_contain_text("d471c9634d")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    card.locator(".acard-compact summary").first.click()
+    card.evaluate("element => element.scrollIntoView({ block: 'start' })")
+
+
 def inspector_dpmr_scene(page: Page, server: DemoServer) -> None:
     """A real dPMR446 key-up from a Baofeng DM-1701 (plain RRC shaping) with a stand-in voice decoder: the dPMR card's
     colour code and IDs, the frames, the eye, the standard filter's errors beside plain RRC's and the Decoded voice row."""
@@ -2206,6 +2226,7 @@ EYE_SCENES = {
     "eye-dmr": eye_dmr_scene,
     "inspector-dmr": eye_dmr_scene,
     "inspector-m17": inspector_m17_scene,
+    "inspector-ysf": inspector_ysf_scene,
     "figure-modal": figure_modal_scene,
     "figure-modal-zoom": figure_modal_zoom_scene,
 }  # each on its own capture: the synthetic take-3, or the real M17 ECHO burst
@@ -2489,6 +2510,13 @@ def _scene_iq(scene: str, scratch: Path) -> Path | None:
         return p25_iq(scratch / "p25.u8")
     if scene == "inspector-nxdn":
         return nxdn_iq(scratch / "nxdn.u8", rate=96)
+    if scene == "inspector-ysf":
+        sys.path.insert(0, str(_ROOT))
+        from tests.reference_ysf import capture
+
+        path = scratch / "ysf.u8"
+        np.pad(capture(), (0, 480_000), constant_values=128).tofile(path)
+        return path
     if scene == "inspector-dpmr":
         return dpmr_iq(scratch / "dpmr.u8")
     if scene in ("eye-2400", "eye-nxdn48"):

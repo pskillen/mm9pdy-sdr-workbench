@@ -1,6 +1,6 @@
 """A detailed RF or audio spectrogram of one key-up, computed on demand for the Inspector's Expand view: from the
-run's raw IQ for RF and the FM discriminator, or from the revision's own WAV for the audio the player selects (filtered FM, AM and
-SSB demodulated audio, DMR, dPMR, M17, NXDN, P25 and 4-FSK decoded voice, the digital modes' capture-timed listen WAV).
+run's raw IQ for RF and the FM discriminator, or from the revision's own WAV for filtered FM, AM and
+SSB demodulated audio, DMR, dPMR, M17, NXDN, P25, YSF and 4-FSK decoded voice, the digital modes' capture-timed listen WAV).
 
 It is a derived view, not a result: nothing is written into the revision, so results stay immutable. The saved
 `spectra` series are packed to 160 columns (about 156 Hz a column on RF); this keeps every FFT bin, about 11.7 Hz at
@@ -46,6 +46,7 @@ WAV_ANALYSERS = (
     "p25",
     "nxdn",
     "dpmr",
+    "ysf",
     "dmr",
     "m17",
 )  # the modes whose lane plays the revision's WAV
@@ -283,7 +284,7 @@ def for_keyup(
     if analyser is not None and (src != "af" or analyser not in WAV_ANALYSERS):
         raise DetailError("Choose the audio of FM, AM, SSB or a digital voice mode.", 400)
     if timeline and analyser not in TIMELINE_MODES:
-        raise DetailError("Choose DMR, dPMR, M17, NXDN or P25 for the listen WAV.", 400)
+        raise DetailError("Choose DMR, dPMR, M17, NXDN, P25 or YSF for the listen WAV.", 400)
     key = (str(run_dir), rev, n, nfft) if analyser is None else (str(run_dir), rev, n, nfft, analyser, timeline)
     hit = _cached(key, src)
     if hit is not None:

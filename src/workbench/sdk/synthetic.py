@@ -827,6 +827,7 @@ BUILTINS = (
     "p25",
     "nxdn",
     "dpmr",
+    "ysf",
     "am",
     "ssb",
     *LORA_MODES,
@@ -908,6 +909,7 @@ def make_keyup(
         ssb,
         text5rm,
         textk5,
+        ysf,
     )
     from workbench.analysis.stream import detect
     from workbench.profiles import resolve_profile
@@ -938,7 +940,7 @@ def make_keyup(
             and "mode" in override
         ):
             intents[name] = intent(name, {name: override}, named=not automatic)
-    digital_modes = {"dmr": dmr, "m17": m17, "nxdn": nxdn, "dpmr": dpmr, "p25": p25}
+    digital_modes = {"dmr": dmr, "m17": m17, "nxdn": nxdn, "dpmr": dpmr, "p25": p25, "ysf": ysf}
     analog_modes = {"am": am, "ssb": ssb}
     lora_modes = {"lora": lora, "meshtastic": meshtastic, "meshcore": meshcore}
     text_modes = {"text5rm": text5rm, "textk5": textk5}

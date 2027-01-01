@@ -19,6 +19,7 @@ import { DecodePanel } from "./decode-panel.js";
 import { MessageCard } from "./message-card.js";
 import { EyePanel, EyeSkipped, VoiceRow } from "./eye-panel.js";
 import { P25Card } from "./p25-card.js";
+import { YsfCard } from "./ysf-card.js";
 import { DpmrCard } from "./dpmr-card.js";
 import { NxdnCard } from "./nxdn-card.js";
 import { AnalyserCard, rerunAnalyser } from "./analyser-card.js";
@@ -77,7 +78,9 @@ function MeasurementTiles({ player, levels, results }) {
       am: [["+ Depth", number(v.positive_depth_pct), "%"], ["− Depth", number(v.negative_depth_pct), "%"]],
       ssb: [["PEP", number(v.peak_envelope_dbfs), "dBFS"], ["Crest", number(v.crest_factor_db), "dB"]],
     };
-    const digitalReadings = [["Outer", number(v.outer_hz, 0), "Hz dev"], ["Voice", number(decodedVoiceSeconds(player, v)), "s"]];
+    const digitalReadings = mode === "ysf"
+      ? [["Outer", number(v.outer_hz, 0), "Hz dev"], ["Frames", number(v.ysf_frames, 0), ""]]
+      : [["Outer", number(v.outer_hz, 0), "Hz dev"], ["Voice", number(decodedVoiceSeconds(player, v)), "s"]];
     const fmReadings = [["Peak", number(levels.peak_dev_hz, 0), "Hz dev"], ["RMS", number(levels.rms_dev_audio_hz), "Hz dev"]];
     modeTiles = [...signal, ...(digital ? digitalReadings : readings[mode] ?? fmReadings)];
   }
@@ -430,6 +433,7 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
       ${results.p25 && html`<${P25Card} result=${results.p25} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`}
       ${results.nxdn && html`<${NxdnCard} result=${results.nxdn} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`}
       ${results.dpmr && html`<${DpmrCard} result=${results.dpmr} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`}
+      ${results.ysf && results.ysf.source !== "plugin" && html`<${YsfCard} key=${key} result=${results.ysf} run=${run} rev=${rev} n=${n} onRerun=${rerun} />`}
       <section class="analysers" aria-label="Analysers">
         ${results.dtmf && html`<${MessageCard} mode="dtmf" result=${results.dtmf} run=${run} rev=${rev} onRerun=${rerun} />`}
         ${ANALOG_CARDS.map((name) => {

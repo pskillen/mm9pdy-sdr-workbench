@@ -25,7 +25,7 @@ SHA256 = source_sha256(__file__)
 def confirmed_sync_modes(results: dict) -> tuple[str, ...]:
     """Return digital modes with confirmed frame sync in gate priority order."""
     synced = []
-    for name in ("m17", "dmr", "nxdn", "dpmr", "p25"):
+    for name in ("m17", "dmr", "nxdn", "dpmr", "p25", "ysf"):
         result = results.get(name)
         if not isinstance(result, dict) or result.get("status") != "ok":
             continue
