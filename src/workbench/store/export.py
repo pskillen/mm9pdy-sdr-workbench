@@ -194,6 +194,28 @@ _MODE_COLUMN_VALUES = {
         "plain_rrc_ber_errors",
         "plain_rrc_ber_bits",
     ),
+    "ysf": (
+        *_FRAMED_EYE,
+        "ysf_mode",
+        "ysf_call",
+        "ysf_dg_id",
+        "ysf_src",
+        "ysf_dst",
+        "ysf_uplink",
+        "ysf_downlink",
+        "ysf_narrow",
+        "ysf_frames",
+        "ysf_frames_expected",
+        "ysf_frame_share",
+        "ysf_headers",
+        "ysf_communications",
+        "ysf_terminators",
+        "ysf_csd_ok",
+        "ysf_csd_failed",
+        "ber_est",
+        "ber_errors",
+        "ber_bits",
+    ),
     "dpmr": (
         *_FRAMED_EYE,
         "dpmr_frames",
@@ -297,6 +319,7 @@ def _keyup_files(directory: Path) -> dict[str, dict]:
                 "p25",
                 "nxdn",
                 "dpmr",
+                "ysf",
                 "am",
                 "ssb",
                 *LORA_MODES,
@@ -421,7 +444,7 @@ def build_results(run_dir: Path, rev: int) -> dict:
 def _measured_mode(entry: dict, mode: str) -> bool:
     if not entry or "verdict" in entry:
         return False
-    if mode in ("p25", "nxdn", "dpmr"):
+    if mode in ("p25", "nxdn", "dpmr", "ysf"):
         return entry.get("status", "ok") == "ok" and entry.get("values", {}).get("sync") is not False
     return mode not in ANALOG_MODES or entry.get("status", "ok") == "ok"
 
@@ -550,7 +573,7 @@ def keyups_csv(results: dict) -> str:
         for is_builtin, columns in ((True, builtin), (False, plugins)):
             for _, name, value in columns:
                 entry = keyup["values"].get(name, {})
-                if name in (*ANALOG_MODES, "p25", "nxdn", "dpmr"):
+                if name in (*ANALOG_MODES, "p25", "nxdn", "dpmr", "ysf"):
                     applies = _measured_mode(entry, name) if is_builtin else "verdict" in entry
                     if not applies:
                         entry = {}
