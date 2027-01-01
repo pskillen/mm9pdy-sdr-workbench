@@ -18,8 +18,9 @@ import { ResultsTabs, RowTiles, StepsTable, TagTable } from "./results-table.js"
 import { RunVerdict } from "./run-verdict.js";
 import { CaptureView } from "./capture-view.js";
 import { Overview } from "./overview.js";
-import { useManualRequest, useMarking } from "./manual-keyups.js";
-import { SpanEditor, SpanFeedback } from "./span-editor.js";
+import { ReviewPreview } from "./review-preview.js";
+import { useMarking } from "./manual-keyups.js";
+import { SpanEditor } from "./span-editor.js";
 import { useKeys } from "../keyboard.js";
 import { chooseColourBy, colourOptions, keyupColours, rememberColourBy, rememberedColourBy, rowColours } from "../keyup-colour.js";
 
@@ -173,9 +174,6 @@ export function ReviewPanels({ wanted, phone, idle }) {
     editSelection.value = selection;
     return selection;
   }, []);
-  const clearEdit = useCallback((selection) => {
-    if (!selection || selection === editSelection.peek()) editSelection.value = null;
-  }, []);
   const step = useCallback((delta, options) => {
     const next = stepKeyup(shownRef.current, selectedRef.current?.n, delta);
     if (next != null) select(next, options);
@@ -217,12 +215,12 @@ export function ReviewPanels({ wanted, phone, idle }) {
   const recordingActive = ["starting", "recording", "stopping"].includes(recording?.state);
   const draft = useChoices(wanted?.run, summary, job, selected, pinEdit);
   const pendingChoices = draft.count > 0 || Boolean(draft.status);
-  const manualDisabled = pendingChoices || editDisabled || recordingActive || Boolean(summary?.provisional);
-  const { request, submit, clearError } = useManualRequest(wanted?.run, summary?.rev, job, manualDisabled, pinEdit, clearEdit);
-  const choiceDisabled = editDisabled || Boolean(summary?.provisional || request?.pending);
+  const [detection, setDetection] = useState(null);
+  const choiceDisabled = editDisabled || Boolean(summary?.provisional);
+  const spanDisabled = choiceDisabled || recordingActive || Boolean(draft.status);
   const bar = html`<${ChoiceBar} draft=${draft} disabled=${choiceDisabled} />`;
-  const spanDisabled = manualDisabled || Boolean(request?.pending);
   const revisionKey = summary ? `${wanted.run}/${summary.rev}` : "";
+  const expanded = detection === revisionKey;
   const plotKey = `${revisionKey}/${tabId}/${rowChoice.id}/${selected?.n}/${inspecting}/${phone}`;
   const mark = useMarking(plotKey, spanDisabled);
   const plot = { marking: mark.marking, span: mark.span, onPreview: mark.onPreview, onComplete: mark.onComplete };
@@ -240,19 +238,21 @@ export function ReviewPanels({ wanted, phone, idle }) {
         ${ready && html`<${RunCards} pendingChoices=${pendingChoices} summary=${summary} run=${wanted.run} />`}
         ${ready && html`<div class="capture-mark">
           <div class="capture-mark-bar"><button type="button" aria-pressed=${mark.active} disabled=${spanDisabled} onClick=${() => {
-            clearError();
             if (mark.active) mark.close();
             else mark.open();
           }}>Mark key-up</button>
+          <button type="button" aria-expanded=${expanded} disabled=${spanDisabled}
+            onClick=${() => setDetection(expanded ? null : revisionKey)}>Detection settings</button>
           ${shown.length > 0 && html`<${KeyupStepper} shown=${shown} selected=${selected?.n ?? null} onStep=${browse} />`}
           ${kindKnown && html`<label class="colour-by">Colour by <select value=${colourBy} onChange=${(event) => pickColour(event.currentTarget.value)}>
             ${colourChoices.map((option) => html`<option key=${option.id} value=${option.id}>${option.label}</option>`)}
           </select></label>`}</div>
           ${mark.active && html`<p class="live-muted">Drag or tap twice on a plot, or enter the start and end in seconds.</p>`}
           <${Overview} key=${revisionKey} revision=${summary} run=${wanted.run} selected=${selected?.n} onSelect=${select} colours=${colours} ...${plot} />
-          ${mark.active && html`<${SpanEditor} fields=${mark.fields} onFields=${mark.onFields} onSave=${(span) => submit(null, span)}
-            onCancel=${() => { mark.close(); clearError(); }} revision=${summary} preview=${mark.preview} disabled=${spanDisabled} />`}
-          ${request?.target === null && html`<${SpanFeedback} request=${request} />`}
+          ${mark.active && html`<${SpanEditor} fields=${mark.fields} onFields=${mark.onFields} onSave=${(span) => { draft.mark(null, span); mark.close(); }}
+            onCancel=${mark.close} revision=${summary} preview=${mark.preview} disabled=${spanDisabled} />`}
+          ${!draft.status && (expanded || draft.mixed) && html`<${ReviewPreview} key=${revisionKey} base=${summary} run=${wanted.run}
+            draft=${draft} expanded=${expanded} disabled=${spanDisabled} />`}
         </div>`}
         ${ready && table && html`<${ResultsTabs} tab=${tabId} onTab=${(id) => setTab({ run: wanted.run, id })} keyups=${summary.keyups.length} />`}
         ${ready && table && tabId === "tag" && html`<${TagTable} table=${table} selected=${row ? rowId(table, row) : null} onRow=${chooseRow} colours=${tableColours} />`}
@@ -276,7 +276,7 @@ export function ReviewPanels({ wanted, phone, idle }) {
           ? captureView
           : selected
           ? html`<${Inspector} pendingChoices=${pendingChoices} revision=${summary} run=${wanted.run} n=${selected.n} onBack=${phone ? back : null} onStep=${step} canStep=${canStep} onSelect=${select} editDisabled=${choiceDisabled || Boolean(draft.status)} pending=${draft.choices[selected.n]} onChoose=${draft.choose}
-            manualDisabled=${spanDisabled} manualRequest=${request} onManualSubmit=${submit} onManualCancel=${clearError} />`
+            manualDisabled=${spanDisabled} manualChange=${draft.edits.marks?.[selected.manual]} onManualSubmit=${draft.mark} />`
           : html`<p class="live-muted">${ready ? "Choose a key-up in the list to inspect it." : "Results appear here once they are shown."}</p>`}
       </div>
     </section>`}

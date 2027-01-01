@@ -42,10 +42,10 @@ console.log(JSON.stringify({{left, right, completed, previews}}));
     assert data["previews"][0] == {"t0": 6, "t1": 15}
 
 
-def test_span_preview_and_pinned_requests():
+def test_span_preview_and_staged_requests():
     script = f"""
 import assert from "node:assert/strict";
-import {{manualRequest, readSpan, replacedDetections, spanFields}} from "{WEB / "manual-keyup-model.js"}";
+import {{readSpan, replacedDetections, spanFields}} from "{WEB / "manual-keyup-model.js"}";
 const span = readSpan({{start: "0", end: "2.5"}});
 assert.deepEqual(span, {{t0: 0, t1: 2.5}});
 assert.deepEqual(spanFields(span), {{start: "0", end: "2.5"}});
@@ -55,26 +55,24 @@ for (const fields of [{{start: "", end: "2"}}, {{start: "2", end: "2"}}, {{start
 const revision = {{keyups: [{{t0: 0, t1: 1}}, {{t0: 1, t1: 2, manual: "other"}}, {{t0: 2.5, t1: 3}}],
   suppressed_keyups: [{{t0: 1.3, t1: 1.6}}]}};
 assert.equal(replacedDetections(revision, span), 2);
-const calls = [];
-const fake = (status, data) => async (url, options) => {{
-  calls.push([url, options.method, JSON.parse(options.body)]);
-  return {{status, json: async () => data}};
-}};
-assert.deepEqual(await manualRequest(fake(202, {{manual: "id"}}), "p/r", 3, null, span), {{manual: "id"}});
-assert.deepEqual(await manualRequest(fake(202, {{manual: "id"}}), "p/r", 4, "id", span), {{manual: "id"}});
-assert.deepEqual(await manualRequest(fake(202, {{}}), "p/r", 5, "id", null), {{manual: null}});
-assert.deepEqual(calls, [
-  ["api/runs/p/r/manual-keyups", "POST", {{base_rev: 3, ...span}}],
-  ["api/runs/p/r/manual-keyups/id", "PUT", {{base_rev: 4, ...span}}],
-  ["api/runs/p/r/manual-keyups/id", "DELETE", {{base_rev: 5}}]
-]);
-const error = (status, data) => manualRequest(fake(status, data), "p/r", 3, null, span);
-assert.match((await error(409, {{reason: "busy"}})).error, /already running/);
-assert.match((await error(409, {{reason: "stale"}})).error, /latest results/);
-assert.match((await error(409, {{reason: "unfinished"}})).error, /recording and analysis/);
-assert.equal((await error(422, {{error: "The marked span crosses a recorder gap."}})).error,
-  "The marked span crosses a recorder gap.");
-assert.match((await error(503, {{}})).error, /Try again/);
+import {{ changeMark, previewKey, reviewBody, reviewItems }} from "{WEB / "review-model.js"}";
+const base = {{keyups: [{{n:1,t0:0,t1:1,manual:"id"}}]}};
+let edits = changeMark({{id:"draft",choices:{{2:"m17"}}}},base,"new",span);
+edits = changeMark(edits,base,"id",null);
+assert.equal(reviewItems(edits,base).length, 3);
+assert.deepEqual(reviewBody(3,edits), {{
+  base_rev:3, draft_id:"draft", changes:[{{number:2, analyser:"m17"}}],
+  marks:[{{id:"new", new:true, ...span}}], remove:["id"], detector:null, detected:[]
+}});
+edits = changeMark(edits,base,"new",null);
+assert.deepEqual(reviewBody(3, edits).marks, []);
+edits = changeMark(edits,base,"id",{{t0:0,t1:1}});
+assert.equal(reviewItems(edits,base).length,1);
+const row = {{span:{{segment:2,start:15,stop:35}},t0:0.2,analyser:"dmr"}};
+edits.detected = {{[previewKey(row)]:row}};
+assert.deepEqual(reviewBody(3,edits).detected,[{{span:row.span,analyser:"dmr"}}]);
+const undo = reviewItems(edits,base).at(-1).undo;
+assert.deepEqual(reviewBody(3,{{...edits,...undo}}).detected,[]);
 """
     result = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr

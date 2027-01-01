@@ -2295,3 +2295,25 @@ dialog.cap-sheet[open] { display: flex; flex-direction: column; }
 .run-drawer dd { margin: 0; overflow-wrap: anywhere; text-align: right; }
 .run-drawer h3, .run-drawer .run-files { border-top: 1px solid var(--line); padding-top: 14px; font-size: 14px; }
 .run-drawer .run-files ul { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+
+.edit-list { flex-basis: 100%; list-style: none; margin: 0; padding: 0; max-height: 22vh; overflow-y: auto; }
+.edit-list li, .preview-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 0; }
+.detection-preview { margin-top: 8px; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; font-size: 13px; background: var(--panel-alt); }
+.detector-fields, .preview-choice { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; margin: 0; min-width: 0; }
+.detector-fields { border: 0; border-bottom: 1px solid var(--line); padding: 0 0 10px; margin-bottom: 6px; }
+.detector-fields legend { padding: 0 0 8px; font-weight: 700; }
+.detector-fields label, .preview-choice label { display: grid; gap: 4px; min-width: 0; max-width: 100%; }
+.detector-fields input[type="number"] { width: 8em; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px; }
+.detector-fields .gap-slider, .detector-fields p { flex: 1 0 100%; width: 100%; margin: 0; accent-color: var(--accent); }
+.gap-warning { color: var(--warn); }
+.preview-tracks { display: grid; grid-template-columns: max-content 1fr; align-items: center; gap: 4px 10px; margin: 4px 0 8px; color: var(--muted); }
+.detection-track { position: relative; height: 28px; overflow: hidden; border-radius: 4px; background: var(--panel); }
+.detection-track span, .detection-track button { position: absolute; top: 2px; bottom: 2px; display: block; min-width: 0; min-height: 0; border-radius: 2px; padding: 0; background: var(--muted); opacity: 0.45; }
+.detection-track button { opacity: 1; background: color-mix(in srgb, var(--accent) 28%, var(--panel)); border: 1px solid var(--accent); }
+.detection-track button.manual { border: 2px dashed var(--accent); }
+.detection-track button[aria-pressed="true"] { background: var(--accent); }
+.preview-choice select { max-width: 100%; min-width: 0; }
+.detection-preview details { margin-top: 8px; color: var(--muted); max-height: 10em; overflow: auto; }
+@media (max-width: 700px) {
+  .preview-choice select, .detector-fields select, .detector-fields input, .detection-preview button:not(.detection-track button) { min-height: 44px; }
+}

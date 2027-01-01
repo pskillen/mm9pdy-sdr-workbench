@@ -13,6 +13,10 @@ def _current(server):
     return server.api("GET", f"/api/runs/current/revs/{rev}/summary")
 
 
+def _apply(page):
+    page.locator(".choice-bar").get_by_role("button", name="Re-analyse", exact=True).click()
+
+
 def _show(page, rev):
     toast = page.get_by_role("status").filter(has_text=f"Results updated (rev {rev})")
     expect(toast).to_be_visible(timeout=60_000)
@@ -57,6 +61,9 @@ def test_add_move_remove_covering_keyup(browser, width):
         expect(results.get_by_text("Replaces 2 detected key-ups", exact=True)).to_be_visible()
         results.get_by_role("button", name="Add key-up", exact=True).click()
         expect(results.locator("tbody tr")).to_have_count(2)
+        assert _current(server)["rev"] == rev
+        expect(results.locator(".detection-track .manual")).to_have_count(1)
+        _apply(page)
         _show(page, rev + 1)
 
         inspector = page.get_by_role("region", name="Inspector", exact=True)
@@ -83,6 +90,7 @@ def test_add_move_remove_covering_keyup(browser, width):
         inspector.get_by_label("End (s)", exact=True).fill(str(first["t1"]))
         expect(inspector.get_by_text("Replaces 1 detected key-up", exact=True)).to_be_visible()
         inspector.get_by_role("button", name="Save span", exact=True).click()
+        _apply(page)
         _show(page, rev + 2)
         expect(inspector.locator(".inspector")).to_have_attribute("data-rev", str(rev + 2))
         expect(header.get_by_text("manual", exact=True)).to_be_visible()
@@ -93,6 +101,7 @@ def test_add_move_remove_covering_keyup(browser, width):
         assert [row["n"] for row in moved["keyups"] if not row.get("manual")] == [second["n"]]
 
         inspector.get_by_role("button", name="Remove key-up", exact=True).click()
+        _apply(page)
         _show(page, rev + 3)
         expect(results.locator("tbody tr")).to_have_count(2)
         expect(results.locator(".revision-notes")).to_have_count(0)
@@ -128,6 +137,7 @@ def test_mark_zero_detections_with_keyboard(browser, tmp_path, width):
         expect(page.locator(".capture-view .mark-span")).to_be_visible()
         expect(results.get_by_text("0.000–1.000 s · Length 1.000 s", exact=True)).to_be_visible()
         end.press("Enter")
+        _apply(page)
         _show(page, rev + 1)
         inspector = page.get_by_role("region", name="Inspector", exact=True)
         expect(inspector.locator(".inspector")).to_have_attribute("data-rev", str(rev + 1))
@@ -230,4 +240,43 @@ def test_reload_during_interrupted_choice_job_restores_retry(browser, tmp_path):
         expect(newer.get_by_role("button", name="Show")).to_be_disabled()
         bar.get_by_role("button", name="Discard").click()
         expect(newer.get_by_role("button", name="Show")).to_be_enabled()
+        assert not errors, errors
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_detection_and_two_manual_spans_apply_once(browser, tmp_path, width):
+    iq = demo_shot._scene_iq("results-no-keyups", tmp_path)
+    with (
+        demo_shot.start_server(demo_iq=iq) as server,
+        browser.new_page(viewport={"width": width, "height": 900}, is_mobile=width == 390) as page,
+    ):
+        errors = demo_shot.watch_errors(page)
+        demo_shot.open_shell(page, server)
+        results = demo_shot.record_and_show(page, server, 3)
+        results.get_by_role("button", name="Detection settings").click()
+        preview = results.get_by_role("region", name="Key-up preview")
+        preview.get_by_label("Find key-ups").select_option("whole")
+        expect(preview).to_contain_text("0 → 1")
+        preview.get_by_label("Find key-ups").select_option("auto")
+        gap = preview.get_by_label("Minimum gap (ms)")
+        gap.fill("30")
+        gap.press("Tab")
+        expect(preview).to_contain_text("DMR bursts")
+        for start in (0, 1):
+            results.get_by_role("button", name="Mark key-up", exact=True).click()
+            results.get_by_label("Start (s)", exact=True).fill(str(start))
+            results.get_by_label("End (s)", exact=True).fill(str(start + 0.6))
+            results.get_by_role("button", name="Add key-up").click()
+            expect(preview.locator(".manual")).to_have_count(start + 1)
+        preview.get_by_label("Analyse preview as").select_option("m17")
+        expect(preview.get_by_label("Analyse preview as")).to_have_value("m17")
+        expect(page.locator(".choice-bar")).to_contain_text("3 changes")
+        assert _current(server)["rev"] == 1
+        assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+        _apply(page)
+        _show(page, 2)
+        saved = _current(server)
+        assert len(saved["keyups"]) == 2
+        assert saved["keyups"][1]["analyse_as"]["analyser"] == "m17"
+        assert saved["detector"]["gap_ms"] == 30
         assert not errors, errors

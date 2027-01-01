@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { compareHash } from "../compare-model.js";
 import { analyseAsRequest } from "../analyse-as-model.js";
 import { spanFields } from "../manual-keyup-model.js";
-import { SpanEditor, SpanFeedback } from "./span-editor.js";
+import { SpanEditor } from "./span-editor.js";
 import { keyupBlock } from "../id-model.js";
 import { CopyRef, runFields } from "./copy-ref.js";
 import { attachGestures, createAxis } from "../plots/axis.js";
@@ -208,16 +208,16 @@ function AnalyseAs({ row, run, rev, disabled, pending, onChoose }) {
   </div>`;
 }
 
-function ManualSpanControls({ row, revision, disabled, request, onSubmit, onCancel }) {
+function ManualSpanControls({ row, revision, disabled, change, onSubmit }) {
   const [fields, setFields] = useState(null);
   return html`<div class="manual-span-controls">
     <div class="span-actions">
-      <button type="button" disabled=${disabled} onClick=${() => { onCancel(); setFields(spanFields(row)); }}>Edit span</button>
+      <button type="button" disabled=${disabled} onClick=${() => { setFields(spanFields(change ?? row)); }}>Edit span</button>
       <button type="button" disabled=${disabled} onClick=${() => onSubmit(row.manual, null)}>Remove key-up</button>
     </div>
     ${fields && html`<${SpanEditor} editing=${true} fields=${fields} onFields=${setFields} revision=${revision}
-      disabled=${disabled} onSave=${(span) => onSubmit(row.manual, span)} onCancel=${() => { setFields(null); onCancel(); }} />`}
-    ${request?.target === row.manual && html`<${SpanFeedback} request=${request} />`}
+      disabled=${disabled} onSave=${(span) => { onSubmit(row.manual, span); setFields(null); }} onCancel=${() => setFields(null)} />`}
+    ${change && html`<span class="badge badge-pending">${change.remove ? "Pending removal" : "Pending span"}</span>`}
   </div>`;
 }
 
@@ -225,7 +225,7 @@ function ManualSpanControls({ row, revision, disabled, request, onSubmit, onCanc
 // of them, the numbers and the decode. Takes the revision summary, the key-up number and the run ("project/id")
 // as props and reads no live signal, so a new revision elsewhere cannot change what is on screen.
 export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect, editDisabled, pendingChoices, pending, onChoose,
-  manualDisabled, manualRequest, onManualSubmit, onManualCancel }) {
+  manualDisabled, manualChange, onManualSubmit }) {
   const row = revision.keyups.find((keyup) => keyup.n === n);
   const rev = revision.rev;
   const key = `${run}/${rev}/${n}`;
@@ -390,9 +390,9 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
         <button type="button" aria-label="Next key-up" disabled=${!canStep(1)} onClick=${() => onStep(1)}>▶</button>
       </span>`}
     </header>
-    <${AnalyseAs} key=${key} row=${row} run=${run} rev=${rev} disabled=${editDisabled} pending=${pending} onChoose=${onChoose} />
-    ${row.manual && onManualSubmit && html`<${ManualSpanControls} key=${key} row=${row} revision=${revision} disabled=${manualDisabled}
-      request=${manualRequest} onSubmit=${onManualSubmit} onCancel=${onManualCancel} />`}
+    <${AnalyseAs} key=${key} row=${row} run=${run} rev=${rev} disabled=${editDisabled || manualChange?.remove} pending=${pending} onChoose=${onChoose} />
+    ${row.manual && onManualSubmit && html`<${ManualSpanControls} key=${key} row=${row} revision=${revision} disabled=${manualDisabled || manualChange?.remove}
+      change=${manualChange} onSubmit=${onManualSubmit} />`}
     <${KeyupVerdict} run=${run} rev=${rev} n=${n} onSelect=${onSelect} />
     <${MeasurementTiles} player=${player} levels=${levels} results=${results} />
     ${loaded?.key === key && loaded.error && html`<p class="live-muted" role="alert">${loaded.status === 404 ? REPLACED : "Could not load this key-up. Use Re-analyse in the run header above."}</p>`}
