@@ -18,6 +18,8 @@ import sys
 import traceback
 from pathlib import Path
 
+import numpy as np
+
 from workbench.analysis import (
     analog_options,
     bind,
@@ -802,7 +804,7 @@ def analyse_run(
     *,
     only: str | None = None,
     upto_bytes: int | None = None,
-    threshold_db: float = 10.0,
+    threshold_db: float | None = None,
     point: bool = True,
     profiles: tuple[str, ...] | None = None,
     project_dir: Path | None = None,
@@ -836,6 +838,9 @@ def analyse_run(
         if edits is not None:
             raise EditError("Finish the recording before editing key-ups.")
         saved_edits = KeyupEdits()
+    detector_settings = saved_edits.detector or detector_options.RunDetector.project(_options(settings, "detector"))
+    if threshold_db is None:
+        threshold_db = detector_settings.threshold_db
     previous_rev = revs.current(run_dir)
     if base_rev is not None:
         _pinned_summary(run_dir, base_rev)
@@ -859,7 +864,7 @@ def analyse_run(
             offset_hz,
             threshold_db=threshold_db,
             wide_bws=more_options["lora"]["bws"] if any(name not in off for name in LORA_MODES) else (),
-            **detector_options.normalize(_options(settings, "detector")),
+            **detector_settings.grouping(),
             upto_bytes=upto_bytes,
             gaps=gaps,
             progress=lambda frac: emit("detect", _DETECT_SHARE * frac),
@@ -871,6 +876,9 @@ def analyse_run(
     geometry, notices = None, []
     suppressed_keyups = []
     if det is not None:
+        if not provisional and not detector_settings.whole_capture and det.hot:
+            # Exact pre-join evidence. Never infer detections from rounded display traces.
+            (staging.path / "hot.bin").write_bytes(b"".join(np.packbits(segment).tobytes() for segment in det.hot))
         merged = merge_keyups(det, saved_edits)
         if saved_edits.manual:
             suppressed_keyups = [
@@ -1096,7 +1104,10 @@ def _finalize_analysis(
         for name in _expected_with(row["analyse_as"]["analyser"])
         if name in GATED and f"{name}.json" in files
     )
+    effective = edits if edits is not None else KeyupEdits.from_record(record)
+    detector_settings = effective.detector or detector_options.RunDetector.project(_options(settings, "detector"))
     files["summary.json"] = {
+        "detector": {**detector_settings.model_dump(), "threshold_db": threshold_db},
         "rev": rev,
         "provisional": provisional,
         "upto_bytes": upto_bytes,
@@ -1974,7 +1985,7 @@ def main(argv: list[str] | None = None) -> int:
         help="carry the current revision's analyser results forward and only re-run the tests",
     )
     parser.add_argument("--upto-bytes", type=int)
-    parser.add_argument("--threshold-db", type=float, default=10.0)
+    parser.add_argument("--threshold-db", type=float)
     parser.add_argument("--keyup-edit", metavar="JSON", help=argparse.SUPPRESS)
     parser.add_argument(
         "--no-point", action="store_true", help="write the revision but leave run.json to the caller (the server)"

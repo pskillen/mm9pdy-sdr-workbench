@@ -148,7 +148,7 @@ def to_audio(raw: np.ndarray, read_start: int, rate: int, offset_hz: float, lo: 
     return y[first : first + count]
 
 
-def _runs_with_gap_join(hot: np.ndarray, gap: int = JOIN_GAP) -> list[tuple[int, int]]:
+def _runs_with_gap_join(hot: np.ndarray, gap: int = JOIN_GAP, minimum: int = MIN_RUN) -> list[tuple[int, int]]:
     """Join hot runs less than JOIN_GAP windows apart, then keep spans with at least MIN_RUN hot windows in total.
 
     Joining comes first because a DMR TDMA burst is only 2 to 3 windows long (27.5 ms on, 32.5 ms off): filtering
@@ -156,7 +156,7 @@ def _runs_with_gap_join(hot: np.ndarray, gap: int = JOIN_GAP) -> list[tuple[int,
     that happen to sit close together from chaining into a key-up unless there are MIN_RUN of them.
     """
     merged = core._merge(core._runs(hot), gap=gap)
-    return [(a, b) for a, b in merged if int(np.count_nonzero(hot[a:b])) >= MIN_RUN]
+    return [(a, b) for a, b in merged if int(np.count_nonzero(hot[a:b])) >= minimum]
 
 
 @dataclass
@@ -266,6 +266,7 @@ def detect(
     threshold_db: float = 10.0,
     hang_s: float = 0.06,
     whole_capture: bool = False,
+    min_windows: int = MIN_RUN,
     wide_bws: Sequence[int] = (),
     upto_bytes: int | None = None,
     gaps: Sequence[dict] = (),
@@ -330,15 +331,9 @@ def detect(
         swept | _hot_windows(p, s, floor, floor_from, quiet_base, threshold_db)
         for swept, p, s in zip(swept_windows, power_arrays, window_snr, strict=True)
     ]
-    keyups: list[KeyUp] = []
-    for index, hot in enumerate(hot_windows):
-        spans = (
-            [(0, len(hot))]
-            if whole_capture and len(hot)
-            else _runs_with_gap_join(hot, gap=math.ceil(hang_s / WINDOW_S - 1e-9))
-        )
-        for w0, w1 in spans:
-            keyups.append(window_keyup(len(keyups) + 1, index, int(w0), int(w1), segments, sample_rate))
+    keyups = group_windows(
+        hot_windows, segments, sample_rate, hang_s=hang_s, whole_capture=whole_capture, min_windows=min_windows
+    )
     return Detection(
         sample_rate,
         offset_hz,
@@ -355,6 +350,20 @@ def detect(
         quiet_base_db=quiet_base,
         hot=hot_windows,
     )
+
+
+def group_windows(hot_windows, segments, sample_rate, *, hang_s, whole_capture, min_windows):
+    """Same inexpensive grouping pass for the preview and the analysis worker."""
+    keyups: list[KeyUp] = []
+    for index, hot in enumerate(hot_windows):
+        spans = (
+            [(0, len(hot))]
+            if whole_capture and len(hot)
+            else _runs_with_gap_join(hot, gap=math.ceil(hang_s / WINDOW_S - 1e-9), minimum=min_windows)
+        )
+        for w0, w1 in spans:
+            keyups.append(window_keyup(len(keyups) + 1, index, int(w0), int(w1), segments, sample_rate))
+    return keyups
 
 
 def _chunk_traces(chunk: Chunk, sample_rate: int, offset_hz: float, win: int, hop: int) -> tuple[np.ndarray, ...]:

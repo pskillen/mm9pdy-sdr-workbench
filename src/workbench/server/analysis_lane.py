@@ -148,9 +148,9 @@ class AnalysisLane:
         """Reserve one revision for all changes to the run's analyser choices."""
         return self._submit_edit(ref, edit)
 
-    def submit_manual_edits(self, ref: RunRef, *, base_rev: int, edits: KeyupEdits) -> Job:
+    def submit_manual_edits(self, ref: RunRef, *, base_rev: int, edits: KeyupEdits, draft_id: str | None = None) -> Job:
         """Reserve a full analysis with the proposed, validated manual edit state."""
-        return self._submit_edit(ref, ManualEditsJob(base_rev=base_rev, edits=edits))
+        return self._submit_edit(ref, ManualEditsJob(base_rev=base_rev, edits=edits, draft_id=draft_id))
 
     def _submit_edit(self, ref: RunRef, edit: KeyupEditJob) -> Job:
         with self._cond:
@@ -164,7 +164,10 @@ class AnalysisLane:
             analysis = _check_base(record, edit.base_rev)
             if not (revs.rev_dir(ref.dir, edit.base_rev) / "summary.json").is_file():
                 raise EditSubmissionError("unfinished", "A finished analysis is needed to edit key-ups.")
-            job = Job(ref, threshold_db=float(analysis.get("threshold_db") or 10.0), edit=edit)
+            threshold = float(analysis.get("threshold_db") or 10.0)
+            if isinstance(edit, ManualEditsJob) and edit.draft_id and edit.edits.detector:
+                threshold = edit.edits.detector.threshold_db
+            job = Job(ref, threshold_db=threshold, edit=edit)
             self._queue.append(job)
             try:
                 self._publish("queued", job)
@@ -288,6 +291,8 @@ class AnalysisLane:
             _check_base(record, base_rev)
             _point(record, done)
             edits.write_to(record)
+            if isinstance(job.edit, ManualEditsJob) and job.edit.draft_id:
+                record["analysis"]["draft_id"] = job.edit.draft_id
 
         with self._cond:
             if self._closed:
