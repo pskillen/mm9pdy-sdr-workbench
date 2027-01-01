@@ -35,6 +35,13 @@ export function inspectorAudio(results, row, run, rev, n, skipped) {
   const voiceMap = TIMELINE_MODES.includes(mode) ? result?.voice_map : undefined;
   const model = { mode, digital, packet, genericClip: Boolean(raw), available: false, voiceMap };
   if (packet) return { ...model, reason: `${PACKETS[mode]} carries packets.` };
+  if (mode === "fm" && value.voice_file && Number.isFinite(value.voice_t0_s)) {
+    return {
+      ...model, available: true, src: voiceUrl(run, rev, n, "wav", false, "fm"),
+      start: value.voice_t0_s, duration: value.voice_seconds, label: "Filtered FM audio",
+      detail: { analyser: "fm", timeline: false }, original: raw,
+    };
+  }
   // The 2-FSK profile decodes frames from the FM discriminator, which is also its listening source.
   if (mode === "fm" || ["fsk2", "text5rm", "textk5", "dtmf"].includes(mode)) {
     return { ...model, ...raw, available: Boolean(raw), reason: raw ? null : "No audio clip for this key-up." };
@@ -68,19 +75,19 @@ export function inspectorAudio(results, row, run, rev, n, skipped) {
 }
 
 // What the Inspector's audio Expand computes from for the audio playing, or null when nothing is: the FM
-// discriminator from the IQ (`{}`) for an FM clip or the 2-FSK profile, or the WAV a voice or AM/SSB lane plays
+// discriminator from the IQ for an original FM clip or the 2-FSK profile, or the selected playback WAV
 // (`{analyser, timeline}`) and the capture time that WAV starts at.
 export function detailSource(player, activeAudio) {
   if (!activeAudio) return null;
-  if (activeAudio === player.raw || player.mode === "fm" || ["fsk2", "text5rm", "textk5", "dtmf"].includes(player.mode)) return { fm: true };
-  if (!activeAudio.detail || !Number.isFinite(activeAudio.start)) return null;
+  if (!activeAudio.detail) return { fm: true };
+  if (!Number.isFinite(activeAudio.start)) return null;
   return { ...activeAudio.detail, start: activeAudio.start, label: activeAudio.label };
 }
 
 // A historical FM clip can use the saved discriminator plot. Voice has its own PCM and clock.
 export function playbackPlot(results, player, activeAudio) {
   if (!activeAudio) return null;
-  const fromClip = activeAudio === player.raw || player.mode === "fm" || ["fsk2", "text5rm", "textk5", "dtmf"].includes(player.mode);
+  const fromClip = !activeAudio.detail;
   const plots = (mode) => builtinResult(results, mode)?.series ?? [];
   return plots(fromClip ? "audio" : player.mode).find((item) => item.name === "playback audio")
     ?? (fromClip ? plots("spectra").find((item) => item.name === "af") : null);

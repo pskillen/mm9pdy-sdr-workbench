@@ -1,6 +1,7 @@
 import htm from "htm";
 import { h } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { fmSquelch } from "../decode-model.js";
 import { compareHash } from "../compare-model.js";
 import { analyseAsRequest } from "../analyse-as-model.js";
 import { spanFields } from "../manual-keyup-model.js";
@@ -172,7 +173,7 @@ function AnalogCard({ result, run, rev, n, onRerun }) {
     spectrograms=${false} label=${`${name.toUpperCase()} analyser`} onRerun=${onRerun} beforeValues=${audio} />`;
 }
 
-function AnalyseAs({ row, run, rev, disabled, pending, onChoose }) {
+function AnalyseAs({ row, run, rev, disabled, pending, onChoose, squelch }) {
   const [options, setOptions] = useState(null);
   const [message, setMessage] = useState("");
   const alive = useRef(true);
@@ -196,6 +197,7 @@ function AnalyseAs({ row, run, rev, disabled, pending, onChoose }) {
       ${(options ?? []).map((name) => html`<option key=${name} value=${name}>${name}</option>`)}
     </select></label>
     ${pending !== undefined && html`<span class="badge badge-pending">Pending</span>`}
+    ${squelch && html`<span class="badge">${squelch}</span>`}
     ${message && html`<span class="live-muted" role="status">${message}</span>`}
   </div>`;
 }
@@ -257,12 +259,11 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
   const clip = series(capture, "clip_frac");
   const skipped = ready ? loaded.data.skipped : null;
   const player = useMemo(() => row ? inspectorAudio(results, row, run, rev, n, skipped) : {}, [results, row, key, skipped]);
-  const activeAudio = player.available ? player : (rawKey === key ? player.raw : null);
+  const activeAudio = rawKey === key ? player.original ?? player.raw : player.available ? player : null;
   const af = playbackPlot(results, player, activeAudio);
-  // The detailed audio view is of the audio the lane shows: the FM discriminator, or the WAV AM, SSB or a voice mode
-  // plays. With no audio selected there is no Expand.
+  // Expand follows the original FM discriminator or the selected playback WAV.
   const detail = detailSource(player, activeAudio);
-  const fmAudio = Boolean(af && detail?.fm);
+  const fmAudio = Boolean(af && (detail?.fm || detail?.analyser === "fm"));
   const measured = builtinResult(results, player.mode);
   const analogue = player.mode === "am" || player.mode === "ssb";
   const envelope = series(measured, player.mode === "am" ? "signed envelope" : "envelope power");
@@ -382,7 +383,8 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
         <button type="button" aria-label="Next key-up" disabled=${!canStep(1)} onClick=${() => onStep(1)}>▶</button>
       </span>`}
     </header>
-    <${AnalyseAs} key=${key} row=${row} run=${run} rev=${rev} disabled=${editDisabled} pending=${pending} onChoose=${onChoose} />
+    <${AnalyseAs} key=${key} row=${row} run=${run} rev=${rev} disabled=${editDisabled} pending=${pending} onChoose=${onChoose}
+      squelch=${player.mode === "fm" && fmSquelch(measured?.values)} />
     ${row.manual && onManualSubmit && html`<${ManualSpanControls} key=${key} row=${row} revision=${revision} disabled=${manualDisabled}
       request=${manualRequest} onSubmit=${onManualSubmit} onCancel=${onManualCancel} />`}
     <${KeyupVerdict} run=${run} rev=${rev} n=${n} onSelect=${onSelect} />
@@ -392,7 +394,7 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
     ${ready && html`
       <${ListenPlayer} key=${key} player=${player} activeAudio=${activeAudio} axis=${axis} row=${row} runs=${runs}
         windows=${playable} skip=${skip} seekRef=${seekRef} playOverRef=${playOverRef}
-        onRaw=${() => setRawKey(key)} zoomed=${zoomed} />
+        onRaw=${(enabled) => setRawKey(enabled ? key : null)} zoomed=${zoomed} />
       <div class="lanes" ref=${plots} aria-label="Lanes on one time axis. Scroll to zoom, drag to pan.">
         <${Lane} kind="rf" name="RF" sub=${rf && range(rf)} canvasRef=${canvases.rf} missing=${!rf && "No RF plot saved."}
           onExpand=${rf && ((opener) => openDetail({ run, rev, n, src: "rf", row, opener }))}
@@ -448,7 +450,7 @@ export function Inspector({ revision, n, run, onBack, onStep, canStep, onSelect,
             return html`<${PacketCard} key=${`${key}/${name}${selectedPacket ? "/selected" : ""}`} result=${results[name]} open=${selectedPacket} run=${run} rev=${rev} onRerun=${rerun} />`;
           }
           return html`<${AnalyserCard} key=${name} result=${results[name]} builtin compact
-            spectrograms=${name !== "spectra"} run=${run} rev=${rev} onRerun=${rerun} />`;
+            spectrograms=${name !== "spectra" && name !== "fm"} run=${run} rev=${rev} onRerun=${rerun} />`;
         })}
         ${own.map((result) => html`<${AnalyserCard} key=${result.name} result=${result} run=${run} rev=${rev} lanes=${laneNames(result)} onRerun=${rerun} />`)}
         ${Object.entries(row.external ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([name, values]) => html`<${AnalyserCard} key=${"action:" + name} compact
