@@ -1,5 +1,6 @@
 """Resolve a Results draft against a pinned revision, without publishing or decoding anything."""
 
+import json
 import threading
 from functools import lru_cache
 from pathlib import Path
@@ -107,19 +108,33 @@ def resolve(folder, record, summary, body: Draft, available):
         if mark.new == (mark.id in manual):
             raise EditError("The marked key-up changed. Check the latest results.")
         manual[mark.id] = ManualKeyup(id=mark.id, span=grid.snap(mark.t0, mark.t1))
-    edits = KeyupEdits(detector=body.detector or edits.detector, manual=tuple(manual.values()), choices=edits.choices)
+    options = body.detector or current
+    # A threshold supplied to /analyse supersedes the saved setting for the pinned revision.
+    override = options if body.detector or saved.detector else None
+    edits = KeyupEdits(detector=override, manual=tuple(manual.values()), choices=edits.choices)
     for mark in body.marks:
         if "analyser" in mark.model_fields_set:
             edits = edits.choose(ManualIdentity(id=mark.id), mark.analyser)
 
-    options = body.detector or current
     hot = _evidence(folder, body.base_rev, record, iq, offset, gaps, grid, current, options)
     keyups = stream.group_windows(hot, grid.segments, rate, **options.grouping())
     det = stream.Detection(rate, offset, options.threshold_db, 1, list(grid.segments), keyups)
+    # Never equate row numbers across a split. The Inspector and preview must share a
+    # single pending choice when the segment and both sample offsets are identical.
+    originals = {}
+    for row in rows.values():
+        if not row.get("manual"):
+            try:
+                originals[grid.span(worker._restore_keyup(grid, geometry, row))] = row["n"]
+            except EditError:
+                # Old revisions can lack recoverable bounds. Use a fresh preview identity instead.
+                continue
     merged = merge_keyups(det, edits)
     if body.detected:
         numbers = {identity: n for n, identity in merged.identities.items()}
         for change in body.detected:
+            if originals.get(change.span) in {item.number for item in body.changes}:
+                raise EditError("Send only one choice for this key-up.")
             identity = DetectedIdentity(span=change.span)
             number = numbers.get(identity)
             if number is None:
@@ -141,7 +156,7 @@ def resolve(folder, record, summary, body: Draft, available):
                 **(
                     {"manual": identity.id}
                     if isinstance(identity, ManualIdentity)
-                    else {"span": identity.span.model_dump()}
+                    else {"span": identity.span.model_dump(), "base_number": originals.get(identity.span)}
                 ),
             }
         )
@@ -161,15 +176,11 @@ _reader = threading.Lock()
 
 @lru_cache(maxsize=3)
 def _scan(iq, stamp, rate, offset, gap_json, bws, threshold):
-    import json
-
     det = stream.detect(iq, rate, offset, gaps=json.loads(gap_json), wide_bws=bws, threshold_db=threshold)
     return b"".join(np.packbits(segment).tobytes() for segment in det.hot)
 
 
 def _evidence(folder, rev, record, iq, offset, gaps, grid, current, options):
-    import json
-
     win = stream.window_raw(grid.sample_rate)
     counts = [(stop - start) // win for start, stop in grid.segments]
     if options.whole_capture:

@@ -55,7 +55,7 @@ for (const fields of [{{start: "", end: "2"}}, {{start: "2", end: "2"}}, {{start
 const revision = {{keyups: [{{t0: 0, t1: 1}}, {{t0: 1, t1: 2, manual: "other"}}, {{t0: 2.5, t1: 3}}],
   suppressed_keyups: [{{t0: 1.3, t1: 1.6}}]}};
 assert.equal(replacedDetections(revision, span), 2);
-import {{ changeMark, previewKey, reviewBody, reviewItems }} from "{WEB / "review-model.js"}";
+import {{ changeMark, changePreviewMode, previewKey, reviewBody, reviewItems }} from "{WEB / "review-model.js"}";
 const base = {{keyups: [{{n:1,t0:0,t1:1,manual:"id"}}]}};
 let edits = changeMark({{id:"draft",choices:{{2:"m17"}}}},base,"new",span);
 edits = changeMark(edits,base,"id",null);
@@ -71,6 +71,12 @@ assert.equal(reviewItems(edits,base).length,1);
 const row = {{span:{{segment:2,start:15,stop:35}},t0:0.2,analyser:"dmr"}};
 edits.detected = {{[previewKey(row)]:row}};
 assert.deepEqual(reviewBody(3,edits).detected,[{{span:row.span,analyser:"dmr"}}]);
+const original = {{keyups:[{{n:7}}]}};
+const named = changePreviewMode({{}},original,{{...row,base_number:7}},"m17");
+assert.deepEqual(named,{{choices:{{7:"m17"}}}});
+assert.deepEqual(changePreviewMode(named,original,{{...row,base_number:7}},null),{{choices:{{}}}});
+const fresh = changePreviewMode({{}},original,{{...row, analyser:null}},"m17");
+assert.deepEqual(changePreviewMode(fresh,original,{{...row,analyser:"m17"}},null),{{detected:{{}}}});
 const undo = reviewItems(edits,base).at(-1).undo;
 assert.deepEqual(reviewBody(3,{{...edits,...undo}}).detected,[]);
 """

@@ -1,6 +1,6 @@
 // Draft keys are stable within a revision. Automatic preview rows use exact sample bounds,
 // never the numbers the detector will assign after a split or merge.
-import { choiceBatch } from "./analyse-as-model.js";
+import { changeChoice, choiceBatch } from "./analyse-as-model.js";
 
 export function newId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -31,7 +31,21 @@ export function changeMark(edits, base, id, span) {
   const mark = edits.marks?.[id];
   const next = span ? { ...mark, id, new: !saved, ...span } : saved ? { id, remove: true } : undefined;
   const original = saved && span && saved.t0 === span.t0 && saved.t1 === span.t1;
-  return { ...edits, marks: withEntry(edits.marks, id, original ? undefined : next) };
+  const choices = saved && !span ? withEntry(edits.choices, saved.n, undefined) : edits.choices;
+  return { ...edits, choices, marks: withEntry(edits.marks, id, original ? undefined : next) };
+}
+
+export function changePreviewMode(edits, base, row, analyser) {
+  const saved = base.keyups.find((item) => row.manual ? item.manual === row.manual : item.n === row.base_number);
+  if (saved) return { choices: changeChoice(edits.choices ?? {}, saved, analyser) };
+  if (row.manual) {
+    return { marks: withEntry(edits.marks, row.manual, { ...edits.marks[row.manual], analyser }) };
+  }
+  const key = previewKey(row);
+  const original = edits.detected?.[key]?.original ?? null;
+  const before = edits.detected?.[key] ? original : row.analyser;
+  const change = analyser === before ? undefined : { span: row.span, t0: row.t0, analyser, original: before };
+  return { detected: withEntry(edits.detected, key, change) };
 }
 
 export function reviewItems(edits, base) {

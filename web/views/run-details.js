@@ -54,7 +54,7 @@ export function RunDetails({ row, run, onClose }) {
     setSaving(true);
     const result = await send("PATCH", `api/runs/${run}`, changes);
     setSaving(false);
-    if (result.ok) dialog.current.close();
+    if (result.ok) dialog.current?.close();
     else setError(result.error);
   };
   const edit = (field) => (event) => setChanges({ ...changes, [field]: event.currentTarget.value });
@@ -84,11 +84,12 @@ export function RunDetails({ row, run, onClose }) {
       ["Sample rate", unit(radio?.sample_rate, "S/s")], ["Offset", unit(radio?.offset_hz, "Hz")],
       ["Gain", radio?.gain === "auto" ? "Auto" : unit(radio?.gain, "dB")],
       ["Digital AGC", radio?.digital_agc == null ? null : radio.digital_agc ? "On" : "Off"],
-      ["Correction", unit(radio?.ppm, "ppm")], ["IQ size", formatBytes(row.bytes)], ["Disk usage", formatBytes(row.disk_bytes)],
+      ["Correction", unit(radio?.ppm, "ppm")], ["Recorder gaps", record?.gaps?.length], ["IQ size", formatBytes(row.bytes)], ["Disk usage", formatBytes(row.disk_bytes)],
     ]} />
     ${record === false && html`<p role="alert">Could not load the recorder settings.</p>`}
     ${analysis && html`<${Facts} title="Latest analysis" rows=${[
       ["Revision", analysis.current_rev], ["Key-ups", row.keyups], ["Detection", whole ? "Whole capture" : `Automatic · ${gap} ms gap`],
+      ["Minimum signal", whole ? null : unit(detector?.minimum_ms ?? 50, "ms")],
       ["Threshold", unit(analysis.threshold_db, "dB")], ["Manual spans", record.keyup_edits?.manual?.length ?? 0],
       ["Mode overrides", record.keyup_edits?.choices?.length ?? 0],
       ["Snapshot modes", Object.entries(modes).filter(([, entry]) => entry?.mode).map(([name, entry]) => `${name} (${entry.mode})`).join(", ")],

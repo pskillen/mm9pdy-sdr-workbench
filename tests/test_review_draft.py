@@ -60,10 +60,12 @@ def test_preview_and_mixed_publication(scene, monkeypatch):
     assert client.put(url + "/edits", json=BASE).status_code == 401
     authorize(client)
     monkeypatch.setattr(review, "_scan", lambda *a: pytest.fail("Changing the gap must not re-read IQ"))
-    assert len(client.post(url + "/preview", json=BASE).json()["keyups"]) == 1
+    (original,) = client.post(url + "/preview", json=BASE).json()["keyups"]
+    assert original["base_number"] == 1
     body = {**BASE, "marks": [MARK], "detector": SPLIT}
     preview = client.post(url + "/preview", json=body).json()
     assert len(preview["keyups"]) == 3
+    assert preview["keyups"][2]["base_number"] is None
     assert preview["keyups"][0] == {"t0": 0.02, "t1": 0.2, "manual": ID, "analyser": "m17"}
     assert preview["defaults"]["gap_ms"] == 1000
     assert (ref.dir / "run.json").read_bytes() == before
@@ -98,6 +100,14 @@ def test_preview_and_mixed_publication(scene, monkeypatch):
     final = load(ref.dir, "summary.json", 5)
     assert final["detector"]["threshold_db"] == 12
     assert len(final["keyups"]) == 2
+    # A later explicit API threshold becomes the baseline for mixed edits, too.
+    assert client.post(url.removesuffix("keyups") + "analyse", json={"threshold_db": 20}).status_code == 202
+    wait(client, url, 6)
+    add = {**BASE, "base_rev": 6, "marks": [MARK]}
+    assert client.post(url + "/preview", json=add).json()["current"]["threshold_db"] == 20
+    assert client.put(url + "/edits", json=add).status_code == 202
+    wait(client, url, 7)
+    assert load(ref.dir, "summary.json", 7)["detector"]["threshold_db"] == 20
     record = json.loads((ref.dir / "run.json").read_text())
     assert record["project_snapshot"]["manifest"]["analysers"]["detector"]["options"]["hang_s"] == 1
 

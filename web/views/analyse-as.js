@@ -2,7 +2,7 @@ import htm from "htm";
 import { h } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { analyseAsRequest, changeChoice, choiceBatch, choicesPublished } from "../analyse-as-model.js";
-import { changeMark, newId, previewKey, reviewBody, reviewItems, withEntry } from "../review-model.js";
+import { changeMark, changePreviewMode, newId, reviewBody, reviewItems } from "../review-model.js";
 import { send } from "../library.js";
 import { loadSummary } from "../results-cache.js";
 import { pendingChoiceRun } from "../state.js";
@@ -59,14 +59,7 @@ export function useChoices(run, base, job, selected, pinEdit) {
     update(changeMark(edits, base, id ?? newId(), span));
   }
   function previewMode(row, analyser) {
-    if (row.manual) {
-      const saved = base.keyups.find((item) => item.manual === row.manual);
-      if (saved) update({ choices: changeChoice(choices, saved, analyser) });
-      else update({ marks: withEntry(edits.marks, row.manual, { ...edits.marks[row.manual], analyser }) });
-      return;
-    }
-    const { span, t0 } = row;
-    update({ detected: withEntry(edits.detected, previewKey(row), { span, t0, analyser }) });
+    update(changePreviewMode(edits, base, row, analyser));
   }
 
   // A queued draft can outlive the socket or tab reload. A geometry-changing job publishes

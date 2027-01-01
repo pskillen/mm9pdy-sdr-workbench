@@ -43,7 +43,7 @@ function DetectionControls({ value, initial, defaults, onChange, disabled }) {
 export function ReviewPreview({ run, base, draft, expanded, disabled }) {
   const [result, setResult] = useState(null);
   const [selected, setSelected] = useState(null);
-  const [fields, setFields] = useState(null);
+  const [editor, setEditor] = useState(null);
   const [retry, setRetry] = useState(0);
   const { edits } = draft;
   const request = JSON.stringify(reviewBody(base.rev, edits));
@@ -73,7 +73,7 @@ export function ReviewPreview({ run, base, draft, expanded, disabled }) {
   const last = marks.at(-1);
   const row = rows.find((k) => previewKey(k) === selected) ??
     rows.find((k) => k.manual && k.manual === last?.id) ?? rows[0];
-  const choose = (key) => { setSelected(key); setFields(null); };
+  const choose = (key) => { setSelected(key); setEditor(null); };
   const style = (k) => `left:${100 * k.t0 / data.seconds}%;width:max(2px, ${100 * (k.t1 - k.t0) / data.seconds}%)`;
   const track = (items, preview) => html`<div class="detection-track">
     ${items.map((k) => preview
@@ -100,11 +100,11 @@ export function ReviewPreview({ run, base, draft, expanded, disabled }) {
         <label>Analyse preview as <select disabled=${busy} value=${row.analyser ?? ""} onChange=${(e) => draft.previewMode(row, e.currentTarget.value || null)}>
           <option value="">Automatic</option><${ModeOptions} menu=${data} />
         </select></label>
-        ${row.manual && html`<button type="button" disabled=${busy} onClick=${() => setFields(spanFields(row))}>Adjust span</button>
+        ${row.manual && html`<button type="button" disabled=${busy} onClick=${() => setEditor({ id: row.manual, fields: spanFields(row) })}>Adjust span</button>
           <button type="button" disabled=${busy} onClick=${() => { draft.mark(row.manual, null); choose(null); }}>Remove span</button>`}
       </div>`}
-      ${fields && row?.manual && html`<${SpanEditor} editing=${true} fields=${fields} onFields=${setFields} revision=${base}
-        disabled=${busy} onSave=${(span) => { draft.mark(row.manual, span); setFields(null); }} onCancel=${() => setFields(null)} />`}
+      ${editor && editor.id === row?.manual && html`<${SpanEditor} editing=${true} fields=${editor.fields} onFields=${(fields) => setEditor({ ...editor, fields })} revision=${base}
+        disabled=${busy} onSave=${(span) => { draft.mark(editor.id, span); setEditor(null); }} onCancel=${() => setEditor(null)} />`}
       ${data.notices.length > 0 && html`<details><summary>${data.notices.length} detection notices</summary>
         ${data.notices.map((note) => html`<p>${note}</p>`)}</details>`}
     `}
